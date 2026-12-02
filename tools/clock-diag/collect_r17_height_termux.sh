@@ -16,7 +16,7 @@ D="$WORK/diagnostico"; mkdir -p "$D/logs"
 OUT="$DEST/OULG_Clock_R17_Altura_${STAMP}.zip"
 COMPLETE=no
 # Samsung stretch geometry (AOD in SystemUI, editor in Dressroom) and the module's own lines.
-PATTERN='OULG_CLOCK|RunStretchMeasureProcessUseCase|GetClockMovableAreaRegionUseCase|ClockStretchMeasureManager|EditorStretchAreaMediatorImpl|Stretch__|ClockPositionCalculator|apply fontHeight|skip fontHeight|StretchArea'
+PATTERN='OULG_CLOCK|RunStretchMeasureProcessUseCase|GetClockMovableAreaRegionUseCase|ClockStretchMeasureManager|EditorStretchAreaMediatorImpl|Stretch__|ClockPositionCalculator|apply fontHeight|skip fontHeight|StretchArea|StretchClockPositionSuggester|GetObjectProcess|SribObjectCaptureImpl|ObjectBitmapRegionDetector|SaveImageMaker|init api must be called first|MultiplePreviewController'
 REDACT='s#(content://|file://|/storage/|/sdcard/|/data/)[^ ,;}\])"]*#<path>#g'
 mark() { printf '%s epoch=%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S %z')" "$(date +%s.%N)" "$*" | tee -a "$D/timeline.txt"; }
 dump_logs() {
@@ -59,10 +59,12 @@ stage() {
   read -r note || exit 130
   mark "${key}_END nota=$note"; dump_logs "$key"; snapshot "${key}_after"
 }
-stage H1_DEPTH_OFF '1/4 — Depth OFF. Bloqueie e desperte 2x. Anote a aparência do relógio (altura, dígitos esticados por cima do sujeito?).'
-stage H2_DEPTH_ON '2/4 — Depth ON (página do relógio). Bloqueie e desperte 2x. O relógio deve ocupar a altura livre (até widgets/atalhos), igual em todos os dígitos.'
-stage H3_EDITOR '3/4 — Depth ON. Abra o editor da lock screen, toque no relógio, puxe a expansão ao máximo, observe o preview, SALVE. Depois desperte 2x.'
-stage H4_PHOTOS '4/4 — Depth ON. Troque para 2–3 fotos com o sujeito em posições diferentes (alto, baixo, lateral). Desperte 2x em cada.'
+stage P0_SAVE_DEPTH_ON '1/6 — Depth ON. Abra Wallpaper e estilo, escolha uma FOTO com pessoa, ajuste o recorte, SALVE. Repita com outra foto. Anote se salvou, travou ou mostrou erro.'
+stage H1_DEPTH_OFF '2/6 — Depth OFF. Bloqueie e desperte 2x. Anote a altura (esticado de forma adaptativa, como a Samsung).'
+stage H2_DEPTH_ON '3/6 — Depth ON, expansão 100%. Bloqueie e desperte 2x. Todos os dígitos com a MESMA altura, até widgets/atalhos; sujeito à frente.'
+stage H3_EXPANSION '4/6 — Depth ON. No app, Relógio > Expansão com Depth = 50%. Bloqueie e desperte 2x. Altura menor, igual em todos os dígitos.'
+stage H4_EDITOR '5/6 — Depth ON. Abra o editor da lock screen, toque no relógio: o preview deve ter a mesma altura da lock screen e o sujeito à frente; mova/zoom a foto. SALVE. Desperte 2x.'
+stage H5_PHOTOS '6/6 — Depth ON. Troque para 2–3 fotos com o sujeito em posições diferentes (alto, baixo, lateral). Desperte 2x em cada.'
 mark COLLECTION_END
 dump_logs final
 COMPLETE=yes

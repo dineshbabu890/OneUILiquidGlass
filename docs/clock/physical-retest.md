@@ -1,3 +1,113 @@
+# Round 17b — consolidation of #222 and #223 (Depth, save, WYSIWYG, uniform expansion)
+
+Base: #222 with #221 merged (`a416acf`). From #223 (`b8a1f59`) only concepts were recovered, rewritten here; nothing was merged or cherry-picked. Contracts read in the decompiled Dressroom 301038000 / AOD 896703000 (owner's permission); "inferred" = not seen on the device yet. Host tests passing are not physical validation.
+
+**P0 — Dressroom save with Depth on.**
+- Contract (confirmed in code): `SribObjectCaptureImpl` keeps `CLASS_LOCK` and `IS_INIT_STATE` static (process-wide). `init()` returns at once when the flag is set ("already init state"). `release()` deinits whoever initialized. `capture()` reads the flag before taking the lock. Samsung's `GetObjectProcess` (`d7.l`/`d7.d`) keeps its own "initialized" flag and skips `init()` when it is set.
+- Cause (code): the module's unconditional `release()` deinitialized an engine Samsung believed ready. Samsung's next capture then threw "init api must be called first", failing analysis and save. Device log pending.
+- Fix:
+  - `ObjectCaptureContract` refuses (`busy`) when:
+    - a Dressroom activity is started;
+    - a native init, capture or release is in flight;
+    - the engine is already initialized;
+    - the static state cannot be read.
+  - Locking:
+    - The check and `init()` run in one `CLASS_LOCK` section.
+    - The capture runs under `CLASS_LOCK`, after re-checking the epoch and the flag. A native release therefore cannot fall between the SDK's flag read and `Execute`.
+    - The release also runs under `CLASS_LOCK`, and only when nothing native happened since `init`. Otherwise the engine is left initialized for Samsung.
+    - Lock holds are the SDK's own (`init`, `Execute`) plus its result conversion; mask building and IPC run outside.
+  - `EngineOwnership` / `DressroomEngineGate` is the production policy:
+    - It observes `Instrumentation` start/stop and the implementation's `init`/`capture` (both overloads)/`release`, on threads other than the module's.
+    - It reports `busy` until both observers are installed.
+  - SystemUI treats `busy` as a 5 s wait, not a failure. The current mask and policy stay: no fallback to adaptive stretch.
+- The editor no longer runs ObjectCapture (see WYSIWYG).
+
+**WYSIWYG — editor subject.**
+- `objectRegion` (`d7.m.n`), confirmed in code:
+  - It is a binary run-length Region of the cut-out's non-zero pixels, translated by the bound rect (`ObjectBitmapRegionDetector`).
+  - So it is a silhouette at capture resolution, not a placement box, and has no coverage information.
+- Source used instead: the cut-out itself.
+  - The cut-out is `d7.m.h` (alpha) at `d7.m.f`, copied to a ≤720 px grid on Samsung's thread.
+  - Each copy is bound to its `setObjectRegion` call by identity (the same `Region` object).
+  - The capture image size comes from `d7.i`.
+- Projection to the screen:
+  - It uses `CropImageView.getDrawableBounds()` (effective crop, zoom and pan) plus the view's screen origin.
+  - It is refused when the preview is rotated or when the drawable's aspect differs from the capture image (`CLOCK_EDITOR_SUBJECT unprojected reason=`).
+- Inferred, to check on the device: that the preview drawable is the whole capture image, scaled uniformly.
+
+**B1 / C1 — geometry only at the solver input; `regionValue` semantic.**
+- Lock screen:
+  - `aod.bt2.b` is no longer altered. Its region is semantic: `vr3` (`KeyguardStretchClockPositionSuggester`) hands the same object to `PositionSuggestionConfig.setRegion` and to `fa6`.
+  - With Depth on, the module calls `bt2` a second time with a whole-display background.
+  - It stashes that layout against the returned `Region` object: by identity and scene, one-shot, bounded, weak.
+  - The matching `fa6` call swaps the layout in. `fa6` uses the region only for the solver and its log.
+- Editor:
+  - No crop stage is changed.
+  - StretchMeasure's input becomes the last DrawingSize frame minus the ExclusiveRegion stage's exclusion, recorded per measure-stage instance.
+  - The `pl.a` result is rebuilt with the original region, so `vo.t` stores Samsung's semantic `regionValue`.
+  - Known gap: frame wallpapers whose frame paths clip the region are not modelled.
+
+**Uniform expansion.**
+- `StretchArea.uniformLayout` is one function, used by the lock screen (`fa6` input) and the editor (StretchMeasure input).
+- Every digit gets the most restrictive free height of the set, capped by `maxRects`. The setting **Relógio > Expansão com Depth** (`clock.depth.expansion`, 0–100 %, default 100) scales it between the min rects and that height.
+- The result is a band of equal rects, so the solver can only return equal heights:
+  - `FULL_STRETCHED` at 100 % with room;
+  - equal partial heights below that;
+  - Samsung's defaults when no digit fits its min.
+- A change of the setting makes Samsung's manager measure again. A missing mask never enables adaptive stretch: the layout is subject-free by construction.
+- Range: 100 % = Samsung's `maxRects`. Going beyond `maxRects` (HEGT/B2) waits for `CLOCK_STRETCH_SOLVE model=FULL_STRETCHED maxHeights=` from the device.
+
+**Mask identity.**
+- The identity is: wallpaper ids, scene token, content revision, display size and rotation.
+- The content revision is bumped by `ACTION_WALLPAPER_CHANGED` (recovered from #223), which also clears the measured-scene policy.
+- Nothing optical is part of it: blur, light, refraction, wake, clock geometry, glass frame revision.
+- The lock-screen mask is segmented from the wallpaper pixels (`ManagerBackdrop.drawNative` / capture), never from the shader texture.
+
+**#223, item by item.**
+
+| #223 | Here |
+| --- | --- |
+| `DepthSdkOwnership` + `DressroomDepthGate` (activity lifecycle, native init/capture/release observation, `MODULE` thread mark) | Replaced by `EngineOwnership` + `DressroomEngineGate`, plus the SDK's own static state. |
+| `ObjectCaptureContract` with `synchronized(instance)` and leases | Replaced. The instance is new per `getInstance()`, so locking it excluded nothing; `CLASS_LOCK` sections are used instead. |
+| `DepthProducer` "editorBusy" while not on the keyguard | Replaced by `busy` from the ownership policy. The producer answers whenever Samsung is not using the engine. |
+| `EditorBackdrop` without depth (`mask()` null) | Replaced: Samsung's own subject, projected (Depth stays WYSIWYG in the editor). |
+| `ClockHooks` `clearDepth` in the editor; `StretchExclusion` off in the editor | Discarded: the editor applies the same uniform layout as the lock screen. |
+| `ACTION_WALLPAPER_CHANGED` → `wallpaperSaved` (policy cleared, depth invalidated) | Kept, as a content revision in the mask identity. |
+| `DepthPolicy.wallpaperSaved` | Kept. |
+| `DepthSource` generation / stale-result checks | Kept in substance: request identity, `publishable`, scene re-check after the reply. |
+| `DepthSource` placement key (glass frame revision + surface offset) and `placedReply` (segmenting the glass frame bitmap) | Discarded: they tie the mask to the optical frame, and the frame can be the processed texture. |
+| `lockscreenActive` gates on refresh / solver / tick | Discarded: they would leave Depth off in the editor and on transitions; ownership covers the save conflict. |
+| Visible-owner policy tick (1 s) | Discarded: scene/config/mask events already drive the policy. |
+| `DepthSdkOwnershipTest` and the 3 failing `ProducerRecoveryTest` | `ProducerRecoveryTest` now injects a simulated owner, and `FakeSdk` mirrors the static engine state. New: `EngineOwnershipTest`. |
+
+**Not in this round:** adaptive notifications (Samsung / Inferior / Adaptativo) and landscape segmentation (VexFwk). Their P0 discovery (device collector) is unchanged, and no implementation was started.
+
+### Physical test (one session, `collect_r17_height_termux.sh`)
+
+1. **P0 save, Depth on.**
+   - Steps: pick a photo with a person in Wallpaper e estilo, crop it and save; repeat with a second photo.
+   - Expected: both save with no stall or error, and no `init api must be called first` in the log.
+   - In the log, any `CLOCK_DEPTH_PRODUCER failure=busy:*` should overlap the editor session.
+2. **Depth off.**
+   - Expected: Samsung's adaptive stretch, unchanged.
+3. **Depth on, 100 %.**
+   - Expected: every digit has the same height, up to widgets/shortcuts, with the subject in front.
+   - In the log:
+     - `CLOCK_STRETCH_AREA ... layout=`;
+     - `CLOCK_DEPTH_SOLVER layout=depth area expansion=100%`;
+     - equal `heights=`.
+4. **Depth on, 50 %.**
+   - Expected: a lower clock, equal in every digit.
+5. **Editor.**
+   - Steps: tap the clock, then pan and zoom the photo.
+   - Expected:
+     - the preview has the same height as the lock screen;
+     - the subject stays in front while panning and zooming;
+     - `CLOCK_EDITOR_SUBJECT native ...` and `CLOCK_EDITOR_STRETCH_LAYOUT mode=depth ...` appear;
+     - after saving, the lock screen matches.
+6. **2–3 photos with the subject high, low and to the side.**
+   - Expected: the same uniform height, the mask follows each photo, and nothing stale appears.
+
 # Round 17 — clock height with Depth (item 2, phases A/B1/C1) and P0 for the landscape layer (item 3)
 
 Sources: AOD 8.9.67.3 (896703000) and Dressroom 3.0.10.38 (301038000) from the `clock-apks` draft release, decompiled locally with JADX 1.5.7 (owner's permission, outside the repo). Details and what is inferred: `depth-feasibility.md`, round 17.

@@ -78,7 +78,23 @@ Read in AOD 8.9.67.3 / Dressroom 3.0.10.38, decompiled with JADX 1.5.7 (owner's 
 
 Answers to the round-17 questions: (1) heights are result/min height ratios; the ceiling is `maxRects`, then the region (confirmed). (2) The Depth layout capped at the envelope of `bt2`'s output (confirmed in code; device log pending). (3) The editor measures in Dressroom's own pipeline, from the editor's object region (source inferred: its own object detection) or Samsung's `BgRegion`, cropped, minus its exclusive region (confirmed). (4) Manual vertical expansion: not found as a separate control in the code read; the editor's heights come from this solver (inferred: no vertical drag exists that Depth disables).
 
-Implemented: see `physical-retest.md`, round 17. Side effect (inferred, to check): in the editor, with Depth, the region stored in `PositionSuggestionData.regionValue` is the subject-free area, so Samsung's position suggestion no longer avoids the subject either, which matches the Depth layout.
+Implemented: see `physical-retest.md`, rounds 17 and 17b.
+
+Correction (17b), confirmed in code:
+- The `bt2` region is not stretch-only. `vr3` also passes it to `PositionSuggestionConfig.setRegion`.
+- In the editor, the StretchMeasure input is stored as `regionValue` (`vo.t`).
+- Round 17 changed both semantics.
+- 17b changes only the solver's input and keeps both regions as Samsung made them.
+
+### ObjectCapture engine (17b, confirmed in code)
+
+| Element | Contract |
+| --- | --- |
+| `SribObjectCaptureImpl` | Static `CLASS_LOCK` and static `AtomicBoolean IS_INIT_STATE`. `init()` holds `CLASS_LOCK`, and if the flag is set it returns ("already init state"). `release()` holds `CLASS_LOCK` and does `if (IS_INIT_STATE.getAndSet(false)) native release`. `capture()` checks the flag outside the lock, then runs `Execute` under `CLASS_LOCK`. |
+| `ObjectCaptureProvider.getInstance` | A new implementation object per call; the state above is shared by the whole process. |
+| Samsung `GetObjectProcess` (`d7.g.k`, `d7.d`) | Its own `l.f` "initialized" flag; it skips `init()` when set, and `release()` clears it. |
+| `objectRegion` (`d7.m.n`) | Run-length Region of the cut-out's non-zero pixels plus `boundRect` origin. Binary; capture-image space. |
+| `setObjectRegion` (`p8.h0.j`) | Receives that same Region object (`q7.i0`, MultiplePreviewController). |
 
 ### Landscape layer (item 3, P0 local part)
 
