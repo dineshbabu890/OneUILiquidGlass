@@ -2,7 +2,6 @@ package io.github.igorcv88.oneuiliquidglass.clock;
 
 import android.content.res.Configuration;
 import android.graphics.Rect;
-import android.graphics.RegionIterator;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
@@ -278,22 +277,16 @@ public final class NotificationAnchor {
             return;
         }
         Rect b = mask.bounds();
-        float step = Math.max(4f, height / 390f);
-        int rows = (int) Math.ceil(b.height() / step);
-        int[] widths = new int[Math.max(1, rows)];
-        RegionIterator it = new RegionIterator(mask.subject());
-        Rect r = new Rect();
-        while (it.next(r)) {
-            int from = (int) Math.max(0, Math.ceil((r.top - b.top) / step));
-            int to = (int) Math.min(widths.length - 1, Math.floor((r.bottom - 1 - b.top) / step));
-            for (int i = from; i <= to; i++) widths[i] += r.width();
-        }
-        NotificationPlacement.Region region = NotificationPlacement.region(widths, b.top, step, height);
+        SubjectRegion.Result result = SubjectRegion.of(DepthSource.semantics(mask.identity()),
+                new int[] {b.left, b.top, b.right, b.bottom}, height);
+        boolean used = result.confidence() >= SubjectRegion.MIN_CONFIDENCE && result.region().valid();
+        NotificationPlacement.Region region = used ? result.region() : NotificationPlacement.NONE;
         headTop = region.top();
         headBottom = region.bottom();
-        ClockHooks.trace("CLOCK_NOTIF_ANCHOR", "head", "subject=" + b.toShortString() + " top=" + Math.round(region.top())
-                + " chin=" + Math.round(region.chin()) + " collar=" + Math.round(region.collar()) + " clear="
-                + Math.round(region.bottom()) + " rows=" + widths.length + " scene=" + mask.scene());
+        ClockHooks.trace("CLOCK_NOTIF_ANCHOR", "head", "kind=" + result.kind() + " confidence=" + result.confidence()
+                + " used=" + used + " why=" + result.why() + " subject=" + b.toShortString() + " top="
+                + Math.round(region.top()) + " chin=" + Math.round(region.chin()) + " collar="
+                + Math.round(region.collar()) + " clear=" + Math.round(region.bottom()) + " scene=" + mask.scene());
     }
 
     /**

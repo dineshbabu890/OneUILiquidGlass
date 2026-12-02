@@ -218,6 +218,8 @@ public final class DepthProducer {
             b.putByteArray("mask", SubjectMask.deflate(mask));
             b.putString("route", "objectCapture+" + route);
             b.putFloat("coverage", covered);
+            SemanticProbe.detect(context, loader, image, b);
+            Log.i(TAG, "CLOCK_SEMANTIC " + b.getString(SemanticProbe.STATUS));
             return b;
         } catch (RuntimeException | LinkageError | OutOfMemoryError e) {
             return error("capture:" + e.getClass().getSimpleName());

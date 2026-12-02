@@ -329,6 +329,36 @@ final class DepthSource {
         }
     }
 
+    /** R20: native semantic detections per mask identity (display px), beside the mask. */
+    private static final java.util.Map<String, SubjectRegion.Semantics> SEMANTICS =
+            java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>(8, .75f, true) {
+                @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, SubjectRegion.Semantics> e) {
+                    return size() > 8;
+                }
+            });
+
+    static SubjectRegion.Semantics semantics(String identity) {
+        return identity == null ? null : SEMANTICS.get(identity);
+    }
+
+    static void semantics(String identity, Bundle reply, float sx, float sy) {
+        String status = reply.getString(SemanticProbe.STATUS);
+        if (status == null) {
+            SEMANTICS.remove(identity);
+            return;
+        }
+        int[] faces = SemanticProbe.toDisplay(reply.getIntArray(SemanticProbe.FACES), 5, 0, sx, sy);
+        int[] objects = SemanticProbe.toDisplay(reply.getIntArray(SemanticProbe.OBJECTS), 5, 1, sx, sy);
+        SEMANTICS.put(identity, new SubjectRegion.Semantics(faces, objects, Float.NaN));
+        ClockHooks.event("CLOCK_SEMANTIC", status + " labels=" + labels(objects));
+    }
+
+    private static String labels(int[] objects) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i + 4 < objects.length; i += 5) b.append(i == 0 ? "" : ",").append(objects[i]);
+        return b.length() == 0 ? "-" : b.toString();
+    }
+
     /** Reply to mask; null when absent, malformed or for another display size. */
     static Mask decode(Bundle reply, String identity, String scene, int width, int height) {
         if (reply == null || reply.containsKey("error")) return null;
@@ -340,6 +370,7 @@ final class DepthSource {
         if (mask == null) return null;
         Region subject = SubjectMask.region(mask, w, h, width, height);
         if (subject.isEmpty()) return null;
+        semantics(identity, reply, width / (float) w, height / (float) h);
         return new Mask(identity, scene, subject, subject.getBoundaryPath(), subject.getBounds(), width, height,
                 reply.getString("route", "objectCapture"));
     }
