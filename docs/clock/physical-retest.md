@@ -1,3 +1,87 @@
+# Round 18 — Adaptativo notifications, wake continuity, rotating wallpapers, editor binding, bounce
+
+Validated base: f77cf06 (R17c collection, all four stages with valid logs). Still approved, not reopened:
+- saving with Depth;
+- the expansion slider on the lock screen;
+- a single static photo.
+
+"Confirmed" means read in the decompiled code or seen in the R17c log; "inferred" means not yet seen on the device. Host tests are not physical validation.
+
+**Editor slider (P1). Cause confirmed in E1.**
+- Log: `CLOCK_EDITOR_STRETCH unavailable NoSuchMethodException`, then `REMEASURE skipped reason=noStage`.
+- What did not match: `ql.h` (DrawingSize stage, Dressroom 301038000) declares `Region d(Region, Size)`. `d(Object, Object)` exists only as the compiler's synthetic bridge, which `ClockContract.method` skips.
+- So the install stopped at the first hook, and none of the editor stages was bound.
+- Fix: bind the declared signature. A failure now logs `at=<class#method(signature)>` and `detail=`.
+- The configuration was already arriving (`expansion=50%`, then `expansion=100%`). The ConfigProvider is unchanged.
+
+**Bounce (P1). Path confirmed in code (AOD 896703000).**
+- The R17c hook (`enableStretchAnimator`, `aod.c97`) only acted in Dressroom.
+- The spring logged by `ClockAnimationStateManager.setSpringAnimationRunning` (23 lines in R1) is `aod.nr0.e(ClockFontData, List axes)`:
+  - It builds the HEGT/weight animators (380 ms, then 270 ms), starts the `AnimatorSet`, and stores it in `nr0.i`.
+  - Callers: `AbsClockView.startSpringAnimation` and the doze path `AbsClockView.K0`.
+- Fix: with the clock glass on, the set is `end()`ed right after it starts. The final values are applied, and Samsung's update and end listeners run.
+- Glass off: untouched. The `enableStretchAnimator` override was removed.
+- R1 shows the effect on the optics (timing, an inference):
+  - In 5 of 6 slow wakes, the first refraction came 80–160 ms after the spring ended (spring 280–370 ms; refraction at 222–336 ms).
+  - Wakes without a running spring took 9–58 ms.
+
+**Rotating wallpapers (P0).**
+- **Numerals switch together (`ClockCoherence`).** While a numeral of the same clock is flat (its exact field pending), a numeral whose field is ready keeps the transmission-only material.
+  - When the last field arrives, they all switch on the same frame.
+  - The hold is bounded at 500 ms. Log: `material=transmissionHeld siblings=`.
+  - Static photo: every field is cached, so nothing is held.
+- **Another scene's pixels and black frames.**
+  - R1 note (last cycle): the wallpaper went black and the clock showed the previous photo. The R1 log ends at 16:18:42, before that cycle, so the origin is not in the log.
+  - Code path that allows it: a capture is stamped with the identity read at publication. Right after a scene-id change, the engine can still show the previous photo, or nothing.
+  - Fix: a capture whose signature is within 0.03 of another recent scene's texture is refused (`foreignScene`), as is an all-dark one (`blank`). This applies at publication and at the wake verify. Logs: `CLOCK_BACKDROP_REJECTED reason=foreignScene|blank`, `CLOCK_BACKDROP_VERIFY why=wake:foreignScene`.
+- **Depth.** In R1 every scene had `mask=ready` (masks reused per scene) and `layout=depth`. The intermittent Depth was not reproduced in this log, and nothing was changed for it.
+
+**Notifications: Adaptativo (P0).**
+- N1 and the screenshot (Inferior): stackY 1214, content 696, bottomPadding 936, shift 274. The stack lay over the face.
+- 936 = 0.3 × 3120. Confirmed in code: with dynamic lock, `mKeyguardBottomPadding = max(plugin getBottomMarginY, height × mNotiCardBottomPaddingRatio)`. So it is the wallpaper's card ratio, not the space actually occupied below.
+- Adaptativo (`NotificationPlacement`):
+  - **Region to keep clear: the head, not the body box.** It is taken from the subject mask's width profile: from the top down to the neck (the narrowest row before the shoulders), capped at 1.5 head widths.
+  - **Placement.** The stack starts 1.2 % of the height below the head, down to the plugin's floor (`FaceWidgetPositionAlgorithmWrapper.mPositionAlgorithm.getBottomMarginY()`, read after `requestScrollerTopPaddingUpdate`).
+  - **Overflow.** When the cards do not fit, `notifSpace` passed to `computeMaxKeyguardNotifications` (`SharedNotificationContainerBinder$$ExternalSyntheticLambda0.invoke`) is capped to the room below the head. Samsung's own overflow shelf then takes the rest. At least 8 % of the height is always offered.
+  - **No subject:** the lowest position down to the floor.
+  - **Head above Samsung's start:** Samsung's position.
+- Same fades as Inferior (AOD, shade, QS). Portrait only. Offered in the app as the third option.
+- Logs:
+  - `CLOCK_NOTIF_ANCHOR head subject= head=`;
+  - `rest mode=2 plan=belowHead|overflow|clear|noSubject floor= plugin= head= shift= room=`;
+  - `capacity notifSpace= room=`.
+- To check on the device:
+  - whether the plugin's margin keeps the Now Bar and the shortcuts clear;
+  - whether the overflow shelf appears;
+  - heads-up and PIN.
+
+**Notification wake continuity (P1).**
+- Cause confirmed in code (no device line: the R17c filter took `OULG_` only, and the notification probe logs under the tag `OULG`).
+- In `HeadsUpHooks`, a card whose ancestors fade (alpha < 0.999) or scale loses its compositor refraction tag (`BackgroundBlurBridge.setScaled`) until it has been still for 300 ms.
+- Samsung fades the lock-screen cards in at wake. So the blurred body appeared first, and the edge and refraction after the fade.
+- Fix: on the lock screen, within 1.2 s of the display turning on, a fade no longer removes the tag (`Eligibility.untagMotion`).
+- Unchanged:
+  - scale still removes the tag;
+  - the shade and the pull-up keep the earlier rule;
+  - the #218 park/resume.
+
+**Landscape Depth (P0). Contract identified, not implemented.**
+- `VexFwkUsecase.DEPTHMAP_PROCESSOR = 21` (VexFwk 3.0.00.7). The Dressroom client only goes up to 20.
+- Node `VexFwkDepthmapProcessorNode`:
+  - parameters `VexFwkDepthMapParams(DepthModeType AUTO|LOW|MID|HIGH, DepthDataType BYTE|FLOAT, depth level, VexFwkOrientation)` under `DEPTHMAP_PARAMS`;
+  - capabilities under `vexfwk.property.depthmapCapabilities`;
+  - input up to 8160 px per side.
+- Access (`VexFwkAccessControlManager.isAllowedUsecase`): a caller signed with a Samsung signature (Platform, App, …) is allowed. SystemUI is Platform-signed, so the native route is open to the module inside SystemUI.
+- Missing: a client (session, buffers and metadata over the service binder) inside SystemUI. Nothing implemented, and no external model added.
+
+### Next collection (`collect_r18_termux.sh`, 4 stages)
+1. **N2:** Adaptativo with a face photo and 1, 3 and 6 notifications: touch, dismiss, shade, heads-up, PIN.
+2. **W2:** the same photo with 3 notifications, 5 wakes. Notification and clock continuity, and bounce.
+3. **R2:** a rotating wallpaper, 8 wakes. Depth, numeral by numeral, black or foreign texture.
+4. **E2:** the editor preview at 50 %, then the slider at 100 % with the editor still open.
+
+The filter now also takes the notification probe (` OULG *:`).
+
 # Round 17c — notifications, native landscape segmentation, editor slider, rotating wallpapers, bounce
 
 APK base: 0.1.132-pr222+g0d66f12bd9. Approved on the device, and kept without reopening:
