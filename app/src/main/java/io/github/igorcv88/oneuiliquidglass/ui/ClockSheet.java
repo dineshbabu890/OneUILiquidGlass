@@ -85,6 +85,24 @@ final class ClockSheet extends Sheet {
         anchor.addView(anchorChoices, Ui.match());
         anchorChoices(m, anchorChoices);
         style.addView(anchor, Ui.match());
+        // R19 layout controls: padlock, clock top, and the date's size, weight, gap and translucency.
+        for (String key : new String[] {ClockSettings.LOCK_ICON_HIDDEN, ClockSettings.CLOCK_TOP, ClockSettings.DATE_SIZE,
+                ClockSettings.DATE_WEIGHT, ClockSettings.DATE_GAP, ClockSettings.DATE_GLASS}) {
+            ClockParamRow row = new ClockParamRow(host, ClockSettings.param(key), new ClockParamRow.Listener() {
+                @Override public void preview(String k, double value) {
+                    // Applied by SystemUI on commit (configuration change), not live here.
+                }
+
+                @Override public String commit(String k, String raw) {
+                    String saved = m.clockValue(k, raw);
+                    refresh(m);
+                    return saved;
+                }
+            });
+            rows.add(row);
+            style.addView(Ui.divider(activity, t, 0));
+            style.addView(row, Ui.match());
+        }
         body().addView(style, Ui.match());
 
         body().addView(Ui.section(activity, t, activity.getString(R.string.clock_glass)));

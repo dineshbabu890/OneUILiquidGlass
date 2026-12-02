@@ -60,6 +60,10 @@ public final class ClockSettings {
      * ships). See clock.NotificationAnchor.
      */
     public static final String NOTIF_ANCHOR = "clock.notif.anchor";
+    /** R19 layout controls. */
+    public static final String LOCK_ICON_HIDDEN = "clock.lock.icon.hidden", CLOCK_TOP = "clock.position.top",
+            DATE_SIZE = "clock.date.size", DATE_WEIGHT = "clock.date.weight", DATE_GAP = "clock.date.gap",
+            DATE_GLASS = "clock.date.glass";
 
     public static final String AMPLITUDE = "clock.refract.amplitude", IOR = "clock.refract.ior",
             DISPERSION = "clock.refract.dispersion", BEVEL_RATIO = "clock.bevel.ratio", BEVEL_MIN = "clock.bevel.min",
@@ -92,6 +96,12 @@ public final class ClockSettings {
         p(SHEEN, GROUP_BODY, "Brilho do corpo", "Reflexo suave distribuído pelo corpo do número, mais forte do lado voltado para a luz (gradiente, não só a borda). Zero deixa o corpo só com a transmissão.", "", 0, .4, .01, 0);
         p(DEPTH_EXPANSION, GROUP_LAYOUT, "Expansão com Depth", "Com Depth ativo, todos os números crescem igualmente na vertical: 0% = altura mínima da Samsung, 100% = a maior altura realmente livre para todos (até widgets, atalhos e o fim da área do relógio), também além do máximo padrão da Samsung. Vale para o editor e para a tela de bloqueio.", "%", 0, 100, 5, 100);
         p(NOTIF_ANCHOR, GROUP_LAYOUT, "Posição das notificações", "Na tela de bloqueio: 0 = posição da Samsung, logo abaixo do relógio; 1 = ancoradas embaixo, acima dos atalhos, liberando o espaço sob o relógio (a quantidade exibida não muda); 2 = adaptativo: abaixo do rosto ou da cabeça do sujeito da foto; se não couberem, menos cartões visíveis e o restante na prateleira de excedentes da Samsung.", "", 0, 2, 1, 0);
+        p(LOCK_ICON_HIDDEN, GROUP_LAYOUT, "Ocultar o cadeado", "1 = esconde o cadeado da Samsung acima do relógio e libera o espaço que ele reserva (o toque de acessibilidade, a descrição e a animação de reconhecimento facial continuam). 0 = cadeado visível.", "", 0, 1, 1, 0);
+        p(CLOCK_TOP, GROUP_LAYOUT, "Posição vertical do relógio", "Sobe o relógio a partir da posição da Samsung: 0% = posição da Samsung, 100% = o mais alto possível (logo abaixo da barra de status e do recorte da câmera com o cadeado oculto; logo abaixo do cadeado com ele visível).", "%", 0, 100, 5, 0);
+        p(DATE_SIZE, GROUP_LAYOUT, "Tamanho da data", "Tamanho do texto da data em relação ao da Samsung (com o estilo de data ativo).", "%", 70, 160, 5, 100);
+        p(DATE_WEIGHT, GROUP_LAYOUT, "Peso da data", "Espessura da fonte da data (Roboto variável): 300 = leve, 400 = regular, 600 = semibold, 800 = extra negrito.", "", 300, 800, 50, 600);
+        p(DATE_GAP, GROUP_LAYOUT, "Distância entre data e hora", "Afasta (positivo) ou aproxima (negativo) a data dos números do relógio.", "dp", -40, 80, 2, 0);
+        p(DATE_GLASS, GROUP_LAYOUT, "Data translúcida", "1 = a data recebe o tratamento translúcido próprio (independente do vidro dos números), mais opaco nos pesos finos para manter a leitura. 0 = cor sólida da Samsung.", "", 0, 1, 1, 1);
         p(BLUR_SIGMA, GROUP_BODY, "Desfoque do fundo", "Desfoque gaussiano do papel de parede transmitido (sigma em pixels da superfície). Zero deixa o fundo nítido.", "px", 0, 24, .1, 10);
     }
 

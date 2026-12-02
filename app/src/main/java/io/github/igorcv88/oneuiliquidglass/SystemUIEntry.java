@@ -34,6 +34,7 @@ public final class SystemUIEntry implements IXposedHookLoadPackage {
             ClockHooks.install(p.classLoader);
             // R17b: lock-screen notification stack position (SystemUI's own classes, not the AOD plugin).
             io.github.igorcv88.oneuiliquidglass.clock.NotificationAnchor.install(p.classLoader);
+            io.github.igorcv88.oneuiliquidglass.clock.LockLayout.install(p.classLoader);
         } catch (RuntimeException | LinkageError e) { Probe.error("INSTALL_FAILED", e); }
     }
 }

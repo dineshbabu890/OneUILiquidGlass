@@ -85,4 +85,33 @@ public class ClockDateTest {
         assertTrue(ProductFlags.known(ProductFlags.CLOCK_DATE));
         assertFalse("Samsung's date unless the owner opts in", ProductFlags.defaultEnabled(ProductFlags.CLOCK_DATE));
     }
+
+    /** R19: size, weight, gap and the date's own translucency, all restored to Samsung's. */
+    @Test public void ownerControlsApplyOnceAndRestore() {
+        android.widget.TextView date = new android.widget.TextView(org.robolectric.RuntimeEnvironment.getApplication());
+        date.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 40f);
+        date.setTextColor(Color.WHITE);
+        ClockDate.Style style = new ClockDate.Style(1.5f, 400, 20f, true);
+        ClockDate.style(date, style, null);
+        assertEquals(60f, date.getTextSize(), .5f);
+        assertEquals("no owner: above the figures, away = up", -20f, date.getTranslationY(), .01f);
+        assertSame(ClockDate.face(400), date.getTypeface());
+        assertTrue("thin weights stay more opaque", Color.alpha(date.getCurrentTextColor()) > Math.round(255 * ClockDate.GLASS_ALPHA));
+        ClockDate.style(date, style, null);
+        assertEquals("idempotent", 60f, date.getTextSize(), .5f);
+        assertEquals(-20f, date.getTranslationY(), .01f);
+        ClockDate.style(date, new ClockDate.Style(1.5f, 700, 20f, false), null);
+        assertSame("weight change", ClockDate.face(700), date.getTypeface());
+        assertEquals("translucency off: solid", 255, Color.alpha(date.getCurrentTextColor()));
+        ClockDate.restore(date);
+        assertEquals(40f, date.getTextSize(), .5f);
+        assertEquals(0f, date.getTranslationY(), 0f);
+    }
+
+    @Test public void translucencyIsTunedForThinWeights() {
+        assertEquals(ClockDate.GLASS_ALPHA, new ClockDate.Style(1, 600, 0, true).alpha(), 1e-6);
+        assertEquals(ClockDate.GLASS_ALPHA, new ClockDate.Style(1, 800, 0, true).alpha(), 1e-6);
+        assertEquals(.92f, new ClockDate.Style(1, 300, 0, true).alpha(), 1e-4);
+        assertEquals(1f, new ClockDate.Style(1, 300, 0, false).alpha(), 0);
+    }
 }
