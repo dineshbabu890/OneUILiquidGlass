@@ -164,7 +164,7 @@ public final class ClockHooks {
         } catch (PackageManager.NameNotFoundException e) {
             return;
         }
-        if (version != ClockContract.AOD_VERSION) {
+        if (!ClockContract.supportsAod(version)) {
             event("CLOCK_EDITOR_UNAVAILABLE", "pluginVersion=" + version);
             return;
         }
@@ -270,7 +270,7 @@ public final class ClockHooks {
         }
         try {
             long version = context.getPackageManager().getPackageInfo(ClockContract.AOD, 0).getLongVersionCode();
-            if (version != ClockContract.AOD_VERSION) return;
+            if (!ClockContract.supportsAod(version)) return;
             ClockContract.owned(loader, PLUGIN);
             binding = new Binding(loader);
             binding.prime();
@@ -1754,4 +1754,4 @@ public final class ClockHooks {
     };
 
     private ClockHooks() {}
-}
+                                }
