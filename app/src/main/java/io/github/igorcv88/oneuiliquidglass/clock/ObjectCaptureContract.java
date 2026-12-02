@@ -164,8 +164,12 @@ final class ObjectCaptureContract {
         try {
             if (!Boolean.TRUE.equals(call("sdk", supported, instance))) throw new Failure("sdk", "unsupported", null);
             synchronized (lock) {
-                if (state.get() || ownership.nativeBusy()) throw new Failure("busy", "engineInUse", null);
+                // Epoch first, then busy: a native call that starts between the two is seen by the
+                // busy check, and one that starts after both bumps the epoch checked before capture
+                // and before release (review of 17b: read the other way round, a native init could
+                // slip in unnoticed between the two reads).
                 epoch = ownership.nativeEpoch();
+                if (state.get() || ownership.nativeBusy()) throw new Failure("busy", "engineInUse", null);
                 call("init", init, instance);
                 owned = state.get();
             }

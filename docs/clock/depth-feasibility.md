@@ -102,3 +102,26 @@ Correction (17b), confirmed in code:
 - Dressroom: `V-1.0.15_0015.tflite`, `object_detection_model.tflite`, `saliency_detection_model.tflite`, `nanodet/*.ort`, DVS (`srib.vizinsight.dvs`, touch/object segmentation). No sky/landscape segmenter.
 - Candidate for route S (confirmed as an API, semantics inferred): the system Vision Extension framework client `com.samsung.android.vexfwk.sdk` inside Dressroom. `VexFwkPortraitBokehEffect` accepts `VexFwkBokehEffectFeature.SEGMENTATION_MAP_OUTPUT` and returns a segmentation map with `VexFwkMetadataKey.SEGMENT_CATEGORY_MAP` (`Map<Integer,String>`). Which categories exist (sky? background? person only?) must be read on the device. `VexFwkHumanSegmentor` gives a person mask only.
 - The weather effect's segmenter is in another component; `find_scene_segmentation_termux.sh` lists candidates on the device.
+
+
+## Round 17b — notifications: where the keyguard stack is placed (read only, not implemented)
+
+Read in the decompiled SystemUI of the same firmware.
+- Confirmed in code:
+  - The keyguard stack's top is a real layout input: `NotificationStackScrollLayout.updateStackPosition` sets `AmbientState.mStackY` from `getTopPadding()`.
+  - `NotificationPanelViewController` computes that padding from `KeyguardClockPositionAlgorithm.getLockscreenNotifPadding()`, falling back to `Result.stackScrollerPadding`.
+  - On Samsung, `getLockscreenNotifPadding()` is `FaceWidgetPositionAlgorithmWrapper.getLockscreenNotifPadding()`, which returns `PluginSecKeyguardClockPositionAlgorithm.getMinStackScrollerPadding()` (the face-widget plugin's clock bottom).
+  - The stack's own height for N rows comes from `NotificationStackSizeCalculator.computeHeight(stack, maxNotifs, shelfHeight)`.
+- Inferred plan for the "Inferior" mode:
+  - Return `max(native, bottomLimit − computeHeight(shown))` from that padding. `bottomLimit` would be the space Samsung already reserves above the bottom area and shortcuts.
+  - The stack would then lay out at the bottom through SystemUI's own position. No `translationY` per card; the wallpaper crop is untouched.
+- Constraints to verify before any code:
+  - Heads-up and pulsing use `mHeadsUpInset` (bypass and pulse branches), not this padding.
+  - The expanded shade uses `stackScrollerPaddingExpanded`.
+  - Calls, alarms, auth and Live Activities each have their own containers.
+  - `KEYGUARD_DCM_LIVE_UX` adds a mascot offset.
+- Next step: a device log of `getLockscreenNotifPadding`, `computeHeight` and the space values with 0, 1, 3 and 6 notifications. Then implement Samsung / Inferior; Adaptativo only after that.
+
+## Round 17b — landscape layer
+
+No change since round 17: the VexFwk route (`VexFwkPortraitBokehEffect`, `SEGMENTATION_MAP_OUTPUT`, `SEGMENT_CATEGORY_MAP`) waits for the device P0 (`find_scene_segmentation_termux.sh`). SegFormer B0 and Depth Anything V2 Small are not evaluated yet (license, size and latency first). The same engine-ownership rule applies to any Dressroom engine reused.
