@@ -24,6 +24,7 @@
 #include <GLES2/gl2.h>
 #include "refract.h"
 #include "relocs.h"
+#include "main_object.h"
 #include "health.h"
 
 #define TAG "OULG_SF"
@@ -452,7 +453,8 @@ static void patch_reloc(uint64_t r_offset, uint64_t r_info, void *arg) {
 }
 static int patch_object(struct dl_phdr_info *info, size_t size, void *self) {
     (void) size;
-    (void) self;
+    struct oulg_object_walk *object_walk = self;
+    int is_main = oulg_object_is_main(object_walk, info && info->dlpi_phdr && info->dlpi_phnum);
     if (!info || !info->dlpi_phdr || !info->dlpi_phnum)
         return 0;
     if (info->dlpi_name && (strstr(info->dlpi_name, "liboulg_sf") || strstr(info->dlpi_name, "/libEGL") || strstr(info->dlpi_name, "/libGLES")))
@@ -611,8 +613,7 @@ static int patch_object(struct dl_phdr_info *info, size_t size, void *self) {
         (const char *) strtab_addr,
         sym_count,
         strsz,
-        info->dlpi_name &&
-            strcmp(info->dlpi_name, "/system/bin/surfaceflinger") == 0
+        is_main
     };
 
     if (oulg_rela_each(jmprel, pltrelsz, patch_reloc, &c) < 0)
@@ -655,7 +656,8 @@ __attribute__((constructor)) static void loaded(void) {
     __android_log_print(ANDROID_LOG_INFO, TAG, "LOADED pid=%d", getpid());
     hooks[0] = (struct got_hook) { "glShaderSource", (void *) glShaderSource, (void **) &real_shader_source, 0, 0 };
     hooks[1] = (struct got_hook) { "eglGetProcAddress", (void *) eglGetProcAddress, (void **) &real_get_proc, 0, 0 };
-    dl_iterate_phdr(patch_object, NULL);
+    struct oulg_object_walk object_walk = {0};
+    dl_iterate_phdr(patch_object, &object_walk);
     // Objects loaded later are not walked. On DZIF the executable itself imports both functions
     // (dzif-port.md), and it is loaded before the entry point; main=0 means that did not hold.
     int main_hooks_ok =

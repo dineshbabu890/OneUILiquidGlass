@@ -12,6 +12,11 @@ DUMP="${1:-testdata/synthetic_dump.txt}"
 EXPECT="${2:-1 5}"
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
+cc -std=c99 -Wall -Wextra -Werror -I.. -o "$OUT/main-object-check" main_object_check.c
+"$OUT/main-object-check"
+
+cc -std=c99 -Wall -Wextra -Werror -I.. -o "$OUT/got-relocation-check" got_relocation_check.c
+"$OUT/got-relocation-check"
 cc -std=c99 -Wall -Wextra -Werror -Wno-unused-parameter -I.. -o "$OUT/rc" refract_check.c
 cc -std=c99 -Wall -Wextra -Werror -O2 -o "$OUT/fc" field_check.c -lm
 "$OUT/fc"
