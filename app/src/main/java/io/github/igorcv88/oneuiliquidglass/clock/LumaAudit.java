@@ -36,17 +36,24 @@ final class LumaAudit {
         return shown.mean() / original.mean();
     }
 
-    private static String lastScene;
+    private static String lastKey;
 
-    static synchronized boolean due(String scene) {
-        if (scene == null || scene.equals(lastScene)) return false;
-        lastScene = scene;
+    /**
+     * Once per scene, or once per wallpaper when there is no scene token (R19: a static photo has
+     * none, so L3 never logged).
+     */
+    static synchronized boolean due(String scene, String wallpaper) {
+        String key = scene != null ? "scene:" + scene : wallpaper != null ? "wallpaper:" + wallpaper : null;
+        if (key == null || key.equals(lastKey)) return false;
+        lastKey = key;
         return true;
     }
 
-    static void log(String scene, String route, float[] shown, Bitmap shownBitmap, float[] original, Bitmap originalBitmap) {
+    static void log(String scene, String route, float[] shown, Bitmap shownBitmap, float[] original, Bitmap originalBitmap,
+            String originalRoute) {
         Stats a = stats(shown), b = stats(original);
-        ClockHooks.event("CLOCK_LUMA_AUDIT", "scene=" + scene + " route=" + route + " shown{" + (a == null ? "none" : a.text())
+        ClockHooks.event("CLOCK_LUMA_AUDIT", "scene=" + scene + " route=" + route + " originalRoute=" + originalRoute
+                + " shown{" + (a == null ? "none" : a.text())
                 + "} original{" + (b == null ? "none" : b.text()) + "} ratio="
                 + String.format(java.util.Locale.ROOT, "%.3f", ratio(a, b)) + " shownSpace=" + space(shownBitmap)
                 + " originalSpace=" + space(originalBitmap));

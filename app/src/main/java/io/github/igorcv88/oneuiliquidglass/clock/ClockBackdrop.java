@@ -401,6 +401,16 @@ final class ClockBackdrop {
 
     /** Route 3 of {@link LockBackdropSource}: WallpaperManager + the observed native projection. */
     @android.annotation.SuppressLint("MissingPermission")
+    /** Samsung's wallpaper dim amount (hidden WallpaperManager API), or "?" when unreadable. */
+    private static String dim(WallpaperManager wm) {
+        try {
+            Object v = WallpaperManager.class.getMethod("getWallpaperDimAmount").invoke(wm);
+            return v instanceof Float f ? String.format(java.util.Locale.ROOT, "%.3f", f) : "?";
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return "?";
+        }
+    }
+
     private String replay(Canvas canvas, LockBackdropSource.Observation seen) {
         if (!(backdrop.engine() instanceof Adapter engine)) return "!noEngine";
         if (android.os.Build.VERSION.SDK_INT < 34) return "!sdk";
@@ -417,14 +427,16 @@ final class ClockBackdrop {
             if (!(drawable instanceof BitmapDrawable bd) || bd.getBitmap() == null) return "!noImage";
             Bitmap bitmap = bd.getBitmap();
             // The observed hints are in original-image pixels times the observed bitmap scale.
-            float original = seen.bitmapWidth() / Math.max(seen.scale(), 1e-6f);
-            float scale = bitmap.getWidth() / original;
-            Matrix matrix = NativeProjection.matrix(bitmap.getWidth(), bitmap.getHeight(), seen.hints(), scale,
+            // Without an observation (R20 luminance audit), the engine's no-hint centre crop.
+            List<Rect> hints = seen == null ? List.of() : seen.hints();
+            float scale = seen == null ? 1f
+                    : bitmap.getWidth() / (seen.bitmapWidth() / Math.max(seen.scale(), 1e-6f));
+            Matrix matrix = NativeProjection.matrix(bitmap.getWidth(), bitmap.getHeight(), hints, scale,
                     canvas.getWidth(), canvas.getHeight());
             if (matrix == null) return "!projection";
             Paint nativePaint = new Paint((Paint) paint.get(engine.engine));
             canvas.drawBitmap(bitmap, matrix, nativePaint);
-            return "wallpaperManager";
+            return (seen == null ? "wallpaperManager:centerCrop" : "wallpaperManager") + ":dim=" + dim(wm);
         } catch (ReflectiveOperationException | RuntimeException | OutOfMemoryError e) {
             return "!" + e.getClass().getSimpleName();
         }

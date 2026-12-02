@@ -25,9 +25,16 @@ public class LumaAuditTest {
     }
 
     @Test public void oncePerScene() {
-        assertTrue(LumaAudit.due("sAudit1"));
-        assertFalse(LumaAudit.due("sAudit1"));
-        assertFalse(LumaAudit.due(null));
-        assertTrue(LumaAudit.due("sAudit2"));
+        assertTrue(LumaAudit.due("sAudit1", "wA"));
+        assertFalse(LumaAudit.due("sAudit1", "wA"));
+        assertTrue(LumaAudit.due("sAudit2", "wA"));
+    }
+
+    /** R19: L3 (a static photo has no scene token) never logged. Static wallpapers audit once per wallpaper. */
+    @Test public void aStaticWallpaperIsAuditedOncePerWallpaper() {
+        assertTrue(LumaAudit.due(null, "wStatic1"));
+        assertFalse(LumaAudit.due(null, "wStatic1"));
+        assertTrue(LumaAudit.due(null, "wStatic2"));
+        assertFalse(LumaAudit.due(null, null));
     }
 }

@@ -623,7 +623,7 @@ final class LockBackdropSource {
         int[] pixels = new int[t.x * t.y];
         soft.getPixels(pixels, 0, t.x, 0, 0, t.x, t.y);
         float[] signature = signature(pixels, t.x, t.y);
-        audit(route, soft, signature, replay, seen, t);
+        audit(route, soft, signature, replay, seen, t, identity(e));
         float sigma = blur * TEXTURE_SCALE;
         if (sigma > 0f) BackdropBlur.gaussian(pixels, t.x, t.y, sigma);
         soft.setPixels(pixels, 0, t.x, 0, 0, t.x, t.y);
@@ -639,8 +639,10 @@ final class LockBackdropSource {
 
     /** R19 luminance audit: the shown wallpaper against the original photo, once per scene (metadata only). */
     private static void audit(String route, Bitmap shown, float[] signature, Replay replay, Observation seen,
-            android.graphics.Point t) {
-        if (replay == null || seen == null || !route.startsWith("capture") || !LumaAudit.due(WallpaperScene.last())) return;
+            android.graphics.Point t, String wallpaper) {
+        // R20: no Observation (the engine's draw arguments) no longer skips the audit: the original
+        // is then projected with the engine's no-hint centre crop, and the route says so.
+        if (replay == null || !route.startsWith("capture") || !LumaAudit.due(WallpaperScene.last(), wallpaper)) return;
         Bitmap original = null;
         try {
             original = Bitmap.createBitmap(t.x, t.y, Bitmap.Config.ARGB_8888);
@@ -651,7 +653,7 @@ final class LockBackdropSource {
                 original.getPixels(px, 0, t.x, 0, 0, t.x, t.y);
                 o = signature(px, t.x, t.y);
             }
-            LumaAudit.log(WallpaperScene.last(), route, signature, shown, o, original);
+            LumaAudit.log(WallpaperScene.last(), route, signature, shown, o, original, r);
         } catch (RuntimeException | OutOfMemoryError e) {
             ClockHooks.event("CLOCK_LUMA_AUDIT", "unavailable " + e.getClass().getSimpleName());
         } finally {
