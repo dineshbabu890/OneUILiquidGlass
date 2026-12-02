@@ -30,6 +30,12 @@ jobs:
           ANDROID_NDK="$ANDROID_HOME/ndk/${NDK_VERSION}" sh sfhook/build.sh
           sh sfhook/tools/live_check.sh
 
+      - name: Reuse debug keystore across builds
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: oulg-fork-debug-keystore-v1
+
       - name: Assemble debug APK
         run: |
           set -euo pipefail
