@@ -194,7 +194,9 @@ final class GlyphGlass {
                 float luma = dot(float3(linear), float3(0.2126, 0.7152, 0.0722));
                 // Local adaptation from a fixed, normal-independent display footprint: the backdrop is
                 // already blurred, so this is a continuous low-frequency luminance.
-                float r = b + 6.0;
+                // Round 16b: a wider footprint (was b + 6): next to a sharp backdrop edge the gradient
+                // used to turn within a pixel or two, so the rim vanished and the relief flipped.
+                float r = b + 24.0;
                 float3 lum = float3(0.2126, 0.7152, 0.0722);
                 float lpp = dot(float3(toLinearSrgb(sampleScreen(P + float2(r, r)))), lum);
                 float lmp = dot(float3(toLinearSrgb(sampleScreen(P + float2(-r, r)))), lum);
@@ -215,14 +217,18 @@ final class GlyphGlass {
                 float keyW = smoothstep(-0.35, 1.0, facingW);
                 float backW = smoothstep(-0.35, 1.0, -facingW);
                 float even = 0.5 * (weights.x + weights.y) * edge;
-                float rim = mix(even * 0.75, keyW * keyW * edge * weights.x, directional) * adapt;
-                float cool = mix(even * 0.25, backW * edge * weights.y, directional) * adapt;
+                // A continuous floor: the rim narrows and widens with the light but never disappears.
+                float rim = max(mix(even * 0.75, keyW * keyW * edge * weights.x, directional), 0.45 * even) * adapt;
+                float cool = max(mix(even * 0.25, backW * edge * weights.y, directional), 0.15 * even) * adapt;
                 float fresnel = edge * edge * weights.z;
                 // Bevel relief (round 15): across the whole bevel, brighter on the side facing the
                 // light and darker on the other, so the stroke reads as a rounded glass volume and not
                 // as a transparent body inside a line (round-14 photo). The light is the wallpaper's
                 // local gradient where there is one; on a uniform backdrop the profile angle, weaker.
-                float2 reliefDir = normalize(lightDir * (1.0 - directional) + towardLight * directional + float2(0.00001));
+                // Round 16b: the profile's light leads, the backdrop only bends it: one consistent
+                // shading along a figure instead of bands that flip at every backdrop edge.
+                float2 reliefDir = normalize(lightDir * (1.0 - 0.35 * directional) + towardLight * 0.35 * directional
+                        + float2(0.00001));
                 float facingR = dot(outward, reliefDir);
                 // Slope of the rounded section: largest at the edge, zero at the end of the bevel, so
                 // the shading crosses the middle of the stroke linearly (a lit cylinder), with no
@@ -316,6 +322,7 @@ final class GlyphGlass {
         // Round 15: exact distance to the vector outline near the contour (the anti-aliased
         // transform stays as the far field and the fallback).
         float[] segments = VectorDistance.segments(outline, scale, left, top);
+        if (segments != null) segments = VectorDistance.boundary(segments, pixels, w, h);
         if (segments != null && VectorDistance.enabled) VectorDistance.refine(signed, w, h, segments);
         float[] field = signed.clone();
         for (int i = 0; i < field.length; i++) field[i] = Math.max(0f, field[i]);

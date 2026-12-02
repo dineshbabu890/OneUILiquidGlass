@@ -55,6 +55,26 @@ public class ReferenceLookBoardTest {
         return b;
     }
 
+    /** Overcast sky with a dark vertical column (the owner's obelisk photo): sharp local gradients. */
+    static Bitmap columnWall() {
+        Bitmap b = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(b);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setShader(new android.graphics.LinearGradient(0, 0, 0, H, Color.rgb(205, 208, 212), Color.rgb(160, 164, 168),
+                android.graphics.Shader.TileMode.CLAMP));
+        c.drawRect(0, 0, W, H, p);
+        p.setShader(null);
+        p.setColor(Color.rgb(112, 106, 98));
+        Path column = new Path();
+        column.moveTo(250, 0);
+        column.lineTo(300, 0);
+        column.lineTo(330, H);
+        column.lineTo(220, H);
+        column.close();
+        c.drawPath(column, p);
+        return b;
+    }
+
     static Bitmap blurred(Bitmap src, float sigma) {
         int[] px = new int[W * H];
         src.getPixels(px, 0, W, 0, 0, W, H);
@@ -114,9 +134,9 @@ public class ReferenceLookBoardTest {
     }
 
     @Test public void board() throws Exception {
-        Path text = digits("19");
+        Path text = digits(System.getProperty("oulg.text", "47"));
         Map<String, Map<String, Double>> cands = candidates();
-        Bitmap[] walls = {referenceWall(), greyWall()};
+        Bitmap[] walls = {referenceWall(), columnWall()};
         Bitmap board = Bitmap.createBitmap(W * cands.size(), H * 2, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(board);
         int col = 0;

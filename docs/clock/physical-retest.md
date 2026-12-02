@@ -1,3 +1,9 @@
+# Round 16b — composition: buried edges and an unstable rim
+
+Owner's photo with the round-16 APK: lines inside the "4" where its strokes cross; a rim that vanished over dark areas and came back abruptly. Both reproduced on a host board ("47" over a dark column, `renders/round16/r16b-47-column.png`).
+- Lines in the 4 (introduced in round 15c): fonts draw some figures with overlapping contours; the vector distance measured to every segment, including the parts buried inside the fill, so depth fell to ~0 along them and the rim and bevel were drawn there. `VectorDistance.boundary` keeps only pieces (≤ 1 raster px) whose two sides are not both covered. Test: a cross of two overlapping rectangles has depth > 15 px on the buried edges (0.5 px without the fix).
+- Rim and relief: the light direction came from the backdrop gradient 6 px beyond the bevel, which turns within a pixel at a sharp backdrop edge; the rim facing away fell to ~0 and the relief flipped. Now the gradient footprint is 24 px beyond the bevel, the rim has a continuous floor (never disappears), and the relief follows the profile's light with the backdrop bending it by at most 35%.
+
 # Round 16 — flat frosted slab with a narrow edge (after v0.1.132)
 
 Owner's photos after v0.1.132: chrome-like, inflated, grey digits; further from the reference (a flat frosted glass slab) than the round-12 look. Cause: round 15 widened the bevel to 0.95 of the half-stroke with relief over all of it, and the lift mixed the body toward white (grey on dark/saturated backdrops). Kept from round 15: the exact vector distance field and the lens displacement profile.
