@@ -2,7 +2,7 @@
 # OULG R17 — coleta "Altura com Depth" (fase A do item 2). Sem ADB, sem vídeo, sem logcat contínuo.
 # Só metadados: linhas OULG_CLOCK e as linhas de geometria do Stretch da própria Samsung
 # (região, retângulos, alturas). Caminhos de arquivo/URIs são substituídos por <path>. Privado.
-set -u
+set -u -o pipefail
 umask 077
 PKG=io.github.igorcv88.oneuiliquidglass
 for c in su zip unzip sha256sum gzip awk sed grep; do command -v "$c" >/dev/null || { echo "Falta comando: $c"; exit 1; }; done
@@ -17,7 +17,7 @@ OUT="$DEST/OULG_Clock_R17_Altura_${STAMP}.zip"
 COMPLETE=no
 # Samsung stretch geometry (AOD in SystemUI, editor in Dressroom) and the module's own lines.
 PATTERN='OULG_CLOCK|RunStretchMeasureProcessUseCase|GetClockMovableAreaRegionUseCase|ClockStretchMeasureManager|EditorStretchAreaMediatorImpl|Stretch__|ClockPositionCalculator|apply fontHeight|skip fontHeight|StretchArea|StretchClockPositionSuggester|GetObjectProcess|SribObjectCaptureImpl|ObjectBitmapRegionDetector|SaveImageMaker|init api must be called first|MultiplePreviewController'
-REDACT='s#(content://|file://|/storage/|/sdcard/|/data/)[^ ,;}\])"]*#<path>#g'
+REDACT='s#(content://|file://|/storage/|/sdcard/|/data/)[^] ,;})"]*#<path>#g'
 mark() { printf '%s epoch=%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S %z')" "$(date +%s.%N)" "$*" | tee -a "$D/timeline.txt"; }
 dump_logs() {
   local name=$1

@@ -3,7 +3,7 @@
 # Só metadados: pacotes, nomes e tamanhos de entradas de modelo/biblioteca, serviços/providers
 # declarados, e linhas de log das tags candidatas durante a aplicação de um efeito de clima.
 # Nenhum APK, imagem, pixel ou conteúdo de foto é copiado. Root via su, sem ADB. Privado.
-set -u
+set -u -o pipefail
 umask 077
 for c in su unzip zip grep sed awk; do command -v "$c" >/dev/null || { echo "Falta comando: $c"; exit 1; }; done
 root() { su -c "$1"; }
@@ -15,7 +15,7 @@ trap 'rm -rf "$WORK"' EXIT
 PKGS='wallpaper|weather|visual|vision|aicore|vexfwk|scene|segment|photoeditor|deepsky|galaxyai|intelligence|dressroom|aodservice|livefx|effect'
 MODEL='\.(tflite|dlc|snf|bin|onnx|ort|model|nb|pb|caffemodel|mnn|tnn|serialized)$'
 HINT='(sky|seg|scene|depth|weather|matt|semantic|layer|portrait|human|background|parse|vex|snpe|qnn|hta|npu)'
-REDACT='s#(content://|file://|/storage/|/sdcard/)[^ ,;}\])"]*#<path>#g'
+REDACT='s#(content://|file://|/storage/|/sdcard/)[^] ,;})"]*#<path>#g'
 
 root '/system/bin/pm list packages -f' | tr -d '\r' | grep -iE "$PKGS" | sort > "$WORK/packages.txt"
 echo "pacotes candidatos: $(wc -l < "$WORK/packages.txt")"
