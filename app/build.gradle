@@ -24,7 +24,11 @@ android {
         minSdk 33
         targetSdk 36
         versionCode releaseVersionCode
-        versionName releaseVersionName + (buildCommit == 'unknown' ? '' : '+g' + buildCommit.substring(0, 10))
+        // Dev and PR builds ("0.1.0-dev", "0.1.131-pr217") carry the commit in the name for
+        // physical validation; a release ("0.1.132") keeps the exact name the release workflow
+        // verifies. Every build records its commit in oulg/build-id.txt.
+        versionName releaseVersionName + (buildCommit == 'unknown' || !releaseVersionName.contains('-')
+                ? '' : '+g' + buildCommit.substring(0, 10))
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     testOptions {
