@@ -7,8 +7,11 @@ import java.util.Arrays;
 public final class ClockContract {
     static final String FINGERPRINT =
             "samsung/pa3qxxx/pa3q:17/CP2A.260605.016/S938BXXUCDZIF_OWOCDZIF:user/release-keys";
+    static final String FOLD8_FINGERPRINT =
+            "samsung/h8qxins/h8q:17/CP2A.260605.016/F971BXXS4AZK5_OXM4AZK5:user/release-keys";
     static final String AOD = "com.samsung.android.app.aodservice";
-    static final long AOD_VERSION = 896703000;
+    static final long AOD_VERSION = 896703000L;
+    static final long FOLD8_AOD_VERSION = 895803000L;
     static final String WIDGET = "com.samsung.android.uniform.widget.";
     static final String PROVIDER = "com.samsung.android.app.facewidget.utils.KeyguardClockProvider";
     static final String ABS = WIDGET + "clock.AbsClockView";
@@ -18,7 +21,13 @@ public final class ClockContract {
     }
 
     static boolean supports(String model, String fingerprint, int sdk) {
-        return sdk == 37 && "SM-S938B".equals(model) && FINGERPRINT.equals(fingerprint);
+        if (sdk != 37) return false;
+        return ("SM-S938B".equals(model) && FINGERPRINT.equals(fingerprint))
+                || ("SM-F971B".equals(model) && FOLD8_FINGERPRINT.equals(fingerprint));
+    }
+
+    static boolean supportsAod(long version) {
+        return version == AOD_VERSION || version == FOLD8_AOD_VERSION;
     }
 
     static Class<?> owned(ClassLoader loader, String name) throws ClassNotFoundException {
@@ -27,12 +36,6 @@ public final class ClockContract {
         return type;
     }
 
-    /**
-     * The clockpack plugin API (Category, ClockFontData, ...), as the plugin resolves it. SystemUI's
-     * plugin loader owns these classes; Dressroom's ClockManager loader delegates the
-     * {@code com.samsung.android.clockpack.plugins} namespace to Dressroom's own copy. Either way it
-     * is the class the plugin code itself uses.
-     */
     static Class<?> api(ClassLoader loader, String name) throws ClassNotFoundException {
         if (!name.startsWith("com.samsung.android.clockpack.plugins.")) return owned(loader, name);
         return Class.forName(name, false, loader);
