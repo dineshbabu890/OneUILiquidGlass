@@ -112,6 +112,33 @@ final class StretchArea {
      * the layout as it was, Samsung's max rects.
      */
     static Expansion expand(Region layout, Rect[] min, Rect[] max, float fraction) {
+        return expand(layout, min, max, fraction, 0);
+    }
+
+    /**
+     * R20: the clock's top was lifted {@code lift} px above the movable area's top (padlock band
+     * freed, {@link LockLayout#lift}). Samsung's layout is built for its own top, so in the clock's
+     * frame every screen-fixed limit under the clock (movable bottom, widget container, shortcuts)
+     * is {@code lift} px lower, and the band the clock left above is free. The expansion's 100 %
+     * is the free run in that frame: the numerals grow by the freed height instead of a clock of the
+     * same height being moved. {@code lift <= 0}: R19's result.
+     */
+    static Expansion expand(Region layout, Rect[] min, Rect[] max, float fraction, int lift) {
+        if (layout != null && lift > 0) layout = lifted(layout, lift);
+        return expandIn(layout, min, max, fraction);
+    }
+
+    /** {@code layout} in the frame of a clock {@code lift} px higher: limits lower, the band above free. */
+    static Region lifted(Region layout, int lift) {
+        if (layout.isEmpty()) return layout;
+        Region out = new Region(layout);
+        out.translate(0, lift);
+        Rect b = layout.getBounds();
+        out.op(b.left, b.top, b.right, b.top + lift, Region.Op.UNION);
+        return out;
+    }
+
+    private static Expansion expandIn(Region layout, Rect[] min, Rect[] max, float fraction) {
         if (layout == null || min == null || max == null || max.length == 0 || min.length != max.length)
             return new Expansion(layout, max, -1, false);
         float f = Math.max(0f, Math.min(1f, Float.isNaN(fraction) ? 1f : fraction));

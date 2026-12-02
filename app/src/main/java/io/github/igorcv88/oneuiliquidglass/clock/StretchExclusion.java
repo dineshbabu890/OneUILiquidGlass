@@ -67,10 +67,12 @@ final class StretchExclusion {
                     try {
                         List<Rect> min = rectList(p.args[3], "getMinRects"), max = rectList(p.args[3], "getMaxRects");
                         if (min != null && max != null) {
+                            Rect movable = p.args[4] instanceof Rect r ? r : null;
+                            int lift = movable == null ? 0 : LockLayout.lift(movable.top);
                             StretchArea.Expansion e = StretchArea.expand(layout, min.toArray(new Rect[0]),
-                                    max.toArray(new Rect[0]), expansion());
+                                    max.toArray(new Rect[0]), expansion(), lift);
                             uniform = e.layout();
-                            source += " target=" + e.target();
+                            source += " target=" + e.target() + " lift=" + lift;
                             // Beyond Samsung's max rects: the solver caps at them, so it is given taller
                             // ones for this call only (Samsung's own rects restored after it).
                             if (e.beyond()) source += swapMax(p, max, e.max()) ? " beyondMax" : " beyondMax=refused";

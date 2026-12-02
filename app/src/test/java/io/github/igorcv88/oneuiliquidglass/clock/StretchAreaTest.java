@@ -205,4 +205,27 @@ public class StretchAreaTest {
         Region layout = new Region(0, 0, W, H);
         assertSame(layout, StretchArea.expand(layout, new Rect[1], MAX, 1f).layout());
     }
+
+    /**
+     * R20 (L3: movable=[96,306][1344,1164], clock top lifted 306 -> 128, target stayed 641): the
+     * height freed above the clock reaches the solver. In the clock's own frame the screen-fixed
+     * limits below it (movable bottom, widgets, shortcuts) sit {@code lift} px lower.
+     */
+    @Test public void liftedClockGrowsByTheFreedHeight() {
+        Region layout = bt2(new Region(0, 0, W, H), new Rect(1080, 2200, W, H));
+        StretchArea.Expansion native_ = StretchArea.expand(layout, MIN, MAX, 1f, 0);
+        StretchArea.Expansion lifted = StretchArea.expand(layout, MIN, MAX, 1f, 178);
+        assertEquals("the freed band, all of it", native_.target() + 178, lifted.target());
+        assertTrue(lifted.beyond());
+        StretchArea.Solve s = StretchArea.solve(lifted.layout(), MIN, lifted.max(), DEF);
+        for (Rect r : s.result()) assertEquals(lifted.target(), r.height());
+        // The shortcut hole moved with the screen: a digit above it is not given the hole's band.
+        Region probe = new Region(lifted.layout());
+        assertFalse(probe.contains(1100, 2200 + 178 + 10));
+        assertEquals("partial expansion spans the new range",
+                MIN[0].height() + Math.round(.5f * (lifted.target() - MIN[0].height())),
+                StretchArea.expand(layout, MIN, MAX, .5f, 178).target());
+        assertEquals("no lift: R19's result", native_.target(), StretchArea.expand(layout, MIN, MAX, 1f).target());
+        assertEquals("negative lift ignored", native_.target(), StretchArea.expand(layout, MIN, MAX, 1f, -50).target());
+    }
 }

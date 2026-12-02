@@ -32,6 +32,8 @@ public final class LockLayout {
     private static Field statusBar;
     private static boolean iconInstalled, positionInstalled;
     private static volatile String lastLog;
+    /** Samsung's movable-area top (aod.fa6 argument), status bar and padlock bottom, last seen. */
+    private static volatile int movableTop = -1, lastStatusBar = -1, lastIconBottom = -1;
 
     /** SystemUI's own classes (the padlock). */
     public static synchronized void install(ClassLoader systemUi) {
@@ -70,10 +72,30 @@ public final class LockLayout {
                     if (p.hasThrowable() || !(p.getResult() instanceof Integer samsung)) return;
                     try {
                         int bar = statusBar.getInt(p.thisObject);
-                        int moved = top(samsung, bar, iconBottom(), iconHidden(), fraction());
+                        int icon = iconBottom();
+                        boolean first = lastStatusBar < 0;
+                        lastStatusBar = bar;
+                        lastIconBottom = icon;
+                        int area = movableTop, moved, composition = -1;
+                        if (area > 0) {
+                            // R20: the composition's top is fixed by the movable area; the clock grown by
+                            // the lift already reaches it (Samsung anchors the bottom), so it is placed
+                            // there, never lifted a second time.
+                            int lift = lift(area, bar, icon, iconHidden(), fraction());
+                            composition = lift > 0 ? area - lift : -1;
+                            // Heights solved before this first call had no lift: measured again once.
+                            if (first && lift > 0 && ClockHooks.enabled(
+                                    io.github.igorcv88.oneuiliquidglass.config.ProductFlags.CLOCK_DEPTH)) {
+                                new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> StretchExclusion.remeasure("composition=first"));
+                            }
+                            moved = lift > 0 ? place(samsung, composition) : samsung;
+                        } else {
+                            moved = top(samsung, bar, icon, iconHidden(), fraction());
+                        }
                         if (moved != samsung) p.setResult(moved);
-                        log("samsung=" + samsung + " statusBar=" + bar + " icon=" + (iconHidden() ? "hidden" : iconBottom())
-                                + " fraction=" + fraction() + " top=" + moved);
+                        log("samsung=" + samsung + " statusBar=" + bar + " icon=" + (iconHidden() ? "hidden" : icon)
+                                + " fraction=" + fraction() + " movableTop=" + area + " composition=" + composition
+                                + " top=" + moved);
                     } catch (ReflectiveOperationException | RuntimeException ignored) {
                         // Samsung's top.
                     }
@@ -98,6 +120,44 @@ public final class LockLayout {
         else return samsung; // a visible icon of unknown extent: never moved onto it
         if (limit >= samsung) return samsung;
         return samsung - Math.round(f * (samsung - limit));
+    }
+
+    /**
+     * R20: the top of the chosen composition: the movable area's top (Samsung's highest clock top)
+     * moved toward the limit by {@code fraction}. The movable area does not move with the clock, so
+     * this does not feed back into itself.
+     */
+    static int composition(int movableTop, int statusBar, int iconBottom, boolean iconHidden, float fraction) {
+        return top(movableTop, statusBar, iconBottom, iconHidden, fraction);
+    }
+
+    /** Height freed above the movable area for the clock, in px (0 when none or unknown). */
+    static int lift(int movableTop, int statusBar, int iconBottom, boolean iconHidden, float fraction) {
+        if (movableTop <= 0) return 0;
+        return Math.max(0, movableTop - composition(movableTop, statusBar, iconBottom, iconHidden, fraction));
+    }
+
+    /** The lift with the last values Samsung gave (solver thread): 0 before the position hook ran. */
+    static int lift(int movableTop) {
+        movableTop(movableTop);
+        int bar = lastStatusBar;
+        if (bar < 0) return 0;
+        return lift(movableTop, bar, lastIconBottom, iconHidden(), fraction());
+    }
+
+    static void movableTop(int top) {
+        if (top > 0) movableTop = top;
+    }
+
+    /** Samsung's top for this height, moved up to the composition's top; never down. */
+    static int place(int samsung, int composition) {
+        if (composition <= 0 || samsung <= composition) return samsung;
+        return composition;
+    }
+
+    /** What the lift depends on among the owner's settings. */
+    static String compositionKey() {
+        return (iconHidden() ? "hidden" : "icon") + "@" + Math.round(fraction() * 100);
     }
 
     static boolean iconHidden() {
