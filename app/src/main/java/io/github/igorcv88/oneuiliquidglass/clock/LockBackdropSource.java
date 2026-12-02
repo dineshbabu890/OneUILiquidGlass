@@ -479,6 +479,41 @@ final class LockBackdropSource {
         return sum;
     }
 
+    /** R18: a capture this close to another scene's texture carries that scene's pixels. */
+    static final float FOREIGN_DIFF = .03f;
+    /** R18: every cell darker than this is an undrawn (black) wallpaper, not a photo. */
+    static final float BLANK_LUMA = .03f;
+
+    /**
+     * R18 (R1 note: "o relógio ficou com o fundo do wallpaper anterior e o wallpaper atual sumiu
+     * (ficou preto)"). A capture is stamped with the identity read when it is published. In a
+     * rotating collection the engine can still show the previous photo, or nothing, right after the
+     * scene id changes. Such a capture would be stored and served as the new scene's texture. Null
+     * means admitted; otherwise the reason: {@code blank} or {@code foreignScene}.
+     */
+    static String admission(float[] signature, String identity, java.util.Map<String, float[]> others) {
+        if (signature == null) return null;
+        boolean blank = true;
+        for (float v : signature) if (v > BLANK_LUMA) { blank = false; break; }
+        if (blank) return "blank";
+        for (java.util.Map.Entry<String, float[]> o : others.entrySet()) {
+            if (Objects.equals(o.getKey(), identity)) continue;
+            float d = difference(signature, o.getValue());
+            if (d == d && d <= FOREIGN_DIFF) return "foreignScene";
+        }
+        return null;
+    }
+
+    /** Signatures of the recent scenes' textures, by identity (main thread). */
+    private java.util.Map<String, float[]> recentSignatures() {
+        java.util.Map<String, float[]> out = new java.util.HashMap<>();
+        for (Frame f : recent.values()) {
+            float[] sig = signatures.get(f.bitmap);
+            if (sig != null && f.identity != null) out.put(f.identity, sig);
+        }
+        return out;
+    }
+
     /** Mean absolute difference of two signatures. */
     static float difference(float[] a, float[] b) {
         if (a == null || b == null || a.length != b.length) return Float.NaN;
@@ -537,6 +572,12 @@ final class LockBackdropSource {
         if (!(diff > VERIFY_DIFF)) {
             done.bitmap.recycle();
             listener.backdropVerified(f, why, diff, false);
+            return;
+        }
+        String refused = admission(done.signature, f.identity, recentSignatures());
+        if (refused != null) {
+            done.bitmap.recycle();
+            listener.backdropVerified(f, why + ":" + refused, diff, false);
             return;
         }
         Frame next = new Frame(done.bitmap, size[0], size[1], token, done.route, e, identity(e));
@@ -633,6 +674,12 @@ final class LockBackdropSource {
             reject("publish", "superseded", token, produced.route);
         } else if (produced.bitmap == null) {
             reject("publish", produced.reason, token, null);
+        } else if (produced.route != null && produced.route.startsWith("capture")
+                && admission(produced.signature, identity(e), recentSignatures()) != null) {
+            // Never stored or served under this scene; the scene's earlier texture (if any) stays.
+            String refused = admission(produced.signature, identity(e), recentSignatures());
+            produced.bitmap.recycle();
+            reject("publish", refused, token, produced.route);
         } else {
             Frame published = new Frame(produced.bitmap, size[0], size[1], token, produced.route, e,
                     identity(e));

@@ -463,6 +463,7 @@ public class LockBackdropSourceTest {
         assertTrue(production.isEmpty());
         // A new scene while the check is pending: its production starts at once.
         engine.wallpaper = "6:12:3:sNext";
+        engine.base = Color.rgb(200, 40, 40); // another photo (the same pixels would be refused: R18)
         assertNull(source.current());
         assertEquals(1, production.size());
         production.poll().run();
@@ -530,5 +531,23 @@ public class LockBackdropSourceTest {
         }
         @Override public String copySurface(Bitmap target) { return surfaceResult; }
         @Override public String checkNative(Bitmap target) { return drawNative(target); }
+    }
+
+    private static float[] sig(float base) {
+        float[] s = new float[LockBackdropSource.SIG_W * LockBackdropSource.SIG_H];
+        for (int i = 0; i < s.length; i++) s[i] = base + (i % 7) * .05f;
+        return s;
+    }
+
+    /** R18: the previous photo, or a black undrawn wallpaper, is never stored under a new scene. */
+    @Test public void aCaptureOfAnotherScenesPixelsOrABlankWallpaperIsRefused() {
+        java.util.Map<String, float[]> others = new java.util.HashMap<>();
+        others.put("live:157:37:sA", sig(.2f));
+        assertEquals("foreignScene", LockBackdropSource.admission(sig(.2f), "live:157:37:sB", others));
+        assertEquals("blank", LockBackdropSource.admission(new float[others.get("live:157:37:sA").length],
+                "live:157:37:sB", others));
+        assertNull("its own scene re-captured", LockBackdropSource.admission(sig(.2f), "live:157:37:sA", others));
+        assertNull("another photo", LockBackdropSource.admission(sig(.5f), "live:157:37:sB", others));
+        assertNull(LockBackdropSource.admission(null, "x", others));
     }
 }
