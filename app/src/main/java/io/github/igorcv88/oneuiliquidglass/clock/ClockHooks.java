@@ -322,6 +322,9 @@ public final class ClockHooks {
     /** The lock wallpaper's scene changed (any thread): its stretch layout follows the Depth policy. */
     static void sceneChanged(String token) {
         if (editorProcess || !installed) return;
+        // R19: the scene's mask (and so the notification region) is current before this draw ends.
+        if (Looper.myLooper() == Looper.getMainLooper()) DepthSource.sceneShown(token);
+        else MAIN.post(() -> DepthSource.sceneShown(token));
         MAIN.post(() -> depthScene(token, "scene"));
     }
 

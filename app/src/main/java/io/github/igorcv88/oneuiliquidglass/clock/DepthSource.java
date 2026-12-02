@@ -91,7 +91,45 @@ final class DepthSource {
     }
 
     /** Main thread. Throttled identity check; segmentation only runs for a new identity. */
+    /** Display projection of the last refresh (main thread): what a cached mask must match. */
+    private static volatile int lastWidth, lastHeight, lastRotation = -1;
+
+    /**
+     * R19 (E2: cache hits published 250-870 ms after the new scene's first draw: the reuse went
+     * through the worker, an IPC for the wallpaper ids, a post back and the 1 s check throttle).
+     * Main thread, at the scene change itself: the scene's cached mask becomes current at once
+     * (same scene token, content revision and projection; rotating collections keep their wallpaper
+     * ids), or none. Never the previous scene's. The full identity check still runs at the next
+     * draw, unthrottled.
+     */
+    static void sceneShown(String token) {
+        if (token == null) return;
+        Mask shown = current;
+        if (shown != null && token.equals(shown.scene())) return;
+        String revision = "|c" + contentRevision + "|", projection = "|r" + lastRotation;
+        Mask kept = null;
+        synchronized (RECENT) {
+            for (Mask m : RECENT.values()) {
+                if (token.equals(m.scene()) && m.width() == lastWidth && m.height() == lastHeight
+                        && m.identity().contains(revision) && m.identity().endsWith(projection)) kept = m;
+            }
+        }
+        current = kept;
+        checkedAt = 0;
+        if (kept != null) {
+            clearSolverCache();
+            ClockHooks.event("CLOCK_DEPTH_MASK", "reused scene#" + Integer.toHexString(kept.scene().hashCode())
+                    + " sync=sceneChange");
+        } else if (shown != null) {
+            ClockHooks.event("CLOCK_DEPTH_MASK", "cleared scene=" + token + " reason=sceneChange");
+        }
+        ClockHooks.invalidateGlyphs();
+    }
+
     static void refresh(Context context, int width, int height, int rotation) {
+        lastWidth = width;
+        lastHeight = height;
+        lastRotation = rotation;
         long now = SystemClock.uptimeMillis();
         if (now - checkedAt < CHECK_MS || running) return;
         checkedAt = now;

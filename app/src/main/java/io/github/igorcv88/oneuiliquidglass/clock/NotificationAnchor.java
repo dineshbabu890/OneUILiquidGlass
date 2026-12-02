@@ -58,6 +58,8 @@ public final class NotificationAnchor {
     private static volatile String headKey;
     private static volatile float headTop = Float.NaN, headBottom = Float.NaN;
     private static String lastPlanLog;
+    /** Scene whose region is held for the rest of this wake (main thread). */
+    private static String frozenScene;
 
     /** Ambient state → its stack (one per SystemUI, weak both ways). */
     private static final Map<Object, WeakReference<View>> STACKS = Collections.synchronizedMap(new WeakHashMap<>());
@@ -171,7 +173,7 @@ public final class NotificationAnchor {
             }
             float height = stack.getHeight(), bottom = bottomPad.getFloat(stack), used = content.getFloat(stack);
             float d = doze.getFloat(ambient), s = toShade.getFloat(ambient), q = qs.getFloat(ambient);
-            if (mode == ADAPTIVE) return adaptive(stackY, used, height, bottom, d, s, q);
+            if (mode == ADAPTIVE) return adaptive(stack, stackY, used, height, bottom, d, s, q);
             float out = offset(mode, stackY, used, height, bottom, d, s, q);
             log(mode, stackY, used, height, bottom, d, s, q, out);
             return out;
@@ -184,13 +186,27 @@ public final class NotificationAnchor {
      * Adaptativo: below the subject's head, down to the plugin's floor. The cards beyond the room go
      * to Samsung's overflow shelf at the next capacity computation. Never reached off keyguard.
      */
-    private static float adaptive(float stackY, float used, float height, float bottomPadding, float d, float s,
-            float q) {
+    private static float adaptive(View stack, float stackY, float used, float height, float bottomPadding, float d,
+            float s, float q) {
         if (bottomPadding < 0) {
             capRoom = -1;
             return 0f;
         }
-        head(height);
+        // R19: one region per scene per wake. The scene is resolved here (its cached mask swapped in
+        // synchronously), so a known photo is placed right on its first layout. A photo first seen
+        // keeps the position of its first resting layout until the next wake: no correction jump.
+        // Asleep (doze > 0) the next wake decides again. Never the previous scene's region.
+        if (d > 0) frozenScene = null;
+        String scene = WallpaperScene.token(stack.getContext());
+        boolean resting = d == 0 && s == 0 && q == 0;
+        if (frozenScene == null || !frozenScene.equals(scene)) {
+            head(height, scene);
+            if (resting) {
+                frozenScene = scene;
+                ClockHooks.trace("CLOCK_NOTIF_ANCHOR", "frozen", "scene=" + scene + " clear=" + Math.round(headBottom)
+                        + " mask=" + (Float.isNaN(headBottom) ? "none" : "scene"));
+            }
+        }
         int plugin = pluginBottom;
         float floor = height - (plugin >= 0 ? plugin : bottomPadding);
         NotificationPlacement.Plan plan = NotificationPlacement.plan(stackY, used, height, floor, headTop, headBottom);
@@ -210,9 +226,10 @@ public final class NotificationAnchor {
         return out;
     }
 
-    /** Head band of the current subject mask (display px), cached per mask. */
-    private static void head(float height) {
+    /** Region of the current scene's subject mask (display px), cached per mask; none for another scene's mask. */
+    private static void head(float height, String scene) {
         DepthSource.Mask mask = DepthSource.current();
+        if (mask != null && !java.util.Objects.equals(scene, mask.scene())) mask = null;
         String key = mask == null ? null : mask.identity() + "|" + mask.bounds().toShortString();
         if (java.util.Objects.equals(key, headKey)) return;
         headKey = key;
