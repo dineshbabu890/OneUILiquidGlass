@@ -116,6 +116,12 @@ final class DepthPolicy {
     }
 
     /** A new clock owner or plugin: every scene's attempts start over (layouts stay known). */
+    /** A native save can rewrite a scene's stored heights while keeping its scene id (from #223). */
+    synchronized void wallpaperSaved() {
+        measured.clear();
+        ownerChanged();
+    }
+
     synchronized void ownerChanged() {
         attempts.clear();
         exhaustedAt.clear();

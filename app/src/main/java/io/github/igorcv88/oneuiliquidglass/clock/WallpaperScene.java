@@ -137,8 +137,13 @@ final class WallpaperScene {
             Context app = context.getApplicationContext() != null ? context.getApplicationContext() : context;
             IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_ON);
             filter.addAction(Intent.ACTION_USER_PRESENT);
+            filter.addAction(Intent.ACTION_WALLPAPER_CHANGED);
             app.registerReceiver(new BroadcastReceiver() {
                 @Override public void onReceive(Context c, Intent intent) {
+                    if (Intent.ACTION_WALLPAPER_CHANGED.equals(intent.getAction())) {
+                        ClockHooks.wallpaperSaved();
+                        return;
+                    }
                     if (Intent.ACTION_SCREEN_ON.equals(intent.getAction())) {
                         long now = SystemClock.uptimeMillis();
                         advanced = advanceEpoch(lockType, now - epochAt);

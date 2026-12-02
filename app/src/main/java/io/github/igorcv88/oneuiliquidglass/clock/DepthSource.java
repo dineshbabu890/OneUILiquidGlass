@@ -72,6 +72,15 @@ final class DepthSource {
         return current;
     }
 
+    /** Bumped when a wallpaper is set (a native save may keep the wallpaper ids and scene token). */
+    private static volatile long contentRevision;
+
+    /** A wallpaper was set: new content revision; the shown mask stops matching and is replaced. */
+    static void contentChanged() {
+        contentRevision++;
+        wallpaperChanged();
+    }
+
     /** Main thread: a wallpaper change re-checks at once and forgets a failure. */
     static void wallpaperChanged() {
         forgetRecent();
@@ -97,8 +106,13 @@ final class DepthSource {
         });
     }
 
+    /**
+     * Content identity of a mask: the photo (wallpaper ids, scene token, content revision) and its
+     * projection (display size, rotation). Nothing optical (blur, light, refraction, wake, clock
+     * geometry or the glass frame's revision) is part of it, so those never re-segment.
+     */
     static String identity(String wallpaper, String scene, int width, int height, int rotation) {
-        return wallpaper + "|" + scene + "|" + width + "x" + height + "|r" + rotation;
+        return wallpaper + "|" + scene + "|c" + contentRevision + "|" + width + "x" + height + "|r" + rotation;
     }
 
     /** Whether a failed identity may be retried now (bounded, with backoff). */

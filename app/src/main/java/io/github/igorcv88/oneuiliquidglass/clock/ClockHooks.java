@@ -301,6 +301,17 @@ public final class ClockHooks {
         }, 800L);
     }
 
+    /** A wallpaper was set (any thread): new mask content revision, scenes measured again. */
+    static void wallpaperSaved() {
+        if (editorProcess || !installed) return;
+        MAIN.post(() -> {
+            DEPTH_POLICY.wallpaperSaved();
+            DepthSource.contentChanged();
+            event("CLOCK_WALLPAPER_SAVED", "contentRevision+1");
+            invalidateGlyphs();
+        });
+    }
+
     /** The lock wallpaper's scene changed (any thread): its stretch layout follows the Depth policy. */
     static void sceneChanged(String token) {
         if (editorProcess || !installed) return;
