@@ -354,6 +354,22 @@ public final class ClockHooks {
     private static String lastPolicyLine;
     private static java.lang.ref.WeakReference<View> lastDepthOwner = new java.lang.ref.WeakReference<>(null);
 
+    /**
+     * R19: the heights Samsung is about to apply to the clock (wake spring, any thread). Compared
+     * with the scene's confirmed Depth heights; a mismatch (a native edit rewrote them under the
+     * same scene id) measures the scene again.
+     */
+    static void depthApplied(java.util.List<?> heights) {
+        if (editorProcess || !installed || !enabled(ProductFlags.CLOCK_DEPTH)) return;
+        MAIN.post(() -> {
+            String token = WallpaperScene.last();
+            DepthPolicy.Applied r = DEPTH_POLICY.applied(token, heights);
+            if (r == DepthPolicy.Applied.UNKNOWN) return;
+            trace("CLOCK_DEPTH_APPLIED", "scene=" + token, "result=" + r + " applied=" + heights);
+            if (r == DepthPolicy.Applied.MISMATCH) depthScene(token, "appliedMismatch");
+        });
+    }
+
     /** Solver answered without heights for this scene (any thread): unconfirmed, retried later. */
     static void depthUnconfirmed(String token) {
         DEPTH_POLICY.unconfirmed(token);

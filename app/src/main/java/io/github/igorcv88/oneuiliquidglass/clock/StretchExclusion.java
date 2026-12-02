@@ -91,7 +91,7 @@ final class StretchExclusion {
                     // scene's layout (35f9364f logged heights=null and was taken as measured).
                     boolean confirmed = !p.hasThrowable() && out != null && h != null && !h.isEmpty();
                     if (confirmed)
-                        ClockHooks.DEPTH_POLICY.solved(DepthPolicy.token(p.args[0]), (String) p.getObjectExtra("mode"));
+                        ClockHooks.DEPTH_POLICY.solved(DepthPolicy.token(p.args[0]), (String) p.getObjectExtra("mode"), h);
                     else ClockHooks.depthUnconfirmed(DepthPolicy.token(p.args[0]));
                     ClockHooks.trace("CLOCK_DEPTH_SOLVER", "layout=" + p.getObjectExtra("mode") + " " + p.getObjectExtra("layout"),
                             ("depth".equals(p.getObjectExtra("mode")) ? "subjectAvoidance=off" : "subjectAvoidance=samsung")

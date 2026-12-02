@@ -59,6 +59,7 @@ final class StretchBounce {
             XposedBridge.hookMethod(start, new XC_MethodHook() {
                 @Override protected void afterHookedMethod(MethodHookParam p) {
                     if (p.hasThrowable()) return;
+                    fontHeights(p.args[0]);
                     try {
                         AnimatorSet set = (AnimatorSet) animator.get(p.thisObject);
                         boolean running = set != null && set.isRunning();
@@ -75,6 +76,20 @@ final class StretchBounce {
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             ClockHooks.event("CLOCK_STRETCH_BOUNCE", "unavailable " + e.getClass().getSimpleName() + " at=" + step
                     + " detail=" + e.getMessage());
+        }
+    }
+
+    private static Method heights;
+
+    /** R19: the final HEGT heights of this spring, checked against the scene's Depth result. */
+    private static void fontHeights(Object data) {
+        try {
+            if (data == null) return;
+            if (heights == null) heights = data.getClass().getMethod("getFontHeights");
+            Object h = heights.invoke(data);
+            if (h instanceof List<?> list) ClockHooks.depthApplied(list);
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            // No heights: nothing to compare.
         }
     }
 

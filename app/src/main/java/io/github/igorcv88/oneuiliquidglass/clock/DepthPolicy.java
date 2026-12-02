@@ -56,10 +56,20 @@ final class DepthPolicy {
         return depth ? DEPTH : SAMSUNG;
     }
 
+    /** Heights the solver confirmed per scene (Depth layout only), for {@link #applied}. */
+    private final Map<String, java.util.List<Float>> solvedHeights = lru();
+
     /** The solver measured this scene with this layout. */
     synchronized void solved(String token, String mode) {
+        solved(token, mode, null);
+    }
+
+    synchronized void solved(String token, String mode, java.util.List<?> heights) {
         if (token == null) return;
         measured.put(token, mode);
+        java.util.List<Float> h = floats(heights);
+        if (DEPTH.equals(mode) && h != null) solvedHeights.put(token, h);
+        else solvedHeights.remove(token);
         attempts.remove(token + "|" + mode);
         exhaustedAt.remove(token + "|" + mode);
         rearms.remove(token + "|" + mode);
@@ -108,6 +118,44 @@ final class DepthPolicy {
         }
         attempts.put(key, next);
         return true;
+    }
+
+    /** Result of comparing the clock's applied heights with the scene's confirmed ones. */
+    enum Applied { MATCH, MISMATCH, UNKNOWN }
+
+    static final float HEIGHT_TOLERANCE = .03f;
+
+    /**
+     * R19 (E2: after a Dressroom save the scene kept "measured=depth" while the clock showed
+     * Samsung's own heights; the native manager skipped it as "already processed"). The heights
+     * the clock is actually given (ClockFontData.getFontHeights at the wake spring) are compared
+     * with the heights the solver confirmed for this scene. A mismatch drops the scene's measured
+     * state, so the policy measures it again (bounded attempts). Unknown when either side is
+     * missing or not comparable (count, or not height factors).
+     */
+    synchronized Applied applied(String token, java.util.List<?> heights) {
+        java.util.List<Float> want = token == null ? null : solvedHeights.get(token);
+        java.util.List<Float> got = floats(heights);
+        if (want == null || got == null || got.size() != want.size()) return Applied.UNKNOWN;
+        for (float v : got) if (!(v > .5f && v < 4f)) return Applied.UNKNOWN;
+        for (int i = 0; i < got.size(); i++) {
+            if (Math.abs(got.get(i) - want.get(i)) > HEIGHT_TOLERANCE) {
+                measured.remove(token);
+                solvedHeights.remove(token);
+                return Applied.MISMATCH;
+            }
+        }
+        return Applied.MATCH;
+    }
+
+    private static java.util.List<Float> floats(java.util.List<?> in) {
+        if (in == null || in.isEmpty()) return null;
+        java.util.List<Float> out = new java.util.ArrayList<>(in.size());
+        for (Object o : in) {
+            if (!(o instanceof Number n)) return null;
+            out.add(n.floatValue());
+        }
+        return out;
     }
 
     /** The solver answered without heights: the scene stays unconfirmed (asked again later). */

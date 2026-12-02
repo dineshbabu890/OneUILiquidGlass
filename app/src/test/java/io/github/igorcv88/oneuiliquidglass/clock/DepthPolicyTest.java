@@ -122,4 +122,19 @@ public class DepthPolicyTest {
         assertEquals(WallpaperScene.WakeAction.KEEP, WallpaperScene.wakeAction(7, 5_000));
         assertEquals(WallpaperScene.WakeAction.ADVANCE, WallpaperScene.wakeAction(3, WallpaperScene.STATIC_REFRESH_MS));
     }
+
+    /** R19: a native edit rewrote the scene's heights under the same scene id. */
+    @Test public void appliedHeightsThatDifferFromTheConfirmedOnesMeasureTheSceneAgain() {
+        DepthPolicy p = new DepthPolicy();
+        java.util.List<Float> depth = java.util.List.of(1.3233f, 1.3233f, 1.3233f, 1.3233f, 1.3233f);
+        p.solved("sa30cf2ff", DepthPolicy.DEPTH, depth);
+        assertEquals(DepthPolicy.Applied.MATCH, p.applied("sa30cf2ff", depth));
+        assertFalse(p.needsMeasure("sa30cf2ff", true));
+        assertEquals(DepthPolicy.Applied.MISMATCH, p.applied("sa30cf2ff", java.util.List.of(1.0f, 1.6f, 1.6f, 1.2f, 1.0f)));
+        assertTrue("measured again", p.needsMeasure("sa30cf2ff", true));
+        assertEquals("nothing to compare", DepthPolicy.Applied.UNKNOWN, p.applied("sNone", depth));
+        p.solved("sX", DepthPolicy.DEPTH, depth);
+        assertEquals("not height factors", DepthPolicy.Applied.UNKNOWN, p.applied("sX", java.util.List.of(300f, 300f, 300f, 300f, 300f)));
+        assertEquals("other count", DepthPolicy.Applied.UNKNOWN, p.applied("sX", java.util.List.of(1.3f)));
+    }
 }
