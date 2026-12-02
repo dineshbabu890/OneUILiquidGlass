@@ -7,6 +7,7 @@ import io.github.igorcv88.oneuiliquidglass.clock.ClockHooks;
 import io.github.igorcv88.oneuiliquidglass.diagnostics.Probe;
 import io.github.igorcv88.oneuiliquidglass.hooks.HeadsUpHooks;
 import io.github.igorcv88.oneuiliquidglass.hooks.KeyboardHooks;
+import io.github.igorcv88.oneuiliquidglass.hooks.VolumeHooks;
 
 public final class SystemUIEntry implements IXposedHookLoadPackage {
     private static boolean installed;
@@ -36,6 +37,7 @@ public final class SystemUIEntry implements IXposedHookLoadPackage {
             // Unreadable file: the value is fetched from ConfigProvider once SystemUI has a Context.
             new HeadsUpHooks(p.classLoader, readable ? Boolean.valueOf(enabled) : null).install();
             ClockHooks.install(p.classLoader);
+            VolumeHooks.install(p.classLoader);
         } catch (RuntimeException | LinkageError e) { Probe.error("INSTALL_FAILED", e); }
     }
 }
