@@ -45,24 +45,36 @@ final class EditorStretchArea {
     static synchronized void install(ClassLoader dressroom) {
         if (installed) return;
         installed = true;
+        String step = "ql.c";
         try {
             Class<?> stage = Class.forName("ql.c", false, dressroom);
+            step = "ql.c#a:String";
             tag = ClockContract.field(stage, "a", String.class);
+            step = "ql.c#b:ql.c";
             next = ClockContract.field(stage, "b", stage);
+            step = "ql.h";
             Class<?> drawing = Class.forName("ql.h", false, dressroom);
-            if (drawing.getSuperclass() != stage) throw new ClassNotFoundException("ql.h stage");
-            XposedBridge.hookMethod(ClockContract.method(drawing, "d", Object.class, Object.class, Object.class), SIZE_HOOK);
+            if (drawing.getSuperclass() != stage) throw new ClassNotFoundException("ql.h extends " + drawing.getSuperclass());
+            // R18 (E1 log: "unavailable NoSuchMethodException"): ql.h declares Region d(Region, Size);
+            // its d(Object, Object) is the compiler's synthetic bridge, which the contract lookup
+            // rightly skips. Every hook below was missing, so the editor ran Samsung's stretch.
+            step = "ql.h#d(Region,Size):Region";
+            XposedBridge.hookMethod(ClockContract.method(drawing, "d", Region.class, Region.class,
+                    android.util.Size.class), SIZE_HOOK);
             int hooked = 1;
             for (String name : new String[] {"mb.a", "mb.b"}) {
+                step = name;
                 Class<?> c = Class.forName(name, false, dressroom);
-                if (c.getSuperclass() != stage) throw new ClassNotFoundException(name + " stage");
+                if (c.getSuperclass() != stage) throw new ClassNotFoundException(name + " extends " + c.getSuperclass());
+                step = name + "#d(Object,Object):Object";
                 Method d = ClockContract.method(c, "d", Object.class, Object.class, Object.class);
                 XposedBridge.hookMethod(d, HOOK);
                 hooked++;
             }
             ClockHooks.event("CLOCK_EDITOR_STRETCH", "installed stages=" + hooked);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-            ClockHooks.event("CLOCK_EDITOR_STRETCH", "unavailable " + e.getClass().getSimpleName());
+            ClockHooks.event("CLOCK_EDITOR_STRETCH", "unavailable " + e.getClass().getSimpleName() + " at=" + step
+                    + " detail=" + e.getMessage());
         }
     }
 
