@@ -148,6 +148,8 @@ final class ClockBackdrop {
                         + frame.route() + " scene=" + sceneOf(frame.identity()) + " diff="
                         + (diff < 0 ? "none" : String.valueOf(Math.round(diff * 1000) / 1000f))
                         + (replaced ? " replaced" : " kept"));
+                // Different pixels under the same identity: the subject mask is of the old content.
+                if (replaced) DepthSource.contentChanged();
             }
 
             @Override public void backdropReused(LockBackdropSource.Frame frame) {
@@ -219,6 +221,13 @@ final class ClockBackdrop {
     /** Main thread: content check of the texture in use (round 15), see LockBackdropSource.verify. */
     void verify(String why) {
         if (backdrop != null) backdrop.verify(why);
+    }
+
+    /** Main thread: the texture's identity holds but its content is due a check (LockBackdropSource.revalidate). */
+    void revalidate(String why) {
+        if (backdrop == null) return;
+        String how = backdrop.revalidate();
+        ClockHooks.trace("CLOCK_BACKDROP_REVALIDATE", "why=" + why, "how=" + how);
     }
 
     /** The scene token inside a frame identity ("...:s1a2b3c|state"), for logs. */

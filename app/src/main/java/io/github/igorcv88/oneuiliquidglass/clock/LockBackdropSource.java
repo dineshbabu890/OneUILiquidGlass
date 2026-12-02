@@ -215,6 +215,26 @@ final class LockBackdropSource {
         if (enabled) request();
     }
 
+    /** Bumped by {@link #revalidate}: a new key under the same identity (re-render, old frame kept). */
+    private long refresh;
+
+    /**
+     * Main thread. Content revalidation of a static wallpaper (round 17b), never an invalidation:
+     * the identity is unchanged, so {@link #current} keeps serving the published frame. A capture
+     * frame is checked by {@link #verify} on wake (signature diff, replaced only if different); an
+     * engine frame (the engine draws the wallpaper itself) is re-rendered in the background.
+     * Returns what was done, for the log.
+     */
+    String revalidate() {
+        if (!enabled) return "disabled";
+        Frame f = frame;
+        if (f == null) return "noFrame";
+        if (f.route != null && f.route.startsWith("capture")) return "verify";
+        refresh++;
+        request();
+        return "rerender";
+    }
+
     /**
      * Main thread. The wallpaper changed (any engine, or none): a new generation, so the producer
      * retries from zero for the new identity; the old frame is no longer served once its identity
@@ -393,7 +413,7 @@ final class LockBackdropSource {
     private Object key(Engine e) {
         int[] size = e.surfaceSize();
         if (size == null || size[0] <= 0 || size[1] <= 0) return null;
-        return List.of(System.identityHashCode(e), generation, size[0], size[1], String.valueOf(e.stateKey()),
+        return List.of(System.identityHashCode(e), generation, refresh, size[0], size[1], String.valueOf(e.stateKey()),
                 String.valueOf(e.wallpaperIdentity()), blur);
     }
 

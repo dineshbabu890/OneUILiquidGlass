@@ -80,6 +80,24 @@ Base: #222 with #221 merged (`a416acf`). From #223 (`b8a1f59`) only concepts wer
 | Visible-owner policy tick (1 s) | Discarded: scene/config/mask events already drive the policy. |
 | `DepthSdkOwnershipTest` and the 3 failing `ProducerRecoveryTest` | `ProducerRecoveryTest` now injects a simulated owner, and `FakeSdk` mirrors the static engine state. New: `EngineOwnershipTest`. |
 
+**Wake after inactivity (owner's log `OULG_Wake_LongIdle.log`, APK c30b0e0).**
+- Observed: first wake `CLOCK_SCENE token=w34 source=wakeEpoch`, `BACKDROP_STATE verdict=noFrame`, `REJECTED reason=rendering`, five slots on the native body, tier B 83 ms with `epochAdvanced=true`, `firstRefraction ms=996`. Second wake 2.7 s later: tier D 12 ms, `epochAdvanced=false`, same texture (gen 45), verify `diff=0.0 kept`.
+- Cause, in code:
+  - With no scene id, the token is `w<wakeEpoch>`, and it is part of every texture identity (`CaptureBackdrop`, `ManagerBackdrop`, `LiveBackdrop`).
+  - `WallpaperScene` advanced that epoch on a static wallpaper once `STATIC_REFRESH_MS` (3 min) had passed since the last advance. A new identity disqualifies the published frame in `current()`, `recent` and `admission`, so the first wake waited for a fresh capture.
+  - Inferred: the 180 s expiry. The log does not show when the epoch last advanced. The second wake, with a known type and no advance, is consistent with it.
+- Fix:
+  - The expiry is now a revalidation (`WakeAction.REVALIDATE`). The identity is unchanged, so the frame stays eligible and is drawn at once.
+    - Capture route: the wake verify (800 ms, unchanged) compares signatures and replaces the frame only when the content differs.
+    - Engine routes: a refresh counter in the key starts one background re-render, and the old frame is served until it publishes.
+  - A verify that replaces the frame also bumps the mask's content revision.
+  - Unknown or rotating types (`ADVANCE`) and a changed wallpaper (ids) still invalidate, and an old photo is never served for another identity.
+  - Nothing runs while the screen is off: the revalidation is posted at screen-on, and the re-render starts from a draw.
+- Logs: `CLOCK_BACKDROP_REVALIDATE why=staticExpiry how=verify|rerender|noFrame`, and `wake=ADVANCE|REVALIDATE|KEEP` next to `epochAdvanced=`.
+- Physical: leave the phone locked for over 3 min, then wake.
+  - Expected: no `verdict=noFrame` and no native slots, `wake=REVALIDATE`, and a `firstRefraction` close to the second cycle's.
+  - Then change the photo: the new one appears with no old image.
+
 **Not in this round:** adaptive notifications (Samsung / Inferior / Adaptativo) and landscape segmentation (VexFwk). Their P0 discovery (device collector) is unchanged, and no implementation was started.
 
 ### Physical test (one session, `collect_r17_height_termux.sh`)

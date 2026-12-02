@@ -117,6 +117,9 @@ public class DepthPolicyTest {
         assertTrue("rotating collection: every wake", WallpaperScene.advanceEpoch(3, 0));
         assertFalse("static/layered: cache kept", WallpaperScene.advanceEpoch(7, 5_000));
         assertFalse(WallpaperScene.advanceEpoch(0, 60_000));
-        assertTrue("bounded staleness", WallpaperScene.advanceEpoch(7, WallpaperScene.STATIC_REFRESH_MS));
+        assertFalse("expiry revalidates, it does not invalidate", WallpaperScene.advanceEpoch(7, WallpaperScene.STATIC_REFRESH_MS));
+        assertEquals(WallpaperScene.WakeAction.REVALIDATE, WallpaperScene.wakeAction(7, WallpaperScene.STATIC_REFRESH_MS));
+        assertEquals(WallpaperScene.WakeAction.KEEP, WallpaperScene.wakeAction(7, 5_000));
+        assertEquals(WallpaperScene.WakeAction.ADVANCE, WallpaperScene.wakeAction(3, WallpaperScene.STATIC_REFRESH_MS));
     }
 }

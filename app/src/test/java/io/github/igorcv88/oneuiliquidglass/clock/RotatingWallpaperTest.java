@@ -139,6 +139,6 @@ public class RotatingWallpaperTest {
         assertFalse(WallpaperScene.advanceEpoch(7, 3_000L));
         assertTrue(WallpaperScene.advanceEpoch(WallpaperScene.TYPE_UNKNOWN, 3_000L));
         assertTrue(WallpaperScene.advanceEpoch(3, 3_000L));
-        assertTrue(WallpaperScene.advanceEpoch(7, WallpaperScene.STATIC_REFRESH_MS));
+        assertFalse(WallpaperScene.advanceEpoch(7, WallpaperScene.STATIC_REFRESH_MS));
     }
 }

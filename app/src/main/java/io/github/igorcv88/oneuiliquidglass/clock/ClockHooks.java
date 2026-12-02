@@ -293,8 +293,15 @@ public final class ClockHooks {
     static final DepthPolicy DEPTH_POLICY = new DepthPolicy();
 
     /** Screen on (any thread): once the lock screen is up, the texture's content is checked. */
-    static void woke() {
+    static void woke(boolean revalidate) {
         if (editorProcess || !installed) return;
+        if (revalidate) {
+            // Static wallpaper past its refresh bound: keep the texture, re-check it in the background.
+            MAIN.post(() -> {
+                ClockBackdrop source = backdrop;
+                if (source != null && enabled(ProductFlags.CLOCK_GLASS)) source.revalidate("staticExpiry");
+            });
+        }
         MAIN.postDelayed(() -> {
             ClockBackdrop source = backdrop;
             if (source != null && enabled(ProductFlags.CLOCK_GLASS)) source.verify("wake");
@@ -1225,7 +1232,7 @@ public final class ClockHooks {
             if (!editorProcess && !"native".equals(tier)) {
                 long waited = WallpaperScene.wakeLatency();
                 if (waited >= 0) trace("CLOCK_WAKE_LATENCY", "tier=" + tier, "firstGlassDrawMs=" + waited
-                        + " route=" + detail + " epochAdvanced=" + WallpaperScene.lastWakeAdvanced() + " proxy=draw");
+                        + " route=" + detail + " epochAdvanced=" + WallpaperScene.lastWakeAdvanced() + " wake=" + WallpaperScene.lastWakeAction() + " proxy=draw");
             }
             String next = tier + ":" + detail;
             if (next.equals(route)) return;

@@ -87,6 +87,47 @@ public class LockBackdropSourceTest {
         assertNotNull(source.current());
     }
 
+    /**
+     * Round 17b, owner's long-idle wake log: the static refresh bound made the first wake lose its
+     * texture (noFrame, native body, refraction after ~1 s). Revalidation keeps serving the frame
+     * of the same identity while the re-render runs, then publishes the fresh one.
+     */
+    @Test public void revalidationKeepsTheTextureOnScreenWhileItIsRerendered() {
+        FakeEngine engine = new FakeEngine();
+        ArrayDeque<Runnable> queue = new ArrayDeque<>();
+        LockBackdropSource source = new LockBackdropSource(queue::add, DIRECT, null, new Events());
+        source.attach(engine);
+        source.setEnabled(true);
+        source.current();
+        while (!queue.isEmpty()) queue.poll().run();
+        LockBackdropSource.Frame first = source.current();
+        assertNotNull(first);
+        assertEquals("rerender", source.revalidate());
+        assertSame("no gap at wake: the valid frame is served", first, source.current());
+        assertEquals("one background render, not one per draw", 1, queue.size());
+        assertSame(first, source.current());
+        queue.poll().run();
+        LockBackdropSource.Frame fresh = source.current();
+        assertNotSame(first, fresh);
+        assertTrue(fresh.revision() > first.revision());
+        assertTrue("nothing more is produced afterwards", queue.isEmpty());
+        assertSame(fresh, source.current());
+    }
+
+    @Test public void aChangedWallpaperIsNeverServedTheOldTextureDuringRevalidation() {
+        FakeEngine engine = new FakeEngine();
+        ArrayDeque<Runnable> queue = new ArrayDeque<>();
+        LockBackdropSource source = new LockBackdropSource(queue::add, DIRECT, null, new Events());
+        source.attach(engine);
+        source.setEnabled(true);
+        source.current();
+        while (!queue.isEmpty()) queue.poll().run();
+        assertNotNull(source.current());
+        source.revalidate();
+        engine.wallpaper = engine.wallpaper + "-new";
+        assertNull("another identity: the old photo is not reused", source.current());
+    }
+
     @Test public void routesFallBackAndNeverAssumeACentreCrop() {
         FakeEngine engine = new FakeEngine();
         engine.nativeResult = "!engine:IllegalStateException";
