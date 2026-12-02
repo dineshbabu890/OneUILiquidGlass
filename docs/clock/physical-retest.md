@@ -1,3 +1,57 @@
+# Round 20 — date stability, expansion into the freed top, editor resize, notification capacity, semantic region
+
+Tested base: e1514405 (R19 collection, five stages, 31,190 lines). Approved, not reopened: saving with Depth, the lock-screen expansion slider, a single static photo's optics, wake. "Confirmed" = read in the dex/decompile or in the R19 log; "inferred" = not yet on the device. Host tests are not physical validation. Collector: `tools/clock-diag/collect_r20_termux.sh`.
+
+**1. Date (d2732f32).**
+- Confirmed (R3: 29→22→14→11→7→5→3 px): AbsClockView o0/p0 re-read the base size from the view (getBaseTextSize()/scale). The module's factor, written into textSize, became Samsung's base on the next wake.
+- Fix:
+  - Size is now scaleX/scaleY with the pivot at the edge facing the figures, and the gap is a translation. Samsung's textSize is never written.
+  - Colour and font are treated in TextView.setTextColor/setTypeface as Samsung writes them (native kept apart), not per draw. With the module off, every native value is restored.
+- Tests: ClockDateTest (factor never compounds over 8 wakes; font change; owner recreated; restore).
+
+**2. Expansion (9de15550).**
+- Confirmed (L3): the top went 306→128 while the solver kept movable=[96,306][1344,1164], so the clock moved and did not grow. Samsung anchors the clock's bottom (306+841 = 372+775 = 1147).
+- Fix:
+  - The composition is [movable top − lift, Samsung's bottom]. The lift comes from the movable area's fixed top.
+  - The solver's layout is moved by the lift, with the freed band added. 100 % is the free height there.
+  - A clock grown by the lift is not lifted again.
+- Tests: LockLayoutTest, StretchAreaTest.
+
+**3. Editor (d33f3133).**
+- Confirmed (dex of Dressroom 301038000): ql.h's typed method is h(Region, Size); d(Object, Object) is the synthetic bridge, which jadx printed as d.
+- Fix:
+  - Binding is by signature, stage by stage. The status lists what is missing.
+  - The editor measures with the subject-free layout and Samsung's own max rects. The resize log showed native limits: left 96 and region bottom 1143..1157.
+  - CLOCK_DEPTH_APPLIED reads the scene at the wake spring. A scene change in between gives SKIPPED; heights of another confirmed scene give OTHER_SCENE, not MISMATCH.
+
+**4. Notification capacity and no subject (38bb5599).**
+- MIN_ROOM (8 %) is gone. The room is never under one full card (the first row's intrinsic height), the shelf and two notification_divider_height gaps.
+- When the area below the region is shorter, the stack starts just high enough (plan=capacity). When even Samsung's start cannot hold it, Samsung's position and capacity stay.
+- plan=noSubject keeps Samsung's position (R19 P3: shift=785).
+
+**5. Semantic region (c81f2386).**
+- The width-profile head (A3: 8 px) is removed.
+- Dressroom runs Samsung's SemFaceDetection and the deepsky object model (object_detection_model.tflite, score > 0.39) on the masked image, as IntelligentCrop does. Only boxes and labels are passed on.
+- Per kind:
+  - person: hair, chin, neck and collar from the face's scale;
+  - animal: head plus neck;
+  - object: its box;
+  - landscape or a mask with no class: Samsung's position.
+- Confidence threshold 0.5. Log: CLOCK_SEMANTIC and CLOCK_NOTIF_ANCHOR head kind=… confidence=….
+- Open: there is no part segmentation on S938BXXUCDZIF, in SystemUI or in Dressroom; V-1.0.15 is an indoor/outdoor classifier. The open-shirt chest rule is tested, but on the device a closed collar is assumed.
+
+**6. Luminance (7aca27da).**
+- R19 had no lines because there was no engine Observation, and a static photo has no scene token.
+- The audit is due once per scene, or once per wallpaper, and without an Observation it uses the no-hint centre crop. It logs originalRoute and Samsung's dim amount. The shader is unchanged.
+
+**7. Landscape Depth (0bf383be).**
+- The probe result goes into CLOCK_PRODUCER_STATUS landscapeDepth{…} (every 10 s) and survives logcat -c.
+- The collector reads from dumpsys whether SystemUI holds BIND_BROKER_SERVICE.
+
+**Open, not fixed:**
+- Wake flash. R19 R3 shows park, then display OFF, then resume ~190 ms later from the draw path (no KG_WAKE_DISPLAY state=2 before it). resumeFromWake restores the material in a single frame. The R20 O4 stage gives the order of display ON, first card draw and resume before any change.
+- Date/clock micro-descent: not investigated in this round.
+
 # Round 19 — protected region, no late reposition, applied heights, layout controls, landscape probe, luminance audit
 
 Tested base: 92e625eb (R18 collection: N2 and W2 with mode=1; Adaptativo afterwards, E2 included). Approved, not reopened:
