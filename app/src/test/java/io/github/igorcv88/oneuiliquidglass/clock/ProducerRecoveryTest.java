@@ -38,7 +38,25 @@ public class ProducerRecoveryTest {
         FakeSdk.cutout = Bitmap.createBitmap(40, 60, Bitmap.Config.ARGB_8888);
         new Canvas(FakeSdk.cutout).drawCircle(20, 30, 18, paint(Color.WHITE));
         FakeSdk.bounds = new Rect(100, 50, 140, 110);
+        FakeSdk.Impl.reset(false);
+        OWNER.busy = false;
+        OWNER.epoch = 0;
+        OWNER.initDuringCapture = false;
     }
+
+    /** Simulated Dressroom: editor/native session flag and native init() counter. */
+    static final class Owner implements ObjectCaptureContract.Ownership {
+        boolean busy, initDuringCapture;
+        long epoch;
+        @Override public boolean nativeBusy() { return busy; }
+        @Override public long nativeEpoch() {
+            if (initDuringCapture && FakeSdk.Impl.initialized()) epoch++;
+            return epoch;
+        }
+        @Override public void module(boolean on) {}
+    }
+
+    private static final Owner OWNER = new Owner();
 
     private static Paint paint(int c) {
         Paint p = new Paint();
@@ -47,7 +65,7 @@ public class ProducerRecoveryTest {
     }
 
     private static ObjectCaptureContract contract() {
-        return new ObjectCaptureContract(ProducerRecoveryTest.class.getClassLoader(), PROVIDER, CAPTURE);
+        return new ObjectCaptureContract(ProducerRecoveryTest.class.getClassLoader(), PROVIDER, CAPTURE, OWNER);
     }
 
     private static Context context() {
@@ -72,7 +90,8 @@ public class ProducerRecoveryTest {
         FakeSdk.initThrows = true;
         ObjectCaptureContract.Failure init = assertStage("init", image);
         assertTrue(init.getMessage(), init.getMessage().contains("IllegalStateException"));
-        assertEquals("released even after a failed init", 2, FakeSdk.releases);
+        assertEquals("a failed init owns nothing, so nothing is released", 0, FakeSdk.releases);
+        assertFalse(FakeSdk.Impl.initialized());
         FakeSdk.initThrows = false;
         FakeSdk.captured = false;
         assertStage("noSubject", image);
@@ -84,7 +103,7 @@ public class ProducerRecoveryTest {
         assertEquals("method", missing.stage);
         assertTrue(missing.getMessage(), missing.getMessage().contains("FakeSdk$OldResult#getOutput()"));
         ObjectCaptureContract.Failure sdk = assertThrows(ObjectCaptureContract.Failure.class,
-                () -> new ObjectCaptureContract(getClass().getClassLoader(), "no.Such", CAPTURE).segment(context(), image));
+                () -> new ObjectCaptureContract(getClass().getClassLoader(), "no.Such", CAPTURE, OWNER).segment(context(), image));
         assertEquals("sdk", sdk.stage);
     }
 
@@ -93,6 +112,35 @@ public class ProducerRecoveryTest {
                 () -> contract().segment(context(), image));
         assertEquals(f.getMessage(), stage, f.stage);
         return f;
+    }
+
+    @Test public void anEngineSamsungInitializedIsNeitherInitializedNorReleased() {
+        FakeSdk.Impl.reset(true);
+        ObjectCaptureContract.Failure f = assertStage("busy", Bitmap.createBitmap(10, 10, Bitmap.Config.ARGB_8888));
+        assertTrue(f.getMessage(), f.getMessage().contains("engineInUse"));
+        assertTrue("Samsung's engine stays initialized", FakeSdk.Impl.initialized());
+        assertEquals(0, FakeSdk.releases);
+    }
+
+    @Test public void anOpenEditorRefusesBeforeTouchingTheEngine() {
+        OWNER.busy = true;
+        assertStage("busy", Bitmap.createBitmap(10, 10, Bitmap.Config.ARGB_8888));
+        assertFalse(FakeSdk.Impl.initialized());
+        assertEquals(0, FakeSdk.releases);
+    }
+
+    @Test public void aNativeCallAfterModuleInitAbandonsTheCaptureAndKeepsTheEngineForSamsung() {
+        OWNER.initDuringCapture = true;
+        ObjectCaptureContract.Failure f = assertStage("busy", Bitmap.createBitmap(200, 200, Bitmap.Config.ARGB_8888));
+        assertTrue(f.getMessage(), f.getMessage().contains("nativeArrived"));
+        assertTrue("not released under Samsung", FakeSdk.Impl.initialized());
+        assertEquals(0, FakeSdk.releases);
+    }
+
+    @Test public void aModuleSessionReleasesOnlyWhatItInitialized() throws Exception {
+        contract().segment(context(), Bitmap.createBitmap(200, 200, Bitmap.Config.ARGB_8888));
+        assertFalse(FakeSdk.Impl.initialized());
+        assertEquals(1, FakeSdk.releases);
     }
 
     /** SDK cut-out → producer mask → SystemUI region: the subject lands where the SDK placed it. */

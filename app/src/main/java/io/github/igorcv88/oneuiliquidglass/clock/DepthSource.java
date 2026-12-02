@@ -60,6 +60,9 @@ final class DepthSource {
     private static volatile String wanted;
     private static volatile String failedIdentity;
     private static int failures;
+    /** Engine owned by Samsung: next attempt not before this (uptime ms). */
+    private static volatile long busyUntil;
+    static final long BUSY_WAIT_MS = 5_000L;
     private static long failedAt, checkedAt;
     private static boolean running;
     private static String lastSolverLog;
@@ -194,7 +197,7 @@ final class DepthSource {
             }
         });
         long now = SystemClock.uptimeMillis();
-        if (!retryAllowed(identity, failedIdentity, failures, failedAt, now)) return;
+        if (now < busyUntil || !retryAllowed(identity, failedIdentity, failures, failedAt, now)) return;
         wanted = identity;
         Bundle reply;
         try {
@@ -211,6 +214,13 @@ final class DepthSource {
         Mask next = decode(reply, identity, scene, width, height);
         if (next == null) {
             String reason = reply == null ? "noReply" : reply.getString("error", "invalidReply");
+            if (reason.startsWith("busy")) {
+                // Samsung is using its engine (editor, analysis, save): wait, never count it as a
+                // failure, and keep whatever mask/policy is current (no fallback to adaptive stretch).
+                busyUntil = SystemClock.uptimeMillis() + BUSY_WAIT_MS;
+                report(reason, "native priority wait=" + BUSY_WAIT_MS);
+                return;
+            }
             failures = identity.equals(failedIdentity) ? failures + 1 : 1;
             failedIdentity = identity;
             failedAt = SystemClock.uptimeMillis();

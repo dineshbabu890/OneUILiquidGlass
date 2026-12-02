@@ -54,6 +54,9 @@ public final class DepthProducer {
     public static synchronized void install(ClassLoader dressroom) {
         if (installed) return;
         installed = true;
+        // Before any activity or SDK call of the process: the module segments only on an engine
+        // the gate has seen idle (EngineOwnership).
+        DressroomEngineGate.install(dressroom);
         try {
             XposedHelpers.findAndHookMethod(ContentProvider.class, "call", String.class, String.class, String.class,
                     Bundle.class, new XC_MethodHook() {

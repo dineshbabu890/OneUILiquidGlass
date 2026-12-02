@@ -29,11 +29,32 @@ public final class FakeSdk {
         }
     }
 
+    /** Same static shape as SribObjectCaptureImpl: process-wide lock and init flag. */
     public static final class Impl implements Capture {
+        private static final Object CLASS_LOCK = new Object();
+        private static final java.util.concurrent.atomic.AtomicBoolean IS_INIT_STATE =
+                new java.util.concurrent.atomic.AtomicBoolean();
+
+        public static void reset(boolean initialized) { IS_INIT_STATE.set(initialized); }
+        public static boolean initialized() { return IS_INIT_STATE.get(); }
+
         @Override public boolean isObjectCaptureSupported() { return supported; }
-        @Override public void init() { if (initThrows) throw new IllegalStateException("model"); }
-        @Override public Object capture(Bitmap bitmap) { return new Result(); }
-        @Override public void release() { releases++; }
+        @Override public void init() {
+            synchronized (CLASS_LOCK) {
+                if (IS_INIT_STATE.get()) return;
+                if (initThrows) throw new IllegalStateException("model");
+                IS_INIT_STATE.set(true);
+            }
+        }
+        @Override public Object capture(Bitmap bitmap) {
+            if (!IS_INIT_STATE.get()) throw new IllegalStateException("init api must be called first");
+            return new Result();
+        }
+        @Override public void release() {
+            synchronized (CLASS_LOCK) {
+                if (IS_INIT_STATE.getAndSet(false)) releases++;
+            }
+        }
     }
 
     public static final class Info {
