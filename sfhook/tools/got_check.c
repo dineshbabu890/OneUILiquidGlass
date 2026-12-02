@@ -80,12 +80,18 @@ int main(int argc, char **argv) {
         }
     }
     if (!symtab || !strtab) { fprintf(stderr, "no dynamic symbols\n"); return 2; }
-    current = 0; table_name = "DT_JMPREL"; oulg_rela_each(rel[0], relsz[0], seen, NULL);
-    current = 1; table_name = "DT_RELA"; oulg_rela_each(rel[1], relsz[1], seen, NULL);
-    long n = 0;
+    int malformed = 0;
+    current = 0; table_name = "DT_JMPREL";
+    if (oulg_rela_each(rel[0], relsz[0], seen, NULL) < 0) malformed = 1;
+    current = 1; table_name = "DT_RELA";
+    if (oulg_rela_each(rel[1], relsz[1], seen, NULL) < 0) malformed = 1;
     current = 2; table_name = "DT_ANDROID_RELA";
-    if (packed) n = oulg_aps2_each(packed, packedsz, seen, NULL);
+    if (packedsz != 0) {
+        if (!packed) malformed = 1;
+        else if (oulg_aps2_each(packed, packedsz, seen, NULL) < 0)
+            malformed = 1;
+    }
     printf("tables: jmprel=%d rela=%d android_rela=%d%s hits=%d\n", table_count[0], table_count[1], table_count[2],
-           packed && n < 0 ? " (packed table MALFORMED)" : "", hits);
-    return packed && n < 0 ? 1 : 0;
+           malformed ? " (relocation table MALFORMED)" : "", hits);
+    return malformed ? 1 : 0;
 }

@@ -19,10 +19,18 @@
 
 typedef void (*oulg_reloc_fn)(uint64_t r_offset, uint64_t r_info, void *ctx);
 
-static inline void oulg_rela_each(
+static inline long oulg_rela_each(
     const Elf64_Rela *r, size_t size, oulg_reloc_fn fn, void *ctx) {
-    for (size_t k = 0; r && fn && k < size / sizeof *r; k++)
+    if (size % sizeof *r != 0 ||
+        (size != 0 && (!r || !fn)) ||
+        size / sizeof *r > (size_t) LONG_MAX)
+        return -1;
+
+    size_t count = size / sizeof *r;
+    for (size_t k = 0; k < count; k++)
         fn(r[k].r_offset, r[k].r_info, ctx);
+
+    return (long) count;
 }
 
 struct oulg_sleb {
