@@ -24,8 +24,10 @@ package io.github.igorcv88.oneuiliquidglass.clock;
  * </ul>
  */
 final class NotificationPlacement {
-    /** Never fewer px than this offered to the cards: at least one stays reachable (fraction of height). */
-    static final float MIN_ROOM = .08f;
+    /** A head narrower than this (fraction of the screen height) is not a credible estimate. */
+    static final float MIN_HEAD = .03f;
+    /** Leading rows narrower than this fraction of the subject's widest row are noise (hair strands). */
+    static final float NOISE = .15f;
     static final float MIN_MARGIN = .006f;
 
     /** Result: the shift added to Samsung's stack start, and the room offered for the cards (or -1: Samsung's). */
@@ -45,24 +47,32 @@ final class NotificationPlacement {
      *               (shortcuts, indication, Now Bar), otherwise Samsung's keyguard bottom padding.
      * @param top    top of the region to keep clear, or NaN without a subject.
      * @param bottom bottom of that region, margin included: the first card starts here.
+     * @param need   R20: the least room the cards are offered: one full card, the overflow shelf and
+     *               the native gaps, measured on the stack ({@code NotificationAnchor#need}); NaN
+     *               when unknown (Samsung's position and capacity then).
      */
-    static Plan plan(float stackY, float content, float height, float floor, float top, float bottom) {
+    static Plan plan(float stackY, float content, float height, float floor, float top, float bottom, float need) {
         if (!(content > 0) || !(height > 0) || !(floor > stackY)) return new Plan(0, -1, "none");
-        float lowest = Math.max(0, floor - (stackY + content));
-        if (Float.isNaN(top) || Float.isNaN(bottom) || bottom <= top) return new Plan(lowest, -1, "noSubject");
+        // R20: no region identified with confidence: Samsung's own position below the clock.
+        if (Float.isNaN(top) || Float.isNaN(bottom) || bottom <= top) return new Plan(0, -1, "noSubject");
         if (stackY >= bottom) return new Plan(0, -1, "clear");
-        float room = Math.max(MIN_ROOM * height, floor - bottom);
-        if (bottom + content <= floor) return new Plan(bottom - stackY, room, "belowHead");
-        // Does not fit below the collar: as low as allowed (least overlap with a head above the
-        // stack), and fewer cards at the next layout (Samsung's own overflow shelf), so it can fit.
-        return new Plan(lowest, room, "overflow");
+        if (!(need > 0) || floor - stackY < need) return new Plan(0, -1, "noCapacity");
+        if (bottom + content <= floor) return new Plan(bottom - stackY, floor - bottom, "belowHead");
+        if (floor - bottom >= need) return new Plan(bottom - stackY, floor - bottom, "overflow");
+        // The region leaves less than one card and the shelf: the stack starts just high enough,
+        // the least overlap with the region's bottom.
+        return new Plan(floor - need - stackY, need, "capacity");
     }
 
     /** Protected region from the mask's widths per row (px), sampled every {@code step} px from {@code top}. */
     static Region region(int[] widths, float top, float step, float height) {
         if (widths == null || widths.length == 0 || !(step > 0)) return NONE;
+        int widest = 0;
+        for (int w : widths) widest = Math.max(widest, w);
+        if (widest <= 0) return NONE;
+        // R20 (A3: an 8 px "head" from a thin strand above the subject): noise rows are skipped.
         int first = -1;
-        for (int i = 0; i < widths.length; i++) if (widths[i] > 0) { first = i; break; }
+        for (int i = 0; i < widths.length; i++) if (widths[i] >= NOISE * widest) { first = i; break; }
         if (first < 0) return NONE;
         float y0 = top + first * step;
         // Head width: rows within one running head width of the top (hair and face, not shoulders).
@@ -72,7 +82,7 @@ final class NotificationPlacement {
             if (head > 0 && y > head) break;
             head = Math.max(head, widths[i]);
         }
-        if (!(head > 0)) return NONE;
+        if (!(head >= MIN_HEAD * height)) return NONE;
         // Chin: the narrowest row in the neck window, before the shoulders widen.
         int chin = -1, shoulders = -1;
         for (int i = first; i < widths.length; i++) {

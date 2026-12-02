@@ -209,7 +209,8 @@ public final class NotificationAnchor {
         }
         int plugin = pluginBottom;
         float floor = height - (plugin >= 0 ? plugin : bottomPadding);
-        NotificationPlacement.Plan plan = NotificationPlacement.plan(stackY, used, height, floor, headTop, headBottom);
+        float need = need(stack);
+        NotificationPlacement.Plan plan = NotificationPlacement.plan(stackY, used, height, floor, headTop, headBottom, need);
         float rest = clamp(1 - d) * clamp(1 - s) * clamp(1 - q);
         capRoom = plan.room();
         float out = plan.shift() * rest;
@@ -224,6 +225,44 @@ public final class NotificationAnchor {
             }
         }
         return out;
+    }
+
+    /**
+     * R20: the least room the cards need: the first notification at its full laid-out height, the
+     * overflow shelf, and the divider gap before each (SystemUI's notification_divider_height, the
+     * value NotificationStackSizeCalculator uses). NaN when no row is laid out yet.
+     */
+    static float need(View stack) {
+        if (!(stack instanceof android.view.ViewGroup group)) return Float.NaN;
+        float card = Float.NaN, shelf = 0;
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View c = group.getChildAt(i);
+            String name = c.getClass().getName();
+            if (Float.isNaN(card) && c.getVisibility() != View.GONE && name.endsWith("ExpandableNotificationRow")) {
+                card = intrinsic(c);
+            } else if (name.endsWith("NotificationShelf")) {
+                shelf = intrinsic(c);
+            }
+        }
+        if (!(card > 0)) return Float.NaN;
+        android.content.res.Resources res = stack.getResources();
+        int id = res.getIdentifier("notification_divider_height", "dimen", "com.android.systemui");
+        float gap = id == 0 ? 0 : res.getDimensionPixelSize(id);
+        return needOf(card, shelf, gap);
+    }
+
+    static float needOf(float card, float shelf, float gap) {
+        return card + Math.max(0, shelf) + 2 * Math.max(0, gap);
+    }
+
+    private static float intrinsic(View v) {
+        try {
+            Object h = v.getClass().getMethod("getIntrinsicHeight").invoke(v);
+            if (h instanceof Number n && n.floatValue() > 0) return n.floatValue();
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            // Not an ExpandableView: its laid-out height.
+        }
+        return v.getHeight();
     }
 
     /** Region of the current scene's subject mask (display px), cached per mask; none for another scene's mask. */
