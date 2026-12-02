@@ -9,6 +9,14 @@ Tested base: e1514405 (R19 collection, five stages, 31,190 lines). Approved, not
   - Colour and font are treated in TextView.setTextColor/setTypeface as Samsung writes them (native kept apart), not per draw. With the module off, every native value is restored.
 - Tests: ClockDateTest (factor never compounds over 8 wakes; font change; owner recreated; restore).
 
+**1b. Editor instability with the date styled (707fa57c).**
+- Confirmed (OULG_Editor_Resize_AB, R19 build): CLOCK_DATE ran in Dressroom (pid 14625) 2, 340 and 625 times per stage, up to 55/s, why=size. It was called from the numerals' onDraw and wrote textSize, which requests a layout, during the gesture.
+- Fix:
+  - The draw no longer reaches ClockDate; the style is applied at inflation, setters, layout passes and settings changes.
+  - The transform never requests a layout.
+  - In Dressroom, neither the date style nor the position/padlock hook is installed: the editor keeps Samsung's date, top and limits.
+- Not isolated: the padlock option's own effect on the lock screen. In the editor it no longer exists.
+
 **2. Expansion (9de15550).**
 - Confirmed (L3): the top went 306→128 while the solver kept movable=[96,306][1344,1164], so the clock moved and did not grow. Samsung anchors the clock's bottom (306+841 = 372+775 = 1147).
 - Fix:
