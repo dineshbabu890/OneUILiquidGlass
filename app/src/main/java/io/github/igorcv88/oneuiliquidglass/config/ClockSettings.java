@@ -46,6 +46,14 @@ public final class ClockSettings {
     public static final String GROUP_REFRACTION = "refraction", GROUP_BEVEL = "bevel", GROUP_LIGHT = "light",
             GROUP_BODY = "body";
     public static final List<String> GROUPS = List.of(GROUP_REFRACTION, GROUP_BEVEL, GROUP_LIGHT, GROUP_BODY);
+    /** Clock geometry, not material: shown beside the Depth toggle, never in the material groups. */
+    public static final String GROUP_LAYOUT = "layout";
+    /**
+     * Depth on: uniform vertical expansion of every digit, percent of the room between Samsung's
+     * min rects and the most restrictive free height (capped by Samsung's maxRects). Read by the
+     * lock screen (aod.fa6) and the editor (StretchMeasure) through the same function.
+     */
+    public static final String DEPTH_EXPANSION = "clock.depth.expansion";
 
     public static final String AMPLITUDE = "clock.refract.amplitude", IOR = "clock.refract.ior",
             DISPERSION = "clock.refract.dispersion", BEVEL_RATIO = "clock.bevel.ratio", BEVEL_MIN = "clock.bevel.min",
@@ -76,6 +84,7 @@ public final class ClockSettings {
         p(LIFT, GROUP_BODY, "Véu leitoso", "Vidro fosco: clareia o corpo preservando a cor (mais nos tons escuros, quase nada nos claros), com um leve toque leitoso.", "", 0, .4, .01, 0.3);
         p(SATURATION, GROUP_BODY, "Saturação transmitida", "Saturação do fundo visto através do número.", "×", .5, 2, .01, 1.12);
         p(SHEEN, GROUP_BODY, "Brilho do corpo", "Reflexo suave distribuído pelo corpo do número, mais forte do lado voltado para a luz (gradiente, não só a borda). Zero deixa o corpo só com a transmissão.", "", 0, .4, .01, 0);
+        p(DEPTH_EXPANSION, GROUP_LAYOUT, "Expansão com Depth", "Com Depth ativo, todos os números crescem igualmente na vertical: 0% = altura mínima da Samsung, 100% = a maior altura que cabe em todos (até widgets e atalhos, nunca além do máximo da Samsung). Vale para o editor e para a tela de bloqueio.", "%", 0, 100, 5, 100);
         p(BLUR_SIGMA, GROUP_BODY, "Desfoque do fundo", "Desfoque gaussiano do papel de parede transmitido (sigma em pixels da superfície). Zero deixa o fundo nítido.", "px", 0, 24, .1, 10);
     }
 

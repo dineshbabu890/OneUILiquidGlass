@@ -58,6 +58,23 @@ final class ClockSheet extends Sheet {
                 activity.getString(R.string.clock_depth_desc), depthToggle);
         depth.setOnClickListener(v -> depthToggle.toggleByUser());
         style.addView(depth);
+        // Depth geometry: one uniform expansion for every digit, the same value the editor preview
+        // and the lock screen apply (ClockSettings.DEPTH_EXPANSION through StretchArea.uniformLayout).
+        ClockParamRow expansion = new ClockParamRow(host, ClockSettings.param(ClockSettings.DEPTH_EXPANSION),
+                new ClockParamRow.Listener() {
+                    @Override public void preview(String key, double value) {
+                        // Geometry is applied by Samsung's solver on the next measure, not live here.
+                    }
+
+                    @Override public String commit(String key, String raw) {
+                        String saved = m.clockValue(key, raw);
+                        refresh(m);
+                        return saved;
+                    }
+                });
+        rows.add(expansion);
+        style.addView(Ui.divider(activity, t, 0));
+        style.addView(expansion, Ui.match());
         body().addView(style, Ui.match());
 
         body().addView(Ui.section(activity, t, activity.getString(R.string.clock_glass)));
@@ -147,7 +164,8 @@ final class ClockSheet extends Sheet {
         TextView all = Ui.button(activity, t, activity.getString(R.string.clock_material_restore), Icon.RESET,
                 Ui.ButtonStyle.TEXT, true);
         java.util.List<String> every = new java.util.ArrayList<>();
-        for (ClockSettings.Param p : ClockSettings.params()) every.add(p.key());
+        for (String group : ClockSettings.GROUPS)
+            for (ClockSettings.Param p : ClockSettings.group(group)) every.add(p.key());
         all.setOnClickListener(v -> restore(m, every));
         body().addView(all, Ui.match(t.dp(8), 0));
         refresh(m);

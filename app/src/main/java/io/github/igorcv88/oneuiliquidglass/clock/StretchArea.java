@@ -46,11 +46,6 @@ final class StretchArea {
         return new Region(0, 0, Math.max(0, width), Math.max(0, height));
     }
 
-    /** Editor: the whole crop is free (crop space starts at 0,0, as Samsung's crop stages give it). */
-    static Region wholeCrop(Rect crop) {
-        return crop == null ? null : new Region(0, 0, Math.max(0, crop.width()), Math.max(0, crop.height()));
-    }
-
     /** Whether an editor stage's output is the free region the Depth layout replaces. */
     static boolean editorFreeStage(String tag) {
         return EDITOR_OBJECT_CROP.equals(tag) || EDITOR_BG_CROP.equals(tag);
@@ -80,6 +75,85 @@ final class StretchArea {
         for (Rect r : available) if (r.height() <= base) atMin++;
         if (atMin == 0) return new Solve(PARTIAL, available);
         return new Solve(atMin < min.length ? PARTIAL_NO_SPACE : NO_SPACE, defaults);
+    }
+
+    /**
+     * Depth layout, shared by the lock screen (aod.fa6 input) and the editor (StretchMeasure input):
+     * every digit gets the same height, the most restrictive free run of the set (subject-free
+     * layout region, so only widgets, shortcuts and the movable area limit it), scaled by
+     * {@code fraction} between the min and that height. The result is a band of equal rects at the
+     * max rects' tops, so Samsung's solver can only return equal heights (FULL_STRETCHED when the
+     * band is the max rects, else equal PARTIAL heights, else its own defaults when no digit fits
+     * its min). Null inputs or mismatched rect arrays: the layout as it was.
+     */
+    static Region uniformLayout(Region layout, Rect[] min, Rect[] max, float fraction) {
+        if (layout == null || min == null || max == null || max.length == 0 || min.length != max.length) return layout;
+        float f = Math.max(0f, Math.min(1f, Float.isNaN(fraction) ? 1f : fraction));
+        int h = Integer.MAX_VALUE, lo = 0;
+        for (int i = 0; i < max.length; i++) {
+            h = Math.min(h, Math.min(freeHeight(layout, max[i]), max[i].height()));
+            lo = Math.max(lo, min[i].height());
+        }
+        int target = h <= lo ? Math.max(0, h) : lo + Math.round(f * (h - lo));
+        Region out = new Region();
+        for (Rect r : max) out.op(r.left, r.top, r.right, r.top + target, Region.Op.UNION);
+        return out;
+    }
+
+    /** Expansion control value (percent, 0..100) as a fraction; 1 when unset or invalid. */
+    static float expansion(String raw) {
+        if (raw == null) return 1f;
+        try {
+            double v = Double.parseDouble(raw.trim());
+            return Double.isFinite(v) ? (float) Math.max(0, Math.min(100, v)) / 100f : 1f;
+        } catch (NumberFormatException e) {
+            return 1f;
+        }
+    }
+
+    /**
+     * Layout regions waiting for their solver call, bound by the identity of the semantic region
+     * the solver receives and by scene. One-shot (taken once), bounded and weak: a cancelled or
+     * failed pipeline leaves nothing that a later call could mistake for its own.
+     */
+    static final class Stash {
+        private record Entry(java.lang.ref.WeakReference<Object> key, String scene, Region layout) {}
+
+        private final java.util.ArrayDeque<Entry> entries = new java.util.ArrayDeque<>();
+        private final int capacity;
+
+        Stash(int capacity) {
+            this.capacity = capacity;
+        }
+
+        synchronized void put(Object semantic, String scene, Region layout) {
+            entries.removeIf(e -> e.key.get() == null || e.key.get() == semantic);
+            while (entries.size() >= capacity) entries.removeFirst();
+            entries.addLast(new Entry(new java.lang.ref.WeakReference<>(semantic), scene, layout));
+        }
+
+        /** The layout made for exactly this region object and scene, removed; else null. */
+        synchronized Region take(Object semantic, String scene) {
+            for (java.util.Iterator<Entry> it = entries.iterator(); it.hasNext(); ) {
+                Entry e = it.next();
+                Object k = e.key.get();
+                if (k == null) {
+                    it.remove();
+                } else if (k == semantic) {
+                    it.remove();
+                    return java.util.Objects.equals(e.scene, scene) ? e.layout : null;
+                }
+            }
+            return null;
+        }
+
+        synchronized void clear() {
+            entries.clear();
+        }
+
+        synchronized int size() {
+            return entries.size();
+        }
     }
 
     /** {@code ee5.calculateStretchHeightList}. */

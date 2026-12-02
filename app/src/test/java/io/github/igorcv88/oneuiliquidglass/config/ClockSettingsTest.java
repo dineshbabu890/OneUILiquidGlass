@@ -68,7 +68,7 @@ public class ClockSettingsTest {
         assertEquals("0.30", ratio.defaultText());
         for (ClockSettings.Param p : ClockSettings.params()) {
             assertEquals(p.key(), p.defaultText(), ClockSettings.validate(p.key(), p.defaultText()));
-            assertTrue(p.key(), ClockSettings.GROUPS.contains(p.group()));
+            assertTrue(p.key(), ClockSettings.GROUPS.contains(p.group()) || ClockSettings.GROUP_LAYOUT.equals(p.group()));
         }
     }
 

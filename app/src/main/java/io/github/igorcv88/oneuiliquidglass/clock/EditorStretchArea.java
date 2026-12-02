@@ -7,30 +7,40 @@ import de.robv.android.xposed.XposedBridge;
 import io.github.igorcv88.oneuiliquidglass.config.ProductFlags;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.Collections;
+import java.util.Map;
+import java.util.WeakHashMap;
 
 /**
- * Editor (Dressroom) side of the Depth layout (round 17, C1 and A4).
+ * Editor (Dressroom) side of the Depth layout (round 17, C1 revised, and A4).
  *
  * <p>Dressroom 3.0.10.38, decompiled: the editor never calls the AOD solver ({@code aod.fa6}). Its
- * {@code EditorStretchAreaMediatorImpl} ({@code p8.h0}) runs two pipelines of {@code ql.c} stages,
- * {@code PreviewStretchAreaDetector} ({@code mb.d}: ObjectRegion → wallpaperCropRect → … →
- * ExclusiveRegion → StretchMeasure) and {@code StretchBgRegionAreaProcess} ({@code mb.c}: BgRegion →
- * BgRegionCropRect → … → ExclusiveRegion → StretchMeasure). The crop stages turn the subject (or
- * Samsung's background region) into the free region in crop space; ExclusiveRegion subtracts the
- * editor's widget/shortcut area; StretchMeasure is the same algorithm as the AOD's ({@link
- * StretchArea#solve}). Its result reaches {@code ApplyStretchResultUseCase} ({@code vo.t}), which
- * writes {@code ClockStretchData.fontHeight} and {@code fontHeightRects}.</p>
+ * {@code EditorStretchAreaMediatorImpl} ({@code p8.h0}) runs two pipelines of {@code ql.c} stages
+ * ({@code b} = next stage): {@code PreviewStretchAreaDetector} ({@code mb.d}: ObjectRegion →
+ * wallpaperCropRect → DrawingSize → frameHideObject → FrameBase → FrameBottom → DrawingSize →
+ * ExclusiveRegion → StretchMeasure → notify) and {@code StretchBgRegionAreaProcess} ({@code mb.c}:
+ * BgRegion → BgRegionCropRect → … → ExclusiveRegion → StretchMeasure). StretchMeasure
+ * ({@code mb.b} case 4, the AOD algorithm, {@link StretchArea#solve}) returns
+ * {@code pl.a(type, measureData, resultRects, region)} whose region is its own input; the result
+ * reaches {@code vo.t}, which writes {@code fontHeight}/{@code fontHeightRects} and stores that
+ * region as {@code PositionSuggestionData.regionValue} (read back by the clock position flow).</p>
  *
- * <p>With Depth, both crop stages answer the whole crop as free, so the preview grows into the same
- * area as the lock screen (exclusions still apply, after). Off: untouched. Stage identity is the
- * tag Samsung gives each stage ({@code "Stretch__" + name}), not the obfuscated class. Nothing of the
- * image is read; logs carry bounds and counts.</p>
+ * <p>With Depth, no stage of the photo's semantic chain is changed. Only StretchMeasure's input is
+ * swapped for the layout region (the last DrawingSize frame minus the ExclusiveRegion stage's
+ * exclusion, no subject; {@link StretchArea#uniformLayout} with the lock screen's expansion), and
+ * its result is rebuilt with the original semantic region, so regionValue keeps Samsung's meaning.
+ * Sizes and exclusions are recorded per measure-stage instance (each pipeline owns its stages).
+ * Off: untouched. Frame wallpapers whose frame paths clip the region are not modelled: that clip
+ * is absent from the layout. Nothing of the image is read; logs carry bounds and counts.</p>
  */
 final class EditorStretchArea {
     static final long DRESSROOM_VERSION = 301038000L;
+    static final String EXCLUSIVE = "Stretch__ExclusiveRegionProcess";
     private static boolean installed;
     private static volatile Boolean supported;
-    private static Field tag;
+    private static Field tag, next;
+    private static final Map<Object, int[]> SIZE = Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Map<Object, Region> EXCLUDED = Collections.synchronizedMap(new WeakHashMap<>());
 
     static synchronized void install(ClassLoader dressroom) {
         if (installed) return;
@@ -38,7 +48,11 @@ final class EditorStretchArea {
         try {
             Class<?> stage = Class.forName("ql.c", false, dressroom);
             tag = ClockContract.field(stage, "a", String.class);
-            int hooked = 0;
+            next = ClockContract.field(stage, "b", stage);
+            Class<?> drawing = Class.forName("ql.h", false, dressroom);
+            if (drawing.getSuperclass() != stage) throw new ClassNotFoundException("ql.h stage");
+            XposedBridge.hookMethod(ClockContract.method(drawing, "d", Object.class, Object.class, Object.class), SIZE_HOOK);
+            int hooked = 1;
             for (String name : new String[] {"mb.a", "mb.b"}) {
                 Class<?> c = Class.forName(name, false, dressroom);
                 if (c.getSuperclass() != stage) throw new ClassNotFoundException(name + " stage");
@@ -75,29 +89,116 @@ final class EditorStretchArea {
         return s;
     }
 
-    private static final XC_MethodHook HOOK = new XC_MethodHook() {
+    private static String tagOf(Object stage) {
+        try {
+            return stage == null ? null : (String) tag.get(stage);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static Object nextOf(Object stage) {
+        try {
+            return stage == null ? null : next.get(stage);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    /** The StretchMeasure stage reached from {@code stage} through ExclusiveRegion only, else null. */
+    private static Object measureAfter(Object stage) {
+        Object n = nextOf(stage);
+        if (EXCLUSIVE.equals(tagOf(n))) n = nextOf(n);
+        return StretchArea.EDITOR_MEASURE.equals(tagOf(n)) ? n : null;
+    }
+
+    /** Last DrawingSize before ExclusiveRegion: the frame the measure stage's rects live in. */
+    private static final XC_MethodHook SIZE_HOOK = new XC_MethodHook() {
         @Override protected void afterHookedMethod(MethodHookParam p) {
             if (p.hasThrowable() || !supported()) return;
-            String name;
-            try {
-                name = (String) tag.get(p.thisObject);
-            } catch (ReflectiveOperationException | RuntimeException e) {
-                return;
-            }
-            if (StretchArea.editorFreeStage(name)) crop(p, name);
-            else if (StretchArea.EDITOR_MEASURE.equals(name)) measured(p);
+            Object measure = measureAfter(p.thisObject);
+            if (measure != null && p.args[1] instanceof android.util.Size size)
+                SIZE.put(measure, new int[] {size.getWidth(), size.getHeight()});
         }
     };
+
+    private static final XC_MethodHook HOOK = new XC_MethodHook() {
+        @Override protected void beforeHookedMethod(MethodHookParam p) {
+            if (!supported()) return;
+            String name = tagOf(p.thisObject);
+            if (EXCLUSIVE.equals(name)) {
+                Object measure = nextOf(p.thisObject);
+                if (StretchArea.EDITOR_MEASURE.equals(tagOf(measure)))
+                    EXCLUDED.put(measure, p.args[1] instanceof Region r ? new Region(r) : null);
+            } else if (StretchArea.EDITOR_MEASURE.equals(name)) {
+                swapIn(p);
+            }
+        }
+
+        @Override protected void afterHookedMethod(MethodHookParam p) {
+            if (!supported()) return;
+            String name = tagOf(p.thisObject);
+            if (StretchArea.editorFreeStage(name)) {
+                crop(p, name);
+            } else if (StretchArea.EDITOR_MEASURE.equals(name)) {
+                restore(p);
+                measured(p);
+            }
+        }
+    };
+
+    /** StretchMeasure input: the layout region (subject-free, uniform); the semantic one kept aside. */
+    private static void swapIn(XC_MethodHook.MethodHookParam p) {
+        if (!ClockHooks.enabled(ProductFlags.CLOCK_DEPTH) || !(p.args[0] instanceof Region semantic) || p.args[1] == null)
+            return;
+        int[] size = SIZE.get(p.thisObject);
+        if (size == null || size[0] <= 0 || size[1] <= 0) {
+            once("CLOCK_EDITOR_STRETCH_LAYOUT", "mode=depth", "unavailable reason=noDrawingSize");
+            return;
+        }
+        Region layout = new Region(0, 0, size[0], size[1]);
+        Region excluded = EXCLUDED.get(p.thisObject);
+        if (excluded != null && !excluded.isEmpty()) layout.op(excluded, Region.Op.DIFFERENCE);
+        Region uniform = layout;
+        float expansion = StretchExclusion.expansion();
+        try {
+            Rect[] min = (Rect[]) field(p.args[1], "a"), max = (Rect[]) field(p.args[1], "b");
+            uniform = StretchArea.uniformLayout(layout, min, max, expansion);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            // Rects unreadable: the subject-free layout without the uniform cap.
+        }
+        p.setObjectExtra("oulg.semantic", semantic);
+        p.args[0] = uniform;
+        once("CLOCK_EDITOR_STRETCH_LAYOUT", "mode=depth", "frame=" + size[0] + "x" + size[1] + " excluded="
+                + StretchArea.describe(excluded) + " semantic=" + StretchArea.describe(semantic) + " layout="
+                + StretchArea.describe(uniform) + " expansion=" + Math.round(expansion * 100) + "%");
+    }
+
+    /** The result carries the photo's semantic region again (regionValue); geometry from the layout. */
+    private static void restore(XC_MethodHook.MethodHookParam p) {
+        Object semantic = p.getObjectExtra("oulg.semantic");
+        Object out = p.getResult();
+        if (semantic == null || out == null || p.hasThrowable()) return;
+        try {
+            for (java.lang.reflect.Constructor<?> c : out.getClass().getConstructors()) {
+                Class<?>[] t = c.getParameterTypes();
+                if (t.length == 4 && t[3] == Region.class) {
+                    p.setResult(c.newInstance(field(out, "a"), field(out, "b"), field(out, "c"), semantic));
+                    return;
+                }
+            }
+            once("CLOCK_EDITOR_STRETCH_LAYOUT", "restore", "failed reason=noConstructor");
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            once("CLOCK_EDITOR_STRETCH_LAYOUT", "restore", "failed " + e.getClass().getSimpleName());
+        }
+    }
 
     private static void crop(XC_MethodHook.MethodHookParam p, String name) {
         Object out = p.getResult();
         if (!(out instanceof Region free) || !(p.args[1] instanceof Rect crop)) return;
-        boolean depth = ClockHooks.enabled(ProductFlags.CLOCK_DEPTH);
-        Region whole = depth ? StretchArea.wholeCrop(crop) : null;
-        if (whole != null) p.setResult(whole);
         once("CLOCK_EDITOR_STRETCH_AREA", "stage=" + name.substring("Stretch__".length()),
-                "mode=" + (depth ? "depth" : "samsung") + " crop=" + crop.width() + "x" + crop.height()
-                        + " free=" + StretchArea.describe(free) + (whole != null ? "->whole" : "")
+                "mode=" + (ClockHooks.enabled(ProductFlags.CLOCK_DEPTH) ? "depth" : "samsung") + " crop=" + crop.width()
+                        + "x" + crop.height() + " free=" + StretchArea.describe(free) + " semantic=unchanged"
                         + " config=" + io.github.igorcv88.oneuiliquidglass.config.ConfigClient.revision());
     }
 
@@ -125,7 +226,7 @@ final class EditorStretchArea {
                 detail);
     }
 
-    private static final java.util.Map<String, String> LAST = new java.util.HashMap<>();
+    private static final Map<String, String> LAST = new java.util.HashMap<>();
 
     /** The pipeline re-runs on every editor change: a line is logged only when it differs. */
     private static void once(String event, String context, String detail) {

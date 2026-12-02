@@ -80,6 +80,8 @@ public final class ClockHooks {
         return p;
     }
     private static boolean depthWasOff = true;
+    /** Expansion the last Depth measurement used (StretchExclusion.expansion). */
+    private static float depthExpansion = Float.NaN;
     private static final int VISIBLE_GLYPH_LIMIT = 16;
     private static volatile ClockBackdrop backdrop;
     private static volatile Binding binding;
@@ -392,10 +394,15 @@ public final class ClockHooks {
         boolean clearDepth = !enabled(ProductFlags.CLOCK_DEPTH);
         if (clearDepth != depthWasOff) {
             depthWasOff = clearDepth;
+            depthExpansion = StretchExclusion.expansion();
             // The stretch solver measures again now, with (or without) the subject obstacle.
             StretchExclusion.remeasure(clearDepth ? "depthOff" : "depthOn");
             // Switched on again: the mask producer starts over (failures and backoff forgotten).
             if (!clearDepth) DepthSource.wallpaperChanged();
+        } else if (!clearDepth && !editorProcess && StretchExclusion.expansion() != depthExpansion) {
+            // Same Depth, another uniform expansion: Samsung's solver measures the scene again.
+            depthExpansion = StretchExclusion.expansion();
+            StretchExclusion.remeasure("expansion=" + Math.round(depthExpansion * 100));
         } else if (!editorProcess) {
             // Same preference: the scene on screen still follows it (first snapshot after a start).
             String scene = WallpaperScene.last();

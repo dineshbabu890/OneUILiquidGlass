@@ -58,7 +58,25 @@ final class StretchExclusion {
                     // Round 17: bt2 already built the region from a subject-free background (the
                     // movable area minus widgets and shortcuts): it goes to the solver as it is.
                     // Without the area hook, the old envelope layout stays as the fallback.
-                    if (depth && region != null && !areaInstalled) p.args[1] = DepthSource.depthLayout(region);
+                    if (!depth || region == null) return;
+                    String scene = String.valueOf(p.args[0]);
+                    Region layout = areaInstalled ? LAYOUTS.take(region, scene) : null;
+                    String source = layout != null ? "area" : "envelope";
+                    if (layout == null) layout = DepthSource.depthLayout(region);
+                    Region uniform = layout;
+                    try {
+                        List<Rect> min = rectList(p.args[3], "getMinRects"), max = rectList(p.args[3], "getMaxRects");
+                        if (min != null && max != null)
+                            uniform = StretchArea.uniformLayout(layout, min.toArray(new Rect[0]), max.toArray(new Rect[0]),
+                                    expansion());
+                    } catch (ReflectiveOperationException | RuntimeException e) {
+                        source += "+noUniform";
+                    }
+                    // Only the solver's input changes: callers keep their semantic region (the clock
+                    // position suggester passes the same object to PositionSuggestionConfig).
+                    p.args[1] = uniform;
+                    p.setObjectExtra("layout", source + " expansion=" + Math.round(expansion() * 100) + "% "
+                            + StretchArea.describe(uniform));
                 }
 
                 @Override protected void afterHookedMethod(MethodHookParam p) {
@@ -75,7 +93,7 @@ final class StretchExclusion {
                     if (confirmed)
                         ClockHooks.DEPTH_POLICY.solved(DepthPolicy.token(p.args[0]), (String) p.getObjectExtra("mode"));
                     else ClockHooks.depthUnconfirmed(DepthPolicy.token(p.args[0]));
-                    ClockHooks.trace("CLOCK_DEPTH_SOLVER", "layout=" + p.getObjectExtra("mode"),
+                    ClockHooks.trace("CLOCK_DEPTH_SOLVER", "layout=" + p.getObjectExtra("mode") + " " + p.getObjectExtra("layout"),
                             ("depth".equals(p.getObjectExtra("mode")) ? "subjectAvoidance=off" : "subjectAvoidance=samsung")
                                     + " scene#" + Integer.toHexString(String.valueOf(p.args[0]).hashCode())
                                     + " heights=" + h + (p.hasThrowable() ? " threw" : "")
@@ -110,11 +128,22 @@ final class StretchExclusion {
 
     private static volatile boolean areaInstalled;
     private static Field pad, scale;
+    /** Layout regions computed beside bt2's semantic result, taken by the matching fa6 call. */
+    static final StretchArea.Stash LAYOUTS = new StretchArea.Stash(8);
+    private static final ThreadLocal<Boolean> LAYOUT_CALL = new ThreadLocal<>();
+
+    static float expansion() {
+        return StretchArea.expansion(io.github.igorcv88.oneuiliquidglass.config.ConfigClient.override(
+                io.github.igorcv88.oneuiliquidglass.config.ClockSettings.DEPTH_EXPANSION));
+    }
 
     /**
-     * Round 17 (B1): with Depth, {@code GetClockMovableAreaRegionUseCase.b} ({@code aod.bt2}) gets the
-     * whole display as background, so the stretch solver sees the movable area minus widgets and
-     * shortcuts, and no subject. Off: untouched. Only stretch-measurement callers use {@code bt2.b}.
+     * Round 17 (B1, revised): {@code GetClockMovableAreaRegionUseCase.b} ({@code aod.bt2}) is never
+     * altered: its region is semantic (vr3 hands it to {@code PositionSuggestionConfig.setRegion}
+     * as well as to the solver). With Depth, the module calls bt2 a second time on the same use case
+     * and arguments with the whole display as background (the movable area minus widgets and
+     * shortcuts, no subject) and stashes that layout against the returned region object; the fa6
+     * call that receives that very object swaps it in (identity + scene, one-shot).
      */
     private static void installArea(ClassLoader aod, Class<?> result) {
         try {
@@ -123,6 +152,7 @@ final class StretchExclusion {
             Class<?> clock = ClockContract.owned(aod, "aod.gq0");
             Method build = ClockContract.method(area, "b", Region.class, String.class, int.class, result, Region.class,
                     float.class);
+            build.setAccessible(true);
             Field screenField = ClockContract.field(area, "c", screen);
             Field clockField = ClockContract.field(area, "b", clock);
             Method size = ClockContract.method(screen, "c", android.util.Size.class);
@@ -130,24 +160,38 @@ final class StretchExclusion {
             pad = ClockContract.field(result, "e", int.class);
             scale = ClockContract.field(result, "f", float.class);
             XposedBridge.hookMethod(build, new XC_MethodHook() {
-                @Override protected void beforeHookedMethod(MethodHookParam p) {
-                    if (!ClockHooks.enabled(io.github.igorcv88.oneuiliquidglass.config.ProductFlags.CLOCK_DEPTH)) return;
-                    Region background = (Region) p.args[3];
-                    if (background == null) return;
-                    p.setObjectExtra("from", StretchArea.describe(background));
-                    android.util.Size s = null;
-                    try {
-                        s = (android.util.Size) size.invoke(screenField.get(p.thisObject));
-                    } catch (ReflectiveOperationException | RuntimeException e) {
-                        // Size unreadable: the background's own bounds (the display, natively).
-                    }
-                    boolean known = s != null && s.getWidth() > 0 && s.getHeight() > 0;
-                    p.args[3] = known ? StretchArea.wholeDisplay(s.getWidth(), s.getHeight())
-                            : new Region(background.getBounds());
-                    if (!known) p.setObjectExtra("from", StretchArea.describe(background) + " size=unreadable");
-                }
-
                 @Override protected void afterHookedMethod(MethodHookParam p) {
+                    if (Boolean.TRUE.equals(LAYOUT_CALL.get())) return; // The module's own layout call.
+                    Region semantic = (Region) p.getResult();
+                    boolean depth = ClockHooks.enabled(io.github.igorcv88.oneuiliquidglass.config.ProductFlags.CLOCK_DEPTH);
+                    String layoutState = "none";
+                    if (depth && semantic != null && !p.hasThrowable()) {
+                        Region background = (Region) p.args[3];
+                        android.util.Size s = null;
+                        try {
+                            s = (android.util.Size) size.invoke(screenField.get(p.thisObject));
+                        } catch (ReflectiveOperationException | RuntimeException e) {
+                            // Size unreadable: the background's own bounds (the display, natively).
+                        }
+                        Region whole = s != null && s.getWidth() > 0 && s.getHeight() > 0
+                                ? StretchArea.wholeDisplay(s.getWidth(), s.getHeight())
+                                : background == null ? null : new Region(background.getBounds());
+                        if (whole != null) {
+                            LAYOUT_CALL.set(true);
+                            try {
+                                Region layout = (Region) build.invoke(p.thisObject, p.args[0], p.args[1], p.args[2], whole,
+                                        p.args[4]);
+                                if (layout != null) {
+                                    LAYOUTS.put(semantic, String.valueOf(p.args[0]), layout);
+                                    layoutState = StretchArea.describe(layout) + (s == null ? " size=unreadable" : "");
+                                }
+                            } catch (ReflectiveOperationException | RuntimeException e) {
+                                layoutState = "failed " + e.getClass().getSimpleName();
+                            } finally {
+                                LAYOUT_CALL.remove();
+                            }
+                        }
+                    }
                     String movableArea;
                     try {
                         Rect m = (Rect) movable.invoke(clockField.get(p.thisObject));
@@ -155,12 +199,10 @@ final class StretchExclusion {
                     } catch (ReflectiveOperationException | RuntimeException e) {
                         movableArea = "unreadable";
                     }
-                    Object from = p.getObjectExtra("from");
                     ClockHooks.trace("CLOCK_STRETCH_AREA", "scene#" + Integer.toHexString(String.valueOf(p.args[0]).hashCode()),
-                            "mode=" + (from == null ? "samsung" : "depth") + " background="
-                                    + (from == null ? StretchArea.describe((Region) p.args[3]) : from + "->whole")
-                                    + " movable=" + movableArea + " region=" + StretchArea.describe((Region) p.getResult())
-                                    + (p.hasThrowable() ? " threw" : ""));
+                            "mode=" + (depth ? "depth" : "samsung") + " background=" + StretchArea.describe((Region) p.args[3])
+                                    + " movable=" + movableArea + " region=" + StretchArea.describe(semantic)
+                                    + " layout=" + layoutState + (p.hasThrowable() ? " threw" : ""));
                 }
             });
             areaInstalled = true;

@@ -118,15 +118,65 @@ public class StretchAreaTest {
         assertEquals((1200f - 100f) / (300f - 100f), h.get(0), 1e-4);
     }
 
-    @Test public void editorCropIsWholeInCropSpace() {
-        Region r = StretchArea.wholeCrop(new Rect(37, 80, 37 + 720, 80 + 1560));
-        assertEquals(new Rect(0, 0, 720, 1560), r.getBounds());
-        assertEquals(1, StretchArea.rects(r));
-        assertNull(StretchArea.wholeCrop(null));
+    @Test public void editorFreeStagesAreNamedByTag() {
         assertTrue(StretchArea.editorFreeStage("Stretch__wallpaperCropRectProcess"));
         assertTrue(StretchArea.editorFreeStage("Stretch__BgRegionCropRectProcess"));
         assertFalse(StretchArea.editorFreeStage("Stretch__ObjectRegionProcess"));
         assertFalse(StretchArea.editorFreeStage("Stretch__ExclusiveRegionProcess"));
+    }
+
+    /** Depth layout: whatever the free region, the solver can only answer equal heights. */
+    @Test public void uniformLayoutGivesEveryDigitTheMostRestrictiveHeight() {
+        // Shortcut box under the last digit at 1500: that digit has 900 free, the others 1200.
+        Region layout = bt2(new Region(0, 0, W, H), new Rect(1080, 1500, W, H));
+        List<Float> native_ = solveHeights(layout);
+        assertNotEquals("Samsung alone: unequal", native_.get(0), native_.get(4));
+        List<Float> h = solveHeights(StretchArea.uniformLayout(layout, MIN, MAX, 1f));
+        for (Float v : h) assertEquals(900f / 300f, v, 1e-4);
+    }
+
+    @Test public void fullExpansionWithRoomIsSamsungsFullStretch() {
+        Region layout = bt2(new Region(0, 0, W, H), null);
+        StretchArea.Solve s = StretchArea.solve(StretchArea.uniformLayout(layout, MIN, MAX, 1f), MIN, MAX, DEF);
+        assertEquals(StretchArea.FULL, s.type());
+    }
+
+    @Test public void expansionScalesBetweenMinAndTheSharedHeight() {
+        Region layout = bt2(new Region(0, 0, W, H), null);
+        List<Float> half = solveHeights(StretchArea.uniformLayout(layout, MIN, MAX, .5f));
+        for (Float v : half) assertEquals((300f + 450f) / 300f, v, 1e-4);
+        StretchArea.Solve none = StretchArea.solve(StretchArea.uniformLayout(layout, MIN, MAX, 0f), MIN, MAX, DEF);
+        assertEquals("0%: Samsung's defaults, equal for all", StretchArea.NO_SPACE, none.type());
+    }
+
+    @Test public void theSubjectNeverShapesTheDepthLayout() {
+        // The layout is subject-free by construction; the uniform cap keeps it equal even if a
+        // caller passed the semantic (subject) region by mistake: no per-digit subject heights.
+        List<Float> h = solveHeights(StretchArea.uniformLayout(bt2(backgroundWithSubject(), null), MIN, MAX, 1f));
+        for (Float v : h) assertEquals(h.get(0), v, 1e-4);
+    }
+
+    @Test public void expansionValueParsesPercent() {
+        assertEquals(1f, StretchArea.expansion(null), 0f);
+        assertEquals(.35f, StretchArea.expansion("35"), 1e-6);
+        assertEquals(1f, StretchArea.expansion("x"), 0f);
+        assertEquals(0f, StretchArea.expansion("-5"), 0f);
+    }
+
+    @Test public void stashIsBoundByIdentityAndSceneAndTakenOnce() {
+        StretchArea.Stash stash = new StretchArea.Stash(2);
+        Region semantic = new Region(0, 0, 10, 10), equalButOther = new Region(0, 0, 10, 10);
+        Region layout = new Region(0, 0, 20, 20);
+        stash.put(semantic, "scene-a", layout);
+        assertNull("equal is not the same call", stash.take(equalButOther, "scene-a"));
+        assertNull("another scene", stash.take(semantic, "scene-b"));
+        stash.put(semantic, "scene-a", layout);
+        assertSame(layout, stash.take(semantic, "scene-a"));
+        assertNull("one-shot", stash.take(semantic, "scene-a"));
+        stash.put(new Region(), "1", layout);
+        stash.put(new Region(), "2", layout);
+        stash.put(new Region(), "3", layout);
+        assertEquals("bounded", 2, stash.size());
     }
 
     @Test public void logsCarryGeometryOnly() {
