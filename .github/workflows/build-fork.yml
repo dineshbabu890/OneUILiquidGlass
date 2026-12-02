@@ -1,0 +1,43 @@
+name: Build Fork APK (Fold 8)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NDK_VERSION: "29.0.14206865"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android SDK & NDK r29
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platforms;android-36" "build-tools;35.0.0" "ndk;${NDK_VERSION}" >/dev/null
+
+      - name: Build SurfaceFlinger live bundle
+        run: |
+          set -euo pipefail
+          ANDROID_NDK="$ANDROID_HOME/ndk/${NDK_VERSION}" sh sfhook/build.sh
+          sh sfhook/tools/live_check.sh
+
+      - name: Assemble debug APK
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew :app:assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: OneUILiquidGlass-Fold8-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
