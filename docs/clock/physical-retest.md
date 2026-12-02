@@ -600,7 +600,8 @@ para tipos conhecidos não-rotativos, mas o tipo era lido apenas pelo produtor d
 "unsettled". Com Depth desligado o tipo ficava desconhecido para sempre.
 
 Correção: `CaptureBackdrop.drawNative` lê o tipo em toda captura (worker) e `ManagerBackdrop`
-registra o tipo que já lê. Também: cache recente 3→6 texturas / 8 máscaras (coleção de 4 fotos).
+registra o tipo que já lê. (Um aumento do cache recente para coleção de 4 fotos foi revertido: o
+dono testou com foto única, sem evidência de rotação.)
 O primeiro wake após reinício do SystemUI ainda captura (tipo desconhecido até a primeira captura).
 
 Reteste: Depth off e on, wallpaper tipo 7; esperar `CLOCK_SCENE` estável entre wakes e
