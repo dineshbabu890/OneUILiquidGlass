@@ -1173,9 +1173,23 @@ public final class ClockHooks {
             if (pathBlur.installed()) MAIN.post(pathBlur::clear);
             float gain = profile.amplitude();
             float lit = profile.intensity();
-            if (glyph.shader == null || glyph.frame != frame || glyph.profile != profile) {
-                glyph.shader = GlyphGlass.create(profile, glyph.geometry, frame.bitmap(), frame.width(), frame.height(),
+            // R18: the clock's slots switch to refraction together (ClockCoherence).
+            long[] oldest = new long[1];
+            int flatSiblings = flatSiblings(glyph, oldest);
+            boolean held = ClockCoherence.hold("flat".equals(glyph.source), flatSiblings, oldest[0]);
+            if (held && !glyph.holdPosted) {
+                glyph.holdPosted = true;
+                MAIN.postDelayed(() -> {
+                    glyph.holdPosted = false;
+                    view.invalidate();
+                }, ClockCoherence.remaining(oldest[0]) + 1);
+            }
+            GlyphGlass.Geometry used = held ? flat() : glyph.geometry;
+            if (glyph.shader == null || glyph.frame != frame || glyph.profile != profile
+                    || glyph.shaderGeometry != used) {
+                glyph.shader = GlyphGlass.create(profile, used, frame.bitmap(), frame.width(), frame.height(),
                         gain, lit);
+                glyph.shaderGeometry = used;
                 glyph.profile = profile;
                 glyph.frame = frame;
                 glyph.gain = gain;
@@ -1204,7 +1218,7 @@ public final class ClockHooks {
             if (GlyphGlass.position(glyph.shader, transform, placed.surfaceLeft(), placed.surfaceTop(),
                     glyph.matrixValues)) {
                 observe(view);
-                boolean flatField = "flat".equals(glyph.source);
+                boolean flatField = "flat".equals(glyph.source) || held;
                 route(frame.route().startsWith("capture") ? "D" : "A", frame.route(), true);
                 if (!flatField && !editorProcess) {
                     long ms = WallpaperScene.wakeStage("refraction");
@@ -1213,7 +1227,8 @@ public final class ClockHooks {
                 }
                 // Flat = the field is pending: transmission only, no bevel, no displacement. Logged as
                 // such, never as refraction (round 14: 180 "refraction" events had ampPx=0).
-                draw.log("CLOCK_GLASS_MATERIAL", "material=" + (flatField ? "transmissionFlatPending" : "refraction")
+                draw.log("CLOCK_GLASS_MATERIAL", "material=" + (held ? "transmissionHeld siblings=" + flatSiblings
+                        : flatField ? "transmissionFlatPending" : "refraction")
                         + " gen=" + frame.revision() + " route=" + frame.route()
                         + " surfaceOrigin=" + placed.surfaceLeft() + "," + placed.surfaceTop() + " frame=" + frame.width()
                         + "x" + frame.height() + " tex=" + frame.bitmap().getWidth() + "x" + frame.bitmap().getHeight()
@@ -1588,6 +1603,32 @@ public final class ClockHooks {
             }, WANTED::contains);
 
     /** Adopts a delivered field on every slot showing that contour, with per-slot telemetry. */
+    /** Flat slots of the same clock as {@code glyph}, attached; {@code oldest[0]} their longest wait (ms). */
+    private static int flatSiblings(Glyph glyph, long[] oldest) {
+        View owner = glyph.owner.get();
+        long now = SystemClock.uptimeMillis();
+        int count = 0;
+        oldest[0] = -1;
+        if (owner == null) return 0;
+        for (Map.Entry<View, Glyph> e : GLYPHS.entrySet()) {
+            Glyph other = e.getValue();
+            if (other == glyph || other.owner.get() != owner || !"flat".equals(other.source)
+                    || other.flatSince == 0 || !e.getKey().isAttachedToWindow()) continue;
+            count++;
+            oldest[0] = Math.max(oldest[0], now - other.flatSince);
+        }
+        return count;
+    }
+
+    /** A slot left flat: its held siblings in the same clock draw again (ClockCoherence). */
+    private static void releaseSiblings(Glyph glyph) {
+        View owner = glyph.owner.get();
+        if (owner == null) return;
+        GLYPHS.forEach((view, other) -> {
+            if (other != glyph && other.owner.get() == owner && other.shaderGeometry != other.geometry) view.invalidate();
+        });
+    }
+
     private static void adoptExact(Contour key, GlyphGlass.Geometry geometry, long queuedAt, int attempt, String via) {
         long now = SystemClock.uptimeMillis();
         GLYPHS.forEach((view, glyph) -> {
@@ -1601,6 +1642,7 @@ public final class ClockHooks {
                         + " queued=" + FIELDS.queued());
                 if (!editorProcess) ClockStatus.geometry(view.getContext(), "exact");
                 view.invalidate();
+                releaseSiblings(glyph);
             }
         });
     }
@@ -1749,6 +1791,9 @@ public final class ClockHooks {
         long flatSince;
         GlyphGlass.Geometry geometry;
         RuntimeShader shader;
+        /** The field {@link #shader} was built from (the flat one while held by ClockCoherence). */
+        GlyphGlass.Geometry shaderGeometry;
+        boolean holdPosted;
         LockBackdropSource.Frame frame;
         float gain, lit;
         GlyphGlass.Profile profile;
