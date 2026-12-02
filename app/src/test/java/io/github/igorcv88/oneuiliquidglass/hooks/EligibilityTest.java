@@ -132,4 +132,13 @@ public final class EligibilityTest {
         org.junit.Assert.assertFalse(Eligibility.parkWake(true,true,true,true,false,false,true,false));
         org.junit.Assert.assertFalse(Eligibility.parkWake(true,true,true,true,true,true,true,true));
     }
+
+    /** R18: a lock-screen card fading in at wake keeps its refraction tag; scale always drops it. */
+    @Test public void wakeFadeKeepsTheRefractionTagOnlyOnTheLockScreen() {
+        assertFalse(Eligibility.untagMotion(false, true, true, true));
+        assertTrue("scaled region", Eligibility.untagMotion(true, false, true, true));
+        assertTrue("unlocked shade fade", Eligibility.untagMotion(false, true, false, true));
+        assertTrue("pull-up fade long after wake", Eligibility.untagMotion(false, true, true, false));
+        assertFalse("still", Eligibility.untagMotion(false, false, false, false));
+    }
 }
