@@ -66,9 +66,15 @@ final class StretchExclusion {
                     Region uniform = layout;
                     try {
                         List<Rect> min = rectList(p.args[3], "getMinRects"), max = rectList(p.args[3], "getMaxRects");
-                        if (min != null && max != null)
-                            uniform = StretchArea.uniformLayout(layout, min.toArray(new Rect[0]), max.toArray(new Rect[0]),
-                                    expansion());
+                        if (min != null && max != null) {
+                            StretchArea.Expansion e = StretchArea.expand(layout, min.toArray(new Rect[0]),
+                                    max.toArray(new Rect[0]), expansion());
+                            uniform = e.layout();
+                            source += " target=" + e.target();
+                            // Beyond Samsung's max rects: the solver caps at them, so it is given taller
+                            // ones for this call only (Samsung's own rects restored after it).
+                            if (e.beyond()) source += swapMax(p, max, e.max()) ? " beyondMax" : " beyondMax=refused";
+                        }
                     } catch (ReflectiveOperationException | RuntimeException e) {
                         source += "+noUniform";
                     }
@@ -80,6 +86,7 @@ final class StretchExclusion {
                 }
 
                 @Override protected void afterHookedMethod(MethodHookParam p) {
+                    restoreMax(p);
                     Object out = p.getResult();
                     List<?> h = null;
                     try {
@@ -240,6 +247,34 @@ final class StretchExclusion {
         }
         ClockHooks.trace("CLOCK_STRETCH_SOLVE", "scene#" + Integer.toHexString(String.valueOf(p.args[0]).hashCode())
                 + " mode=" + p.getObjectExtra("mode"), detail);
+    }
+
+    /** Swaps the solver's max rects for this call; false when Samsung's list is immutable. */
+    @SuppressWarnings("unchecked")
+    private static boolean swapMax(XC_MethodHook.MethodHookParam p, List<Rect> list, Rect[] taller) {
+        Rect[] saved = list.toArray(new Rect[0]);
+        try {
+            for (int i = 0; i < taller.length; i++) list.set(i, taller[i]);
+        } catch (UnsupportedOperationException | IndexOutOfBoundsException e) {
+            for (int i = 0; i < saved.length && i < list.size(); i++) {
+                try {
+                    list.set(i, saved[i]);
+                } catch (RuntimeException ignored) {
+                    break;
+                }
+            }
+            return false;
+        }
+        p.setObjectExtra("oulg.maxList", list);
+        p.setObjectExtra("oulg.maxSaved", saved);
+        return true;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void restoreMax(XC_MethodHook.MethodHookParam p) {
+        Object list = p.getObjectExtra("oulg.maxList"), saved = p.getObjectExtra("oulg.maxSaved");
+        if (!(list instanceof List<?> l) || !(saved instanceof Rect[] s)) return;
+        for (int i = 0; i < s.length; i++) ((List<Rect>) l).set(i, s[i]);
     }
 
     @SuppressWarnings("unchecked")

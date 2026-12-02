@@ -212,9 +212,19 @@ final class EditorStretchArea {
         if (excluded != null && !excluded.isEmpty()) layout.op(excluded, Region.Op.DIFFERENCE);
         Region uniform = layout;
         float expansion = StretchExclusion.expansion();
+        String beyond = "";
         try {
             Rect[] min = (Rect[]) field(p.args[1], "a"), max = (Rect[]) field(p.args[1], "b");
-            uniform = StretchArea.uniformLayout(layout, min, max, expansion);
+            StretchArea.Expansion e = StretchArea.expand(layout, min, max, expansion);
+            uniform = e.layout();
+            beyond = " target=" + e.target();
+            if (e.beyond()) {
+                // R19: same as the lock screen: taller max rects for this measure only.
+                p.setObjectExtra("oulg.maxSaved", max.clone());
+                p.setObjectExtra("oulg.maxArray", max);
+                System.arraycopy(e.max(), 0, max, 0, max.length);
+                beyond += " beyondMax";
+            }
         } catch (ReflectiveOperationException | RuntimeException e) {
             // Rects unreadable: the subject-free layout without the uniform cap (logged: this
             // fills to Samsung's max rects whatever the expansion is).
@@ -224,11 +234,13 @@ final class EditorStretchArea {
         p.args[0] = uniform;
         once("CLOCK_EDITOR_STRETCH_LAYOUT", "mode=depth", "frame=" + size[0] + "x" + size[1] + " excluded="
                 + StretchArea.describe(excluded) + " semantic=" + StretchArea.describe(semantic) + " layout="
-                + StretchArea.describe(uniform) + " expansion=" + Math.round(expansion * 100) + "%");
+                + StretchArea.describe(uniform) + " expansion=" + Math.round(expansion * 100) + "%" + beyond);
     }
 
     /** The result carries the photo's semantic region again (regionValue); geometry from the layout. */
     private static void restore(XC_MethodHook.MethodHookParam p) {
+        if (p.getObjectExtra("oulg.maxArray") instanceof Rect[] max && p.getObjectExtra("oulg.maxSaved") instanceof Rect[] s)
+            System.arraycopy(s, 0, max, 0, max.length);
         Object semantic = p.getObjectExtra("oulg.semantic");
         Object out = p.getResult();
         if (semantic == null || out == null || p.hasThrowable()) return;

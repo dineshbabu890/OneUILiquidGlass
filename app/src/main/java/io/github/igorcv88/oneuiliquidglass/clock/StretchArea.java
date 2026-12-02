@@ -100,6 +100,39 @@ final class StretchArea {
         return out;
     }
 
+    /** R19 expansion: the solver's layout, the max rects it must use, and the shared digit height. */
+    record Expansion(Region layout, Rect[] max, int target, boolean beyond) {}
+
+    /**
+     * R19 (owner: 100 % must be the real usable maximum, not Samsung's maxRects). The real usable
+     * height of a digit is its free run from its max rect's top down the layout region (movable
+     * area minus widgets and shortcuts), not capped by the max rect. Every digit gets the same
+     * height, {@code min + fraction * (usable - min)}. Above the max rects' height, the solver must be
+     * given taller max rects ({@link #max}): it caps every digit at them. Null or mismatched inputs:
+     * the layout as it was, Samsung's max rects.
+     */
+    static Expansion expand(Region layout, Rect[] min, Rect[] max, float fraction) {
+        if (layout == null || min == null || max == null || max.length == 0 || min.length != max.length)
+            return new Expansion(layout, max, -1, false);
+        float f = Math.max(0f, Math.min(1f, Float.isNaN(fraction) ? 1f : fraction));
+        int bottom = layout.getBounds().bottom, usable = Integer.MAX_VALUE, lo = 0, cap = Integer.MAX_VALUE;
+        for (int i = 0; i < max.length; i++) {
+            Rect tall = new Rect(max[i].left, max[i].top, max[i].right, Math.max(max[i].bottom, bottom));
+            usable = Math.min(usable, freeHeight(layout, tall));
+            lo = Math.max(lo, min[i].height());
+            cap = Math.min(cap, max[i].height());
+        }
+        int target = usable <= lo ? Math.max(0, usable) : lo + Math.round(f * (usable - lo));
+        boolean beyond = target > cap;
+        Rect[] rects = beyond ? new Rect[max.length] : max;
+        Region out = new Region();
+        for (int i = 0; i < max.length; i++) {
+            if (beyond) rects[i] = new Rect(max[i].left, max[i].top, max[i].right, max[i].top + target);
+            out.op(max[i].left, max[i].top, max[i].right, max[i].top + target, Region.Op.UNION);
+        }
+        return new Expansion(out, rects, target, beyond);
+    }
+
     /** Expansion control value (percent, 0..100) as a fraction; 1 when unset or invalid. */
     static float expansion(String raw) {
         if (raw == null) return 1f;

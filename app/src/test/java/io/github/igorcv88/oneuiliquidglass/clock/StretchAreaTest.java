@@ -186,4 +186,23 @@ public class StretchAreaTest {
         assertEquals("null", StretchArea.describe((Region) null));
         assertEquals("[120,600][1280,900]x5 h0=300", StretchArea.describe(MIN));
     }
+
+    /** R19: 100 % is the real usable height (free run below the max rects' tops), not Samsung's max rects. */
+    @Test public void fullExpansionGoesBeyondTheMaxRectsUpToTheFreeRun() {
+        // A shortcut under the last digit from 2200: every digit gets that digit's free run.
+        Region layout = bt2(new Region(0, 0, W, H), new Rect(1080, 2200, W, H));
+        StretchArea.Expansion e = StretchArea.expand(layout, MIN, MAX, 1f);
+        assertTrue("beyond", e.beyond());
+        assertEquals(2200 - MAX[0].top, e.target());
+        StretchArea.Solve s = StretchArea.solve(e.layout(), MIN, e.max(), DEF);
+        for (float v : StretchArea.heights(MIN, s.result(), 0, 1f)) assertEquals((float) e.target() / MIN[0].height(), v, 1e-4);
+        StretchArea.Expansion half = StretchArea.expand(layout, MIN, MAX, .5f);
+        assertEquals(MIN[0].height() + Math.round(.5f * (e.target() - MIN[0].height())), half.target());
+        assertSame("within the max rects: Samsung's own", MAX, StretchArea.expand(layout, MIN, MAX, 0f).max());
+    }
+
+    @Test public void expansionWithMismatchedRectsKeepsTheLayout() {
+        Region layout = new Region(0, 0, W, H);
+        assertSame(layout, StretchArea.expand(layout, new Rect[1], MAX, 1f).layout());
+    }
 }
