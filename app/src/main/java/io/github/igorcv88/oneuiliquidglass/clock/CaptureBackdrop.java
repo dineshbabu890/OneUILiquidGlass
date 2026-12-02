@@ -110,6 +110,11 @@ final class CaptureBackdrop implements LockBackdropSource.Engine {
         int[] size = surfaceSize();
         if (size == null) return "!capture:noDisplay";
         String sceneBefore = scene.get();
+        // Round 16f: read the wallpaper type on every capture (worker thread). It was read only on an
+        // unsettled capture or by the depth producer, so with Depth off a static wallpaper without a
+        // scene id (type 7 layered) stayed "unknown" and the wake epoch advanced on every screen-on:
+        // a new identity per wake, no reusable texture, ~800 ms of native body on every wake.
+        boolean rotatingNow = rotating.getAsBoolean();
         long t0 = SystemClock.uptimeMillis();
         Bitmap previous = null;
         float[] previousProbe = null;
@@ -148,7 +153,7 @@ final class CaptureBackdrop implements LockBackdropSource.Engine {
                 previousProbe = probe;
             }
             lastMs = SystemClock.uptimeMillis() - t0;
-            if (rotating.getAsBoolean() || previous == null) {
+            if (rotatingNow || previous == null) {
                 ClockHooks.trace("CLOCK_CAPTURE", "unsettled tries=" + SETTLE_TRIES, "scene=" + sceneBefore + " refused");
                 return "!capture:unsettled";
             }

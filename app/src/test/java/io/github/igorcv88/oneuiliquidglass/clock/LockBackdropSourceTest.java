@@ -353,13 +353,37 @@ public class LockBackdropSourceTest {
         assertTrue(source.recentScenes() <= LockBackdropSource.RECENT_SCENES);
     }
 
+    /** Round 16e: a collection of 4 photos in turn; from the second lap every wake reuses. */
+    @Test public void aFourPhotoCollectionHitsTheCacheOnTheSecondLap() {
+        FakeEngine engine = new FakeEngine();
+        ArrayDeque<Runnable> queue = new ArrayDeque<>();
+        Events events = new Events();
+        LockBackdropSource source = new LockBackdropSource(queue::add, DIRECT, null, events);
+        source.attach(engine);
+        source.setEnabled(true);
+        String[] photos = {"sA", "sB", "sC", "sD"};
+        for (String p : photos) {
+            engine.wallpaper = "6:12:3:" + p;
+            source.current();
+            while (!queue.isEmpty()) queue.poll().run();
+            assertNotNull(source.current());
+        }
+        int before = events.reused;
+        for (String p : photos) {
+            engine.wallpaper = "6:12:3:" + p;
+            assertNotNull("second lap: " + p + " served at once", source.current());
+            while (!queue.isEmpty()) queue.poll().run();
+        }
+        assertEquals("every photo of the lap reused", photos.length, events.reused - before);
+    }
+
     @Test public void keptTexturesAreBounded() {
         FakeEngine engine = new FakeEngine();
         LockBackdropSource source = new LockBackdropSource(DIRECT, DIRECT, null, new Events());
         source.attach(engine);
         source.setEnabled(true);
-        for (String s : new String[] {"a", "b", "c", "d", "e"}) {
-            engine.wallpaper = "6:12:3:s" + s;
+        for (int i = 0; i < LockBackdropSource.RECENT_SCENES + 2; i++) {
+            engine.wallpaper = "6:12:3:s" + i;
             assertNotNull(source.current());
         }
         assertEquals(LockBackdropSource.RECENT_SCENES, source.recentScenes());

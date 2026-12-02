@@ -118,7 +118,7 @@ final class DepthSource {
 
     private static volatile String lastFailure = "none";
 
-    static final int RECENT_MASKS = 4;
+    static final int RECENT_MASKS = 8;
     private static final java.util.LinkedHashMap<String, Mask> RECENT = new java.util.LinkedHashMap<>(8, .75f, true) {
         @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, Mask> eldest) {
             return size() > RECENT_MASKS;

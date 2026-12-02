@@ -590,3 +590,18 @@ Start with every clock flag off. Collection commands are in the handoff `VALIDAT
 | T03_BOTH | Adaptive and glass on together. | Both chains on the same slots. Glass bevel follows the tall strokes. |
 
 Known limits: the native shadow pass still paints a solid body under the material, so edges can show a faint rim of the text colour. Wide-gamut wallpapers are converted to the sRGB texture. Host tests use Robolectric hwui/Skia, not the device GPU. Animated clocks, the editor, AOD glass and P3/HDR stay native. The PR stays in draft.
+
+## Round 16f — branco a cada wake (wallpaper sem sceneId, Depth off)
+
+Evidência (log do dono, 09:08): wallpaper `LayeredWallpaperService` tipo 7, `sceneId=null`. Tokens
+`w17`→`w18` em 3 s, `epochAdvanced=true` em todo wake, `CLOCK_BACKDROP_REJECTED forView rendering`,
+rota `native/bodyPending` → B → D com `firstRefraction` 804–853 ms. O round 13 só congela o epoch
+para tipos conhecidos não-rotativos, mas o tipo era lido apenas pelo produtor de Depth ou por captura
+"unsettled". Com Depth desligado o tipo ficava desconhecido para sempre.
+
+Correção: `CaptureBackdrop.drawNative` lê o tipo em toda captura (worker) e `ManagerBackdrop`
+registra o tipo que já lê. Também: cache recente 3→6 texturas / 8 máscaras (coleção de 4 fotos).
+O primeiro wake após reinício do SystemUI ainda captura (tipo desconhecido até a primeira captura).
+
+Reteste: Depth off e on, wallpaper tipo 7; esperar `CLOCK_SCENE` estável entre wakes e
+`CLOCK_WAKE_LATENCY tier=D` no segundo wake em diante.

@@ -141,7 +141,10 @@ final class LockBackdropSource {
      * token, native state), surface size, engine and blur: another photo, crop or state never
      * matches. Cleared on a real wallpaper change, engine loss, blur change and switch-off.
      */
-    static final int RECENT_SCENES = 3;
+    // Round 16e: 3 was below the owner's collection (4 photos in turn): with LRU eviction a cycle
+    // longer than the cache never hits, so every wake waited for a new capture (native/white).
+    // 6 textures at 720x1560 are ~27 MB of GPU memory at most.
+    static final int RECENT_SCENES = 6;
     private final java.util.LinkedHashMap<String, Frame> recent = new java.util.LinkedHashMap<>(8, .75f, true) {
         @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, Frame> eldest) {
             return size() > RECENT_SCENES;
