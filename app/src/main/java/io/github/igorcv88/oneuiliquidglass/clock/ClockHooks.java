@@ -146,6 +146,12 @@ public final class ClockHooks {
         }
     }
 
+    /** Dressroom process: the editor's stretch pipeline (its own classes, not the AOD plugin's). */
+    public static void installEditorStretch(ClassLoader dressroom) {
+        if (!ClockContract.supportedDevice()) return;
+        EditorStretchArea.install(dressroom);
+    }
+
     private static synchronized void bindEditor(Context context, ClassLoader loader, ClassLoader dressroom)
             throws ReflectiveOperationException {
         if (loader == null) return;

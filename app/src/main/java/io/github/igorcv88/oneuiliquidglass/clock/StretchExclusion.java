@@ -48,12 +48,17 @@ final class StretchExclusion {
             Class<?> data = ClockContract.api(aod, "com.samsung.android.clockpack.plugins.clock.StretchMeasureData");
             Method solve = ClockContract.method(solver, "a", result, String.class, Region.class, result, data, Rect.class);
             heights = ClockContract.field(result, "g", List.class);
+            installArea(aod, result);
             XposedBridge.hookMethod(solve, new XC_MethodHook() {
                 @Override protected void beforeHookedMethod(MethodHookParam p) {
                     boolean depth = ClockHooks.enabled(io.github.igorcv88.oneuiliquidglass.config.ProductFlags.CLOCK_DEPTH);
                     Region region = (Region) p.args[1];
                     p.setObjectExtra("mode", depth ? "depth" : "samsung");
-                    if (depth && region != null) p.args[1] = DepthSource.depthLayout(region);
+                    p.setObjectExtra("in", StretchArea.describe(region));
+                    // Round 17: bt2 already built the region from a subject-free background (the
+                    // movable area minus widgets and shortcuts): it goes to the solver as it is.
+                    // Without the area hook, the old envelope layout stays as the fallback.
+                    if (depth && region != null && !areaInstalled) p.args[1] = DepthSource.depthLayout(region);
                 }
 
                 @Override protected void afterHookedMethod(MethodHookParam p) {
@@ -75,6 +80,7 @@ final class StretchExclusion {
                                     + " scene#" + Integer.toHexString(String.valueOf(p.args[0]).hashCode())
                                     + " heights=" + h + (p.hasThrowable() ? " threw" : "")
                                     + (confirmed ? " confirmed" : " unconfirmed"));
+                    solveLog(p, h);
                 }
             });
             Class<?> manager = ClockContract.owned(aod, "aod.ys3");
@@ -100,6 +106,104 @@ final class StretchExclusion {
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             ClockHooks.event("CLOCK_DEPTH_SOLVER", "unavailable " + e.getClass().getSimpleName());
         }
+    }
+
+    private static volatile boolean areaInstalled;
+    private static Field pad, scale;
+
+    /**
+     * Round 17 (B1): with Depth, {@code GetClockMovableAreaRegionUseCase.b} ({@code aod.bt2}) gets the
+     * whole display as background, so the stretch solver sees the movable area minus widgets and
+     * shortcuts, and no subject. Off: untouched. Only stretch-measurement callers use {@code bt2.b}.
+     */
+    private static void installArea(ClassLoader aod, Class<?> result) {
+        try {
+            Class<?> area = ClockContract.owned(aod, "aod.bt2");
+            Class<?> screen = ClockContract.owned(aod, "aod.gf6");
+            Class<?> clock = ClockContract.owned(aod, "aod.gq0");
+            Method build = ClockContract.method(area, "b", Region.class, String.class, int.class, result, Region.class,
+                    float.class);
+            Field screenField = ClockContract.field(area, "c", screen);
+            Field clockField = ClockContract.field(area, "b", clock);
+            Method size = ClockContract.method(screen, "c", android.util.Size.class);
+            Method movable = ClockContract.method(clock, "a", Rect.class);
+            pad = ClockContract.field(result, "e", int.class);
+            scale = ClockContract.field(result, "f", float.class);
+            XposedBridge.hookMethod(build, new XC_MethodHook() {
+                @Override protected void beforeHookedMethod(MethodHookParam p) {
+                    if (!ClockHooks.enabled(io.github.igorcv88.oneuiliquidglass.config.ProductFlags.CLOCK_DEPTH)) return;
+                    Region background = (Region) p.args[3];
+                    if (background == null) return;
+                    p.setObjectExtra("from", StretchArea.describe(background));
+                    android.util.Size s = null;
+                    try {
+                        s = (android.util.Size) size.invoke(screenField.get(p.thisObject));
+                    } catch (ReflectiveOperationException | RuntimeException e) {
+                        // Size unreadable: the background's own bounds (the display, natively).
+                    }
+                    boolean known = s != null && s.getWidth() > 0 && s.getHeight() > 0;
+                    p.args[3] = known ? StretchArea.wholeDisplay(s.getWidth(), s.getHeight())
+                            : new Region(background.getBounds());
+                    if (!known) p.setObjectExtra("from", StretchArea.describe(background) + " size=unreadable");
+                }
+
+                @Override protected void afterHookedMethod(MethodHookParam p) {
+                    String movableArea;
+                    try {
+                        Rect m = (Rect) movable.invoke(clockField.get(p.thisObject));
+                        movableArea = m == null ? "null" : m.toShortString();
+                    } catch (ReflectiveOperationException | RuntimeException e) {
+                        movableArea = "unreadable";
+                    }
+                    Object from = p.getObjectExtra("from");
+                    ClockHooks.trace("CLOCK_STRETCH_AREA", "scene#" + Integer.toHexString(String.valueOf(p.args[0]).hashCode()),
+                            "mode=" + (from == null ? "samsung" : "depth") + " background="
+                                    + (from == null ? StretchArea.describe((Region) p.args[3]) : from + "->whole")
+                                    + " movable=" + movableArea + " region=" + StretchArea.describe((Region) p.getResult())
+                                    + (p.hasThrowable() ? " threw" : ""));
+                }
+            });
+            areaInstalled = true;
+            ClockHooks.event("CLOCK_STRETCH_AREA", "installed area=aod.bt2");
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            ClockHooks.event("CLOCK_STRETCH_AREA", "unavailable " + e.getClass().getSimpleName() + " fallback=envelope");
+        }
+    }
+
+    /** A1: one line per solver call, geometry only: what went in, the ceilings, what came out. */
+    private static void solveLog(XC_MethodHook.MethodHookParam p, List<?> h) {
+        String detail;
+        try {
+            Object data = p.args[3];
+            List<Rect> min = rectList(data, "getMinRects"), max = rectList(data, "getMaxRects"),
+                    def = rectList(data, "getDefaultRects");
+            Object out = p.getResult();
+            String ceiling = "unreadable";
+            Region given = (Region) p.args[1];
+            if (given != null && min != null && max != null && def != null && !max.isEmpty()
+                    && min.size() == max.size()) {
+                StretchArea.Solve s = StretchArea.solve(given, min.toArray(new Rect[0]), max.toArray(new Rect[0]),
+                        def.toArray(new Rect[0]));
+                Object state = p.args[2];
+                ceiling = s.type() + " maxHeights=" + (pad == null ? "?" : StretchArea.heights(min.toArray(new Rect[0]),
+                        max.toArray(new Rect[0]), pad.getInt(state), scale.getFloat(state)));
+            }
+            detail = "in=" + p.getObjectExtra("in") + " given=" + StretchArea.describe(given)
+                    + " movable=" + (p.args[4] == null ? "null" : ((Rect) p.args[4]).toShortString())
+                    + " min=" + StretchArea.describe(min) + " max=" + StretchArea.describe(max)
+                    + " def=" + StretchArea.describe(def) + " model=" + ceiling + " heights=" + h
+                    + " out=" + (out == null ? "null" : "rt0");
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            detail = "unreadable " + e.getClass().getSimpleName();
+        }
+        ClockHooks.trace("CLOCK_STRETCH_SOLVE", "scene#" + Integer.toHexString(String.valueOf(p.args[0]).hashCode())
+                + " mode=" + p.getObjectExtra("mode"), detail);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Rect> rectList(Object data, String getter) throws ReflectiveOperationException {
+        if (data == null) return null;
+        return (List<Rect>) data.getClass().getMethod(getter).invoke(data);
     }
 
     /** Main thread: forget measured scenes and let Samsung's manager measure again, now. */

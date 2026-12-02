@@ -61,3 +61,28 @@ Tests: `DepthMaskTest` (subject complement, solver band and bounds, legibility f
 ## Eighth round correction
 
 The seventh-round device log showed `background_region` as 8 rectangles, whose complement covered almost the whole display. It is a placement region, not a subject silhouette. Using it as the mask hid every glyph, and the legibility guard drew them whole. The mask now comes from Samsung ObjectCapture in the Dressroom process (`DepthProducer`, `DepthSource`), and the solver change is limited to `aod.k49`. Details are in `physical-retest.md`, eighth round.
+
+## Round 17 — height with Depth, and the landscape layer
+
+Read in AOD 8.9.67.3 / Dressroom 3.0.10.38, decompiled with JADX 1.5.7 (owner's permission; output kept outside the repo). "Confirmed" = read in the decompiled code; "inferred" = not yet seen on the device.
+
+### Solver contract (confirmed)
+
+| Step | Class / method | What it does |
+| --- | --- | --- |
+| Region | `aod.bt2.b(sceneId, category, rt0, Region bg, float scale)` (GetClockMovableAreaRegionUseCase) | `bg − exclusive`, exclusive = display − [movable area from `defaultRects[0].top·scale` down to `bottom − (rt0.c + rt0.e)·scale − widgetContainer`] ∪ shortcut area (inset). Called only from stretch measurement (`ws3`/`ys3` lock, `rt2`/`lp7` sub-launcher, `vr3`/`fu3`). |
+| Solve | `aod.fa6.a` → `aod.o97.a(region, min/max/default)` | Column of `maxRects` fully free (`vi1.E` = height of the first run of `rect ∩ region`) → `FULL_STRETCHED` = `maxRects`; else per digit `min(free, max)` or the min rect; any digit at min → default rects (`DEFAULT_NO_SPACE` / `PARTIALLY_NO_SPACE_PARTIALLY_STRETCHED`). |
+| Heights | `aod.ee5.calculateStretchHeightList` | `(result.h − pad·scale) / (min.h − pad·scale)`; then `qn1.X` per clock type. |
+| Ceiling | `StretchMeasureData.maxRects` via `ee5.getStretchMeasureData(offset, scale, gravity)` | The clock's own max-height rects, placed at the clock position. |
+| Editor | Dressroom `p8.h0` (EditorStretchAreaMediatorImpl), `mb.d` / `mb.c` pipelines of `ql.c` stages, `mb.b` case 4 = same algorithm | Result → `vo.t` (ApplyStretchResultUseCase): `ClockStretchData.setFontHeight/FontHeightRects`, and the region into `PositionSuggestionData.regionValue`. Requires `ClockData.stretchEnabled`. |
+
+Answers to the round-17 questions: (1) heights are result/min height ratios; the ceiling is `maxRects`, then the region (confirmed). (2) The Depth layout capped at the envelope of `bt2`'s output (confirmed in code; device log pending). (3) The editor measures in Dressroom's own pipeline, from the editor's object region (source inferred: its own object detection) or Samsung's `BgRegion`, cropped, minus its exclusive region (confirmed). (4) Manual vertical expansion: not found as a separate control in the code read; the editor's heights come from this solver (inferred: no vertical drag exists that Depth disables).
+
+Implemented: see `physical-retest.md`, round 17. Side effect (inferred, to check): in the editor, with Depth, the region stored in `PositionSuggestionData.regionValue` is the subject-free area, so Samsung's position suggestion no longer avoids the subject either, which matches the Depth layout.
+
+### Landscape layer (item 3, P0 local part)
+
+- No segmentation model in SpriteWallpaper (wallpaper.live), AOD, clockpackage or SystemUI APKs (entry names only).
+- Dressroom: `V-1.0.15_0015.tflite`, `object_detection_model.tflite`, `saliency_detection_model.tflite`, `nanodet/*.ort`, DVS (`srib.vizinsight.dvs`, touch/object segmentation). No sky/landscape segmenter.
+- Candidate for route S (confirmed as an API, semantics inferred): the system Vision Extension framework client `com.samsung.android.vexfwk.sdk` inside Dressroom. `VexFwkPortraitBokehEffect` accepts `VexFwkBokehEffectFeature.SEGMENTATION_MAP_OUTPUT` and returns a segmentation map with `VexFwkMetadataKey.SEGMENT_CATEGORY_MAP` (`Map<Integer,String>`). Which categories exist (sky? background? person only?) must be read on the device. `VexFwkHumanSegmentor` gives a person mask only.
+- The weather effect's segmenter is in another component; `find_scene_segmentation_termux.sh` lists candidates on the device.
