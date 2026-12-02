@@ -63,9 +63,9 @@ public class ClockSettingsTest {
         assertThrows(IllegalArgumentException.class, () -> ClockSettings.validate(ClockSettings.IOR, "abc"));
         ClockSettings.Param ratio = ClockSettings.param(ClockSettings.BEVEL_RATIO);
         assertEquals(.30, ratio.snap(.304), 1e-9);
-        assertEquals("round 16: narrow slab edge, flat body", .5, ratio.def(), 1e-9);
+        assertEquals("round 16c: narrow step edge, flat body", .3, ratio.def(), 1e-9);
         assertEquals(1.0, ratio.snap(9), 1e-9);
-        assertEquals("0.50", ratio.defaultText());
+        assertEquals("0.30", ratio.defaultText());
         for (ClockSettings.Param p : ClockSettings.params()) {
             assertEquals(p.key(), p.defaultText(), ClockSettings.validate(p.key(), p.defaultText()));
             assertTrue(p.key(), ClockSettings.GROUPS.contains(p.group()));

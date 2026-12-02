@@ -109,6 +109,7 @@ final class GlyphGlass {
             uniform float2 boxOrigin;
             uniform float2 boxSize;
             uniform float sheen;
+            uniform float edgeForm;  // +1 convex (pillow), -1 lip and step down (round 16c)
 
             float shiftAt(float depth, float b) {
                 if (depth >= b || b <= 0.0) return 0.0;
@@ -186,6 +187,10 @@ final class GlyphGlass {
                 float uB = clamp(depth / max(b, 0.0001), 0.0, 1.0);
                 float amp = min(gain, foldLimit * b);
                 float s = amp * (1.0 - uB) * (1.0 - uB);
+                // Round 16c: a lip and a step down into the flat face. The step's wall leans inward, so it
+                // refracts what lies just outside the figure (a neighbouring shape's colour shows on
+                // the edge, as in the reference) instead of pulling the inside outward like a bulge.
+                s *= edgeForm;
                 half3 c = half3(sampleScreen(P + inwardD * (s * (1.0 - dispersion))).r,
                                 sampleScreen(P + inwardD * s).g,
                                 sampleScreen(P + inwardD * (s * (1.0 + dispersion))).b);
@@ -234,7 +239,8 @@ final class GlyphGlass {
                 // the shading crosses the middle of the stroke linearly (a lit cylinder), with no
                 // band in the middle of the bevel (round-15 photo: two bright/dark bands per stroke).
                 float reliefPeak = (1.0 - clamp(depth / max(b, 0.0001), 0.0, 1.0));
-                float relief = weights.w * (0.6 + 0.4 * directional) * reliefPeak * facingR;
+                // A step down shades inverted: the wall on the lit side faces away from the light.
+                float relief = edgeForm * weights.w * (0.6 + 0.4 * directional) * reliefPeak * facingR;
                 // The far side darkens at half the rate the lit side brightens: full-strength
                 // darkening turned mid-grey strokes into chrome bands (owner's photo, round 15).
                 relief = relief < 0.0 ? relief * 0.5 : relief;
@@ -282,6 +288,9 @@ final class GlyphGlass {
      * narrow strokes. 448 keeps a tall figure above ~0.45 texel per display pixel (bilinear field,
      * sub-pixel contour) for ~0.8 MB per glyph (two ARGB rasters), computed off the main thread.
      */
+    /** +1: convex edge (round 15); -1: a lip and a step down into a flat face (round 16c). */
+    static volatile float EDGE_FORM = -1f;
+
     static final int MAX_DIMENSION = 448;
 
     record Geometry(Bitmap distance, Bitmap thickness, float left, float top, float scale, float halfStroke) {
@@ -387,6 +396,7 @@ final class GlyphGlass {
         shader.setFloatUniform("boxSize", Math.max(1f, (geometry.distance().getWidth() - 4) / geometry.scale()),
                 Math.max(1f, (geometry.distance().getHeight() - 4) / geometry.scale()));
         shader.setFloatUniform("sheen", profile.sheen());
+        shader.setFloatUniform("edgeForm", EDGE_FORM);
         return shader;
     }
 

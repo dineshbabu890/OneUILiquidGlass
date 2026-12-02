@@ -121,7 +121,8 @@ public class ReferenceLookBoardTest {
     /** Candidates by name: overrides of the shipped defaults (round 16: candidate E became them). */
     static Map<String, Map<String, Double>> candidates() {
         Map<String, Map<String, Double>> c = new LinkedHashMap<>();
-        c.put("round 16 defaults", Map.of());
+        c.put("round 15 convex edge", Map.of("edge", 1.0, "clock.bevel.ratio", .5, "clock.bevel.max", 14.0));
+        c.put("round 16c defaults (lip and step)", Map.of());
         return c;
     }
 
@@ -134,17 +135,21 @@ public class ReferenceLookBoardTest {
     }
 
     @Test public void board() throws Exception {
-        Path text = digits(System.getProperty("oulg.text", "47"));
+        Path text = digits(System.getProperty("oulg.text", "19"));
         Map<String, Map<String, Double>> cands = candidates();
-        Bitmap[] walls = {referenceWall(), columnWall()};
+        Bitmap[] walls = {referenceWall(), greyWall()};
         Bitmap board = Bitmap.createBitmap(W * cands.size(), H * 2, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(board);
         int col = 0;
         for (Map<String, Double> v : cands.values()) {
-            GlyphGlass.Profile profile = GlyphGlass.Profile.of(v);
+            GlyphGlass.EDGE_FORM = v.getOrDefault("edge", -1.0).floatValue();
+            Map<String, Double> settings = new LinkedHashMap<>(v);
+            settings.remove("edge");
+            GlyphGlass.Profile profile = GlyphGlass.Profile.of(settings);
             for (int row = 0; row < 2; row++) canvas.drawBitmap(render(profile, walls[row], text), col * W, row * H, null);
             col++;
         }
+        GlyphGlass.EDGE_FORM = -1f;
         GlyphMaterialBoardTest.save("r16-reference-look.png", board);
     }
 }

@@ -1,3 +1,7 @@
+# Round 16c — a lip and a step down, not a bulge
+
+Owner (round 16b APK): the surface looks good, but it reads as a bubble coming out of the screen; in the reference the thin top edge catches the light and the glass face starts just after it, a little lower. Model change: the narrow edge is a lip and a step down into a flat face. The step's wall leans inward, so the relief shades inverted (the wall on the lit side darker, the far wall brighter) and the refraction samples just outside the figure (a neighbouring shape's colour appears on the edge, as with the reference's green arc) instead of pulling the inside outward. `GlyphGlass.EDGE_FORM` (−1 step, +1 the round-15 convex edge). Defaults: bevel ratio 0.3, max 8 px. Board: `renders/round16/r16c-step-vs-convex.png`. Test `stepReliefShadesTheWallsInverted`.
+
 # Round 16b — composition: buried edges and an unstable rim
 
 Owner's photo with the round-16 APK: lines inside the "4" where its strokes cross; a rim that vanished over dark areas and came back abruptly. Both reproduced on a host board ("47" over a dark column, `renders/round16/r16b-47-column.png`).
