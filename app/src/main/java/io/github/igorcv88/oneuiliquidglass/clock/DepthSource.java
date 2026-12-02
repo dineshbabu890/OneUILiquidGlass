@@ -168,7 +168,8 @@ final class DepthSource {
     static String status() {
         Mask m = current;
         return "mask=" + (m == null ? "none" : m.route() + " " + m.bounds().toShortString()) + " failures=" + failures
-                + "/" + MAX_FAILURES + " lastFailure=" + lastFailure + " running=" + running;
+                + "/" + MAX_FAILURES + " lastFailure=" + lastFailure + " running=" + running + " landscapeDepth{"
+                + VexFwkDepth.last() + "}";
     }
 
     private static volatile String lastFailure = "none";

@@ -49,7 +49,7 @@ final class VexFwkDepth {
         try {
             version = String.valueOf(pm.getPackageInfo(PACKAGE, 0).getLongVersionCode());
         } catch (PackageManager.NameNotFoundException e) {
-            ClockHooks.event("CLOCK_LANDSCAPE_DEPTH", "probe service=absent");
+            report("probe service=absent");
             return;
         }
         String protection;
@@ -69,7 +69,7 @@ final class VexFwkDepth {
                 } catch (RemoteException e) {
                     descriptor = "remote:" + e.getClass().getSimpleName();
                 }
-                ClockHooks.event("CLOCK_LANDSCAPE_DEPTH", head + " bind=connected interface=" + descriptor);
+                report(head + " bind=connected interface=" + descriptor);
                 unbind(app, this);
             }
 
@@ -78,7 +78,7 @@ final class VexFwkDepth {
             }
 
             @Override public void onNullBinding(ComponentName name) {
-                ClockHooks.event("CLOCK_LANDSCAPE_DEPTH", head + " bind=nullBinding");
+                report(head + " bind=nullBinding");
                 unbind(app, this);
             }
         };
@@ -86,16 +86,28 @@ final class VexFwkDepth {
             boolean ok = app.bindService(new Intent().setComponent(new ComponentName(PACKAGE, BROKER)), connection,
                     Context.BIND_AUTO_CREATE);
             if (!ok) {
-                ClockHooks.event("CLOCK_LANDSCAPE_DEPTH", head + " bind=refused");
+                report(head + " bind=refused");
                 unbind(app, connection);
             } else {
-                ClockHooks.event("CLOCK_LANDSCAPE_DEPTH", head + " bind=pending");
+                report(head + " bind=pending");
             }
         } catch (SecurityException e) {
-            ClockHooks.event("CLOCK_LANDSCAPE_DEPTH", head + " bind=securityException");
+            report(head + " bind=securityException");
         } catch (RuntimeException e) {
-            ClockHooks.event("CLOCK_LANDSCAPE_DEPTH", head + " bind=" + e.getClass().getSimpleName());
+            report(head + " bind=" + e.getClass().getSimpleName());
         }
+    }
+
+    /** R20: the latest probe result, repeated in CLOCK_PRODUCER_STATUS so a logcat clear does not lose it. */
+    private static volatile String last = "notProbed";
+
+    static String last() {
+        return last;
+    }
+
+    static void report(String result) {
+        last = result;
+        ClockHooks.event("CLOCK_LANDSCAPE_DEPTH", result);
     }
 
     private static void unbind(Context app, ServiceConnection c) {
