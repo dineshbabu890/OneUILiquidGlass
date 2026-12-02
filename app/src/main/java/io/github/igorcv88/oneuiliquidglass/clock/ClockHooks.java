@@ -407,6 +407,7 @@ public final class ClockHooks {
             NotificationAnchor.configChanged();
             StretchBounce.configChanged();
             LockLayout.configChanged();
+            MAIN.post(ClockDate::refresh);
         }
         if (!installed) return;
         // Material parameters: rebuilt once per configuration change; glyph shaders follow on redraw.
@@ -542,8 +543,12 @@ public final class ClockHooks {
             List<XC_MethodHook.Unhook> hooks = new ArrayList<>();
             StretchExclusion.install(loader);
             StretchBounce.install(loader);
-            LockLayout.installPosition(loader);
-            ClockDate.install(abs, () -> active && enabled(ProductFlags.CLOCK_DATE));
+            // R20 editor P0: the clock position (padlock, top) and the date style are the lock
+            // screen's. In the editor they made manual resize unstable; it keeps Samsung's own.
+            if (ClockDate.installable(editorProcess)) {
+                LockLayout.installPosition(loader);
+                ClockDate.install(abs, () -> active && enabled(ProductFlags.CLOCK_DATE));
+            }
             try {
                 hooks.add(XposedBridge.hookMethod(parentDraw, new XC_MethodHook() {
                     @Override protected void beforeHookedMethod(MethodHookParam p) {
@@ -697,10 +702,6 @@ public final class ClockHooks {
                 }
                 RECOVERY.remove(view);
                 if (preset) adaptive.observe(glyph.owner.get(), view, glyph.context);
-                // Independent opt-in (default off): the date stays Samsung's unless the owner asks.
-                if (enabled(ProductFlags.CLOCK_DATE) || ClockDate.styled()) {
-                    ClockDate.apply(glyph.owner.get(), enabled(ProductFlags.CLOCK_DATE), ClockDate.Style.current());
-                }
                 GlyphFill.Role role = router.role(view, paint);
                 // The OEM shadow pass is native output by contract; only the body pass is requested.
                 boolean requested = mode != 0 && role != GlyphFill.Role.SHADOW;

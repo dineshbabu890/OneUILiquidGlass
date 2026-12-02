@@ -225,10 +225,55 @@ final class ClockDate {
 
     // ---- Owner-level entry points.
 
-    /** The clock was inflated: style its date before the first frame. */
+    /**
+     * R20 editor P0: the date is styled only in the lock screen's SystemUI. In Dressroom the
+     * R19 build re-applied it hundreds of times per stage during manual resize; the editor keeps
+     * Samsung's date, so its native measurement and controls are untouched.
+     */
+    static boolean installable(boolean editorProcess) {
+        return !editorProcess;
+    }
+
+    /** Owners whose date is styled, for settings changes (main thread). */
+    private static final Map<View, Boolean> OWNERS = new WeakHashMap<>();
+
+    /**
+     * The clock was inflated: its date is styled before the first frame, and again at its layout
+     * passes (a recreated child, a Samsung transform). Never from a draw: the numerals' onDraw no
+     * longer reaches this class. Layout passes write nothing when nothing changed, and the
+     * transform (pivot, scale, translation) never requests a layout.
+     */
     static void inflated(View owner, boolean on) {
-        if (owner == null || (!on && !styled())) return;
+        if (owner == null) return;
+        if (!OWNERS.containsKey(owner)) {
+            OWNERS.put(owner, Boolean.TRUE);
+            owner.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                boolean now = enabled.getAsBoolean();
+                if (now || styled()) apply(v, now, now ? Style.current() : null);
+            });
+        }
+        if (!on && !styled()) return;
         apply(owner, on, on ? Style.current() : null);
+    }
+
+    /** Test seam: an owner with its date views already resolved. */
+    static void track(View owner, TextView[] views) {
+        OWNERS.put(owner, Boolean.TRUE);
+        VIEWS.put(owner, views);
+    }
+
+    /** A settings change: every known owner, at once, outside any draw (main thread). */
+    static void refresh(boolean on, Style style) {
+        for (View owner : new java.util.ArrayList<>(OWNERS.keySet())) {
+            TextView[] views = VIEWS.get(owner);
+            if (views != null) styleViews(views, on, style, owner);
+            else if (on) apply(owner, true, style);
+        }
+    }
+
+    static void refresh() {
+        boolean on = enabled.getAsBoolean();
+        if (on || styled()) refresh(on, on ? Style.current() : null);
     }
 
     /** Applies or restores the date style on one clock owner (cheap when nothing changed). */

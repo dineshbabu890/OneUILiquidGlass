@@ -36,7 +36,7 @@ public class ClockDateTest {
      * Samsung's AOD date as the hooks see it: every setTextColor/setTypeface goes through the
      * module's interception, as TextView.setTextColor(int)/setTypeface(Typeface) do on device.
      */
-    static final class SamsungDate extends TextView {
+    static class SamsungDate extends TextView {
         int colorWrites, faceWrites;
         float clockScale = 1f;
 
@@ -205,5 +205,55 @@ public class ClockDateTest {
         assertEquals(ClockDate.GLASS_ALPHA, new ClockDate.Style(1, 800, 0, true).alpha(), 1e-6);
         assertEquals(.92f, new ClockDate.Style(1, 300, 0, true).alpha(), 1e-4);
         assertEquals(1f, new ClockDate.Style(1, 300, 0, false).alpha(), 0);
+    }
+
+    /** A date counting layout requests, as a resize gesture would see them. */
+    static final class CountingDate extends SamsungDate {
+        int layoutRequests;
+
+        @Override public void requestLayout() {
+            layoutRequests++;
+            super.requestLayout();
+        }
+    }
+
+    /**
+     * R20 editor P0 (R19 build: 625 re-applications in one stage, why=size): styling happens at
+     * inflation, Samsung's setters, layout and settings changes, never per draw, and never
+     * requests a layout after the first face write. Repeated passes write nothing.
+     */
+    @Test public void layoutPassesNeverRequestLayoutOrRewrite() {
+        FrameLayout owner = new FrameLayout(RuntimeEnvironment.getApplication());
+        CountingDate date = new CountingDate();
+        ClockDate.Style style = new ClockDate.Style(.7f, 600, 0f, true);
+        ClockDate.styleViews(new TextView[] {date}, true, style, owner);
+        int requests = date.layoutRequests, colors = date.colorWrites, faces = date.faceWrites;
+        for (int pass = 0; pass < 200; pass++) {
+            date.layout(0, 0, 400 + pass % 7, 60); // the container re-measured during a gesture
+            ClockDate.styleViews(new TextView[] {date}, true, style, owner);
+        }
+        assertEquals("no layout request from the module", requests, date.layoutRequests);
+        assertEquals(colors, date.colorWrites);
+        assertEquals(faces, date.faceWrites);
+        assertEquals(.7f, date.getScaleX(), 1e-6);
+        assertEquals("Samsung's size", 40f, date.getTextSize(), 0f);
+    }
+
+    @Test public void aSettingsChangeRestylesKnownOwnersWithoutADraw() {
+        FrameLayout owner = new FrameLayout(RuntimeEnvironment.getApplication());
+        SamsungDate date = new SamsungDate();
+        ClockDate.track(owner, new TextView[] {date});
+        ClockDate.refresh(true, new ClockDate.Style(.7f, 600, 0f, true));
+        assertEquals(.7f, date.getScaleX(), 1e-6);
+        ClockDate.refresh(true, new ClockDate.Style(.9f, 600, 0f, true));
+        assertEquals(.9f, date.getScaleX(), 1e-6);
+        ClockDate.refresh(false, null);
+        assertEquals(1f, date.getScaleX(), 0f);
+    }
+
+    /** The editor keeps Samsung's date (and its top): stability of manual resize over a styled preview. */
+    @Test public void theEditorKeepsSamsungsDate() {
+        assertFalse(ClockDate.installable(true));
+        assertTrue(ClockDate.installable(false));
     }
 }
