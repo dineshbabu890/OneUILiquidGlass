@@ -190,14 +190,15 @@ final class ClockSheet extends Sheet {
 
     private static final String[][] ANCHORS = {
             {"0", "Samsung", "Logo abaixo do relógio, como no sistema."},
-            {"1", "Inferior", "Ancoradas embaixo, acima dos atalhos; o espaço sob o relógio fica livre."}};
+            {"1", "Inferior", "Ancoradas embaixo, acima dos atalhos; o espaço sob o relógio fica livre."},
+            {"2", "Adaptativo", "Abaixo do rosto ou da cabeça na foto; se não couberem, menos cartões visíveis e o restante na prateleira."}};
 
     private void anchorChoices(AppModel m, LinearLayout holder) {
         String stored = m.clockStored(ClockSettings.NOTIF_ANCHOR);
         String current = stored == null ? "0" : String.valueOf((int) Math.round(Double.parseDouble(stored)));
         holder.removeAllViews();
         for (String[] o : ANCHORS) {
-            boolean on = o[0].equals(current) || "2".equals(current) && "1".equals(o[0]);
+            boolean on = o[0].equals(current);
             LinearLayout r = Ui.row(activity);
             r.setMinimumHeight(t.dp(52));
             r.setPadding(t.dp(10), t.dp(6), t.dp(10), t.dp(6));

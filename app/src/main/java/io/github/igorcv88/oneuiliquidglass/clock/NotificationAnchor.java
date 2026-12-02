@@ -1,6 +1,8 @@
 package io.github.igorcv88.oneuiliquidglass.clock;
 
 import android.content.res.Configuration;
+import android.graphics.Rect;
+import android.graphics.RegionIterator;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
@@ -43,6 +45,19 @@ public final class NotificationAnchor {
 
     private static final String AMBIENT = "com.android.systemui.statusbar.notification.stack.AmbientState";
     private static final String STACK = "com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayout";
+    private static final String PANEL = "com.android.systemui.shade.NotificationPanelViewController";
+    private static final String WRAPPER = "com.android.systemui.facewidget.plugin.FaceWidgetPositionAlgorithmWrapper";
+    /** computeMaxKeyguardNotifications(notifSpace, showShelf), as the binder's lambda (S938BXXUCDZIF). */
+    private static final String CAPACITY = "com.android.systemui.statusbar.notification.stack.ui.viewbinder."
+            + "SharedNotificationContainerBinder$$ExternalSyntheticLambda0";
+
+    /** The face-widget plugin's own bottom margin (px), -1 unknown. Read where Samsung reads it. */
+    private static volatile int pluginBottom = -1;
+    /** Adaptativo: room offered to the cards at the next capacity computation; -1 = Samsung's. */
+    private static volatile float capRoom = -1;
+    private static volatile String headKey;
+    private static volatile float headTop = Float.NaN, headBottom = Float.NaN;
+    private static String lastPlanLog;
 
     /** Ambient state → its stack (one per SystemUI, weak both ways). */
     private static final Map<Object, WeakReference<View>> STACKS = Collections.synchronizedMap(new WeakHashMap<>());
@@ -59,7 +74,7 @@ public final class NotificationAnchor {
      */
     static float offset(int mode, float stackY, float contentHeight, float height, float bottomPadding,
             float dozeAmount, float fractionToShade, float qsFraction) {
-        if (mode != INFERIOR && mode != ADAPTIVE) return 0f;
+        if (mode != INFERIOR) return 0f;
         if (bottomPadding < 0 || contentHeight <= 0 || height <= 0) return 0f;
         float free = (height - bottomPadding) - (stackY + contentHeight);
         if (!(free > 0)) return 0f;
@@ -71,7 +86,7 @@ public final class NotificationAnchor {
         return Float.isNaN(v) ? 0f : Math.max(0f, Math.min(1f, v));
     }
 
-    /** Mode from the saved value; unknown values are Samsung's. Adaptativo = Inferior until it ships. */
+    /** Mode from the saved value; unknown values are Samsung's. */
     static int mode(String raw) {
         if (raw == null) return SAMSUNG;
         try {
@@ -119,6 +134,7 @@ public final class NotificationAnchor {
             });
             installed = true;
             ClockHooks.event("CLOCK_NOTIF_ANCHOR", "installed");
+            installAdaptive(loader);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             ClockHooks.event("CLOCK_NOTIF_ANCHOR", "unavailable " + e.getClass().getSimpleName() + ":" + e.getMessage());
         }
@@ -142,20 +158,134 @@ public final class NotificationAnchor {
 
     private static float shift(Object ambient, float stackY) {
         int mode = mode();
+        if (mode != ADAPTIVE) capRoom = -1;
         if (mode == SAMSUNG) return 0f;
         WeakReference<View> ref = STACKS.get(ambient);
         View stack = ref == null ? null : ref.get();
         if (stack == null) return 0f;
         try {
-            if (!(Boolean) onKeyguard.invoke(ambient)) return 0f;
-            if (stack.getResources().getConfiguration().orientation != Configuration.ORIENTATION_PORTRAIT) return 0f;
+            if (!(Boolean) onKeyguard.invoke(ambient)
+                    || stack.getResources().getConfiguration().orientation != Configuration.ORIENTATION_PORTRAIT) {
+                capRoom = -1;
+                return 0f;
+            }
             float height = stack.getHeight(), bottom = bottomPad.getFloat(stack), used = content.getFloat(stack);
             float d = doze.getFloat(ambient), s = toShade.getFloat(ambient), q = qs.getFloat(ambient);
+            if (mode == ADAPTIVE) return adaptive(stackY, used, height, bottom, d, s, q);
             float out = offset(mode, stackY, used, height, bottom, d, s, q);
             log(mode, stackY, used, height, bottom, d, s, q, out);
             return out;
         } catch (ReflectiveOperationException | RuntimeException e) {
             return 0f;
+        }
+    }
+
+    /**
+     * Adaptativo: below the subject's head, down to the plugin's floor. The cards beyond the room go
+     * to Samsung's overflow shelf at the next capacity computation. Never reached off keyguard.
+     */
+    private static float adaptive(float stackY, float used, float height, float bottomPadding, float d, float s,
+            float q) {
+        if (bottomPadding < 0) {
+            capRoom = -1;
+            return 0f;
+        }
+        head(height);
+        int plugin = pluginBottom;
+        float floor = height - (plugin >= 0 ? plugin : bottomPadding);
+        NotificationPlacement.Plan plan = NotificationPlacement.plan(stackY, used, height, floor, headTop, headBottom);
+        float rest = clamp(1 - d) * clamp(1 - s) * clamp(1 - q);
+        capRoom = plan.room();
+        float out = plan.shift() * rest;
+        if (d == 0 && s == 0 && q == 0) {
+            String line = "mode=2 plan=" + plan.why() + " stackY=" + Math.round(stackY) + " content=" + Math.round(used)
+                    + " height=" + Math.round(height) + " floor=" + Math.round(floor) + " plugin=" + plugin
+                    + " bottomPadding=" + Math.round(bottomPadding) + " head=" + Math.round(headTop) + ".."
+                    + Math.round(headBottom) + " shift=" + Math.round(out) + " room=" + Math.round(plan.room());
+            if (!line.equals(lastPlanLog)) {
+                lastPlanLog = line;
+                ClockHooks.trace("CLOCK_NOTIF_ANCHOR", "rest", line);
+            }
+        }
+        return out;
+    }
+
+    /** Head band of the current subject mask (display px), cached per mask. */
+    private static void head(float height) {
+        DepthSource.Mask mask = DepthSource.current();
+        String key = mask == null ? null : mask.identity() + "|" + mask.bounds().toShortString();
+        if (java.util.Objects.equals(key, headKey)) return;
+        headKey = key;
+        if (mask == null || mask.subject() == null || mask.bounds().isEmpty()) {
+            headTop = Float.NaN;
+            headBottom = Float.NaN;
+            return;
+        }
+        Rect b = mask.bounds();
+        float step = Math.max(4f, height / 390f);
+        int rows = (int) Math.ceil(Math.min(b.height(), b.width() * 2.5f) / step);
+        int[] widths = new int[Math.max(1, rows)];
+        RegionIterator it = new RegionIterator(mask.subject());
+        Rect r = new Rect();
+        while (it.next(r)) {
+            int from = (int) Math.max(0, Math.ceil((r.top - b.top) / step));
+            int to = (int) Math.min(widths.length - 1, Math.floor((r.bottom - 1 - b.top) / step));
+            for (int i = from; i <= to; i++) widths[i] += r.width();
+        }
+        headTop = b.top;
+        headBottom = NotificationPlacement.headBottom(widths, b.top, step);
+        ClockHooks.trace("CLOCK_NOTIF_ANCHOR", "head", "subject=" + b.toShortString() + " head=" + Math.round(headTop)
+                + ".." + Math.round(headBottom) + " rows=" + widths.length + " scene=" + mask.scene());
+    }
+
+    /**
+     * Adaptativo hooks:
+     * - the plugin's bottom margin, read after Samsung's own padding update;
+     * - the keyguard capacity: notifSpace is capped to the room below the head, so Samsung's
+     *   overflow shelf takes the rest.
+     * Each is optional. Missing, the stack only moves.
+     */
+    private static void installAdaptive(ClassLoader loader) {
+        try {
+            Class<?> panel = Class.forName(PANEL, false, loader);
+            Field algorithm = declared(panel, "mClockPositionAlgorithm");
+            Class<?> wrapper = Class.forName(WRAPPER, false, loader);
+            Field plugin = declared(wrapper, "mPositionAlgorithm");
+            Method update = panel.getDeclaredMethod("requestScrollerTopPaddingUpdate");
+            XposedBridge.hookMethod(update, new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam p) {
+                    try {
+                        Object a = algorithm.get(p.thisObject);
+                        Object pa = wrapper.isInstance(a) ? plugin.get(a) : null;
+                        pluginBottom = pa == null ? -1
+                                : ((Number) pa.getClass().getMethod("getBottomMarginY").invoke(pa)).intValue();
+                    } catch (ReflectiveOperationException | RuntimeException e) {
+                        pluginBottom = -1;
+                    }
+                }
+            });
+            ClockHooks.event("CLOCK_NOTIF_ANCHOR", "floor installed");
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            ClockHooks.event("CLOCK_NOTIF_ANCHOR", "floor unavailable " + e.getClass().getSimpleName() + ":" + e.getMessage());
+        }
+        try {
+            Class<?> capacity = Class.forName(CAPACITY, false, loader);
+            Method invoke = capacity.getDeclaredMethod("invoke", Object.class, Object.class);
+            XposedBridge.hookMethod(invoke, new XC_MethodHook() {
+                @Override protected void beforeHookedMethod(MethodHookParam p) {
+                    float room = capRoom;
+                    if (room < 0 || mode() != ADAPTIVE || !(p.args[0] instanceof Float space)) return;
+                    if (space > room) {
+                        p.args[0] = room;
+                        ClockHooks.trace("CLOCK_NOTIF_ANCHOR", "capacity", "notifSpace=" + Math.round(space) + " room="
+                                + Math.round(room));
+                    }
+                }
+            });
+            ClockHooks.event("CLOCK_NOTIF_ANCHOR", "capacity installed");
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            ClockHooks.event("CLOCK_NOTIF_ANCHOR", "capacity unavailable " + e.getClass().getSimpleName() + ":"
+                    + e.getMessage());
         }
     }
 
