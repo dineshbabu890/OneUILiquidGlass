@@ -1,10 +1,13 @@
 package io.github.igorcv88.oneuiliquidglass.ui;
 
+import android.content.SharedPreferences;
 import android.view.*;
 import android.widget.*;
 
+import io.github.igorcv88.oneuiliquidglass.Config;
 import io.github.igorcv88.oneuiliquidglass.R;
 import io.github.igorcv88.oneuiliquidglass.config.*;
+import io.github.igorcv88.oneuiliquidglass.hooks.VolumeHooks;
 import io.github.igorcv88.oneuiliquidglass.live.CompositorValues;
 import io.github.igorcv88.oneuiliquidglass.live.MaterialStatus;
 import io.github.igorcv88.oneuiliquidglass.ui.kit.*;
@@ -159,6 +162,18 @@ public final class HomePage implements Page {
         keyboardRow.setOnClickListener(v -> new KeyboardSheet(host).show());
         surfaces.addView(Ui.divider(a, t, t.dp(72)));
         surfaces.addView(keyboardRow);
+
+        Toggle volumeToggle = new Toggle(a, t);
+        SharedPreferences volPrefs = Config.open(a);
+        volumeToggle.set(volPrefs.getBoolean(VolumeHooks.KEY_ENABLED, true), false);
+        volumeToggle.listener((tg, on) -> volPrefs.edit()
+                .putBoolean(VolumeHooks.KEY_ENABLED, on).apply());
+        LinearLayout volumeRow = Ui.listRow(a, t, Icon.PULSE, "Volume panel",
+                "Mimics Quick Settings volume slider glass", volumeToggle);
+        volumeRow.setOnClickListener(v -> volumeToggle.toggleByUser());
+        surfaces.addView(Ui.divider(a, t, t.dp(72)));
+        surfaces.addView(volumeRow);
+
         content.addView(surfaces, Ui.match());
 
         content.addView(Ui.section(a, t, host.activity().getString(R.string.home_test)));
