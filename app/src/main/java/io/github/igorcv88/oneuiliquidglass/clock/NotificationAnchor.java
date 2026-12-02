@@ -223,7 +223,7 @@ public final class NotificationAnchor {
         }
         Rect b = mask.bounds();
         float step = Math.max(4f, height / 390f);
-        int rows = (int) Math.ceil(Math.min(b.height(), b.width() * 2.5f) / step);
+        int rows = (int) Math.ceil(b.height() / step);
         int[] widths = new int[Math.max(1, rows)];
         RegionIterator it = new RegionIterator(mask.subject());
         Rect r = new Rect();
@@ -232,10 +232,12 @@ public final class NotificationAnchor {
             int to = (int) Math.min(widths.length - 1, Math.floor((r.bottom - 1 - b.top) / step));
             for (int i = from; i <= to; i++) widths[i] += r.width();
         }
-        headTop = b.top;
-        headBottom = NotificationPlacement.headBottom(widths, b.top, step);
-        ClockHooks.trace("CLOCK_NOTIF_ANCHOR", "head", "subject=" + b.toShortString() + " head=" + Math.round(headTop)
-                + ".." + Math.round(headBottom) + " rows=" + widths.length + " scene=" + mask.scene());
+        NotificationPlacement.Region region = NotificationPlacement.region(widths, b.top, step, height);
+        headTop = region.top();
+        headBottom = region.bottom();
+        ClockHooks.trace("CLOCK_NOTIF_ANCHOR", "head", "subject=" + b.toShortString() + " top=" + Math.round(region.top())
+                + " chin=" + Math.round(region.chin()) + " collar=" + Math.round(region.collar()) + " clear="
+                + Math.round(region.bottom()) + " rows=" + widths.length + " scene=" + mask.scene());
     }
 
     /**
