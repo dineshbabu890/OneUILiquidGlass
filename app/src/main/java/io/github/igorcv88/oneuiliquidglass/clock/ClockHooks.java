@@ -530,6 +530,7 @@ public final class ClockHooks {
             StretchExclusion.install(loader);
             StretchBounce.install(loader);
             LockLayout.installPosition(loader);
+            ClockDate.install(abs, () -> active && enabled(ProductFlags.CLOCK_DATE));
             try {
                 hooks.add(XposedBridge.hookMethod(parentDraw, new XC_MethodHook() {
                     @Override protected void beforeHookedMethod(MethodHookParam p) {

@@ -4,108 +4,200 @@ import static org.junit.Assert.*;
 
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.util.TypedValue;
+import android.widget.FrameLayout;
 import android.widget.TextView;
 import io.github.igorcv88.oneuiliquidglass.config.ProductFlags;
+import org.junit.After;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 
-/** Apple-style date: applied over Samsung's own state, follows Samsung's colour changes, restores exactly. */
+/**
+ * R20: the date's native values are what Samsung asked for, captured where Samsung writes them
+ * (the TextView setters, as the hook sees them), never read back from a view the module changed.
+ * Size is a transform, so Samsung's own size never carries the module's factor.
+ */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 35)
 public class ClockDateTest {
-    @Test public void stylesFollowsSamsungAndRestores() {
-        TextView date = new TextView(RuntimeEnvironment.getApplication());
-        Typeface samsung = Typeface.create("serif", Typeface.NORMAL);
-        date.setTypeface(samsung);
-        date.setTextColor(Color.WHITE);
-        ClockDate.style(date, true);
-        assertSame(ClockDate.face(), date.getTypeface());
-        assertEquals(Math.round(255 * ClockDate.GLASS_ALPHA), Color.alpha(date.getCurrentTextColor()));
-        ClockDate.style(date, true);
-        assertEquals("idempotent", Math.round(255 * ClockDate.GLASS_ALPHA), Color.alpha(date.getCurrentTextColor()));
-        // Samsung's adaptive colour changes the date: its choice is kept, the treatment re-applied.
-        date.setTextColor(Color.BLACK);
-        ClockDate.style(date, true);
-        assertEquals(ClockDate.alphaColor(Color.BLACK, true), date.getCurrentTextColor());
-        // Glass off: opaque, font kept.
-        ClockDate.style(date, false);
-        assertEquals(Color.BLACK, date.getCurrentTextColor());
-        ClockDate.restore(date);
-        assertSame(samsung, date.getTypeface());
-        assertEquals(Color.BLACK, date.getCurrentTextColor());
+    @org.junit.Before public void hooked() {
+        ClockDate.intercepting = true;
     }
 
-    /** Samsung's date view keeps a face derived from the one set (round 13: a redraw loop). */
-    static final class DerivingView extends TextView {
-        int typefaceSets, colorSets;
+    @After public void clear() {
+        ClockDate.restoreAll();
+        ClockDate.intercepting = false;
+    }
 
-        DerivingView() {
+    /**
+     * Samsung's AOD date as the hooks see it: every setTextColor/setTypeface goes through the
+     * module's interception, as TextView.setTextColor(int)/setTypeface(Typeface) do on device.
+     */
+    static final class SamsungDate extends TextView {
+        int colorWrites, faceWrites;
+        float clockScale = 1f;
+
+        SamsungDate() {
             super(RuntimeEnvironment.getApplication());
-        }
-
-        @Override public void setTypeface(Typeface tf) {
-            typefaceSets++;
-            super.setTypeface(tf == null ? null : Typeface.create(tf, Typeface.ITALIC));
+            setText("Wed, December 2");
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, 40f);
+            setTextColor(Color.WHITE);
+            setTypeface(Typeface.create("serif", Typeface.NORMAL));
         }
 
         @Override public void setTextColor(int color) {
-            colorSets++;
-            super.setTextColor(color);
+            colorWrites++;
+            super.setTextColor(ClockDate.textColor(this, color));
+        }
+
+        @Override public void setTypeface(Typeface tf) {
+            faceWrites++;
+            super.setTypeface(ClockDate.typeface(this, tf));
+        }
+
+        /**
+         * AbsClockView.o0/p0 on a wake: the cached base is read back from the view
+         * (getBaseTextSize()/scale) and set again at the new clock scale; the palette writes the
+         * colour again (x0 -> ly0.Q).
+         */
+        void wake(float nextScale) {
+            float base = getTextSize() / clockScale;
+            clockScale = nextScale;
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, base * nextScale);
+            setTextColor(Color.WHITE);
         }
     }
 
-    @Test public void derivedFaceIsNotSetAgainOnEveryDraw() {
-        DerivingView date = new DerivingView();
-        Typeface samsung = Typeface.create("serif", Typeface.NORMAL);
-        date.setTypeface(samsung);
-        date.setTextColor(Color.WHITE);
-        Typeface native_ = date.getTypeface();
-        int sets = date.typefaceSets, colors = date.colorSets;
-        ClockDate.style(date, true);
-        assertNotSame("the view kept a derived face", ClockDate.face(), date.getTypeface());
-        assertEquals(sets + 1, date.typefaceSets);
-        for (int frame = 0; frame < 50; frame++) ClockDate.style(date, true);
-        assertEquals("no set per draw (no invalidation loop)", sets + 1, date.typefaceSets);
-        assertEquals("colour set once", colors + 1, date.colorSets);
-        // Samsung replaces the face itself: the treatment follows once, not per draw.
-        date.setTypeface(Typeface.create("monospace", Typeface.NORMAL));
-        int afterSamsung = date.typefaceSets;
-        ClockDate.style(date, true);
-        ClockDate.style(date, true);
-        assertEquals(afterSamsung + 1, date.typefaceSets);
+    @Test public void sizeFactorNeverCompoundsAcrossWakes() {
+        SamsungDate date = new SamsungDate();
+        ClockDate.Style style = new ClockDate.Style(.7f, 600, 0f, true);
+        ClockDate.style(date, style, null);
+        float[] scales = {1.1f, 1f, 1.1f, .9f, 1f, 1.1f, 1f, 1f};
+        for (float k : scales) {
+            date.wake(k);
+            for (int frame = 0; frame < 5; frame++) ClockDate.style(date, style, null);
+            assertEquals("Samsung's own size carries no module factor", 40f * k, date.getTextSize(), .01f);
+            assertEquals("the factor is applied once", .7f, date.getScaleX(), 1e-6);
+            assertEquals(.7f, date.getScaleY(), 1e-6);
+        }
         ClockDate.restore(date);
-        assertNotSame(ClockDate.face(), date.getTypeface());
-        assertNotNull(native_);
+        assertEquals(1f, date.getScaleX(), 0);
+        assertEquals(40f, date.getTextSize(), .01f);
+    }
+
+    @Test public void samsungColourWritesAreTreatedAtTheSetterNotPerDraw() {
+        SamsungDate date = new SamsungDate();
+        ClockDate.Style style = new ClockDate.Style(1f, 600, 0f, true);
+        ClockDate.style(date, style, null);
+        int expected = ClockDate.alphaColor(Color.WHITE, style.alpha());
+        assertEquals(expected, date.getCurrentTextColor());
+        for (int frame = 0; frame < 30; frame++) {
+            date.setTextColor(Color.WHITE); // Samsung, every frame of a wake
+            assertEquals("never shown untreated", expected, date.getCurrentTextColor());
+            int writes = date.colorWrites;
+            ClockDate.style(date, style, null);
+            assertEquals("no module write per draw", writes, date.colorWrites);
+        }
+        date.setTextColor(Color.BLACK); // adaptive colour: Samsung's choice is kept
+        assertEquals(ClockDate.alphaColor(Color.BLACK, style.alpha()), date.getCurrentTextColor());
+        ClockDate.restore(date);
+        assertEquals("restored to Samsung's latest", Color.BLACK, date.getCurrentTextColor());
+    }
+
+    @Test public void samsungFontChangeIsKeptAsNativeAndRestored() {
+        SamsungDate date = new SamsungDate();
+        ClockDate.style(date, new ClockDate.Style(1f, 600, 0f, true), null);
+        assertSame(ClockDate.face(600), date.getTypeface());
+        Typeface mono = Typeface.create("monospace", Typeface.NORMAL);
+        date.setTypeface(mono); // Samsung's clock font change
+        assertSame("still the module face", ClockDate.face(600), date.getTypeface());
+        int writes = date.faceWrites;
+        for (int frame = 0; frame < 10; frame++) ClockDate.style(date, new ClockDate.Style(1f, 600, 0f, true), null);
+        assertEquals("no face write per draw", writes, date.faceWrites);
+        ClockDate.style(date, new ClockDate.Style(1f, 800, 0f, true), null);
+        assertSame("weight change", ClockDate.face(800), date.getTypeface());
+        ClockDate.restore(date);
+        assertSame(mono, date.getTypeface());
+    }
+
+    @Test public void moduleFacesAreNeverRecordedAsNative() {
+        SamsungDate date = new SamsungDate();
+        Typeface samsung = date.getTypeface();
+        ClockDate.style(date, new ClockDate.Style(1f, 600, 0f, true), null);
+        // NonePaddingTextView.setText re-sets its stored face; a module face coming back is not Samsung's.
+        date.setTypeface(ClockDate.face(600));
+        ClockDate.restore(date);
+        assertSame(samsung, date.getTypeface());
+    }
+
+    @Test public void gapIsATranslationOverSamsungs() {
+        SamsungDate date = new SamsungDate();
+        date.setTranslationY(3f);
+        ClockDate.Style style = new ClockDate.Style(1.5f, 400, 20f, true);
+        ClockDate.style(date, style, null);
+        assertEquals("no owner: above the figures, away = up", 3f - 20f, date.getTranslationY(), .01f);
+        for (int i = 0; i < 5; i++) ClockDate.style(date, style, null);
+        assertEquals(3f - 20f, date.getTranslationY(), .01f);
+        ClockDate.style(date, new ClockDate.Style(1.5f, 400, 0f, true), null);
+        assertEquals(3f, date.getTranslationY(), .01f);
+        ClockDate.restore(date);
+        assertEquals(3f, date.getTranslationY(), 0f);
+        assertEquals(40f, date.getTextSize(), 0f);
+    }
+
+    @Test public void ownerRecreationStylesTheNewViewOnFirstApply() {
+        FrameLayout owner = new FrameLayout(RuntimeEnvironment.getApplication());
+        SamsungDate first = new SamsungDate();
+        ClockDate.Style style = new ClockDate.Style(.8f, 600, 0f, true);
+        ClockDate.styleViews(new TextView[] {first}, true, style, owner);
+        assertEquals(.8f, first.getScaleX(), 1e-6);
+        SamsungDate recreated = new SamsungDate();
+        ClockDate.styleViews(new TextView[] {recreated}, true, style, owner);
+        assertEquals(.8f, recreated.getScaleX(), 1e-6);
+        assertEquals("Samsung's size untouched", 40f, recreated.getTextSize(), 0f);
+        assertEquals(ClockDate.alphaColor(Color.WHITE, style.alpha()), recreated.getCurrentTextColor());
+    }
+
+    @Test public void offRestoresEveryNativeValue() {
+        SamsungDate date = new SamsungDate();
+        Typeface samsung = date.getTypeface();
+        ClockDate.style(date, new ClockDate.Style(1.3f, 300, 10f, true), null);
+        ClockDate.styleViews(new TextView[] {date}, false, null, null);
+        assertFalse(ClockDate.styled());
+        assertSame(samsung, date.getTypeface());
+        assertEquals(Color.WHITE, date.getCurrentTextColor());
+        assertEquals(1f, date.getScaleX(), 0);
+        assertEquals(0f, date.getTranslationY(), 0);
+        assertEquals(40f, date.getTextSize(), 0);
+        // After restore Samsung writes pass straight through.
+        date.setTextColor(Color.RED);
+        assertEquals(Color.RED, date.getCurrentTextColor());
+    }
+
+    /** Setter hooks unavailable: Samsung's colour is read back from the view, size still never compounds. */
+    @Test public void withoutInterceptionSamsungWritesAreFollowedOnce() {
+        ClockDate.intercepting = false;
+        TextView date = new TextView(RuntimeEnvironment.getApplication());
+        date.setTextSize(TypedValue.COMPLEX_UNIT_PX, 40f);
+        date.setTextColor(Color.WHITE);
+        ClockDate.Style style = new ClockDate.Style(.7f, 600, 0f, true);
+        ClockDate.style(date, style, null);
+        date.setTextColor(Color.BLACK);
+        date.setTextSize(TypedValue.COMPLEX_UNIT_PX, date.getTextSize() * 1.1f);
+        ClockDate.style(date, style, null);
+        assertEquals(ClockDate.alphaColor(Color.BLACK, style.alpha()), date.getCurrentTextColor());
+        assertEquals(44f, date.getTextSize(), .01f);
+        assertEquals(.7f, date.getScaleX(), 1e-6);
+        ClockDate.restore(date);
+        assertEquals(Color.BLACK, date.getCurrentTextColor());
     }
 
     @Test public void dateFlagIsKnownAndOffByDefault() {
         assertTrue(ProductFlags.known(ProductFlags.CLOCK_DATE));
         assertFalse("Samsung's date unless the owner opts in", ProductFlags.defaultEnabled(ProductFlags.CLOCK_DATE));
-    }
-
-    /** R19: size, weight, gap and the date's own translucency, all restored to Samsung's. */
-    @Test public void ownerControlsApplyOnceAndRestore() {
-        android.widget.TextView date = new android.widget.TextView(org.robolectric.RuntimeEnvironment.getApplication());
-        date.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 40f);
-        date.setTextColor(Color.WHITE);
-        ClockDate.Style style = new ClockDate.Style(1.5f, 400, 20f, true);
-        ClockDate.style(date, style, null);
-        assertEquals(60f, date.getTextSize(), .5f);
-        assertEquals("no owner: above the figures, away = up", -20f, date.getTranslationY(), .01f);
-        assertSame(ClockDate.face(400), date.getTypeface());
-        assertTrue("thin weights stay more opaque", Color.alpha(date.getCurrentTextColor()) > Math.round(255 * ClockDate.GLASS_ALPHA));
-        ClockDate.style(date, style, null);
-        assertEquals("idempotent", 60f, date.getTextSize(), .5f);
-        assertEquals(-20f, date.getTranslationY(), .01f);
-        ClockDate.style(date, new ClockDate.Style(1.5f, 700, 20f, false), null);
-        assertSame("weight change", ClockDate.face(700), date.getTypeface());
-        assertEquals("translucency off: solid", 255, Color.alpha(date.getCurrentTextColor()));
-        ClockDate.restore(date);
-        assertEquals(40f, date.getTextSize(), .5f);
-        assertEquals(0f, date.getTranslationY(), 0f);
     }
 
     @Test public void translucencyIsTunedForThinWeights() {
