@@ -1,7 +1,6 @@
 package io.github.igorcv88.oneuiliquidglass.hooks;
 
 import android.app.Dialog;
-import android.content.Context;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Canvas;
@@ -42,14 +41,17 @@ import io.github.igorcv88.oneuiliquidglass.ui.KeyboardSheet;
  */
 public final class KeyboardHooks {
     public static final String PACKAGE = "com.samsung.android.honeyboard";
+    private static final String SERVICE = "com.samsung.android.honeyboard.service.HoneyBoardService";
     private static final String HONEY_BOARD_LAYOUT = "com.samsung.android.honeyboard.keyboard.view.HoneyBoardLayout";
     private static final String TOOLBAR_ENTRY = "beehive_primary_constraint_layout";
     private static final String TAG = "OULG_KB: ";
     private static final float TOP_RADIUS_DP = 24f;
 
     private static volatile boolean installed;
+    private static volatile String lastSummary = "";
     private static final Set<View> trackedDecors = Collections.newSetFromMap(new WeakHashMap<>());
     private static final WeakHashMap<View, Drawable> blurDrawables = new WeakHashMap<>();
+    private static final WeakHashMap<View, Object> blurVris = new WeakHashMap<>();
     private static final WeakHashMap<View, Integer> originalPanelColors = new WeakHashMap<>();
 
     private static final class Prefs {
@@ -77,12 +79,39 @@ public final class KeyboardHooks {
             installed = true;
         }
         try {
-            Class<?> imsCls = XposedHelpers.findClass("android.inputmethodservice.InputMethodService", cl);
-            XposedBridge.hookAllMethods(imsCls, "onStartInputView", new XC_MethodHook() {
+            XC_MethodHook onService = new XC_MethodHook() {
                 @Override protected void afterHookedMethod(MethodHookParam param) {
-                    onStartInput((InputMethodService) param.thisObject);
+                    if (param.thisObject instanceof InputMethodService) {
+                        onStartInput((InputMethodService) param.thisObject);
+                    }
                 }
-            });
+            };
+            try {
+                Class<?> imsCls = XposedHelpers.findClass("android.inputmethodservice.InputMethodService", cl);
+                XposedBridge.hookAllMethods(imsCls, "onStartInputView", onService);
+                XposedBridge.hookAllMethods(imsCls, "onWindowShown", onService);
+            } catch (Throwable t) {
+                XposedBridge.log(TAG + "IMS hook err: " + t);
+            }
+            try {
+                Class<?> hbService = XposedHelpers.findClass(SERVICE, cl);
+                XposedBridge.hookAllMethods(hbService, "onCreateInputView", onService);
+                XposedBridge.hookAllMethods(hbService, "onStartInputView", onService);
+                XposedBridge.hookAllMethods(hbService, "onWindowShown", onService);
+            } catch (Throwable t) {
+                XposedBridge.log(TAG + "HoneyBoardService hook err: " + t);
+            }
+            try {
+                Class<?> layoutCls = XposedHelpers.findClass(HONEY_BOARD_LAYOUT, cl);
+                XposedBridge.hookAllMethods(layoutCls, "onAttachedToWindow", new XC_MethodHook() {
+                    @Override protected void afterHookedMethod(MethodHookParam param) {
+                        View v = (View) param.thisObject;
+                        v.post(() -> track(v.getRootView()));
+                    }
+                });
+            } catch (Throwable t) {
+                XposedBridge.log(TAG + "HoneyBoardLayout hook err: " + t);
+            }
             XposedBridge.log(TAG + "hooks installed");
         } catch (Throwable t) {
             XposedBridge.log(TAG + "install failed: " + t);
@@ -127,6 +156,7 @@ public final class KeyboardHooks {
     }
 
     private static void track(View decor) {
+        if (decor == null) return;
         if (trackedDecors.add(decor)) {
             decor.getViewTreeObserver().addOnGlobalLayoutListener(new ViewTreeObserver.OnGlobalLayoutListener() {
                 @Override public void onGlobalLayout() {
@@ -152,30 +182,80 @@ public final class KeyboardHooks {
         boolean dark = (bv.board.getResources().getConfiguration().uiMode
                 & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
 
-        boolean attachedInner = false;
-        if (bv.toolbar != null && bv.toolbar.getWidth() > 0 && bv.toolbar.getHeight() > 0) {
-            attachPanel(bv.toolbar, topRadiusPx, true, dark, p);
-            attachedInner = true;
+        boolean hasToolbar = bv.toolbar != null && bv.toolbar.isShown()
+                && bv.toolbar.getWidth() > 0 && bv.toolbar.getHeight() > 0;
+        boolean blurOk = false;
+        if (hasToolbar) {
+            blurOk |= attachPanel(bv.toolbar, topRadiusPx, true, dark, p);
         }
+
         if (bv.keyboardHolder != null && bv.keyboardHolder.getWidth() > 0 && bv.keyboardHolder.getHeight() > 0) {
-            // If toolbar sits above, keep keyboardHolder top corners square; otherwise round them.
-            float holderTopR = (bv.toolbar != null && bv.toolbar.isShown()) ? 0f : topRadiusPx;
-            attachPanel(bv.keyboardHolder, holderTopR, bv.toolbar == null || !bv.toolbar.isShown(), dark, p);
-            attachedInner = true;
-        }
-        if (attachedInner) {
-            // Keep HoneyBoardLayout itself transparent so the blurred child slabs show through.
-            if (!(bv.board.getBackground() instanceof ColorDrawable
-                    && ((ColorDrawable) bv.board.getBackground()).getAlpha() == 0)) {
-                bv.board.setBackground(new ColorDrawable(Color.TRANSPARENT));
+            float holderTopR = hasToolbar ? 0f : topRadiusPx;
+            blurOk |= attachPanel(bv.keyboardHolder, holderTopR, !hasToolbar, dark, p);
+        } else if (bv.board instanceof ViewGroup) {
+            ViewGroup boardGroup = (ViewGroup) bv.board;
+            for (int i = 0; i < boardGroup.getChildCount(); i++) {
+                View child = boardGroup.getChildAt(i);
+                if (child == null || !child.isShown() || child.getWidth() <= 0 || child.getHeight() <= 0) continue;
+                if (child == bv.toolbar || containsView(child, bv.toolbar)) continue;
+                float r = hasToolbar ? 0f : topRadiusPx;
+                blurOk |= attachPanel(child, r, !hasToolbar, dark, p);
+                if (child instanceof ViewGroup) {
+                    clearOpaqueFullBleedChildren((ViewGroup) child, child.getWidth(), child.getHeight(), 0);
+                }
             }
-        } else {
-            // Fallback for non-KeysCafe layouts: apply the blurred slab directly to HoneyBoardLayout.
-            attachPanel(bv.board, topRadiusPx, true, dark, p);
+        }
+
+        if (!(bv.board.getBackground() instanceof ColorDrawable
+                && ((ColorDrawable) bv.board.getBackground()).getAlpha() == 0)) {
+            bv.board.setBackground(new ColorDrawable(Color.TRANSPARENT));
         }
 
         for (View key : bv.keys) {
             attachKey(key, dark, p);
+        }
+
+        String summary = "scan toolbar=" + hasToolbar + " holder=" + (bv.keyboardHolder != null)
+                + " keys=" + bv.keys.size() + " blurOk=" + blurOk
+                + " pTint=" + p.panelTint + " blur=" + p.blur + " rim=" + p.rim + " refl=" + p.reflection;
+        if (!summary.equals(lastSummary)) {
+            lastSummary = summary;
+            XposedBridge.log(TAG + summary);
+        }
+    }
+
+    private static boolean containsView(View parent, View target) {
+        if (parent == null || target == null) return false;
+        if (parent == target) return true;
+        if (parent instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) parent;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                if (containsView(vg.getChildAt(i), target)) return true;
+            }
+        }
+        return false;
+    }
+
+    private static void clearOpaqueFullBleedChildren(ViewGroup group, int panelW, int panelH, int depth) {
+        if (depth > 3) return;
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View c = group.getChildAt(i);
+            if (c == null || !c.isShown()) continue;
+            String cls = c.getClass().getSimpleName().toLowerCase();
+            if (cls.contains("keyview") || cls.contains("button") || cls.contains("bubble") || cls.contains("popup")) {
+                continue;
+            }
+            boolean fullBleed = c.getWidth() >= panelW * 0.8f && c.getHeight() >= panelH * 0.5f;
+            if (fullBleed) {
+                Drawable bg = c.getBackground();
+                if (bg != null && !(bg instanceof GlassSlabDrawable)
+                        && !(bg instanceof ColorDrawable && ((ColorDrawable) bg).getAlpha() == 0)) {
+                    c.setBackground(new ColorDrawable(Color.TRANSPARENT));
+                }
+            }
+            if (c instanceof ViewGroup) {
+                clearOpaqueFullBleedChildren((ViewGroup) c, panelW, panelH, depth + 1);
+            }
         }
     }
 
@@ -236,7 +316,7 @@ public final class KeyboardHooks {
         }
     }
 
-    private static void attachPanel(View panel, float topRadiusPx, boolean drawTopRim, boolean dark, Prefs p) {
+    private static boolean attachPanel(View panel, float topRadiusPx, boolean drawTopRim, boolean dark, Prefs p) {
         try {
             Drawable currentBg = panel.getBackground();
             if (!(currentBg instanceof GlassSlabDrawable)) {
@@ -247,7 +327,7 @@ public final class KeyboardHooks {
                     ? originalPanelColors.get(panel)
                     : (dark ? 0xFF141820 : 0xFFF2F5FA);
 
-            int blurPx = Math.round(p.blur * 1.6f); // 0..160 px native BackgroundBlurDrawable
+            int blurPx = Math.round(p.blur * 1.6f);
             Drawable blur = blurOf(panel, blurPx, topRadiusPx);
             int tintAlpha = Math.round(p.panelTint * 2.2f);
             int tintColor = (baseColor & 0x00FFFFFF) | (clampByte(tintAlpha) << 24);
@@ -257,38 +337,41 @@ public final class KeyboardHooks {
             } else {
                 panel.setBackground(new GlassSlabDrawable(blur, tintColor, topRadiusPx, drawTopRim, dark, p.reflection, p.rim));
             }
+            return blur != null;
         } catch (Throwable t) {
             XposedBridge.log(TAG + "attachPanel failed: " + t);
+            return false;
         }
     }
 
     private static Drawable blurOf(View view, int blurPx, float topRadiusPx) {
+        Object vri = null;
+        try {
+            Method getVri = View.class.getMethod("getViewRootImpl");
+            vri = getVri.invoke(view);
+        } catch (Throwable ignored) {}
+
         Drawable blur = blurDrawables.get(view);
-        if (blur == null) {
-            try {
-                Method getVri = View.class.getMethod("getViewRootImpl");
-                Object vri = getVri.invoke(view);
-                if (vri != null) {
+        if (blur == null || (vri != null && blurVris.get(view) != vri)) {
+            if (vri != null) {
+                try {
                     Method create = vri.getClass().getMethod("createBackgroundBlurDrawable");
                     Object created = create.invoke(vri);
                     if (created instanceof Drawable) {
                         blur = (Drawable) created;
                         blurDrawables.put(view, blur);
+                        blurVris.put(view, vri);
                     }
-                }
-            } catch (Throwable ignored) {}
+                } catch (Throwable ignored) {}
+            }
         }
         if (blur != null) {
-            try {
-                blur.getClass().getMethod("setBlurRadius", int.class).invoke(blur, blurPx);
-            } catch (Throwable ignored) {}
+            try { blur.getClass().getMethod("setBlurRadius", int.class).invoke(blur, blurPx); } catch (Throwable ignored) {}
             try {
                 blur.getClass().getMethod("setCornerRadius", float.class, float.class, float.class, float.class)
                         .invoke(blur, topRadiusPx, topRadiusPx, 0f, 0f);
             } catch (Throwable e) {
-                try {
-                    blur.getClass().getMethod("setCornerRadius", float.class).invoke(blur, topRadiusPx);
-                } catch (Throwable ignored) {}
+                try { blur.getClass().getMethod("setCornerRadius", float.class).invoke(blur, topRadiusPx); } catch (Throwable ignored) {}
             }
         }
         return blur;
@@ -346,7 +429,6 @@ public final class KeyboardHooks {
 
     private static int clampByte(int v) { return Math.max(0, Math.min(255, v)); }
 
-    /** Draws native BackgroundBlurDrawable + translucent tint + Liquid Glass reflection and rim. */
     private static final class GlassSlabDrawable extends Drawable {
         private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint sheenPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -438,7 +520,6 @@ public final class KeyboardHooks {
         @Override @SuppressWarnings("deprecation") public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }
 
-    /** Per-key specular reflection and subtle bevel rim. */
     private static final class KeyGlassOverlay extends Drawable {
         private final Paint sheenPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
