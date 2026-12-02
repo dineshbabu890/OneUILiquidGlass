@@ -131,6 +131,7 @@ final class EditorStretchArea {
                 if (StretchArea.EDITOR_MEASURE.equals(tagOf(measure)))
                     EXCLUDED.put(measure, p.args[1] instanceof Region r ? new Region(r) : null);
             } else if (StretchArea.EDITOR_MEASURE.equals(name)) {
+                lastMeasure = new java.lang.ref.WeakReference<>(p.thisObject);
                 swapIn(p);
             }
         }
@@ -149,6 +150,14 @@ final class EditorStretchArea {
 
     /** StretchMeasure input: the layout region (subject-free, uniform); the semantic one kept aside. */
     private static void swapIn(XC_MethodHook.MethodHookParam p) {
+        if (io.github.igorcv88.oneuiliquidglass.config.ConfigClient.revision() == 0) {
+            // R17b (owner: the preview ignored the expansion and stretched too far): the first
+            // measure can run before the editor's first configuration read, i.e. with Depth "off"
+            // and the default expansion. Measured again as soon as the configuration arrives.
+            configPending = true;
+            once("CLOCK_EDITOR_STRETCH_LAYOUT", "mode=pending", "reason=noConfig");
+            return;
+        }
         if (!ClockHooks.enabled(ProductFlags.CLOCK_DEPTH) || !(p.args[0] instanceof Region semantic) || p.args[1] == null)
             return;
         int[] size = SIZE.get(p.thisObject);
@@ -165,7 +174,9 @@ final class EditorStretchArea {
             Rect[] min = (Rect[]) field(p.args[1], "a"), max = (Rect[]) field(p.args[1], "b");
             uniform = StretchArea.uniformLayout(layout, min, max, expansion);
         } catch (ReflectiveOperationException | RuntimeException e) {
-            // Rects unreadable: the subject-free layout without the uniform cap.
+            // Rects unreadable: the subject-free layout without the uniform cap (logged: this
+            // fills to Samsung's max rects whatever the expansion is).
+            once("CLOCK_EDITOR_STRETCH_LAYOUT", "uniform", "unavailable " + e.getClass().getSimpleName());
         }
         p.setObjectExtra("oulg.semantic", semantic);
         p.args[0] = uniform;
@@ -224,6 +235,51 @@ final class EditorStretchArea {
         }
         once("CLOCK_EDITOR_STRETCH_SOLVE", "mode=" + (ClockHooks.enabled(ProductFlags.CLOCK_DEPTH) ? "depth" : "samsung"),
                 detail);
+    }
+
+    private static volatile java.lang.ref.WeakReference<Object> lastMeasure = new java.lang.ref.WeakReference<>(null);
+    private static volatile boolean configPending;
+    private static String applied;
+
+    /**
+     * Editor process, main thread, after a configuration change: when Depth or the expansion
+     * changed (or the first measure ran before any configuration), the StretchMeasure stage is run
+     * again with its own last input, through Dressroom's pipeline scheduler (`ql.f.b(stage)` →
+     * requestProcess → `stage.e(now, stage.d)` on the pipeline's looper, confirmed in 301038000).
+     * The preview then follows the slider without reopening the editor.
+     */
+    static void configChanged() {
+        String now = ClockHooks.enabled(ProductFlags.CLOCK_DEPTH) + "|" + StretchExclusion.expansion();
+        boolean pending = configPending;
+        if (!pending && now.equals(applied)) return;
+        boolean first = applied == null;
+        applied = now;
+        if (first && !pending) return;
+        configPending = false;
+        Object stage = lastMeasure.get();
+        if (stage == null || tag == null) {
+            ClockHooks.trace("CLOCK_EDITOR_STRETCH_REMEASURE", "skipped", "reason=noStage");
+            return;
+        }
+        try {
+            Field executorField = tag.getDeclaringClass().getDeclaredField("f");
+            executorField.setAccessible(true);
+            Object executor = executorField.get(stage);
+            if (executor == null) throw new NoSuchFieldException("executor");
+            for (Method m : executor.getClass().getMethods()) {
+                if (m.getName().equals("b") && m.getParameterCount() == 1
+                        && m.getParameterTypes()[0].isInstance(stage)) {
+                    m.invoke(executor, stage);
+                    synchronized (LAST) { LAST.clear(); }
+                    ClockHooks.trace("CLOCK_EDITOR_STRETCH_REMEASURE", "requested",
+                            "config=" + now + (pending ? " after=pending" : ""));
+                    return;
+                }
+            }
+            throw new NoSuchMethodException("b");
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            ClockHooks.trace("CLOCK_EDITOR_STRETCH_REMEASURE", "failed", e.getClass().getSimpleName());
+        }
     }
 
     private static final Map<String, String> LAST = new java.util.HashMap<>();

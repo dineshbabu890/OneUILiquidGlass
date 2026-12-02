@@ -371,7 +371,11 @@ public final class ClockHooks {
                     "enabled=" + "1".equals(ConfigClient.override("enabled"))
                             + " glass=" + enabled(ProductFlags.CLOCK_GLASS)
                             + " depth=" + enabled(ProductFlags.CLOCK_DEPTH)
-                            + " fill=" + enabled(ProductFlags.CLOCK_FILL));
+                            + " fill=" + enabled(ProductFlags.CLOCK_FILL)
+                            + " expansion=" + Math.round(StretchExclusion.expansion() * 100) + "%");
+            EditorStretchArea.configChanged();
+        } else {
+            NotificationAnchor.configChanged();
         }
         if (!installed) return;
         // Material parameters: rebuilt once per configuration change; glyph shaders follow on redraw.
