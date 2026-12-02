@@ -6,10 +6,16 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 import io.github.igorcv88.oneuiliquidglass.clock.ClockHooks;
 import io.github.igorcv88.oneuiliquidglass.diagnostics.Probe;
 import io.github.igorcv88.oneuiliquidglass.hooks.HeadsUpHooks;
+import io.github.igorcv88.oneuiliquidglass.hooks.KeyboardHooks;
 
 public final class SystemUIEntry implements IXposedHookLoadPackage {
     private static boolean installed;
     @Override public void handleLoadPackage(XC_LoadPackage.LoadPackageParam p) {
+        if (KeyboardHooks.PACKAGE.equals(p.packageName)
+                && p.packageName.equals(p.processName)) {
+            KeyboardHooks.install(p.classLoader);
+            return;
+        }
         if (io.github.igorcv88.oneuiliquidglass.clock.DepthProducer.PACKAGE.equals(p.packageName)
                 && p.packageName.equals(p.processName)) {
             // Depth effect: subject segmentation runs where Samsung's ObjectCapture SDK lives.
