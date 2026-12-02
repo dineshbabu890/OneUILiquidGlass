@@ -1,8 +1,11 @@
 name: Controls panel checks
 on:
-  pull_request:
+  push:
+    branches:
+      - fold8-hook-health-fix
+  workflow_dispatch:
 concurrency:
-  group: controls-pr-${{ github.event.pull_request.number }}
+  group: controls-${{ github.ref }}
   cancel-in-progress: true
 permissions:
   contents: read
