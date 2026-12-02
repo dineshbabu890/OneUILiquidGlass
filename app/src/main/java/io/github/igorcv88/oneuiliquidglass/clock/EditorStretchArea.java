@@ -37,6 +37,18 @@ final class EditorStretchArea {
     static final long DRESSROOM_VERSION = 301038000L;
     static final String EXCLUSIVE = "Stretch__ExclusiveRegionProcess";
     private static boolean installed;
+    /** R19: install state for every config line (the install line is lost when Dressroom predates a log). */
+    private static volatile String status = "notInstalled";
+    /** R19: StretchMeasure runs seen by the pipeline (ql.c.e) vs. reached by the stage hook (d). */
+    private static final java.util.concurrent.atomic.AtomicInteger RUNS = new java.util.concurrent.atomic.AtomicInteger(),
+            HOOKED = new java.util.concurrent.atomic.AtomicInteger();
+
+    static String status() {
+        return "stretch=" + status + " measureRuns=" + RUNS.get() + " measureHooked=" + HOOKED.get()
+                + " loader=" + loaderName;
+    }
+
+    private static volatile String loaderName = "none";
     private static volatile Boolean supported;
     private static Field tag, next;
     private static final Map<Object, int[]> SIZE = Collections.synchronizedMap(new WeakHashMap<>());
@@ -71,8 +83,25 @@ final class EditorStretchArea {
                 XposedBridge.hookMethod(d, HOOK);
                 hooked++;
             }
-            ClockHooks.event("CLOCK_EDITOR_STRETCH", "installed stages=" + hooked);
+            // R19 (E2: Samsung's StretchMeasure ran 4084 times, no module stage line). The pipeline's
+            // own executor, the final ql.c.e(long, Object), counts every run; deoptimized so the
+            // virtual d() call it makes cannot be inlined past the stage hooks.
+            step = "ql.c#e(long,Object):void";
+            Method exec = ClockContract.method(stage, "e", void.class, long.class, Object.class);
+            XposedBridge.hookMethod(exec, new XC_MethodHook() {
+                @Override protected void beforeHookedMethod(MethodHookParam p) {
+                    if (!StretchArea.EDITOR_MEASURE.equals(tagOf(p.thisObject))) return;
+                    RUNS.incrementAndGet();
+                    lastMeasure = new java.lang.ref.WeakReference<>(p.thisObject);
+                }
+            });
+            ClockHooks.deoptimize(exec);
+            loaderName = dressroom.getClass().getSimpleName() + "@" + Integer.toHexString(System.identityHashCode(dressroom));
+            status = "installed:" + hooked;
+            ClockHooks.event("CLOCK_EDITOR_STRETCH", "installed stages=" + hooked + " process="
+                    + android.app.Application.getProcessName() + " loader=" + loaderName);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            status = "unavailable:" + step;
             ClockHooks.event("CLOCK_EDITOR_STRETCH", "unavailable " + e.getClass().getSimpleName() + " at=" + step
                     + " detail=" + e.getMessage());
         }
@@ -143,6 +172,7 @@ final class EditorStretchArea {
                 if (StretchArea.EDITOR_MEASURE.equals(tagOf(measure)))
                     EXCLUDED.put(measure, p.args[1] instanceof Region r ? new Region(r) : null);
             } else if (StretchArea.EDITOR_MEASURE.equals(name)) {
+                HOOKED.incrementAndGet();
                 lastMeasure = new java.lang.ref.WeakReference<>(p.thisObject);
                 swapIn(p);
             }
@@ -270,7 +300,7 @@ final class EditorStretchArea {
         configPending = false;
         Object stage = lastMeasure.get();
         if (stage == null || tag == null) {
-            ClockHooks.trace("CLOCK_EDITOR_STRETCH_REMEASURE", "skipped", "reason=noStage");
+            ClockHooks.trace("CLOCK_EDITOR_STRETCH_REMEASURE", "skipped", "reason=noStage " + status());
             return;
         }
         try {

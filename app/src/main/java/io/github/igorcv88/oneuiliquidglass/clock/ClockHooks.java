@@ -372,7 +372,8 @@ public final class ClockHooks {
                             + " glass=" + enabled(ProductFlags.CLOCK_GLASS)
                             + " depth=" + enabled(ProductFlags.CLOCK_DEPTH)
                             + " fill=" + enabled(ProductFlags.CLOCK_FILL)
-                            + " expansion=" + Math.round(StretchExclusion.expansion() * 100) + "%");
+                            + " expansion=" + Math.round(StretchExclusion.expansion() * 100) + "%"
+                            + " " + EditorStretchArea.status());
             EditorStretchArea.configChanged();
         } else {
             NotificationAnchor.configChanged();
