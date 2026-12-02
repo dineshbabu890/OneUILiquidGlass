@@ -623,6 +623,7 @@ final class LockBackdropSource {
         int[] pixels = new int[t.x * t.y];
         soft.getPixels(pixels, 0, t.x, 0, 0, t.x, t.y);
         float[] signature = signature(pixels, t.x, t.y);
+        audit(route, soft, signature, replay, seen, t);
         float sigma = blur * TEXTURE_SCALE;
         if (sigma > 0f) BackdropBlur.gaussian(pixels, t.x, t.y, sigma);
         soft.setPixels(pixels, 0, t.x, 0, 0, t.x, t.y);
@@ -634,6 +635,28 @@ final class LockBackdropSource {
         }
         if (uploaded != null) soft.recycle();
         return new Produced(uploaded != null ? uploaded : soft, route, null, signature);
+    }
+
+    /** R19 luminance audit: the shown wallpaper against the original photo, once per scene (metadata only). */
+    private static void audit(String route, Bitmap shown, float[] signature, Replay replay, Observation seen,
+            android.graphics.Point t) {
+        if (replay == null || seen == null || !route.startsWith("capture") || !LumaAudit.due(WallpaperScene.last())) return;
+        Bitmap original = null;
+        try {
+            original = Bitmap.createBitmap(t.x, t.y, Bitmap.Config.ARGB_8888);
+            String r = replay.draw(new Canvas(original), seen);
+            float[] o = null;
+            if (r != null && !r.startsWith("!")) {
+                int[] px = new int[t.x * t.y];
+                original.getPixels(px, 0, t.x, 0, 0, t.x, t.y);
+                o = signature(px, t.x, t.y);
+            }
+            LumaAudit.log(WallpaperScene.last(), route, signature, shown, o, original);
+        } catch (RuntimeException | OutOfMemoryError e) {
+            ClockHooks.event("CLOCK_LUMA_AUDIT", "unavailable " + e.getClass().getSimpleName());
+        } finally {
+            if (original != null) original.recycle();
+        }
     }
 
     private static String fail(List<String> failures, String reason) {
