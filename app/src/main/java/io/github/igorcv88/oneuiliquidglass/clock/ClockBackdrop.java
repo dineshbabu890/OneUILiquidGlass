@@ -399,8 +399,6 @@ final class ClockBackdrop {
         if (glassEnabled()) backdrop.request();
     }
 
-    /** Route 3 of {@link LockBackdropSource}: WallpaperManager + the observed native projection. */
-    @android.annotation.SuppressLint("MissingPermission")
     /** Samsung's wallpaper dim amount (hidden WallpaperManager API), or "?" when unreadable. */
     private static String dim(WallpaperManager wm) {
         try {
@@ -411,6 +409,8 @@ final class ClockBackdrop {
         }
     }
 
+    /** Route 3 of {@link LockBackdropSource}: WallpaperManager + the observed native projection. */
+    @android.annotation.SuppressLint("MissingPermission")
     private String replay(Canvas canvas, LockBackdropSource.Observation seen) {
         if (!(backdrop.engine() instanceof Adapter engine)) return "!noEngine";
         if (android.os.Build.VERSION.SDK_INT < 34) return "!sdk";
