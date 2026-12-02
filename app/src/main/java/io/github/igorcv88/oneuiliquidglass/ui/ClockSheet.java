@@ -75,6 +75,16 @@ final class ClockSheet extends Sheet {
         rows.add(expansion);
         style.addView(Ui.divider(activity, t, 0));
         style.addView(expansion, Ui.match());
+        // R17b: lock-screen notification position (SystemUI NotificationAnchor). Adaptativo (2) is
+        // reserved and not offered until it ships.
+        style.addView(Ui.divider(activity, t, 0));
+        LinearLayout anchor = Ui.column(activity);
+        anchor.setPadding(t.dp(14), t.dp(10), t.dp(14), t.dp(6));
+        anchor.addView(Ui.text(activity, t, ClockSettings.param(ClockSettings.NOTIF_ANCHOR).title(), Theme.BODY, t.ink, true));
+        LinearLayout anchorChoices = Ui.column(activity);
+        anchor.addView(anchorChoices, Ui.match());
+        anchorChoices(m, anchorChoices);
+        style.addView(anchor, Ui.match());
         body().addView(style, Ui.match());
 
         body().addView(Ui.section(activity, t, activity.getString(R.string.clock_glass)));
@@ -176,6 +186,44 @@ final class ClockSheet extends Sheet {
         for (String k : keys) defaults.put(k, ClockSettings.param(k).defaultText());
         if (m.clockValues(defaults)) host.feedback(activity.getString(R.string.preset_restored));
         refresh(m);
+    }
+
+    private static final String[][] ANCHORS = {
+            {"0", "Samsung", "Logo abaixo do relógio, como no sistema."},
+            {"1", "Inferior", "Ancoradas embaixo, acima dos atalhos; o espaço sob o relógio fica livre."}};
+
+    private void anchorChoices(AppModel m, LinearLayout holder) {
+        String stored = m.clockStored(ClockSettings.NOTIF_ANCHOR);
+        String current = stored == null ? "0" : String.valueOf((int) Math.round(Double.parseDouble(stored)));
+        holder.removeAllViews();
+        for (String[] o : ANCHORS) {
+            boolean on = o[0].equals(current) || "2".equals(current) && "1".equals(o[0]);
+            LinearLayout r = Ui.row(activity);
+            r.setMinimumHeight(t.dp(52));
+            r.setPadding(t.dp(10), t.dp(6), t.dp(10), t.dp(6));
+            r.setBackground(Ui.ripple(t, Ui.rounded(on ? t.accentSoft : 0, t.dpf(14)), t.dpf(14)));
+            LinearLayout texts = Ui.column(activity);
+            texts.addView(Ui.text(activity, t, o[1], Theme.BODY, t.ink, on));
+            texts.addView(Ui.text(activity, t, o[2], Theme.CAPTION, t.inkMuted, false));
+            r.addView(texts, new LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            Icon.View check = new Icon.View(activity, Icon.CHECK, t.accent);
+            check.setVisibility(on ? android.view.View.VISIBLE : android.view.View.INVISIBLE);
+            r.addView(check, new LinearLayout.LayoutParams(t.dp(22), t.dp(22)));
+            r.setOnClickListener(v -> {
+                m.clockValue(ClockSettings.NOTIF_ANCHOR, o[0]);
+                anchorChoices(m, holder);
+            });
+            r.setAccessibilityDelegate(new android.view.View.AccessibilityDelegate() {
+                @Override public void onInitializeAccessibilityNodeInfo(android.view.View h,
+                        android.view.accessibility.AccessibilityNodeInfo info) {
+                    super.onInitializeAccessibilityNodeInfo(h, info);
+                    info.setClassName(android.widget.RadioButton.class.getName());
+                    info.setCheckable(true);
+                    info.setChecked(on);
+                }
+            });
+            holder.addView(r, Ui.match());
+        }
     }
 
     /** Rows and preview from the stored values (legacy levels resolved like SystemUI resolves them). */

@@ -54,6 +54,12 @@ public final class ClockSettings {
      * lock screen (aod.fa6) and the editor (StretchMeasure) through the same function.
      */
     public static final String DEPTH_EXPANSION = "clock.depth.expansion";
+    /**
+     * Lock-screen notification stack position: 0 Samsung, 1 Inferior (anchored above Samsung's
+     * bottom margin through the stack's own layout start), 2 Adaptativo (reserved; Inferior until it
+     * ships). See clock.NotificationAnchor.
+     */
+    public static final String NOTIF_ANCHOR = "clock.notif.anchor";
 
     public static final String AMPLITUDE = "clock.refract.amplitude", IOR = "clock.refract.ior",
             DISPERSION = "clock.refract.dispersion", BEVEL_RATIO = "clock.bevel.ratio", BEVEL_MIN = "clock.bevel.min",
@@ -85,6 +91,7 @@ public final class ClockSettings {
         p(SATURATION, GROUP_BODY, "Saturação transmitida", "Saturação do fundo visto através do número.", "×", .5, 2, .01, 1.12);
         p(SHEEN, GROUP_BODY, "Brilho do corpo", "Reflexo suave distribuído pelo corpo do número, mais forte do lado voltado para a luz (gradiente, não só a borda). Zero deixa o corpo só com a transmissão.", "", 0, .4, .01, 0);
         p(DEPTH_EXPANSION, GROUP_LAYOUT, "Expansão com Depth", "Com Depth ativo, todos os números crescem igualmente na vertical: 0% = altura mínima da Samsung, 100% = a maior altura que cabe em todos (até widgets e atalhos, nunca além do máximo da Samsung). Vale para o editor e para a tela de bloqueio.", "%", 0, 100, 5, 100);
+        p(NOTIF_ANCHOR, GROUP_LAYOUT, "Posição das notificações", "Na tela de bloqueio: 0 = posição da Samsung, logo abaixo do relógio; 1 = ancoradas embaixo, acima dos atalhos, liberando o espaço sob o relógio. A quantidade de notificações exibidas não muda.", "", 0, 2, 1, 0);
         p(BLUR_SIGMA, GROUP_BODY, "Desfoque do fundo", "Desfoque gaussiano do papel de parede transmitido (sigma em pixels da superfície). Zero deixa o fundo nítido.", "px", 0, 24, .1, 10);
     }
 
