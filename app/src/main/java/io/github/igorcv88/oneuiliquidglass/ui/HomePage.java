@@ -154,6 +154,11 @@ public final class HomePage implements Page {
             surfaces.addView(Ui.divider(a, t, t.dp(72)));
             surfaces.addView(clockRow);
         }
+        LinearLayout keyboardRow = Ui.listRow(a, t, Icon.LAYERS, "Samsung Keyboard",
+                "Glass Samsung Keyboard keys and panel", Ui.chevron(a, t));
+        keyboardRow.setOnClickListener(v -> new KeyboardSheet(host).show());
+        surfaces.addView(Ui.divider(a, t, t.dp(72)));
+        surfaces.addView(keyboardRow);
         content.addView(surfaces, Ui.match());
 
         content.addView(Ui.section(a, t, host.activity().getString(R.string.home_test)));
