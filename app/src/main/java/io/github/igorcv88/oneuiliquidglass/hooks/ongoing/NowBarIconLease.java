@@ -116,7 +116,27 @@ final class NowBarIconLease implements LiveSurfaceHooks.CardInk {
         sync(target, glass, packageName, true);
     }
 
+    /** Compact Now Bar: Samsung replaces its drawable on timer ticks; retain the local
+     * contrast decision on the same host/package, not the drawable or native restoration data. */
+    void syncRetainingTone(ImageView target, boolean glass, String packageName) {
+        sync(target, glass, packageName, true, true);
+    }
+
     private void sync(ImageView target, boolean glass, String packageName, boolean sample) {
+        sync(target, glass, packageName, sample, false);
+    }
+
+    private void sync(ImageView target, boolean glass, String packageName, boolean sample, boolean retainTone) {
+        sync(target, glass, packageName, sample, retainTone, null);
+    }
+
+    /** Group owns contrast: use its committed ink before publishing a replacement glyph. */
+    void syncGroupTone(ImageView target, boolean glass, String packageName, boolean light) {
+        sync(target, glass, packageName, false, true, light);
+    }
+
+    private void sync(ImageView target, boolean glass, String packageName, boolean sample,
+                      boolean retainTone, Boolean groupLight) {
         if (!glass || target == null) { restore(); return; }
         if (image.get() == target && target.getDrawable() == applied.get() && applied.get() != null
                 && java.util.Objects.equals(activePackage, packageName)) {
@@ -126,9 +146,19 @@ final class NowBarIconLease implements LiveSurfaceHooks.CardInk {
             }
             transparentDisc(target);
             transparentIconBackground(target);
-            if (sample) contrast(target);
+            if (groupLight != null) applyTone(groupLight);
+            else if (sample) contrast(target);
             return;
         }
+        // The contrast describes this screen location, not the drawable instance. On a
+        // same-host rebind keep the last committed tone while rejecting old async samples.
+        boolean keepTone = retainTone && image.get() == target && original != null
+                && applied.get() != null && java.util.Objects.equals(activePackage, packageName)
+                && lightBackdrop != null;
+        Boolean previousBackdrop = groupLight != null ? groupLight : keepTone ? lightBackdrop : null;
+        int previousInk = groupLight != null ? (groupLight ? Color.BLACK : Color.WHITE)
+                : keepTone ? ink : Color.WHITE;
+        long previousNextSample = keepTone ? nextSample : 0;
         restore();
         Drawable nativeIcon = target.getDrawable();
         if (nativeIcon == null) return; // A blank Samsung placeholder must remain blank.
@@ -179,7 +209,12 @@ final class NowBarIconLease implements LiveSurfaceHooks.CardInk {
                     "pkg=" + packageName + " native="
                             + (nativeIcon == null ? "null" : nativeIcon.getClass().getSimpleName())
                             + " source=installedMonochrome");
-        mono.setColorFilter(new PorterDuffColorFilter(Color.WHITE, PorterDuff.Mode.SRC_IN));
+        // Publish the replacement with the committed ink already applied: no white frame
+        // before the next capture. restore() advanced generation, so old callbacks cannot win.
+        lightBackdrop = previousBackdrop;
+        ink = previousInk;
+        nextSample = previousNextSample;
+        mono.setColorFilter(new PorterDuffColorFilter(ink, PorterDuff.Mode.SRC_IN));
         image = new WeakReference<>(target);
         original = nativeIcon;
         activePackage = packageName;

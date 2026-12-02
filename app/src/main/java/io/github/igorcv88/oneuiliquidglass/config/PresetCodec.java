@@ -207,6 +207,10 @@ public final class PresetCodec {
                 catch (IllegalArgumentException e) { throw new InvalidPreset(Error.VALUE, key); }
             } else if (withFlags && ProductFlags.known(key) && (value.equals("1") || value.equals("0")))
                 out.put(key, value);
+            else if (withFlags && ClockSettings.known(key)) {
+                try { out.put(key, ClockSettings.validate(key, value)); }
+                catch (IllegalArgumentException e) { throw new InvalidPreset(Error.VALUE, key); }
+            }
             else unknown.add(key);
         }
     }

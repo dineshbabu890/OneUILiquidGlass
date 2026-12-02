@@ -295,4 +295,91 @@ public class NowBarIconLeaseTest {
         assertSame(replacement, icon.getDrawable());
         assertSame(newer, icon.getImageTintList());
     }
+
+    @Test public void compactTimerRebindKeepsCommittedInkBeforeNextCapture() {
+        ImageView icon = new ImageView(activity);
+        String pkg = activity.getPackageName();
+        NowBarIconLease lease = new NowBarIconLease();
+        icon.setImageResource(R.drawable.oulg_launcher);
+        lease.syncRetainingTone(icon, true, pkg);
+        lease.applyTone(true);
+        Drawable lastNative = null;
+        for (int tick = 0; tick < 12; tick++) {
+            icon.setImageResource(R.drawable.oulg_launcher);
+            lastNative = icon.getDrawable();
+            lease.syncRetainingTone(icon, true, pkg);
+            assertNotSame(lastNative, icon.getDrawable());
+            assertEquals(Boolean.TRUE, lease.sampledBackdrop());
+            assertEquals(android.graphics.Color.BLACK, lease.shown());
+            assertEquals(android.graphics.Color.BLACK,
+                ((org.robolectric.shadows.ShadowPorterDuffColorFilter)
+                    org.robolectric.shadow.api.Shadow.extract(icon.getDrawable().getColorFilter())).getColor());
+        }
+        lease.applyTone(false);
+        assertEquals(android.graphics.Color.WHITE, lease.shown());
+        lease.restore();
+        assertSame(lastNative, icon.getDrawable());
+        assertNull(lease.sampledBackdrop());
+    }
+
+    @Test public void compactToneDoesNotCrossPackageHostOrGateChanges() {
+        ImageView a = new ImageView(activity), b = new ImageView(activity);
+        NowBarIconLease lease = new NowBarIconLease();
+        a.setImageResource(R.drawable.oulg_launcher);
+        lease.syncRetainingTone(a, true, "com.example.first");
+        lease.applyTone(true);
+        a.setImageResource(R.drawable.oulg_launcher);
+        lease.syncRetainingTone(a, true, "com.example.second");
+        assertNull(lease.sampledBackdrop());
+        assertEquals(android.graphics.Color.WHITE, lease.shown());
+        lease.applyTone(true);
+        b.setImageResource(R.drawable.oulg_launcher);
+        lease.syncRetainingTone(b, true, "com.example.second");
+        assertNull(lease.sampledBackdrop());
+        lease.applyTone(true);
+        lease.syncRetainingTone(b, false, "com.example.second");
+        lease.syncRetainingTone(b, true, "com.example.second");
+        assertNull(lease.sampledBackdrop());
+    }
+
+    @Test public void compactAndExpandedGroupRetainOneInkAcrossTimerRebinds() {
+        android.widget.LinearLayout root = new android.widget.LinearLayout(activity);
+        android.widget.TextView title = new android.widget.TextView(activity);
+        android.widget.TextView timer = new android.widget.TextView(activity);
+        title.setTextColor(0xffeeeeee);
+        timer.setTextColor(0xffcccccc);
+        root.addView(title);
+        root.addView(timer);
+        ImageView[] targets = {new ImageView(activity), new ImageView(activity),
+                new ImageView(activity), new ImageView(activity)};
+        NowBarIconLease[] leases = {new NowBarIconLease(), new NowBarIconLease(),
+                new NowBarIconLease(), new NowBarIconLease()};
+        NowBarGroupTone group = new NowBarGroupTone(leases[0], leases[1], leases[2], leases[3],
+                new NowBarIconVisibilityBridge());
+        String pkg = activity.getPackageName();
+        group.apply(root, true);
+        for (int tick = 0; tick < 12; tick++) {
+            timer.setText(Integer.toString(tick));
+            timer.setTextColor(0xffcccccc); // OEM rebind
+            group.apply(root, true);
+            for (int slot = 0; slot < targets.length; slot++) {
+                targets[slot].setImageResource(R.drawable.oulg_launcher);
+                leases[slot].syncGroupTone(targets[slot], true, pkg, group.light());
+                assertEquals(android.graphics.Color.BLACK, leases[slot].shown());
+                assertEquals(android.graphics.Color.BLACK,
+                    ((org.robolectric.shadows.ShadowPorterDuffColorFilter)
+                        org.robolectric.shadow.api.Shadow.extract(targets[slot].getDrawable().getColorFilter())).getColor());
+            }
+            assertEquals(android.graphics.Color.BLACK, title.getCurrentTextColor());
+            assertEquals(android.graphics.Color.BLACK, timer.getCurrentTextColor());
+        }
+        group.apply(root, false);
+        assertEquals(android.graphics.Color.WHITE, title.getCurrentTextColor());
+        assertEquals(android.graphics.Color.WHITE, timer.getCurrentTextColor());
+        for (NowBarIconLease lease : leases) assertEquals(android.graphics.Color.WHITE, lease.shown());
+        group.stop();
+        assertEquals(0xffeeeeee, title.getCurrentTextColor());
+        assertEquals(0xffcccccc, timer.getCurrentTextColor());
+        for (NowBarIconLease lease : leases) lease.restore();
+    }
 }

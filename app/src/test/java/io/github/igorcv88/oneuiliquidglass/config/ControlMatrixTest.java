@@ -160,8 +160,30 @@ public class ControlMatrixTest {
         // Opt-in surfaces outside the notification lanes: default off, each with its own reader.
         String live = new String(Files.readAllBytes(SRC.resolve("hooks/ongoing/LiveSurfaceHooks.java")), StandardCharsets.UTF_8);
         String qs = new String(Files.readAllBytes(SRC.resolve("hooks/QuickSettingsHooks.java")), StandardCharsets.UTF_8);
+        String clockHooks = new String(Files.readAllBytes(SRC.resolve("clock/ClockHooks.java")), StandardCharsets.UTF_8);
+        String adaptiveClock = new String(Files.readAllBytes(SRC.resolve("clock/AdaptiveClock.java")), StandardCharsets.UTF_8);
         for (String k : ProductFlags.OPT_IN) {
             assertFalse(k, ProductFlags.defaultEnabled(k));
+            String clockFlag = switch (k) {
+                case ProductFlags.CLOCK_GLASS -> "CLOCK_GLASS";
+                case ProductFlags.CLOCK_ADAPTIVE -> "CLOCK_ADAPTIVE";
+                case ProductFlags.CLOCK_GEOMETRY -> "CLOCK_GEOMETRY";
+                case ProductFlags.CLOCK_FILL -> "CLOCK_FILL";
+                case ProductFlags.CLOCK_DEPTH -> "CLOCK_DEPTH";
+                case ProductFlags.CLOCK_DATE -> "CLOCK_DATE";
+                default -> null;
+            };
+            if (clockFlag != null) {
+                boolean adaptive = k.equals(ProductFlags.CLOCK_ADAPTIVE);
+                assertTrue(k, (adaptive ? adaptiveClock : clockHooks).contains("ProductFlags." + clockFlag));
+                String reader = adaptive ? "clock/AdaptiveClock" : "clock/ClockHooks";
+                String effect = adaptive ? "fonte nativa na próxima criação do relógio"
+                        : k.equals(ProductFlags.CLOCK_DATE) ? "data volta ao estilo Samsung (fonte e cor originais)"
+                        : "relógio volta ao desenho nativo da etapa";
+                b.append("| `").append(k).append("` | ").append(reader).append(" | ")
+                        .append(effect).append(" | inativo (opt-in) | ativo | ativo |\n");
+                continue;
+            }
             boolean quick = k.equals(ProductFlags.QUICK_SETTINGS);
             assertTrue(k, quick ? qs.contains("ProductFlags.QUICK_SETTINGS") : live.contains("ConfigClient.flag(s.flag)"));
             String effect = quick ? "Central de controle volta ao visual nativo"

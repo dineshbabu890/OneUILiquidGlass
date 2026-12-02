@@ -1,0 +1,570 @@
+# Round 15d — bevel profile: a rounded cross-section instead of an edge spike and a mid-bevel band
+
+Owner's photo after `bc90f02` (outline improved): right after the outer contour an abrupt concave band that reads as a reflection, another one against the inner contour, a shadow band on the lower left; lighting abrupt and artificial. Reproduced on a Samsung-like thick "0" (half stroke 35 px): two bands per stroke with a crease in the middle on a light backdrop, narrow swirls of compressed backdrop along the edges on a textured one (`renders/round15/r15d-zero-profile.png`, left).
+
+Cause in the shader: refraction used a Snell profile across the bevel, its displacement concentrated next to the edge; the relief was a bump `band·(1−band)` peaking in the middle of the bevel, computed from each contour, so the bumps from both contours met in the middle of the stroke.
+
+Change (`renders/round15/r15d-zero-profile.png`, right):
+- Displacement `amp·(1−d/b)²` over the bevel: zero with zero slope at its end, so the two sides of a stroke meet without a crease; across a stroke the backdrop is magnified smoothly (a cylindrical lens). Fold guard: amp ≤ 0.45·b (slope 0.9 at the edge).
+- Relief proportional to the slope `(1−d/b)`: largest at the edge, crossing the middle linearly (a lit cylinder), no mid-bevel band.
+- Default amplitude 8 → 6 px: with the new guard a medium stroke reaches its capacity at ~7.5 px, and 200% must still show more than 100%.
+- Rim continuity test: facets are now measured as the residual after the smooth directional term (first harmonic): old field 3.01% (fails), vector field 0.76% (passes, bound 1.5%). A smooth directional term of ~2.7% remains with the relief off; its source is not identified yet (pre-existing, not a facet).
+
+# Round 15c — exact distance to the vector outline (rim thickness and pixelated bevel)
+
+Owner's photos after `6ba96c9` (bevel on: pixelated bevel; bevel off: a rim whose thickness rose and fell abruptly) point at the field, not at the bevel model: the same field feeds the rim (thickness), the bevel (depth), the refraction direction and the relief (normals). The field was an anti-aliased Euclidean distance transform of the rasterized coverage (Gustavson's area-to-edge model), whose edge estimate errs by a fraction of a pixel depending on edge angle and sub-pixel position.
+
+`VectorDistance`: the outline is flattened (`Path.approximate`, 0.05 raster px) and every pixel within 48 raster px of the contour takes its exact distance to the nearest segment; coverage decides only the sign; the transform remains the far field and the fallback. Host measurements:
+- Field error within 6 px of a circle's edge: 0.287 px → 0.100 px (the rest is the 8-bit encoding).
+- Rim brightness along a ring (4x supersampled, uniform backdrop): octagonal 45° modulation ~7% and roughness 1.19 → one smooth period of 2.8% (the relief) and roughness 0.78. The continuity test now bounds roughness < 1.0 and modulation < 4.5%.
+- Boards: `renders/round15/r15-thick-ab.png` (thick stroke, half 35 px; left transform, right vector) and `r15-bevel-zoom-edt-vs-vector.png` (4x crop of the bevel on a light backdrop: rippled bands vs continuous ones).
+- Raster cost, tall figure, host JVM: 18 ms → 29 ms, on the field worker.
+
+Not addressed: the field is still encoded in 8 bits up to 32 raster px; a half-stroke above ~33 px puts the end of the bevel at that limit. Device validation pending.
+
+# Round 15b — wrong backdrop content kept for minutes; relief toned down
+
+Owner's photo after `37f10a5`: the glass showed grey/white where trees are behind the digits, with chrome-like bands; it persisted across wakes until the lock-screen editor was opened. Log (`OULG_CLOCK`, 20:37–20:40):
+- Projection correct: `sample=[60,245][176,553]` of a 720x1560 texture = display y≈490–1106, where the clock is; `out=0% projection=ok`.
+- One texture generation (`gen=2`, route `capture:belowSystemUi`) at every wake; type 3 custompack with a fixed `mSceneId`, so the identity never changed and the texture was legitimately reused.
+- The capture itself held other content. When it was taken is outside the log window, so the state (bouncer or shade blur, dimming, unlock transition) is not known; a still wrong state passes the settle test.
+
+Fix: content check on every wake. 800 ms after screen-on (lock screen shown and interactive, the existing capture rule), the capture route re-captures the current scene in the background, with the texture in use kept on screen, and compares a 12x26 luminance signature with the one of the texture in use; above 0.06 mean difference the texture is replaced. `CLOCK_BACKDROP_VERIFY why=wake diff=… kept|replaced`. A bad capture now lasts at most one lock cycle instead of until a wallpaper change. Cost: one settled capture per wake on the capture route (type 3/7), in the background. It runs on its own low-priority thread (`oulg-clock-verify`), through the capture source already in use only (`Engine.checkNative`, the fallback chain and its chosen source are not touched), so a scene change during a check is produced at once and the stale check result is dropped. The Depth mask is segmented from its own capture and is not checked here yet.
+
+Known, pre-existing, not fixed: the rim's brightness along a contour has an octagonal (45° period) modulation of about 7% peak to peak on a uniform backdrop, with the relief off as well (host measurement, 4x supersampled ring). It was hidden while the rim was directional (round 12) and by the round-15 relief at 1.3; the continuity test now bounds it absolutely instead of against the directional swing. Likely a direction-dependent error of the distance field; to investigate.
+
+Relief: default 1.3 → 0.6, and the far side darkens at half the rate the lit side brightens; full-strength darkening turned mid-grey strokes into chrome bands (simulated on a medium weight before the change).
+
+# Round 15 — material: from "outline" back to a glass volume
+
+Owner's photo after `90d2260` (Samsung font, thin weight): a transparent body inside a thin opaque line, nothing like the reference glass. The round-13 calibration removed the milky veil and the fixed corner light, and with them every term that gave volume: lift 0.04, sheen 0, an even 1.6 px rim, shade 0.05, blur 3 px, bevel capped at 12 px. A host replica of the shader (`renders/round15/glass_sim.py`, numpy; distance field by EDT, identity transform; not the device GPU) reproduces the photo (column R13/R14 of `renders/round15/r15-material-sim.png`).
+
+Change:
+- `clock.body.shade` becomes **bevel relief** (range 0–2, default 1.3): across the whole bevel, brighter on the side facing the light, darker on the other. The direction is the wallpaper's local gradient where there is one (round 13), the profile angle on a uniform backdrop, at 60% strength there. Route B keeps the old small shade (scaled).
+- Defaults: bevel ratio 0.62 → 0.95 and bevel max 12 → 40 px (a rounded edge over most of the half-stroke, where the refraction shows), rim width 2 px, key 0.7 / back 0.2 (directional only where the backdrop has a gradient), Fresnel 0.08, inner line 0.6, lift 0.14 (luminance-adaptive, as before), saturation 1.08, blur 6 px (frosted body). Amplitude stays 8 px: the fold guard caps it at ~0.62 × bevel, so a larger default would not appear and the basic control above 100% would do nothing.
+- Stored values are kept. A profile saved with the round-13/14 values (for example blur and refraction set by the basic sliders) keeps them until the optical profile is reset.
+
+Limits: thin weights have a narrow half-stroke, so bevel and refraction stay narrow; the material reads as pressed glass there, not as the reference's thick slab. Validation is physical: Samsung font, bold and thin, uniform and structured wallpapers, refraction 0/100/200%.
+
+# DZIF clock retest — fourteenth round (pipeline consistency after the round-14 physical log)
+
+Physical evidence (`90d2260`, APK `0.1.131-pr217+g90d2260277`, SHA-256 `30c7e2be…f0b23d`, 01/12/2026 19:40–19:46, Termux video collector): failed. Kept from round 13 and confirmed on device: the editor reads its configuration and draws glass (215 editor refraction events, 6 `CLOCK_EDITOR_CONFIG`); the Depth solver reaches the other scenes (`subjectAvoidance=off` on four scenes); the date loop is gone (343 events). Investigation stays open for the monochrome clock, the misplaced cut-out and the black awake screen: none was unambiguously reproduced in this collection, none is declared fixed.
+
+## Findings in the code (round 14)
+
+1. `surface=0,0` in `CLOCK_GLASS_MATERIAL` was the surface **origin** on the display (`Placed.surfaceLeft/Top`), 0,0 for a display-sized wallpaper, not a size. Renamed `surfaceOrigin=` and logged with `frame=` (surface size), `tex=` (texture size) and the sampled box.
+2. Flat geometry was logged `material=refraction` (180 events with `ampPx=0`). It is transmission with a pending field: now `material=transmissionFlatPending`.
+3. Geometry queue: the visible lane was FIFO and never dropped work. During drag/resize and minute changes, contours no longer shown were rastered before the shown ones (queues of 64–80, up to 2266 ms flat). Now the newest visible request runs first, and a visible job whose contour no slot shows flat any more is skipped (not a failure, no backoff).
+4. Geometry cache: 8 MB held about eleven tall fields after the raster went to 448 px, and a prewarmed shape stayed marked done after its field was evicted, so it was never prewarmed again and the next minute's digit started flat. Budget 24 MB; a shape is prewarmed again when its contour is no longer cached.
+5. Rotating collection on wake (correlated with the video: white, then outline, then glass at 02:15–02:18 of segment 2): each wake changes the scene; the sequence is native → route B `modulePathBlur` (rim only, reads as an outline) → route D after the settled capture (~1–1.5 s). Scene ids repeat per photo, but texture and mask existed only for the current scene, so every revisit recaptured and re-segmented (gen 10–15 for three scenes). `LockBackdropSource` and `DepthSource` now keep the last 3 textures / 4 masks keyed by the full identity (wallpaper ids, scene token, native state, surface/display size, engine, blur); a scene shown again gets its own texture and mask at once while a fresh capture runs. Never another photo's: the scene token is in the key. Cleared on a real wallpaper change, engine loss, blur change and switch-off. Log `CLOCK_BACKDROP_REUSED`, `CLOCK_DEPTH_MASK reused`.
+6. Depth cut-out on Samsung's blur path: `glyph.depthLocal` (subject outline also subtracted from `getPathForBlur`) was not cleared on every path of `depthBegin` (AOD returned early) and the blur hook did not check that the mask was still current. A cut from another scene, transform or phase could be subtracted. Now cleared at the start of every `depthBegin`, bound to its mask identity, and used only while that mask is in force. A failing `clipOutPath` restores the canvas.
+7. Depth confirmation: `heights=null` (scene `35f9364f`) was recorded as measured. Only solved heights confirm a scene now (`confirmed`/`unconfirmed` in `CLOCK_DEPTH_SOLVER`); an unconfirmed scene is asked again. Exhausted attempts re-arm after 15 s (at most 3 times) and start over on a new clock owner/plugin.
+
+## Projection contract
+
+Before a refracting draw, `GlyphGlass.project` maps the glyph's sampled box through the same transform and surface origin the shader uses, into texture pixels. A box under one texel, non-finite, or more than 35% outside the texture (CLAMP would spread the edge row/column over the glyph) is refused: the slot takes the discreet material and `CLOCK_PROJECTION_REJECTED` logs owner/slot, generation, route, frame/texture sizes, surface origin, root, the sampled box, the clamped share and a transform hash. This is a guard and a probe for the monochrome-clock report; whether it was the cause is not established.
+
+## Wake stages
+
+`CLOCK_WAKE_LATENCY` is now split: `firstGlassDrawMs` (any glass route, B included, proxy=draw) and `stage=firstRefraction` (first route A/D draw with an exact field). Neither is the presented frame.
+
+## Not addressed / blocked
+
+- Editor stretch path (P0-E): still not traced; no decompiled Dressroom. `tools/clock-diag/extract_editor_apks_termux.sh` copies the Dressroom and AOD APKs locally (su, no ADB) for private analysis.
+- AOD continuity, collapse/expand (P0-F), Apple font (P0-H), optical ablations (P0-G), landscape depth (P2): unchanged this round. The optical defaults of round 13 were not isolated on device (the R14 profile had blur 5 px set by the user).
+- Host Robolectric tests could not run in the development session (Maven Central 429); CI is the reference.
+
+## Collection
+
+`tools/clock-diag/collect_r15_video_termux.sh`: the owner's R14 video collector, with the Termux timeline's uptime read through `su` (empty in R14). Expected new lines: `CLOCK_BACKDROP_REUSED` and `CLOCK_DEPTH_MASK reused` on the second lap of a collection, `material=transmissionFlatPending` instead of flat "refraction", `CLOCK_PROJECTION_REJECTED` if a projection error occurs, `CLOCK_DEPTH_SOLVER … confirmed|unconfirmed`, `CLOCK_WAKE_LATENCY stage=firstRefraction`.
+
+# DZIF clock retest — thirteenth round (fixes after the round-13 physical log)
+
+Physical evidence (`eda724b`, APK `0.1.131-pr217+geda724bf6a`, 01/12/2026 18:37–18:44, Termux collector v3): failed. This round follows the consolidated handoff (owner's private package); host tests are not physical validation.
+
+## P0-A — Depth on every photo of a rotating collection
+
+Evidence: one `CLOCK_DEPTH_SOLVER layout=depth` line, for scene `a79e9f36` (the photo shown when the edit was saved), and none for the three other scenes, although each got its own `objectCapture+capture:scene` mask. The solver's scene argument and `WallpaperScene.token` share one namespace (`s` + hash of the scene id: `sa79e9f36` ↔ `scene#a79e9f36`).
+
+Cause, as far as the code shows (not yet physically confirmed): Samsung solves and persists stretch heights per scene. The module re-measured only on a Depth toggle (`invalidateGlyphs` → `StretchExclusion.remeasure`), i.e. only the scene on screen at that moment; mask publication cleared the region cache and redrew, but never asked the solver again. The other scenes kept heights measured without the policy. A contributing cause: the editor process could not read the configuration (next section), so its own measurement ran with every flag off.
+
+Fix:
+- `DepthPolicy`: the solver hook records which layout (`depth`/`samsung`) each scene was measured with. On a scene change (`WallpaperScene.token`) and on every mask commit, a scene whose layout differs from the requested one is measured again by Samsung's own manager (bounded: two attempts per scene and layout). Depth on: no scene keeps subject avoidance, whether its mask is ready, pending, failed or too large to occlude (`drawnWhole`). Depth off: a scene measured with Depth gets Samsung's heights back the first time it is shown. Wake-epoch tokens (`w…`, no scene id) stay on the toggle path.
+- `CLOCK_DEPTH_POLICY scene=… requested=… measured=… action=remeasure|none why=scene|mask mask=ready|pending|failed:<reason>` per change; `CLOCK_DEPTH_LEGIBILITY` is now logged once per mask (scene) with `scene=` and `layout=`, not only when the decision flips.
+
+## P0-E — editor configuration
+
+`ConfigProvider.authorize()` admitted only SystemUI and the app UID. Dressroom has its own UID, so `ConfigClient.startReadOnly` there failed and `ClockHooks.enabled()` returned false for everything: no glass in the preview (no DRAW/SHADER/COMMIT from PID 1521) and the editor's solver hook in `samsung` mode. The failure was logged under the `Probe` tag, outside the `OULG_CLOCK` collection.
+
+Fix: a system-image `com.samsung.android.app.dressroom` (package, UID and `FLAG_SYSTEM` verified) may query the snapshot URI only, and receives only the clock's keys (`schemaVersion`, `generation`, `enabled`, `surface.clock.*` flags, `clock.*` parameters). Calls, files and every other key remain SystemUI/app-only; nothing is writable. The editor logs `CLOCK_EDITOR_CONFIG revision=… glass=… depth=…` on each received snapshot, or `readFailed=<type>`.
+
+Limitation: the round-13 log has no `CLOCK_DEPTH_SOLVER` line from the Dressroom process at all, so the editor's stretch measurement does not go through `aod.fa6` there. Its solver (`ClockStretchData` path) was not traced: no decompiled Dressroom is available to this session. Effect: the editor preview may still adapt per digit with Depth on; the lock screen no longer depends on it (P0-A).
+
+## P0-B — wake latency
+
+Type 7 (`LayeredWallpaperService`) has no scene id, so the token was a wake epoch that advanced on every screen-on (w18…w30): texture and mask identities changed at each wake, and the glass waited for a new settled capture (native→D median 953 ms, 404–4120 ms in the log). Now the epoch advances on every wake only for a rotating (type 3) or unknown type; a known non-rotating wallpaper keeps its epoch for `STATIC_REFRESH_MS` (3 min), which bounds staleness if a layered wallpaper changes its own pixels. Wallpaper ids remain in every identity. New `CLOCK_WAKE_LATENCY firstGlassDrawMs=… epochAdvanced=… proxy=draw`: screen-on to the first draw recorded with a glass route (a proxy; not the presented frame).
+
+## P0-C / P0-D — field resolution and material
+
+- `GlyphGlass.MAX_DIMENSION` 256 → 448 (≈0.8 MB per glyph for the two rasters, off the main thread). The flat-geometry log now reads `ampPx=0/<amp>(flat)`: the old `0.7(foldCap)` was the minimum bevel's cap on a glyph with no field, not a refraction limit.
+- Rim light follows the wallpaper: direction from the local luminance gradient (the same four samples as the adaptation); its strength relative to the local level decides how directional the rim is. On a uniform sky the rim is one even, thin line (key/back averaged); the profile angle only breaks ties.
+- Defaults: `body.lift` 0.22 → 0.04, `body.sheen` 0.22 → 0, `rim.key` 0.65 → 0.42, `rim.back` 0.32 → 0.38, `rim.fresnel` 0.10 → 0.14, `body.saturation` 1.25 → 1.15, `body.blur` 5 → 3 px (sharper content to refract). Stored user values are kept: an owner who saved the round-12 values keeps them until reset.
+- Not measured on the device GPU. Ablation boards and measured displacement per setting are pending (host Robolectric rendering was unavailable in this session; see the PR).
+
+## P1 — date
+
+~60 000 `CLOCK_DATE applied … face=false` in seven minutes: Samsung's date view keeps a face derived from the one set, the identity check failed after every set, so the face was set (and the view invalidated) on every draw — a redraw loop while the date option was on. `ClockDate.style` now remembers the face the view kept and the colour shown after its own set, and writes again only when Samsung changes them.
+
+## Not addressed this round
+
+- P0-F (collapse/expand, AOD) and P0-G (own font: figure 2, width at maximum resize): no change. Comparing the font and the shader at the same time was avoided on purpose (handoff §4); the material is to be judged first with Samsung's font.
+- P2 (landscape depth): not started.
+
+## Physical validation
+
+`tools/clock-diag/collect_r14_termux.sh` (Termux, root via su, no ADB, no wake lock): three steps — glass and font; Depth and editor; collection A/B/C/D saved with A only, two laps, then AOD. Expected lines: `CLOCK_EDITOR_CONFIG … depth=true glass=true` in the Dressroom process; for each new scene `CLOCK_DEPTH_POLICY … action=remeasure` followed by `CLOCK_DEPTH_SOLVER layout=depth … scene#<same hash>`; on the second lap `action=none`; `CLOCK_WAKE_LATENCY` per wake.
+
+# DZIF clock retest — twelfth round
+
+Eleventh-round evidence (`ac971f6`):
+- Material: 37 of 110 events were flat. At 14:57:47 the hours and colon were exact while both minutes stayed flat.
+- Depth: zero `subjectAvoidance=off` lines, and per-digit heights still applied with Depth on.
+- Occlusion: decisions came with `slots=1`.
+- Editor and date: no `CLOCK_EDITOR*` or `CLOCK_DATE*` lines.
+- Aesthetics were still rejected.
+
+The addendum added three topics: a rotating wallpaper refracting the previous photo, glass vanishing during the lock/wake animations and in the AOD, and the typography methodology. Its `evidence/rotating` package (`OULG_RotatingWallpaper_20261201_152255.zip`) did not reach this session; the facts it states were used as given.
+
+## P0 — no persistent flat geometry
+
+Causes found:
+- The field worker's queue held 24 jobs, and prewarm put ten per new shape on it, across many owners, weights and HEGT steps. When the queue was full, `submit` dropped the job and nothing asked again, because only a Shape change submitted.
+- A null raster also left the slot flat with no job.
+- While `retryAt` was pending, a slot kept the previous digit's field.
+
+`GeometryJobs` replaces that path:
+- Visible slots have their own lane, served before prewarm. Prewarm is a bounded, droppable lane.
+- Every request completes exactly once, on the main thread, whatever the outcome (result, null, exception or refusal).
+- Retries per contour use backoff (100/400/1600 ms), then a 10 s cool-down. Every draw of a flat slot asks again; a failure also re-invalidates the flat slots after the backoff, so they recover at rest.
+- A stale completion never lands on another contour.
+- A slot flat for more than 1.5 s logs `stuckFlat`.
+
+Every exact adoption is logged per slot: `CLOCK_GEOMETRY exact owner=… slot=… via=… flatMs queueMs attempt`. `event()` throttled by event name, which also hid per-slot and Depth lines; the per-slot lines now use `trace`.
+
+## P0 — material, measured
+
+The round-11 body was clean transmission of an already blurred backdrop with a 6% veil, so on a soft photo only the rim showed. That matches the physical report.
+
+Round 12 adds a distributed sheen (`Brilho do corpo`, a glyph-relative gradient toward the light) and a luminance-adaptive body: a milky lift on dark and mid backdrops, a slight smoky tint on light ones.
+
+The default profile was picked from a controlled comparison (`renders/round12/r12-material-profiles.png`: rows r11 / b / c / d, columns bokeh / detail / light / dark, same figures, shipped shader). Default "d": amplitude 8 px, bevel 0.62, rim 0.65/0.32, Fresnel 0.10, inner line 0.32, adaptation 0.40, shade 0.05, lift 0.22, saturation 1.25, blur 5, sheen 0.22.
+
+Refraction is measured through the shader, with a backdrop that encodes its own coordinates (`MaterialCalibrationTest`):
+- Above 100% the basic Refraction control saturated on `min(gain, foldLimit × bevel)` at 7.2 px and changed nothing.
+- The bevel now widens to what the set amplitude needs, at most 95% of the half stroke. Measured at 500 px text: 0% → 0, 100% → 8.06 px, 200% → 11.4 px (weight 700) and 15.1 px (weight 900), with no fold.
+
+Logging:
+- `CLOCK_MATERIAL_PROFILE` lists every effective value SystemUI received, plus the percentages of the basic controls, on each change.
+- `CLOCK_GLASS_MATERIAL` adds `bevelPx`, `ampPx` and `(foldCap)` per slot.
+
+These are host hwui/Skia renders, not the device GPU.
+
+## P0 — Depth excludes the adaptive Stretch, at the solver
+
+AOD 8.9.67.3 decompiled:
+1. `KeyguardClockStretchMeasureManager` (`aod.ys3`) fetches the region through the `aod.k49` cache.
+2. `RunStretchMeasureProcessUseCase.a` (`aod.fa6`) solves the per-digit heights (`o97.a` then `calculateStretchHeightList`).
+3. `SaveWallpaperDataBundleUseCase` persists them as the scene's `fontHeights`.
+4. `ys3.T` skips scenes already measured.
+
+Round 11 rewrote the WallpaperManager reply only when `k49` was on the stack. The cache answered first, and `T` skipped the measurement, so the persisted heights stayed.
+
+`StretchExclusion` now does three things:
+- With Depth on, it gives the solver itself the native region's bounds, with no subject obstacle. The min/max/default rects and the movable area stay Samsung's.
+- On every toggle it clears `ys3.T` and calls Samsung's own manager (`ys3.u`, `forceRefresh`, `CLOCK_DATA_CHANGED`). Samsung re-measures and re-persists, its native heights included when Depth goes off.
+- The clock-position use of the same region is no longer touched. The old WallpaperManager hook is removed.
+
+Logged: `CLOCK_DEPTH_SOLVER layout=depth|samsung subjectAvoidance=off|samsung … heights=[…]` and `remeasure reason=… managers=n/n`.
+
+## P0 — atomic occlusion
+
+The legibility decision now measures every visible digit and colon slot of the owner at once: current outline, face and view-to-display transform. It is recomputed only when the mask, a slot's text, transform or face, or the slot set changes. It is published to all slots in the same frame, and the log reads `slots=n/n`.
+
+## P0 — rotating wallpapers (addendum)
+
+- **Scene identity.** The scene token (`semGetWallpaperSceneId(FLAG_LOCK | FLAG_DISPLAY_PHONE, user)`, the AOD's own contract, or a wake epoch when the scene id is absent) is part of every route's identity: ImageEngine, manager, live and capture.
+- **Manager route.** It declines a rotating collection (type 3, `!manager:rotatingUnproven`), because its stored image cannot be proven to be the photo on screen.
+- **Capture route.** A frame is accepted only when two captures 300 ms apart agree and the scene did not change in between (`CLOCK_CAPTURE settled`). A rotating collection never takes an unsettled frame.
+- **Producer.** A result whose key is no longer the engine's key is not published (`publish:superseded`), even when no callback fired, and is acquired again.
+- **Depth.** The mask carries the scene token and is not clipped for another scene. For a rotating collection, Dressroom segments the settled capture of that same scene (`oulg.clock.subjectMaskOf`, JPEG at mask resolution, wallpaper layers only), so texture and mask are the same photo.
+- **During a change.** Until the new texture exists, the transition is served by the coherent fallback, never by the previous photo.
+
+## P0 — lock/wake and AOD continuity (addendum)
+
+Samsung collapses the lock clock into the AOD clock on screen-off and expands it on wake: the same owner, with `dozing` and `dozeAmount`. Round 11 rejected doze, `dozeAmount ≠ 0` and every display state but ON, so the glass vanished during both animations and in the AOD.
+
+`ClockGate.phase` now classifies the visible clock:
+
+| Phase | When | Material |
+| --- | --- | --- |
+| awake | not dozing, `dozeAmount` 0, display ON | Refraction. |
+| transition | dozing or `dozeAmount` > 0 | Refraction while a texture of the current scene is valid. Otherwise the discreet material: the profile's light and translucent body, with no wallpaper sample. Never the solid fill. |
+| aod | display DOZE/DOZE_SUSPEND, or fully dozed | The discreet material. No acquisition and no Depth clip. One static display list. |
+
+Native alpha (AOD gray level, burn-in, transition alpha) applies once, and pixel shift and every transform follow the view. An AOD-category clock is admitted only while dozing.
+
+Whether the AOD shows the lock wallpaper, and with what dimming, is not verified. The discreet material therefore claims no refraction there, and `CLOCK_PHASE` logs `aodWallpaperSetting`. `CLOCK_PHASE` lines carry phase, dozing, `dozeAmount`, display state and category per owner change.
+
+## P1 — native editor
+
+The lock-screen editor is Dressroom's activity: `KeyguardEditModeControllerImpl.startEditActivity` sends `SHOW_LOCK_EDITOR` with the keyguard dismissed. The clock comes from `ClockManager.getClockView(type, 2 = LOCK_SCREEN)` in Dressroom's process.
+
+Round 11's thumbnail rule (below 45% of the display width) also rejected the editor card's clock, which measures 43% in capture 02. Picker chips are now the ones below 25%.
+
+Each stage logs: `CLOCK_EDITOR_INSTALLED process=…`, `CLOCK_EDITOR_PLUGIN`, `CLOCK_EDITOR_CLOCKVIEW`, `CLOCK_EDITOR_BOUND`, `CLOCK_EDITOR_GATE canvas|thumbnail width=…%`, slot rejections, and `CLOCK_EDITOR_BACKDROP`.
+
+A `SurfaceView` scene is now read with `PixelCopy` of that view, rate-limited. A copy that is blank (another process's child surface) is reported as `editorBlank` and stays native. The round-11 logs held only SystemUI's PID: the collection must include Dressroom's process.
+
+## P1 — figures and date
+
+- **Shapes.**
+  - 2: a fluid reverse curve between straight sides, no angular diagonal.
+  - 5: a rounded shoulder from the stem into the bowl.
+  - 3/5/6/9: long, flat-height terminals proportional to the figure height.
+  - 4: open, with the diagonal closer to the stem.
+  - Round ("soft") terminals.
+- **Comparison.** Silhouettes were compared with the KWGT Reflection board at the same height. The comparison board holds the owner's reference images and stays out of the repository.
+- **Weights and contract.** Weights 100–900 (Samsung's Thin–Bold control) and the HEGT contract are unchanged.
+- **Boards.** `renders/round12/r12-type-figures.png` and `r12-type-times.png` (9:41, 19:04, 14:57, 14:53, 00:38, 23:39, 13:24) come from the compiled Typeface.
+- **References evaluated.**
+  - InterNumeric: OFL 1.1, Inter-derived, "inspired by SF Soft Numeric". Not adopted: an OFL derivative, compact proportional figures, no height axis compatible with HEGT.
+  - Clock26: a third-party report that the iOS face has HGHT/wdth/wght and SOFT 70. It was used only as a hint for soft terminals. No Apple font is distributed.
+- **Date.** The date line is Samsung's again by default. The independent date option is opt-in (off). Views are resolved again after inflation and recreation, a missing view is never cached, and `CLOCK_DATE` logs `resolved`, `applied` (weight and alpha) and `restored`, without the date text.
+
+## Physical validation (three steps)
+
+1. **Material.** Depth off, same image, native font and Apple Bold. Set Refraction to 0, 100 and 200%, reset, and wait for a minute change. Expect:
+   - `CLOCK_MATERIAL_PROFILE`;
+   - `CLOCK_GLASS_MATERIAL … ampPx`;
+   - `CLOCK_GEOMETRY exact` for every slot, with no `stuckFlat` at rest;
+   - a visible body on light and dark areas.
+2. **Depth and lifecycle.** Turn Depth on with the clock over the subject. Expect:
+   - `CLOCK_DEPTH_SOLVER remeasure`, then `layout=depth subjectAvoidance=off heights=[…]`;
+   - one occlusion decision (`slots=n/n`);
+   - Samsung's heights back when Depth is turned off.
+
+   Then lock and wake with AOD on and off. Expect `CLOCK_PHASE transition|aod` with glass (`material=discreet`) through the collapse and expansion. With the rotating wallpaper, expect a new `CLOCK_SCENE token`, `CLOCK_CAPTURE settled`, and refraction of the new photo, not the previous one.
+3. **Editor.** Collect logs from all processes (SystemUI and Dressroom). Move and resize live, change the font and weight, save, then cancel once. Expect:
+   - `CLOCK_EDITOR_* … canvas`;
+   - the Samsung date by default;
+   - the basic controls in the app.
+# Eleventh round
+
+Tenth-round evidence (`cdedfe6`): all 70 material events used route D (`capture:belowSystemUi`). Of those, 40 had `geometry=flat`, 25 `exact` and 5 `cached`. There was also a residual white region over the subject while notifications were present, 8 `drawnWhole` depth decisions at 58–67% hidden, a conflict with Samsung's Adaptive Stretch, and the three basic controls were missing.
+
+## P0 — material
+
+- **Exact geometry.** The geometry cache was keyed on Typeface identity. Samsung creates a new Typeface per slot and HEGT step, so path-drawn stretch slots never adopted their field. The key is now the effective contour (`Contour`: quantised outline hash plus bounds). The worker prewarms the slots' real glyphs. Each switch from flat to exact logs `CLOCK_GEOMETRY exact flatMs=… queueMs=… cache=… pending=…`, with durations only.
+- **Calibration, measured.** The host shader is rendered over a backdrop that encodes its own coordinates, with neutral transmission (`MaterialCalibrationTest`). The measured displacement matches `min(amplitude, FOLD_LIMIT × bevel)`: 2.00 vs 1.97 px and 3.16 vs 3.28 px. With the new condensed figures, the 0.30 bevel ratio let the fold guard bind, so only about 63% of the 5 px amplitude showed. The default bevel ratio is now **0.48**. At a 500 px text size the measured displacement is 5.10 px for a set 5.0 px, with no fold. Boards in `renders/round11/r11-material-*.png` show, left to right: backdrop, refraction only, lighting only, full material. The backdrops are detail, light, dark and complex. They are host hwui/Skia renders, not the device GPU.
+- **Display-space optics.** Normals are taken through the inverse transpose of the glyph Jacobian. Bevel, amplitude, rim and footprint are in display pixels, so a scaled, rotated or sheared slot keeps the same optical widths: rim width 1.13–1.30 px across scales 1–3, anisotropic scale and 30° rotation (`GlyphMaterialBoardTest`). Translation does not rebuild the field.
+- **Route indicator.** SystemUI reports route tier A/D/B/native, texture availability, provisional or exact geometry and the last failure to the app (`ClockStatus`, on change only). The Clock page shows this report. On B and native, the Refraction control is dimmed and the page says why.
+
+## P0 — dimming and white residue
+
+- **Dimming.** The D capture excludes SystemUI windows, so it has no scrim. Scrim colour and alpha (`scrim_behind`, `scrim_notifications`: drawable alpha × view alpha) are read on each draw and applied once in the shader (`dim` uniform). A change in dim re-records the slot through the pre-draw listener. The rim-only route B fades with the same alpha.
+- **Solid body under the glass.** The native shadow pass (OEM pass A, and the re-drawn shadow of the single pass) painted the full solid white body under the material. Any transparent or anti-aliased part of the material showed it. With glass lit, these passes now draw with the glyph interior clipped out: the native shadow outside the glyph stays, and no body is drawn inside it (`CLOCK_SHADOW_ONLY`, `ShadowOnlyPassTest`). The subject clip still applies to every pass, because the depth clip wraps the whole glyph draw. The subject cut is an occlusion of the drawn glass, not a new glass edge, so no bevel lighting is added on it.
+
+## P0 — Depth and Stretch exclusive
+
+With Depth on, the stretch solver receives the full region with no subject obstacle (`DepthSource.depthLayout`, `CLOCK_DEPTH_SOLVER layout=depth subjectAvoidance=off`), whether or not a mask exists, for every eligible family including the Apple style. Manual expansion, uniform heights and the screen limits are Samsung's own. With Depth off, the solver cache is cleared and Samsung's avoidance returns. WallpaperManager regions are not relaxed for other consumers. The app states the exclusivity.
+
+## P0 — whole-clock occlusion
+
+Legibility is decided per owner from the summed painted and hidden area of all its slots (`ownerOccludes`, `DepthMask.groupOccludes`). Every slot follows the same decision: all occluded, or the whole clock drawn in front. It is logged once per change (`CLOCK_DEPTH_LEGIBILITY clock hidden=…% slots=…`). The vertical clock goes through the same owner.
+
+## P1 — native editor (Dressroom)
+
+Dressroom's `ClockManager.loadPlugin` loads the AOD APK's `UfClockProvider` into Dressroom's own process through a `PathClassLoader`. The editor's clock views are therefore the same AOD classes. The module now binds the same glyph hooks to that loader (`CLOCK_EDITOR_INSTALLED`, `CLOCK_EDITOR_BOUND`):
+
+- Configuration is read through a read-only client. It sends no acknowledgement and runs no energy policy or status report, so SystemUI's state is never overwritten.
+- Admission requires the editor canvas clock. Picker thumbnails, drawn below 45% of the display width, are rejected as `thumbnail`. The keyguard check does not apply.
+- The texture is the scene being edited: the views drawn below the clock in the editor window, recorded in drawing order and rendered by HWUI (`EditorBackdrop`, `CLOCK_EDITOR_BACKDROP`). The views above the clock, other windows and lock-screen captures are not used, so an unsaved wallpaper is what refracts. It is re-rendered at most every 250 ms, and a new texture is made only when the content changed.
+- Depth in the editor runs ObjectCapture in-process on that same scene, debounced 600 ms after the scene settles (`CLOCK_EDITOR_DEPTH`).
+- The Apple-style font follows the same owner-level font hook as the lock screen.
+- Save and cancel are untouched: no Dressroom model or persisted value is written.
+
+Contracts not supported, reported and never simulated:
+
+- A scene inside a `SurfaceView` (live or video previews hosted through `SurfaceControlViewHost`) cannot be read. It reports `editorSurface` and the editor clock stays native.
+- Editor depth needs a full-screen editor window at the display origin, otherwise it reports `unavailable reason=window`.
+- If the editor's clock category is not `LOCK_SCREEN`, the gate rejects it with `category` (to be confirmed in the log).
+
+## P1 — figures
+
+OULG Adaptive Clock 2.0 is drawn from original outlines, with no font file read. It is built by `tools/clock-font/build_adaptive_clock_font.py`.
+
+- **Construction.** Each figure is a constant-width stroke along straight centrelines with circular fillets, offset into TrueType quadratics. Masters are wght 100, 700 and 900 at HEGT 1 and 1000, all with the same topology.
+- **Shapes.** Tall condensed figures (400/1000 em wide): stadium 0 and 8, a footless 1 with a flag, an open 4, a 6 and 9 with straight stems and hooks (the 9 with a longer tail), straight-sided 2/3/5/7, and round colon dots that move toward the middle as the clock grows.
+- **HEGT contract unchanged.** Figures are 0.80 em at HEGT 1 and 2.189 em taller at 1000, with the top fixed. Curves keep their radius and the stroke its width at any height.
+- **Licence.** The Inter derivation and its OFL file are gone. The font is MIT, like the sources.
+- **Tests.** `TypeBoardTest`: measured bounds equal rendered ink within 1 px at three height/weight settings, and the times are tabular. `AdaptiveFontTest`: the contract.
+- **Boards.** `renders/round11/r11-type-figures.png` and `r11-type-times.png` (9:41, 19:04, 13:24, 00:38, 23:39, 12:00).
+- **Limits.** These outlines follow the owner's references by eye. They are not Apple measurements, and their aesthetic needs physical approval.
+
+## P1 — date line
+
+With the Apple style on, the date above the clock (`common_date`, plus `common_local_date` for an alternate calendar) now uses the system Roboto variable font at wght 600, a semibold text face. With glass on, its text is also 85% opaque, so it sits with the translucent figures. Size, position, shadow and colour choice stay Samsung's. Samsung's typeface and colour are kept per view and restored exactly when the option or the Apple style is off. The app toggle is "Data no estilo Apple", on by default. The date is not glass: at its size the material would be mostly rim and hurt legibility.
+
+## P1 — basic controls
+
+Refraction, Blur and Lighting intensity are at the top of the Clock page. Each edits its canonical parameter (AMPLITUDE, BLUR_SIGMA, INTENSITY) as a percentage of its default (100% = default, 0–200% in 5% steps).
+
+- An advanced value that no slider step writes is shown as custom, with its exact percentage and physical value. Merely showing it never rewrites it.
+- Legacy REFRACTION/BLUR/LIGHT levels are folded once into the physical values SystemUI already used. This applies to stored preferences, imports and undo snapshots.
+- Reset and undo are atomic.
+- The 18 advanced parameters stay in four groups, collapsed by default.
+
+## Physical validation (three steps, `VALIDATION.md`)
+
+1. Glass with Depth off, Samsung and Apple fonts, compact and expanded. Adjust the three basic controls and one advanced parameter. Expect the route indicator to show A or D with exact geometry, `CLOCK_GEOMETRY exact flatMs` short, `CLOCK_SHADOW_ONLY` on the shadow pass and no white residue when notifications arrive.
+2. Depth with a well-defined subject: no stretch avoidance (`CLOCK_DEPTH_SOLVER layout=depth`) and one decision for the whole clock. In the editor, drag and resize. Expect `CLOCK_EDITOR_BOUND`, `CLOCK_EDITOR_BACKDROP frame` and `CLOCK_EDITOR_DEPTH mask`. Save, then switch Depth off: Samsung's stretch returns. Also test Depth without glass.
+3. Switch wallpaper (type 0 or 7) and back without restarting SystemUI. Glass and mask recover, with no residue.
+
+# Tenth round
+
+Ninth-round evidence (`OULG_Clock_Round9.zip`, 288 lines):
+- 55 glass requests, 55 admissions, 55 intercepted draws, all rejected `wallpaper`. There was no READY, shader or commit, and no backdrop line at all in the window.
+- Ten effective adaptive-font applications.
+- Depth: `capture:NoSuchMethodException`, attempts 1/3 to 3/3.
+
+**ObjectCapture (cause and fix).**
+- **Cause.** The producer asked the SDK result for `getIsCaptured()`. In the Dressroom APK's bytecode, `ObjectResult` is a Kotlin data class: its getter is `isCaptured()`, and `getIsCaptured` is only jadx's label for `component1()`.
+- **Fix: `ObjectCaptureContract`.**
+  - Resolves each step against the real bytecode: `ObjectCaptureProvider.getInstance(Context)`, then the `base.ObjectCapture` interface (`isObjectCaptureSupported`, `init`, `capture(Bitmap)`, `release`), `isCaptured()`, `getOutput()`/`getObjects()`, and `getObjBitmap()`/`getBoundRect()`.
+  - Calls go through the interface, not the implementation class. The SDK is always released.
+  - Every failure names its stage: `sdk` (missing or unsupported), `init`, `method:<class>#<names>(<params>)`, `capture`, `noSubject`, `invalidMask` (empty or full frame). Publication failures stay in `DepthSource` (`stale`, `regionSize`, binder).
+- **Reference.** The Dressroom Advanced reference (`ObjectCaptureBackend.java`) was not available in this environment. The contract was read from the Dressroom APK itself.
+
+**Producer lifecycle.**
+- `produce()` exceptions now complete the request, so `working` is always reset.
+- A production that never reports back is abandoned after 15 s (epoch abandon; a late result is dropped).
+- Exhausted attempts are retried after an exponential pause (5 s up to 120 s), never abandoned. Attempts reset on wallpaper change and on switching the glass off and on.
+- `CLOCK_PRODUCER_STATUS` (every 10 s while glass draws are rejected) reports engine, attempts, cycles, readiness, publications, last failure, and the depth producer state.
+- `DepthSource`: after three failures the same identity is retried after 10 min instead of never. Wallpaper change or switching depth on starts over.
+
+**Backdrop routes (order).**
+1. **A.** Direct wallpaper: ImageEngine (`engine:*`), WallpaperManager (`manager:*`), Wallpaper Live (`live:*`).
+2. **D.** `capture:belowSystemUi`: one display capture with every SystemUI window excluded (`LayerCapture`, the CaptureApi used by CaptureHub).
+   - That removes the notification shade with the clock, notifications, Now Bar and media, plus the status and navigation bars. What remains on the lock screen is the wallpaper layer.
+   - Taken only while the keyguard is shown and the screen interactive, once per wallpaper identity, at half resolution, then reused. Secure frames are refused.
+   - Display space, origin 0. Full refraction and all 18 parameters.
+   - Switching to it costs no extra capture (a size switch is announced first).
+3. **B.** No texture: `samsungBlur` when Samsung's clock blur is on, else `modulePathBlur`.
+   - `modulePathBlur` is Samsung's contract (`SemBlurInfo.Builder(0)`, `setBackgroundClipPath(union of getPathForBlur)`, `setRadius`) on the `lock_clock_blur` container. Counters are included, and the container's visibility is restored when it is removed.
+   - The glyph draws the profile's light only (premultiplied, no fill, no refraction), so the body is never composed twice.
+   - Until the body is installed the slot stays native, so no frame shows light over nothing.
+4. **Native.**
+
+`CLOCK_ROUTE tier=A|D|B|native route=… refraction=true|false` is logged on every change. `CLOCK_GLASS_MATERIAL` carries `material=refraction` or `material=rimOnly`.
+
+Limits:
+- D freezes an animated wallpaper at its capture.
+- B follows the glyphs on the next draw after a movement, as Samsung's own blur does.
+- C (SurfaceFlinger glyph optics) is not implemented.
+
+# Ninth round
+
+Eighth-round evidence:
+- Build `9c2f1b4`: 60 glass requests, admissions and intercepted draws, all rejected `wallpaper`. There was no READY, shader or commit.
+- The new fallback was selected (`engine=manager id=mgr:49:37:t7`), and in three generations publishing failed with `manager:animatedType7,manager:noSurface,wallpaperManager:noProjection`.
+- `OULG_Wallpaper_State.txt`: the lock wallpaper (`mWhich=6`, `mWpType=7`, `contentType=layered`, crop 1442×3120, `hasCroppedObject=false`, set by Dressroom) is served by `com.samsung.android.wallpaper.live/.layered.LayeredWallpaperService`. The home wallpaper stays type 0 on SystemUI's ImageWallpaper.
+
+**Provider audit (Samsung Wallpaper Live 2.8.78, decompiled).**
+- `LayeredWallpaperService` is a `UnifiedWallpaperService`. Its engine factory (`c3.a`) builds the layered engine `f3.a` for type 7 with `contentType=layered`.
+- The package's provider `com.samsung.android.wallpaper.live.provider.sepwallpaper` (`C2.a.call`) accepts platform-signed callers and answers:
+  - `get_screenshot` (`which`, `user_id`, `purpose`, `image_format`) → `image_file_descriptor`. The layered engine PixelCopies its own surface for any purpose but `next`, and renders the scene afresh for `next`.
+  - `get_thumbnail` (render at display size), `get_state_shot`, `get_background_region` (built from the wallpaper's `bg_region` asset) and `get_scene_id`.
+- Its read permission is signature-level. SystemUI's manifest does not request it; Dressroom (system uid) does and calls `get_screenshot` itself.
+
+**New routes.**
+- `LiveBackdrop`. When the lock component is Samsung Wallpaper Live, the running engine's frame is read through `get_screenshot`, which covers only the wallpaper engine's own surface. The routes, in order, each used only if it yields opaque pixels:
+  - directly from SystemUI;
+  - else through Dressroom (`DepthProducer.METHOD_FRAME`, SystemUI's uid only, descriptor passed through);
+  - each first with the displayed surface (dimming included), then with the engine's fresh render.
+- The texture is the engine surface (1442×3120). It is placed centred on the display: offset 0.5, surface at −1, as the lock ImageEngine reported on this device. The live engine's own offsets cannot be read from SystemUI.
+- `FallbackBackdrop`. Used while no ImageEngine qualifies. The source matching the active provider goes first: `LiveBackdrop` for Wallpaper Live, `ManagerBackdrop` otherwise. The other source is still tried, and only valid content counts. A registered ImageEngine always wins, so `engine:fullQuality` is kept.
+- Wallpaper change: the colour event resets the provider choice, identities and attempts; the texture is rebuilt with no restart.
+- Depth: when the still image is unavailable, the Dressroom producer segments the live engine's fresh render, placed on the display the same way.
+
+| Provider | Route | Automated tests | Physical |
+|---|---|---|---|
+| ImageWallpaper type 0 (ImageEngine) | `engine:fullQuality` / `downScaled` | yes | validated (rounds 6–7) |
+| ImageWallpaper other types, no ImageEngine | `manager:*` | yes | not yet |
+| Samsung Wallpaper Live type 7 layered | `live:*` | yes (real PNG descriptors, direct refusal, three old routes failing, placement, composition, change and recovery) | not yet |
+| Wallpaper Live video / gif / multipack | `live:*` (a still frame of a moving surface) | route shared with type 7 | not yet; refraction shows the frame captured at render time |
+| Other third-party live wallpapers | none (`manager:animatedType`) | — | no glass |
+
+Limits:
+- The live engine's zoom during unlock is not followed: the frame is the one captured when the texture was built.
+- Layered wallpapers may carry a subject layer, but this one reports `hasCroppedObject=false`. The depth mask still comes from ObjectCapture.
+
+# Eighth round
+
+Seventh-round evidence (`OULG_Clock_Round7_Filtered.zip`, build `fe17402`):
+- 77 glass requests, 77 admissions and 77 intercepted draws, all rejected `wallpaper`. There was no `CLOCK_BACKDROP_READY`, shader or commit.
+- After a SystemUI restart: `CLOCK_BACKDROP_REJECTED reason=noEngine` and `CLOCK_BACKDROP_STATE engine=none offsets=null`.
+- Depth: `CLOCK_DEPTH_MASK rects=8 subject=[2,2][1439,3115]` and `CLOCK_DEPTH_LEGIBILITY hidden=100%`.
+- Font: 4 + 4 `CLOCK_PRESET_REJECTED reason=fontType`, for Samsung types 503 and 814.
+
+**Wallpaper recovery (cause and fix).**
+- **Cause.**
+  - Samsung's `ImageWallpaper.IntegratedEngine.onCreate` only builds an `ImageEngine` for wallpaper type 0. Types 1, 3, 4, 5 and 8 build Motion, Multipack, Animated, Gif or Video engines (decompiled DZIF SystemUI), and those never registered.
+  - `LockBackdropSource.current()` returned before any route when no engine was registered.
+- **New route (`ManagerBackdrop`).** It does not depend on ImageEngine and reproduces `WallpaperManagerImageSupplier.getWallpaperImage`:
+  - with the `cropHints` extra (Gson `List<Rect>`): the original file, decoded at a power-of-two reduction, plus those hints;
+  - otherwise the cropped bitmap with a full-image hint;
+  - in both cases projected with the native `drawFrameOnCanvas` transform (`NativeProjection`): nearest-aspect hint, cover fit, rounded centring. No centre crop is assumed.
+  - Animated types are refused, because their surface does not show a still image.
+- **Selection.** The route is used whenever no ImageEngine qualifies. An ImageEngine that registers replaces it, so the `engine:fullQuality` route that worked before is kept.
+- **Wallpaper changes.**
+  - `WallpaperManager.addOnColorsChangedListener` fires on every change, whatever the engine.
+  - On each change the ids are re-read, a new generation starts, attempts reset and the forView retries clear. No SystemUI restart is needed.
+  - The texture identity is the lock and system wallpaper ids plus the wallpaper type, so a texture from an earlier wallpaper is never served.
+
+**Optical profile (cause and fix).**
+- **Cause.** The seventh-round screenshot shows a tube or inflated look: a 0.72 × half-stroke bevel, refraction scaled with the bevel, a wide highlight on one side and a dark band on the other.
+- **References.** Your iOS 26 references show a flat slab instead: high transmission with a slight milky lift, a crisp thin specular rim on both sides, a narrow lens band at the contour, and no inner shading.
+- **New `GlyphGlass.Profile`:**
+  - refraction amplitude in pixels, independent of the bevel width, with a fold guard on narrow bevels;
+  - specular rim with its own width (1.6 px) and a flat top, so it does not alias;
+  - second specular on the edges facing away from the light;
+  - shade 0.03, perceptual lift 0.06;
+  - adaptive inner line on bright backdrops, for legibility;
+  - backdrop blur σ 2.2 surface px;
+  - depth encoded as sqrt(d), so the rim is resolved below a pixel.
+- **Boards.** Variants A, B and C against the round-7 material on identical backgrounds: `renders/round8/variants-{swirl,light,dark,detail}.png`. B is shipped. The round-7 normals are kept. Rim continuity at 4×: mean second difference ~1 % of the rim swing.
+
+**Depth.**
+- `background_region` is a coarse placement region, not a silhouette, and is no longer used as a mask.
+- The mask comes from Samsung ObjectCapture, run inside Dressroom, where the deepsky SDK is:
+  - `DepthProducer` hooks `DressRoomProvider.call` for one private method, accepts only SystemUI's uid, and segments the lock wallpaper as projected on the display (same transform as the glass backdrop);
+  - the reply is an 8-bit mask at half resolution, deflated. There are no pixels in logs.
+- **SystemUI side.**
+  - One request per identity (wallpaper ids, scene, display, rotation).
+  - A result for a superseded identity is dropped, and a mask from another scene of the same size never applies.
+  - Failures are retried with backoff, up to three times, and again right after a wallpaper change.
+- **Solver.** Only `aod.k49` (the stretch clock's region provider) sees the relaxed region: native background, plus everything outside the subject, plus the top 30 % of the subject. Its cache is cleared when the flag or the mask changes.
+- **Legibility.** Measured on the glyph's painted area (native outline), not on the slot box.
+- **Scope.** The module's LSPosed scope now includes Dressroom (`com.samsung.android.app.dressroom`). LSPosed has to enable it once.
+
+**Typography.** Apple style now moves every Samsung digital font type, including a downloaded font file, to the 804/805 HEGT contract. The original data is restored when switched off.
+
+Physical validation (three steps):
+1. Glass quality and motion.
+2. Wallpaper change and automatic recovery.
+3. Depth effect with the adaptive font.
+
+# Seventh round
+
+Sixth-round evidence (`OULG_Clock_Motion.log`): glass works on a still clock, with Samsung and adaptive fonts. 31 requested/admitted, 25 shader/commit, 6 `ownerOrVisibility`, 6 `distancePending`, no wallpaper/zoom/transform rejections.
+
+**Motion (cause and fix).**
+- `ownerOrVisibility` included `alpha != 1` on the slot and every ancestor. Gestures, notifications and the bottom shortcuts animate that alpha. A draw during the animation was rejected, so the slot was re-recorded with the native solid material and stayed that way until the next text change.
+- Alpha no longer gates anything. The RenderNode multiplies the recorded glass by the same alpha as the native paint, so there is no double transparency and no forced opacity.
+- The remaining causes log their own reason: `detached`, `visibility`, `noDisplay`, `displayId`, `displayState`, `family`, `doze`, `dozeAmount`, `mediaExpanded`, `category`, `noOwner`, `limit`, `slot`, `keyguard`. Transient reasons get up to six re-records with increasing delay.
+- The shader's screen position is recorded with the display list. A slot moved by an ancestor's animated translation or scale, which does not call `onDraw`, kept the old mapping. A pre-draw listener on each glass window now compares each slot's display transform with the recorded one and re-records only the slots that moved: more than 0.25 px of translation, or any scale or rotation change. The wallpaper is not touched. Limit: an animation that runs only on the RenderThread (`RenderNodeAnimator`) bypasses pre-draw. It keeps the last mapping until its end.
+- Zoom: admission still rejects glass while the wallpaper engine is zooming and visible. This round's log showed no such rejection; it stays a guard.
+
+**Geometry interruptions.**
+- `requestGeometry` used to clear the optics first, so every minute change drew the native material for the worker's ~100 ms.
+- Fields are now cached per shape in an LRU of 8 MB, shared by all slots.
+- After the first digit of a paint set, the other nine digits and the colon are computed in the background, so a minute change is a cache hit.
+- A shape not yet computed draws flat glass: a 1×1 field deeper than any bevel, so no displacement and no rim. Another glyph's field is never reused.
+- The swap is atomic, with the shader rebuilt on the next draw. Stroked slots, whose outline comes from the OEM, cannot be prewarmed. They use the cache and flat glass.
+- `CLOCK_GLASS_MATERIAL` now logs `geometry=exact|cached|flat` and `repositions=`.
+
+**Rim striations (cause and fix).**
+- The field was a 3-4 chamfer, binarized at alpha 128. Chamfer isolines are octagons, so the normal snaps to eight directions, and `pow` amplified the steps.
+- It is replaced by an anti-aliased Euclidean transform: signed, with edge seeds placed inside the pixel by coverage and gradient (Gustavson-Strand model), and nearest-seed ties resolved over the 3×3 neighbourhood.
+- Refraction normals come from the field smoothed with σ 0.8 px. Lighting has its own low-pass normal (σ 2.2 px) in the thickness texture's G/B. The local half-stroke is smoothed with an inside-only mask.
+- Lighting response: smoothstep, no `pow` cusp. Ambient adaptation uses a fixed four-tap footprint, independent of the normal.
+- Measured: normal error on an analytic circle was 27.1° (chamfer), now 3.0° (refraction) and 0.7° (lighting). Rim roughness on a lit ring over a uniform backdrop (mean absolute second difference along the contour) was 3.68 levels, now 0.35, for the same rim swing (83 vs 86 levels).
+- Boards: `renders/round7/cmp-*.png` (before `b27de6c` / after, same inputs): lighting only on uniform grey (2× zoom), refraction only on detail, full material on light, dark and complex backgrounds. `motion-translate-expand.png` shows 0, 0.5 px and 7.3 px translation and a 1.15 expansion.
+
+**Clock profile.** Backdrop blur σ 7 → 4.5 surface px, so the blur is discreet. Refraction gain and bevel are unchanged. There is no tint. Refraction, blur and lighting controls are unchanged.
+
+**Depth effect (implemented).** See `depth-feasibility.md`, section "Implementation".
+
+Physical validation: three steps, as in the handoff `VALIDATION.md`, plus the depth toggle on a portrait wallpaper.
+
+# Sixth round
+
+Fifth-round evidence (`3baf9b7`): 30 glass draws were admitted and reached the body path. All were rejected `rootSize`: window 1440x3120, wallpaper surface 1442x3120 (texture 721x1560, identity matched, engine `which=7 visible=false alive=true`).
+
+**Placement, not equal sizes.** AOSP `WallpaperController.updateWallpaperOffset` positions a wallpaper surface wider than the display at `-(int)(avail * offset + .5f)` per axis. The default LTR offset is 0, and the engine stores the same offset in `WallpaperService.Engine.mPendingX/YOffset`. Admission computes that origin and requires the placed surface to cover the window. The shader samples `(display - surfaceOrigin) * texture/surface`. Glyph-local to window (`transformMatrixToGlobal`) to display (root location on screen) is composed explicitly. Unreadable offsets reject as `placementUnknown`; a real gap rejects as `coverage`. Geometry is logged on every verdict change in `CLOCK_BACKDROP_STATE`: display, root position and size, surface origin and size, texture size, offsets. This follows AOSP. Samsung's WMS could still differ, which only the device can show.
+
+**Post-admission audit.**
+- `textLength` was a silent return and is now logged.
+- `forView` retries are bounded to three per reason and generation, so there is no 400 ms invalidation loop.
+- `CLOCK_GLASS_MATERIAL` is logged when the shader is positioned. `CLOCK_DRAW_COMMIT mode=2` still only follows a replaced Paint reaching the recorder call.
+- Build identity: `CLOCK_LOADER_RESOLVED ... build=<commit>`, and the version name ends in `+g<commit>`.
+
+**Material.** The bevel follows the local stroke half-width (steepest-ascent thickness map), not a global median. Every styling term is gated by `lit`. The additive veil is gone, so blacks stay black. Host renders with identical backgrounds are in `renders/material-*.png`: native fill, `3baf9b7`, this round, and controls without refraction, without lighting and with an unblurred backdrop.
+
+**Typography.** The round-4/5 font wrote hmtx lsb = 0, so every figure sat at the left of its advance (the left-shifted clock). Outlines are now centred with equal side bearings. Following the owner's KWGT "iOS Reflection" reference (geometry only), the revised font has: a narrow footless 1 (0.72 advance), open 4/6/9 with straight stems (Inter ss01), and own circular colon dots centred on the measured digit box. The HEGT contract is unchanged. Boards: `renders/type-board.png` (before/after, min/mid/max, weights) and `renders/type-board-reflection.png` (against the reference). Limits: Inter's flat terminals remain where the reference has rounded stem ends; widths do not adapt; this is not SF Pro and not a claim of iOS parity.
+
+Physical validation: three steps, as in the handoff `VALIDATION.md`.
+
+# Fifth round
+
+Fourth-round evidence (`4cbbe53`): with Samsung clock blur on, 30 fill draws committed, 30 glass draws were rejected `nativeBlur`, and 2 backdrops were ready. With blur and adaptive colour off, 15 glass draws were admitted and reached the body path. The backdrop was ready three times (`engine:fullQuality`, 1442x3120 to 721x1560 HARDWARE), but `forView` rejected it each time with `engineHidden`, so there was no commit.
+
+- **Validity vs producer.** `mIsEngineAlive` is the ImageEngine lifecycle (onCreate to onDestroy). `isVisible` is the WallpaperService window state. Neither tells whether a published texture still shows the displayed wallpaper. `LockBackdropSource.admission` now accepts a frame when all of these hold: the selected engine is alive; the wallpaper identity (WallpaperManager lock/system ids and flags) and native state (dim, colour decor, type) match the frame; there is no keyguard zoom on a visible engine; the display is primary and unrotated; root size equals surface size. Visibility is reported in `CLOCK_BACKDROP_STATE`, with `visible`, `alive`, `preview`, `which`, the selected and frame engines, the generation and the verdict, but it no longer rejects. While a re-render runs, the last texture is served only if its identity is unchanged.
+- **Engine selection.** Preview engines (picker and editor) and destroyed engines are never selected. A hidden engine never displaces a visible one. Destroying the selected engine falls back to the remaining live lock engine.
+- **Re-invalidation.** A rejection schedules a clock invalidation 400 ms later. Engine visibility changes and every toggle invalidate every digit slot seen so far, not only the slots admitted earlier. That earlier restriction is the likely cause of the intermittent fill.
+- **Samsung blur.** ClockBlurManager (cq0) draws the body at alpha 127 over a SemBlurInfo host that blurs the wallpaper through the same glyph paths. Glass now draws the body copy opaque, which replaces that material inside the glyph. No Samsung setting or view is changed: with glass off or not composable, the native blur and alpha return on the next frame.
+- **Fill colour.** The diagnostic fill is now saturated magenta.
+
+Steps for this round: (1) glass with Samsung clock blur off; (2) glass with Samsung clock blur on, with adaptive colour left as you use it; (3) glass with the adaptive font. Expect `CLOCK_BACKDROP_READY`, `CLOCK_BACKDROP_STATE ... verdict=admitted`, then `CLOCK_SHADER_APPLIED mode=2 ... nativeBlur=replaced|none` and `CLOCK_DRAW_COMMIT`.
+
+The adaptive font logged `requestedHegt=false applied=wght:700`: Samsung sent no HEGT for that clock (no stretched heights). Expansion is verified on the host and still has to be confirmed on a stretched clock.
+
+# Fourth round
+
+Third-round evidence (`5106b85`): fill and the font preset confirmed on device; 20 glass requests admitted and routed to the body primitive, all rejected `reason=wallpaper`, with no `CLOCK_BACKDROP_*` event.
+
+## Backdrop (cause and fix)
+
+Decompiled SystemUI 17 `ImageEngine`:
+
+- `drawFrameOnCanvas(Canvas, long, Rect, Bitmap, ArrayList, float)` draws to the surface when the canvas is null and into the given canvas otherwise. The earlier adapter only copied a frame from inside the surface-draw hook, and only if glass was already on at that moment. A wallpaper drawn before glass was enabled was never published. The adapter also silently refused down-scaled sources (`scale != 1`), non-sRGB images and colour-decor filters.
+- `useBitmap` recycles the full-quality source right after the draw, so a bitmap reference kept from the hook is not a usable backdrop.
+- `WallpaperAnimator.mCurrentScale` is 0 until the first keyguard transition. `forView` treated 0 as a zoom and rejected every draw.
+
+`LockBackdropSource` (producer model from WaEnhancerX Community: epoch per wallpaper key, one worker, stale completions dropped, bounded retries) now asks for the texture whenever glass needs it. Routes:
+
+1. The engine draws its own frame into a module canvas: `drawFrameOnCanvas` on the in-memory down-scaled source, else `drawFullQualityFrame` (Samsung's screenshot path). Crop hint, cover fit, colour decor and dim are native.
+2. A copy of the wallpaper surface buffer only.
+3. WallpaperManager image replayed with the crop hints and source scale observed from the engine's last surface draw. Without an observation it stays unavailable; no centre crop is assumed.
+
+The texture is half the surface resolution with the exact aspect, Gaussian-blurred once (sigma 7 px) over the whole wallpaper and uploaded as a hardware bitmap. Rejections are logged as `CLOCK_BACKDROP_REJECTED stage=publish|forView reason=... gen=... route=...`; success as `CLOCK_BACKDROP_READY route=... gen=...`.
+
+## Material
+
+`GlyphGlass`: the bevel follows the glyph's own stroke (0.72 x median ridge half-width, 1.5–30 px), the Snell shift of a quarter-circle bevel (ior 1.5, gain 2.2, about 0.46 x bevel at peak; previously a fixed 0.55 px), per-channel dispersion, screen-space light from the upper left with luminance-adaptive rim, Fresnel and thickness shadow. Counters are distance seeds, so inner edges bend too.
+
+## Apple-style Adaptive Clock
+
+The adaptive switch now draws **OULG Adaptive Clock**: tabular digits and the case colon of Inter (SIL OFL 1.1), rescaled and given a HEGT axis that reproduces the 804/805 contract measured on `9_One_Stretch_Clock_H.ttf`. Digits are 0.80 em at HEGT 1 and grow 2.189 em downward at 1000, linearly, with the top fixed. Height is inserted only in bands crossed by narrow steep strokes, so bars, bowls and terminals keep their shape and the stem width does not change. Colon dots stay centred. Samsung's data is moved to 804/805 (from 0/800–802) so its p35 converter computes HEGT, and the font is swapped after `ClockNonePaddingTextView.i()` with the exact variation string Samsung built. Measurement and drawing use the same Typeface. It is an Apple-inspired design built from an open font, not SF Pro.
+
+## Physical steps
+
+Start with every clock flag off. Collection commands are in the handoff `VALIDATION.md`.
+
+| Step | Action | Expected evidence |
+| --- | --- | --- |
+| T01_GLASS | Glass on only, detailed static lock wallpaper, Samsung clock blur off. Horizontal normal, stretch, vertical; lock/unlock; toggle glass while locked. | `CLOCK_BACKDROP_READY route=engine:...` without a wallpaper change, then per slot `CLOCK_SHADER_APPLIED mode=2` and `CLOCK_DRAW_COMMIT`. Visible refraction at the glyph edges, lit upper-left rims, wallpaper aligned behind the digits. |
+| T02_ADAPTIVE | Adaptive on only, any stock stretch font. Change the heights in the editor (manual) and leave automatic expansion on. Toggle off. | `CLOCK_PRESET_SELECTED ... font=OULGAdaptiveClock`, `CLOCK_PRESET_RENDER_APPLIED effective=true bytes=... crc=... applied=wght:...,HEGT:...`. Wide Apple-style digits that stretch per slot. Off: `CLOCK_PRESET_RESTORED ... adaptiveSlots=0`. |
+| T03_BOTH | Adaptive and glass on together. | Both chains on the same slots. Glass bevel follows the tall strokes. |
+
+Known limits: the native shadow pass still paints a solid body under the material, so edges can show a faint rim of the text colour. Wide-gamut wallpapers are converted to the sRGB texture. Host tests use Robolectric hwui/Skia, not the device GPU. Animated clocks, the editor, AOD glass and P3/HDR stay native. The PR stays in draft.

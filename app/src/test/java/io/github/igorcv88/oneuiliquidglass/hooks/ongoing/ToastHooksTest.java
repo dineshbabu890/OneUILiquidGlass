@@ -230,5 +230,39 @@ public class ToastHooksTest {
         assertNull(root.getBackground());
         assertTrue(((ViewGroup) root).getChildAt(0).getBackground() instanceof LiveGlassDrawable);
     }
+
+    @Test public void toastToneSwapsTextAndRestoresExactNativeColors() {
+        android.widget.TextView label = new android.widget.TextView(activity);
+        android.content.res.ColorStateList original = android.content.res.ColorStateList.valueOf(0xffeeeeee);
+        label.setTextColor(original);
+        ToastTone.Ink ink = new ToastTone.Ink();
+        assertTrue(ink.nativeLight(label));
+        ink.apply(label, android.graphics.Color.BLACK);
+        assertEquals(android.graphics.Color.BLACK, label.getCurrentTextColor());
+        assertTrue(ink.nativeLight(label));
+        ink.restore();
+        assertEquals(original, label.getTextColors());
+        ink.apply(label, android.graphics.Color.BLACK);
+        label.setTextColor(0xff123456);
+        ink.restore();
+        assertEquals(0xff123456, label.getCurrentTextColor());
+    }
+
+    @Test public void brightBackdropNeedsSurfaceSeparationEvenWithNativeDarkInk() {
+        int veil = io.github.igorcv88.oneuiliquidglass.glass.ToastSurfaceContrast.bodyVeil(1f, true);
+        assertEquals(0x1a000000, veil);
+        int tint = io.github.igorcv88.oneuiliquidglass.glass.ShadeTone.overNative(veil, 0x40ffffff);
+        int overWhite = io.github.igorcv88.oneuiliquidglass.glass.ShadeTone.overNative(tint, 0xffffffff);
+        assertEquals(0xffe5e5e5, overWhite);
+        assertEquals(42, io.github.igorcv88.oneuiliquidglass.glass.ToastSurfaceContrast.rimAlpha(1f, true));
+        for (float luma : new float[]{0f, .5f, .72f}) {
+            assertEquals(0, io.github.igorcv88.oneuiliquidglass.glass.ToastSurfaceContrast.bodyVeil(luma, true));
+            assertEquals(0, io.github.igorcv88.oneuiliquidglass.glass.ToastSurfaceContrast.rimAlpha(luma, true));
+        }
+        assertEquals(0, io.github.igorcv88.oneuiliquidglass.glass.ToastSurfaceContrast.bodyVeil(1f, false));
+        assertEquals(0, io.github.igorcv88.oneuiliquidglass.glass.ToastSurfaceContrast.rimAlpha(Float.NaN, true));
+        int mid = io.github.igorcv88.oneuiliquidglass.glass.ToastSurfaceContrast.rimAlpha(.86f, true);
+        assertTrue(mid > 0 && mid < 42);
+    }
 }
 

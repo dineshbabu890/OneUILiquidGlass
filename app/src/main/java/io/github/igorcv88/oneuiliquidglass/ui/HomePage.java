@@ -31,7 +31,10 @@ public final class HomePage implements Page {
     /** Live update at the top, Now Bar and toasts: opt-ins of their own (hooks/ongoing). */
     private static final String[] LIVE_KEYS = {ProductFlags.LIVE_ACTIVITY, ProductFlags.NOW_BAR, ProductFlags.TOAST};
     private static final int[] LIVE_LABELS = {R.string.home_live_activity, R.string.now_bar, R.string.home_toast};
-    private static final int[] LIVE_DESCRIPTIONS = {R.string.home_live_activity_desc, R.string.home_nowbar_desc, R.string.home_toast_desc};
+    private static final int[] LIVE_DESCRIPTIONS = {R.string.home_live_activity_desc, R.string.home_nowbar_desc,
+            R.string.home_toast_desc};
+    /** One "Clock" entry; every clock control lives on its own page (ClockSheet). */
+    private LinearLayout clockRow;
     private final Map<String, Toggle> liveToggles = new LinkedHashMap<>();
     private final Map<String, LinearLayout> liveRows = new LinkedHashMap<>();
     private final MaterialPanel material;
@@ -144,6 +147,12 @@ public final class HomePage implements Page {
             surfaces.addView(r);
             liveToggles.put(key, tg);
             liveRows.put(key, r);
+        }
+        if (io.github.igorcv88.oneuiliquidglass.clock.ClockContract.supportedDevice()) {
+            clockRow = Ui.listRow(a, t, Icon.CLOCK, a.getString(R.string.clock_title), "", Ui.chevron(a, t));
+            clockRow.setOnClickListener(v -> new ClockSheet(host).show());
+            surfaces.addView(Ui.divider(a, t, t.dp(72)));
+            surfaces.addView(clockRow);
         }
         content.addView(surfaces, Ui.match());
 
@@ -271,6 +280,13 @@ public final class HomePage implements Page {
             Ui.enable(e.getValue(), st.enabled);
             Ui.setSubtitle(liveRows.get(e.getKey()), !st.enabled ? host.activity().getString(R.string.home_glass_off) : on
                     ? host.activity().getString(R.string.home_verify) : host.activity().getString(R.string.home_experimental));
+        }
+        if (clockRow != null) {
+            boolean glass = "1".equals(st.shown(ProductFlags.CLOCK_GLASS));
+            boolean apple = "1".equals(st.shown(ProductFlags.CLOCK_ADAPTIVE));
+            Ui.setSubtitle(clockRow, host.activity().getString(R.string.clock_summary,
+                    host.activity().getString(apple ? R.string.clock_style_apple : R.string.clock_style_samsung),
+                    host.activity().getString(glass ? R.string.clock_glass_on_short : R.string.clock_glass_off_short)));
         }
         boolean traceRequested = "1".equals(st.shown("trace"));
         traceToggle.set(traceRequested, true);

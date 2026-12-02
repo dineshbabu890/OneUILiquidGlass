@@ -111,4 +111,25 @@ public final class EligibilityTest {
         assertFalse(Eligibility.preOpenValid(100, 100, false, 0, 1600, 250, 1500));
         assertFalse(Eligibility.preOpenValid(100, 100, false, 0, -5, 250, 1500));
     }
+
+    @org.junit.Test public void p3NotificationIncludesBothKeyguardStatesButNotPillOrUnknown() {
+        for (int state : new int[] {0, 1, 2}) {
+            org.junit.Assert.assertTrue(Eligibility.p3Notification(state, false));
+            org.junit.Assert.assertFalse(Eligibility.p3Notification(state, true));
+        }
+        org.junit.Assert.assertFalse(Eligibility.p3Notification(null, false));
+        org.junit.Assert.assertFalse(Eligibility.p3Notification(3, false));
+    }
+
+    @org.junit.Test public void wakeParkingRequiresLiveSameWindowAndRealSleepOrExistingLease() {
+        org.junit.Assert.assertTrue(Eligibility.parkWake(true,true,true,true,true,false,true,false));
+        org.junit.Assert.assertTrue(Eligibility.parkWake(true,true,true,true,true,false,false,true));
+        org.junit.Assert.assertFalse(Eligibility.parkWake(true,true,true,true,true,false,false,false));
+        org.junit.Assert.assertFalse(Eligibility.parkWake(false,true,true,true,true,false,true,false));
+        org.junit.Assert.assertFalse(Eligibility.parkWake(true,false,true,true,true,false,true,false));
+        org.junit.Assert.assertFalse(Eligibility.parkWake(true,true,false,true,true,false,true,false));
+        org.junit.Assert.assertFalse(Eligibility.parkWake(true,true,true,false,true,false,true,false));
+        org.junit.Assert.assertFalse(Eligibility.parkWake(true,true,true,true,false,false,true,false));
+        org.junit.Assert.assertFalse(Eligibility.parkWake(true,true,true,true,true,true,true,true));
+    }
 }

@@ -104,7 +104,11 @@ final class ToastHooks {
         LiveEligibility.Verdict verdict = LiveEligibility.toast(root);
         View target = target(root);
         if (target == null) target = root;
-        glass.offer(target, LiveSurface.TOAST, toast, verdict, o -> true);
+        LiveGlass.Options options = new LiveGlass.Options();
+        ToastTone tone = new ToastTone(root, glass);
+        options.onShown = tone::sync;
+        options.onSync = tone::sync;
+        glass.offer(target, LiveSurface.TOAST, toast, verdict, o -> true, options);
         return target;
     }
 

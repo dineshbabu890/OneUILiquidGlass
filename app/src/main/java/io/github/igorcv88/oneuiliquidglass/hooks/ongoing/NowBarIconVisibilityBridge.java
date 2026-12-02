@@ -24,6 +24,7 @@ final class NowBarIconVisibilityBridge
     private WeakReference<View> expandedRoot = new WeakReference<>(null);
     private ViewTreeObserver observer;
     private Drawable glyph;
+    private Integer groupInk;
     private long started;
 
     static boolean eligible(ImageView target, View root, boolean glass, String packageName) {
@@ -69,6 +70,16 @@ final class NowBarIconVisibilityBridge
                 + target.getWidth() + "x" + target.getHeight() + " nativeAlpha=" + target.getAlpha());
     }
 
+    /** The overlay is a temporary copy of the same monochrome header, not a second tone owner. */
+    void applyGroupTone(ImageView target, int color) {
+        if (glyph == null || target == null || image.get() != target
+                || java.util.Objects.equals(groupInk, color)) return;
+        glyph.setColorFilter(new android.graphics.PorterDuffColorFilter(color, android.graphics.PorterDuff.Mode.SRC_IN));
+        groupInk = color;
+        ViewGroup owner = parent.get();
+        if (owner != null) owner.invalidate();
+    }
+
     @Override public boolean onPreDraw() {
         ImageView target = image.get();
         ViewGroup owner = parent.get();
@@ -105,6 +116,7 @@ final class NowBarIconVisibilityBridge
         if (owner != null && glyph != null) owner.getOverlay().remove(glyph);
         if (observer != null && observer.isAlive()) observer.removeOnPreDrawListener(this);
         glyph = null;
+        groupInk = null;
         observer = null;
         image.clear();
         parent.clear();

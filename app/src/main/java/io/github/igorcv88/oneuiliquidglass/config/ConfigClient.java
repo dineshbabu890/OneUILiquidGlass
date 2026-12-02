@@ -6,6 +6,7 @@ import android.database.Cursor;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
+import io.github.igorcv88.oneuiliquidglass.clock.ClockHooks;
 import io.github.igorcv88.oneuiliquidglass.diagnostics.Probe;
 import io.github.igorcv88.oneuiliquidglass.glass.EnergyPolicy;
 
@@ -34,6 +35,18 @@ public final class ConfigClient {
 
     public static long revision() {
         return revision;
+    }
+
+    private static boolean readOnly;
+
+    /**
+     * Another hooked process (Dressroom's lock-screen editor): reads and observes the same snapshot,
+     * but never acknowledges reads, runs the energy policy or reports state: SystemUI owns those.
+     */
+    public static synchronized void startReadOnly(Context context) {
+        if (worker != null) return;
+        readOnly = true;
+        start(context, on -> { });
     }
 
     public static synchronized void start(
@@ -67,6 +80,10 @@ public final class ConfigClient {
                                     else if (ProductFlags.known(key)
                                             && (value.equals("1") || value.equals("0")))
                                         next.put(key, value);
+                                    else if (ClockSettings.known(key)) {
+                                        try { next.put(key, ClockSettings.validate(key, value)); }
+                                        catch (IllegalArgumentException ignored) { }
+                                    }
                                     else if (key.equals("enabled")
                                             || key.equals("schemaVersion")
                                             || key.equals("generation")) next.put(key, value);
@@ -89,6 +106,7 @@ public final class ConfigClient {
                                             () -> {
                                                 try {
                                                     onEnabled.accept(on);
+                                                    ClockHooks.onConfigChanged();
                                                     // Callback completed; not proof that a visible
                                                     // Compose/notification node has been repainted.
                                                     Probe.log("CONFIG_DISPATCH", "revision=" + published
@@ -111,14 +129,20 @@ public final class ConfigClient {
                                                                                 .Config.PACKAGE
                                                                         + ".ConfigReadReceiver"))
                                                 .putExtra("generation", next.get("generation"));
-                                app.sendBroadcast(ack);
+                                if (!readOnly) app.sendBroadcast(ack);
                                 if (observed) Probe.log("CONFIG_OBSERVER_READ", "changed=" + changed
                                         + " revision=" + revision);
                             }
                         } catch (RuntimeException e) {
                             // Keep the snapshot; the first few failures should be diagnosable
                             // instead of silently looking like a delayed/impossible live setting.
-                            if (failedReads++ < 3) Probe.error("CONFIG_READ_FAILED", e);
+                            if (failedReads++ < 3) {
+                                Probe.error("CONFIG_READ_FAILED", e);
+                                // The editor's clock runs on defaults (all off) until a read works:
+                                // say so in the clock's own log, metadata only.
+                                if (readOnly) ClockHooks.event("CLOCK_EDITOR_CONFIG",
+                                        "readFailed=" + e.getClass().getSimpleName());
+                            }
                         }
                         worker.removeCallbacks(this);
                         worker.postDelayed(this, 10000);
@@ -146,7 +170,7 @@ public final class ConfigClient {
                     }
                     refresh.run();
                     // After the first read, so the policy starts from the user's saved settings.
-                    governor.start(app, worker);
+                    if (!readOnly) governor.start(app, worker);
                 });
     }
 
@@ -172,6 +196,7 @@ public final class ConfigClient {
                     () -> {
                         try {
                             onEnabled.accept(on);
+                            ClockHooks.onConfigChanged();
                         } catch (RuntimeException | LinkageError e) {
                             Probe.error("ENERGY_DISPATCH_FAILED", e);
                         }
@@ -180,6 +205,7 @@ public final class ConfigClient {
 
         @Override
         public void report(EnergyPolicy.Decision decision, EnergyPolicy.Input input) {
+            if (readOnly) return;
             Probe.log("ENERGY_STATE", "reason=" + decision.reason + " mask=" + decision.suspendedMask
                     + " level=" + input.level + " charging=" + input.charging);
             try {

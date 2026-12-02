@@ -65,8 +65,8 @@ Gerada por `ControlMatrixTest` a partir de `SettingsRegistry`, `Controls`, `Appl
 | `lighttone` | Cor do vidro claro | Pop-up, Bloqueio, Central | Cor e contraste · advanced | rgb · ffffff | glass/ShadeTone | ao vivo | ativo | ativo | ativo |  | faithful · light_tone | CM, PT |
 | `shadelightglass` | Opacidade do vidro claro | Central | Vidro e desfoque · standard | float · 0–0.95 · 0.18 | glass/ShadeTone, hooks/HeadsUpHooks | ao vivo | ativo | ativo | ativo |  | faithful · light_alpha | CM, SC, PT |
 | `shadedarkglass` | Opacidade do vidro escuro | Central | Vidro e desfoque · standard | float · 0–0.95 · 0.14 | glass/ShadeTone, hooks/HeadsUpHooks | ao vivo | ativo | ativo | ativo |  | faithful · region | CM, SC, PT |
-| `lightoutline` | Contorno no vidro claro | Pop-up, Central | Bordas e reflexos · advanced | float · 0–2 · 0.8 | hooks/HeadsUpHooks, hooks/QsCapsuleOptics, hooks/QuickSettingsEdgeLight | ao vivo | ativo | ativo | ativo | edge | faithful · outline | CM, SC, PT |
-| `lightedge` | Sombra da borda no vidro claro | Pop-up, Central | Bordas e reflexos · advanced | float · 0–4 · 1 | hooks/HeadsUpHooks, hooks/QsCapsuleOptics | ao vivo | ativo | inativo: Usado no vidro padrão | inativo: Usado no vidro padrão | edge | didactic · edge_shadow | CM, SC, PT |
+| `lightoutline` | Contorno no vidro claro | Pop-up, Central | Bordas e reflexos · advanced | float · 0–2 · 0.8 | hooks/HeadsUpHooks, hooks/QsCapsuleOptics, hooks/QuickSettingsEdgeLight, hooks/ongoing/ToastTone | ao vivo | ativo | ativo | ativo | edge | faithful · outline | CM, SC, PT |
+| `lightedge` | Sombra da borda no vidro claro | Pop-up, Central | Bordas e reflexos · advanced | float · 0–4 · 1 | hooks/HeadsUpHooks, hooks/QsCapsuleOptics, hooks/ongoing/ToastTone | ao vivo | ativo | inativo: Usado no vidro padrão | inativo: Usado no vidro padrão | edge | didactic · edge_shadow | CM, SC, PT |
 | `livedarkalpha` | Brilho do vidro escuro | Pop-up | Vidro e desfoque · advanced | int · 0–255 · 20 | hooks/HeadsUpHooks | ao vivo | ativo | inativo: Usado no vidro padrão | inativo: Usado no vidro padrão |  | faithful · region | CM, SC, PT |
 | `livedarkfill` | Escurecimento | Pop-up | Vidro e desfoque · standard | int · 0–255 · 0 | hooks/HeadsUpHooks | ao vivo | ativo | inativo: Usado no vidro padrão | inativo: Usado no vidro padrão |  | faithful · dark_fill | CM, SC, PT |
 | `liverim` | Contorno | Pop-up | Bordas e reflexos · standard | float · 0–4 · 2 | hooks/HeadsUpHooks | ao vivo | ativo | inativo: Usado no vidro padrão | inativo: Usado no vidro padrão | edge | faithful · rim | CM, SC, PT |
@@ -251,6 +251,12 @@ Guardados em `glass` SharedPreferences, entregues ao SystemUI pelo `ConfigProvid
 | `surface.liveactivity.enabled` | hooks/ongoing/LiveSurfaceHooks (`allows`) | pílula e cartões de atividades ao vivo e mídia voltam ao fundo nativo | inativo (opt-in) | ativo | ativo |
 | `surface.nowbar.enabled` | hooks/ongoing/LiveSurfaceHooks (`allows`) | cartão da Now Bar e cápsula compacta de mídia voltam ao fundo nativo; mídia expandida e AOD permanecem nativos | inativo (opt-in) | ativo | ativo |
 | `surface.toast.enabled` | hooks/ongoing/LiveSurfaceHooks (`allows`) | toasts voltam ao fundo nativo | inativo (opt-in) | ativo | ativo |
+| `surface.clock.enabled` | clock/ClockHooks | relógio volta ao desenho nativo da etapa | inativo (opt-in) | ativo | ativo |
+| `surface.clock.adaptive.enabled` | clock/AdaptiveClock | fonte nativa na próxima criação do relógio | inativo (opt-in) | ativo | ativo |
+| `surface.clock.geometry.enabled` | clock/ClockHooks | relógio volta ao desenho nativo da etapa | inativo (opt-in) | ativo | ativo |
+| `surface.clock.fill.enabled` | clock/ClockHooks | relógio volta ao desenho nativo da etapa | inativo (opt-in) | ativo | ativo |
+| `surface.clock.depth.enabled` | clock/ClockHooks | relógio volta ao desenho nativo da etapa | inativo (opt-in) | ativo | ativo |
+| `surface.clock.date.enabled` | clock/ClockHooks | data volta ao estilo Samsung (fonte e cor originais) | inativo (opt-in) | ativo | ativo |
 
 ## Funções sem propriedade
 

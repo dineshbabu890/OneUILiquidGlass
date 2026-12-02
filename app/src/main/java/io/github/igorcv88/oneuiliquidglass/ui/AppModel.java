@@ -60,6 +60,7 @@ public final class AppModel {
         activity = a;
         this.io = io;
         repo = new ConfigRepository(a);
+        repo.migrateClockLegacy();
         lens = new SfLiveController(a, io);
         root = new RootAccess(a, io);
         ui = a.getSharedPreferences("ui", Activity.MODE_PRIVATE);
@@ -320,6 +321,45 @@ public final class AppModel {
     public void flag(String key, boolean on) {
         repo.flag(key, on);
         notifyChanged();
+    }
+
+    /** Clock glass level in percent (ClockSettings); refuses invalid values. */
+    public boolean clockLevel(String key, int percent) {
+        try {
+            repo.clockLevel(key, Integer.toString(percent));
+            notifyChanged();
+            return true;
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    /** One clock material parameter, exact canonical value (ClockSettings); null when invalid. */
+    public String clockValue(String key, String raw) {
+        try {
+            String valid = ClockSettings.validate(key, raw);
+            repo.clockLevel(key, valid);
+            notifyChanged();
+            return valid;
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    /** Several clock parameters as one undo step. */
+    public boolean clockValues(java.util.Map<String, String> values) {
+        try {
+            repo.clockValues(values);
+            notifyChanged();
+            return true;
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    /** Stored clock value, or null when the default applies. */
+    public String clockStored(String key) {
+        return repo.preferences().getString(key, null);
     }
 
     public void master(boolean on) {

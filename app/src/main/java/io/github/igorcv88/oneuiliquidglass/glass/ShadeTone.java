@@ -135,6 +135,8 @@ public final class ShadeTone implements CaptureHub.Client {
     private final WeakReference<View> view;
     private final java.util.function.DoubleConsumer result;
     private boolean done;
+    private boolean cancelled;
+    private long freshAfter = -1;
 
     private ShadeTone(View view, java.util.function.DoubleConsumer result) { this.view = new WeakReference<>(view); this.result = result; }
 
@@ -142,6 +144,19 @@ public final class ShadeTone implements CaptureHub.Client {
     public static void measure(View card, java.util.function.DoubleConsumer result) {
         if (!CaptureHub.available()) { Probe.log("SHADE_TONE", "capture=unavailable"); return; }
         CaptureHub.register(new ShadeTone(card, result));
+    }
+
+    /** A cancellable, fresh one-shot for transient surfaces. The returned lease also holds
+     * the weakly registered client alive until completion or cancellation. */
+    public static Runnable measureTransient(View card, java.util.function.DoubleConsumer result) {
+        if (!CaptureHub.available()) return () -> { };
+        ShadeTone measurement = new ShadeTone(card, result);
+        measurement.freshAfter = android.os.SystemClock.uptimeMillis();
+        CaptureHub.register(measurement);
+        return () -> {
+            measurement.cancelled = true;
+            measurement.finish();
+        };
     }
 
     /**
@@ -272,7 +287,7 @@ public final class ShadeTone implements CaptureHub.Client {
      * shade's opening animation for a few frames (a bump as the cards slid in).
      */
     @Override public void onFrame(CaptureHub.Frame frame) {
-        if (done) return;
+        if (done || (freshAfter >= 0 && frame.capturedAt <= freshAfter)) return;
         View v = view.get();
         if (v == null) { finish(); return; }
         if (!v.isShown()) return;
@@ -285,7 +300,7 @@ public final class ShadeTone implements CaptureHub.Client {
             float luma = meanLuma(frame, r);
             MAIN.post(() -> {
                 frame.release();
-                if (luma >= 0f) result.accept(luma);
+                if (!cancelled && luma >= 0f) result.accept(luma);
             });
         });
     }
@@ -321,14 +336,18 @@ public final class ShadeTone implements CaptureHub.Client {
      * stylehi, lightglass).
      */
     public static Material materialFor(float luma, Boolean scene, boolean shade) {
+        return materialForInk(luma, scene, shade, lightText());
+    }
+    /** Same material classifier for a surface whose native text may differ from the shade theme. */
+    public static Material materialForInk(float luma, Boolean scene, boolean shade, boolean nativeLightText) {
         Tuning t = Tuning.get();
         if (!t.textSwap) {
             boolean light = VeilMath.classify(luma, scene, t.styleLo, t.styleHi);
-            return new Material(VeilMath.veil(VeilMath.need(luma, lightText(), t.shadeCap, t.shadeLift), lightText(), t.veilMax), false, light);
+            return new Material(VeilMath.veil(VeilMath.need(luma, nativeLightText, t.shadeCap, t.shadeLift), nativeLightText, t.veilMax), false, light);
         }
         int lightGlass = Math.round(255f * (shade ? t.shadeLightGlass : t.lightGlass) * t.lightToneOpacity) << 24 | t.lightTone;
         int darkGlass = shade ? MaterialMath.shadeDarkOpacity(DARK_GLASS, t.shadeDarkGlass) : DARK_GLASS;
-        return VeilMath.material(luma, scene, lightText(), t.shadeCap, t.shadeLift, t.veilMax, t.styleLo, t.styleHi,
+        return VeilMath.material(luma, scene, nativeLightText, t.shadeCap, t.shadeLift, t.veilMax, t.styleLo, t.styleHi,
                 lightGlass, darkGlass);
     }
     /**

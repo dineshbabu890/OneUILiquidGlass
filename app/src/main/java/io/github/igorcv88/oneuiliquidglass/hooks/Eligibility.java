@@ -24,6 +24,21 @@ public final class Eligibility {
     public static final int BAR_KEYGUARD = 1;
     /** StatusBarState.SHADE_LOCKED: the shade pulled down over the keyguard. */
     public static final int BAR_SHADE_LOCKED = 2;
+    /** Color-mode selection is independent of keyguard; the popup watcher remains unlocked-only. */
+    public static boolean p3Notification(Integer state, boolean pill) {
+        return !pill && state != null
+                && (state == BAR_SHADE || state == BAR_KEYGUARD || state == BAR_SHADE_LOCKED);
+    }
+    public static boolean locked(Integer state) {
+        return state != null && (state == BAR_KEYGUARD || state == BAR_SHADE_LOCKED);
+    }
+    /** Retain only an inactive, reusable compositor region during a genuine sleep transition. */
+    public static boolean parkWake(boolean locked, boolean enabled, boolean attached,
+                                   boolean sameWindow, boolean reusable, boolean leaving,
+                                   boolean sleeping, boolean alreadyParked) {
+        return locked && enabled && attached && sameWindow && reusable && !leaving
+                && (sleeping || alreadyParked);
+    }
     /**
      * Whether a Samsung-blur card carries the compositor lens (and its lighter blur). Cards in the
      * expanded shade stay diffuse. On the lockscreen the status bar state decides, not the row: a

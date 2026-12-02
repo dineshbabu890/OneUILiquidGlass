@@ -7,3 +7,8 @@ Copyright Gradle, Inc. / the original authors as retained in script headers.
 
 The Xposed API is a compile-only dependency supplied by LSPosed at runtime.
 No Xposed API implementation is bundled in this module.
+
+app/src/main/resources/oulg/clock/oulg_adaptive_clock.ttf ("OULG Adaptive Clock", 2.0) is drawn
+from original outlines by tools/clock-font/build_adaptive_clock_font.py (no font file is read) and is
+licensed under the MIT License with the rest of the sources. No Apple, Samsung, KWGT or other
+third-party font data is distributed.

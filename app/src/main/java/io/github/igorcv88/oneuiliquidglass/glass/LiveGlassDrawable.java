@@ -123,6 +123,11 @@ public final class LiveGlassDrawable extends Drawable implements Drawable.Callba
     private int contrastVeil;
     private boolean contrastLightStyle;
     private float contrastLightEdge, contrastOutline;
+    private int toastSeparationAlpha;
+    private final Paint toastSeparationPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path toastSeparationPath = new Path();
+    private final Rect toastSeparationBounds = new Rect();
+    private final float[] toastSeparationRadii = new float[8];
 
     /** Measured tint for the card's own region; the ancestor's Samsung region stays native. */
     public void setContrastVeil(int veil) {
@@ -138,6 +143,14 @@ public final class LiveGlassDrawable extends Drawable implements Drawable.Callba
         contrastLightEdge = edge;
         contrastOutline = outline;
         if (optics != null) applyContrastEdge();
+        invalidateSelf();
+    }
+
+    /** Only ToastTone requests this dark inner contour on an almost white backdrop. */
+    public void setToastSeparation(int alpha) {
+        int next = Math.max(0, Math.min(255, alpha));
+        if (toastSeparationAlpha == next) return;
+        toastSeparationAlpha = next;
         invalidateSelf();
     }
 
@@ -375,6 +388,7 @@ public final class LiveGlassDrawable extends Drawable implements Drawable.Callba
             applyContrastEdge();
         }
         if (!optics.drawOptics(canvas, b, clamped, alpha)) drawRim(canvas, b);
+        drawToastSeparation(canvas, b);
         drawReport("OWN_REGION", canvas, b, "blurDrawReturned");
         } finally { Perf.end(Perf.LIVE_DRAW, token); }
     }
@@ -468,6 +482,24 @@ public final class LiveGlassDrawable extends Drawable implements Drawable.Callba
         int bl = Math.round((dst & 0xff) * (1 - k) + grey * k);
         return (a << 24) | (r << 16) | (g << 8) | bl;
     }
+    /** A narrow neutral absorbing contour, after the additive optical light.
+     * No change to the compositor, refraction or shared notification shader. */
+    private void drawToastSeparation(Canvas canvas, Rect b) {
+        if (toastSeparationAlpha == 0) return;
+        float w = GlassSpec.hairPx(spec.rimDp, density);
+        if (b.width() <= w || b.height() <= w) return;
+        if (!b.equals(toastSeparationBounds) || !java.util.Arrays.equals(clamped, toastSeparationRadii)) {
+            toastSeparationBounds.set(b);
+            System.arraycopy(clamped, 0, toastSeparationRadii, 0, 8);
+            ringPath(toastSeparationPath, b, w);
+        }
+        toastSeparationPaint.setStyle(Paint.Style.STROKE);
+        toastSeparationPaint.setStrokeWidth(w);
+        toastSeparationPaint.setColor(android.graphics.Color.BLACK);
+        toastSeparationPaint.setAlpha(Math.round(toastSeparationAlpha * alpha / 255f));
+        canvas.drawPath(toastSeparationPath, toastSeparationPaint);
+    }
+
     private void drawRim(Canvas canvas, Rect b) {
         float w = GlassSpec.hairPx(spec.rimDp, density);
         if (!b.equals(lastRimBounds)) {

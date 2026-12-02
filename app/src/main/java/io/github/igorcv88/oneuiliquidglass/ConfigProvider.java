@@ -20,6 +20,35 @@ public final class ConfigProvider extends ContentProvider {
         return true;
     }
 
+    /** Samsung's wallpaper/clock editor (Dressroom), the only reader besides SystemUI and the app. */
+    static final String EDITOR_PACKAGE = "com.samsung.android.app.dressroom";
+
+    /**
+     * Round 13: the editor process (its own UID) was refused, so the clock hooks there ran with no
+     * configuration (every flag off): no glass in the preview and Samsung's subject-avoiding stretch
+     * measured with Depth on. Only a system-image Dressroom may read, only the snapshot, and only the
+     * clock's keys ({@link #editorKey}); calls, files and every other key stay SystemUI/app-only.
+     */
+    private boolean editorCaller() {
+        int uid = Binder.getCallingUid();
+        try {
+            android.content.pm.PackageManager pm = getContext().getPackageManager();
+            String[] names = pm.getPackagesForUid(uid);
+            if (names == null || !java.util.Arrays.asList(names).contains(EDITOR_PACKAGE)) return false;
+            android.content.pm.ApplicationInfo info = pm.getApplicationInfo(EDITOR_PACKAGE, 0);
+            return info.uid == uid && (info.flags & android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0;
+        } catch (android.content.pm.PackageManager.NameNotFoundException | RuntimeException e) {
+            return false;
+        }
+    }
+
+    /** Keys the editor may read: the master switch, the snapshot header, clock flags and parameters. */
+    static boolean editorKey(String key) {
+        return "schemaVersion".equals(key) || "generation".equals(key) || "enabled".equals(key)
+                || key.startsWith("surface.clock.") && ProductFlags.known(key)
+                || ClockSettings.known(key);
+    }
+
     private void authorize() {
         int uid = Binder.getCallingUid();
         if (uid == android.os.Process.myUid()) return;
@@ -61,7 +90,13 @@ public final class ConfigProvider extends ContentProvider {
     @Override
     public Cursor query(
             Uri uri, String[] projection, String selection, String[] args, String sort) {
-        authorize();
+        boolean editor = false;
+        try {
+            authorize();
+        } catch (SecurityException refused) {
+            if (!ConfigRepository.SNAPSHOT.equals(uri) || !editorCaller()) throw refused;
+            editor = true;
+        }
         if (!Config.AUTHORITY.equals(uri.getAuthority())
                 || uri.getQuery() != null
                 || uri.getFragment() != null
@@ -90,6 +125,7 @@ public final class ConfigProvider extends ContentProvider {
         c.addRow(new Object[] {"generation", Long.toString(snapshot.generation)});
         c.addRow(new Object[] {"enabled", snapshot.enabled ? "1" : "0"});
         for (Map.Entry<String, String> e : snapshot.overrides.entrySet()) {
+            if (editor && !editorKey(e.getKey())) continue;
             SettingSpec s = SettingsRegistry.get(e.getKey());
             if (s == null || s.applyMode == SettingSpec.ApplyMode.LIVE && !s.helperOwned())
                 c.addRow(new Object[] {e.getKey(), e.getValue()});

@@ -1,0 +1,247 @@
+package io.github.igorcv88.oneuiliquidglass.config;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+
+/**
+ * Clock glass material, parameter by parameter, in physical units. Stored as canonical decimal
+ * strings beside the product flags, exported in presets and backups with their exact value, and
+ * published in the same snapshot; SystemUI reads them through {@link ConfigClient#override(String)}.
+ * Out-of-range or malformed values never reach SystemUI.
+ *
+ * <p>The three percentage levels of round 6 ({@link #REFRACTION}, {@link #BLUR}, {@link #LIGHT})
+ * stay readable so older backups import; each one only scales its default while the matching
+ * physical parameter is unset.</p>
+ */
+public final class ClockSettings {
+    /** One parameter: key, group, unit, range, step, default and the texts shown in the app. */
+    public record Param(String key, String group, String title, String help, String unit, double min, double max,
+            double step, double def) {
+        public int decimals() {
+            return Math.max(0, BigDecimal.valueOf(step).stripTrailingZeros().scale());
+        }
+
+        public String format(double v) {
+            return BigDecimal.valueOf(v).setScale(decimals(), RoundingMode.HALF_UP).toPlainString();
+        }
+
+        public String defaultText() {
+            return format(def);
+        }
+
+        /** Nearest valid value on the step grid, clamped to the range. */
+        public double snap(double v) {
+            double c = Math.max(min, Math.min(max, v));
+            double snapped = min + Math.round((c - min) / step) * step;
+            return Double.parseDouble(format(Math.max(min, Math.min(max, snapped))));
+        }
+    }
+
+    public static final String GROUP_REFRACTION = "refraction", GROUP_BEVEL = "bevel", GROUP_LIGHT = "light",
+            GROUP_BODY = "body";
+    public static final List<String> GROUPS = List.of(GROUP_REFRACTION, GROUP_BEVEL, GROUP_LIGHT, GROUP_BODY);
+
+    public static final String AMPLITUDE = "clock.refract.amplitude", IOR = "clock.refract.ior",
+            DISPERSION = "clock.refract.dispersion", BEVEL_RATIO = "clock.bevel.ratio", BEVEL_MIN = "clock.bevel.min",
+            BEVEL_MAX = "clock.bevel.max", INTENSITY = "clock.light.intensity", ANGLE = "clock.light.angle",
+            RIM_WIDTH = "clock.rim.width", RIM_KEY = "clock.rim.key", RIM_BACK = "clock.rim.back",
+            FRESNEL = "clock.rim.fresnel", INNER = "clock.rim.inner", ADAPT = "clock.light.adapt",
+            SHADE = "clock.body.shade", LIFT = "clock.body.lift", SATURATION = "clock.body.saturation",
+            BLUR_SIGMA = "clock.body.blur", SHEEN = "clock.body.sheen";
+
+    private static final Map<String, Param> PARAMS = new LinkedHashMap<>();
+
+    static {
+        p(AMPLITUDE, GROUP_REFRACTION, "Deslocamento da refração", "Quanto o fundo se desloca na borda dos números, no ponto mais inclinado do bisel. Independente da largura do bisel, mas nunca passa de 0,45 × a largura do bisel (acima disso a imagem dobraria): para mais deslocamento, aumente também a largura do bisel e o bisel máximo.", "px", 0, 20, .1, 6);
+        p(IOR, GROUP_REFRACTION, "Índice de refração", "Forma da curva de deslocamento ao longo do bisel (1,5 = vidro). Valores altos concentram a refração perto da borda.", "", 1.05, 2.4, .01, 1.5);
+        p(DISPERSION, GROUP_REFRACTION, "Dispersão RGB", "Diferença de deslocamento entre vermelho e azul na borda (franja colorida).", "", 0, .3, .01, .06);
+        p(BEVEL_RATIO, GROUP_BEVEL, "Largura do bisel", "Faixa da borda que refrata, como fração da meia espessura local do traço. Valores baixos dão uma placa plana; altos, um tubo.", "×", .05, 1, .01, 0.95);
+        p(BEVEL_MIN, GROUP_BEVEL, "Bisel mínimo", "Largura mínima do bisel em traços finos.", "px", .5, 10, .1, 1.2);
+        p(BEVEL_MAX, GROUP_BEVEL, "Bisel máximo", "Largura máxima do bisel em traços largos (relógio expandido).", "px", 2, 40, .5, 40);
+        p(INTENSITY, GROUP_LIGHT, "Intensidade da iluminação", "Ganho de todos os termos de luz (borda, Fresnel, linha interna, sombra e véu). Zero mostra só o fundo transmitido.", "×", 0, 2, .01, 1);
+        p(ANGLE, GROUP_LIGHT, "Direção da luz", "Direção de desempate da luz, em graus (0 = da direita, 90 = de baixo, 180 = da esquerda, 270 = de cima). A direção efetiva vem do gradiente de luminância do papel de parede; este ângulo só pesa quando o fundo tem um lado claramente mais claro.", "°", 0, 359, 1, 236);
+        p(RIM_WIDTH, GROUP_LIGHT, "Largura do reflexo de borda", "Largura da linha especular no contorno, independente do bisel.", "px", .5, 6, .1, 2);
+        p(RIM_KEY, GROUP_LIGHT, "Reflexo do lado iluminado", "Brilho da borda voltada para o lado mais claro do papel de parede (em fundo uniforme, o reflexo é a média dos dois lados, igual em todo o contorno).", "", 0, 1, .01, 0.7);
+        p(RIM_BACK, GROUP_LIGHT, "Reflexo do lado oposto", "Brilho da borda do lado contrário (o vidro reflete dos dois lados).", "", 0, 1, .01, 0.2);
+        p(FRESNEL, GROUP_LIGHT, "Fresnel", "Clareamento uniforme no contorno, sem direção.", "", 0, .3, .005, 0.08);
+        p(INNER, GROUP_LIGHT, "Linha interna em fundo claro", "Linha escura logo dentro do reflexo, proporcional ao brilho do fundo: separa o número de papéis de parede claros.", "", 0, .6, .01, 0.6);
+        p(ADAPT, GROUP_LIGHT, "Adaptação ao fundo", "Quanto o reflexo se adapta à luminância local do papel de parede (mais forte no escuro, mais fraco no claro).", "", 0, .6, .01, 0.4);
+        p(SHADE, GROUP_BODY, "Relevo do bisel", "Volume do traço: ao longo do bisel, clareia o lado voltado para a luz e escurece o oposto (com metade da força). A direção vem do gradiente do papel de parede (do ângulo da luz em fundo uniforme). Zero deixa o vidro plano, só com transmissão e borda.", "", 0, 2, .01, 0.6);
+        p(LIFT, GROUP_BODY, "Véu leitoso", "Clareamento do corpo em direção ao branco, em espaço perceptual. Fundos pretos sobem exatamente este valor.", "", 0, .4, .01, 0.14);
+        p(SATURATION, GROUP_BODY, "Saturação transmitida", "Saturação do fundo visto através do número.", "×", .5, 2, .01, 1.08);
+        p(SHEEN, GROUP_BODY, "Brilho do corpo", "Reflexo suave distribuído pelo corpo do número, mais forte do lado voltado para a luz (gradiente, não só a borda). Zero deixa o corpo só com a transmissão.", "", 0, .4, .01, 0);
+        p(BLUR_SIGMA, GROUP_BODY, "Desfoque do fundo", "Desfoque gaussiano do papel de parede transmitido (sigma em pixels da superfície). Zero deixa o fundo nítido.", "px", 0, 12, .1, 6);
+    }
+
+    private static void p(String key, String group, String title, String help, String unit, double min, double max,
+            double step, double def) {
+        PARAMS.put(key, new Param(key, group, title, help, unit, min, max, step, def));
+    }
+
+    /** Round-6 levels, percent of the calibrated default: kept for older backups. */
+    public static final String REFRACTION = "clock.glass.refraction";
+    public static final String BLUR = "clock.glass.blur";
+    public static final String LIGHT = "clock.glass.light";
+    public static final List<String> LEGACY = List.of(REFRACTION, BLUR, LIGHT);
+    public static final int MIN = 0, MAX = 200, STEP = 10, DEFAULT = 100;
+
+    /** Every stored clock key: physical parameters first, then the legacy levels. */
+    public static final List<String> KEYS;
+
+    static {
+        List<String> keys = new ArrayList<>(PARAMS.keySet());
+        keys.addAll(LEGACY);
+        KEYS = Collections.unmodifiableList(keys);
+    }
+
+    public static Param param(String key) {
+        return PARAMS.get(key);
+    }
+
+    public static List<Param> params() {
+        return List.copyOf(PARAMS.values());
+    }
+
+    public static List<Param> group(String group) {
+        List<Param> out = new ArrayList<>();
+        for (Param p : PARAMS.values()) if (p.group().equals(group)) out.add(p);
+        return out;
+    }
+
+    public static boolean known(String key) {
+        return PARAMS.containsKey(key) || LEGACY.contains(key);
+    }
+
+    /**
+     * Canonical value or IllegalArgumentException: in range, on the step grid (to the step's
+     * decimals), written with exactly those decimals, so a backup stores the number shown.
+     */
+    public static String validate(String key, String raw) {
+        if (!known(key) || raw == null) throw new IllegalArgumentException(key);
+        Param p = PARAMS.get(key);
+        if (p == null) {
+            int v = Integer.parseInt(raw.trim());
+            if (v < MIN || v > MAX || v % STEP != 0) throw new IllegalArgumentException(key + "=" + raw);
+            return Integer.toString(v);
+        }
+        BigDecimal v;
+        try {
+            v = new BigDecimal(raw.trim());
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException(key + "=" + raw, e);
+        }
+        double d = v.doubleValue();
+        if (!Double.isFinite(d) || d < p.min() - 1e-9 || d > p.max() + 1e-9) throw new IllegalArgumentException(key + "=" + raw);
+        double steps = (d - p.min()) / p.step();
+        if (Math.abs(steps - Math.rint(steps)) > 1e-6) throw new IllegalArgumentException(key + "=" + raw + " step");
+        return p.format(d);
+    }
+
+    /** SystemUI side: a legacy level as a factor (1 = calibrated), default when absent or invalid. */
+    public static float factor(String raw) {
+        if (raw == null) return 1f;
+        try {
+            int v = Integer.parseInt(raw.trim());
+            return v < MIN || v > MAX ? 1f : v / 100f;
+        } catch (NumberFormatException e) {
+            return 1f;
+        }
+    }
+
+    /** Value of a parameter from stored strings; default (scaled by its legacy level) when unset. */
+    public static double value(String key, Function<String, String> stored) {
+        Param p = PARAMS.get(key);
+        String raw = stored.apply(key);
+        if (raw != null) {
+            try {
+                return Double.parseDouble(validate(key, raw));
+            } catch (IllegalArgumentException ignored) {
+                // Corrupt value: default below.
+            }
+        }
+        String legacy = legacyOf(key);
+        return legacy == null ? p.def() : p.def() * factor(stored.apply(legacy));
+    }
+
+    /**
+     * The three basic controls at the top of the Clock page. Each edits its canonical physical
+     * parameter, never a separate level: percent = value / default × 100 (100% = calibrated default).
+     */
+    public static final List<String> SIMPLE = List.of(AMPLITUDE, BLUR_SIGMA, INTENSITY);
+    public static final int SIMPLE_MIN = 0, SIMPLE_MAX = 200, SIMPLE_STEP = 5;
+
+    /** Physical value as percent of its default (exact, may lie between slider steps). */
+    public static double percent(String key, double value) {
+        Param p = PARAMS.get(key);
+        return p.def() == 0 ? 0 : value / p.def() * 100.0;
+    }
+
+    /** Canonical physical value for a basic-control percent: default × percent, on the parameter grid. */
+    public static String fromPercent(String key, double percent) {
+        Param p = PARAMS.get(key);
+        return p.format(p.snap(p.def() * percent / 100.0));
+    }
+
+    /**
+     * The slider step whose written value is exactly this value (nearest to the exact percent when
+     * the parameter grid maps several steps to it), or null when the value is custom.
+     */
+    public static Integer simplePercent(String key, double value) {
+        String v = PARAMS.get(key).format(value);
+        Integer best = null;
+        double exact = percent(key, value);
+        for (int pct = SIMPLE_MIN; pct <= SIMPLE_MAX; pct += SIMPLE_STEP)
+            if (fromPercent(key, pct).equals(v) && (best == null || Math.abs(pct - exact) < Math.abs(best - exact)))
+                best = pct;
+        return best;
+    }
+
+    public static boolean onSimpleGrid(String key, double value) {
+        return simplePercent(key, value) != null;
+    }
+
+    /**
+     * Legacy levels folded into the physical parameters: for each round-6 level present, the
+     * physical value it resolved to (only where the physical parameter is unset) and the level's
+     * removal (value null). Applied to imports and once to stored preferences, so a single source
+     * of truth remains. Empty when there is nothing to migrate.
+     */
+    public static Map<String, String> migrateLegacy(Function<String, String> stored) {
+        Map<String, String> out = new LinkedHashMap<>();
+        for (String key : SIMPLE) {
+            String legacy = legacyOf(key);
+            String level = stored.apply(legacy);
+            if (level == null) continue;
+            if (stored.apply(key) == null) {
+                Param p = PARAMS.get(key);
+                out.put(key, p.format(p.snap(p.def() * factor(level))));
+            }
+            out.put(legacy, null);
+        }
+        return out;
+    }
+
+    static String legacyOf(String key) {
+        return switch (key) {
+            case AMPLITUDE -> REFRACTION;
+            case BLUR_SIGMA -> BLUR;
+            case INTENSITY -> LIGHT;
+            default -> null;
+        };
+    }
+
+    /** All parameter values, keyed, for one snapshot of the stored strings. */
+    public static Map<String, Double> values(Function<String, String> stored) {
+        Map<String, Double> out = new LinkedHashMap<>();
+        for (String key : PARAMS.keySet()) out.put(key, value(key, stored));
+        return out;
+    }
+
+    private ClockSettings() {}
+}

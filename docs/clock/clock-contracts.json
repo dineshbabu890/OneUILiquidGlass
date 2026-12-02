@@ -1,0 +1,541 @@
+{
+  "base": "6118efe7f6b142ece6d58eb2d3b2434ca9258032",
+  "firmware": {
+    "model": "SM-S938B",
+    "pda": "S938BXXUCDZIF",
+    "fingerprint": "samsung/pa3qxxx/pa3q:17/CP2A.260605.016/S938BXXUCDZIF_OWOCDZIF:user/release-keys",
+    "sdk": 37,
+    "oneUi": 90000
+  },
+  "source": {
+    "assetSha256": "fc2b032c094ab7b775c30e6f52a8acce9258905aaed7e73b451bbd1dbe042925",
+    "jadx": "1.5.7",
+    "reducedDexMatchingFullApks": 17
+  },
+  "versions": {
+    "com.android.systemui": "37 minSdk=37 targetSdk=37",
+    "com.samsung.android.app.aodservice": "896703000 minSdk=35 targetSdk=37",
+    "com.samsung.android.app.dressroom": "301038000 minSdk=36 targetSdk=37",
+    "com.samsung.android.wallpaper.live": "287800000 minSdk=35 targetSdk=36",
+    "com.samsung.android.wallpaper.res": "37 minSdk=37 targetSdk=37",
+    "com.sec.android.app.clockpackage": "1260523100 minSdk=37 targetSdk=37"
+  },
+  "runtime": {
+    "status": "pending",
+    "process": "com.android.systemui",
+    "loader": "FaceWidget plugin PathClassLoader and host SystemUI ClassLoader",
+    "fallback": "OEM drawing and font"
+  },
+  "bodyEdges": [
+    [
+      "PluginInstance.PluginFactory.createPlugin",
+      "createClassLoader / PluginProtector.protectIfAble"
+    ],
+    [
+      "PluginFaceWidgetManager.onPluginConnected",
+      "background plugin initialization"
+    ],
+    [
+      "KeyguardClockProvider.measureClockSize",
+      "getClockView(int, false) and offscreen measure"
+    ],
+    [
+      "KeyguardClockProvider.getClockView(int):AbsClockView",
+      "getClockView(int, true) and setFontType"
+    ],
+    [
+      "ClockNonePaddingTextView.onDraw",
+      "NonePaddingTextView.onDraw"
+    ],
+    [
+      "NonePaddingTextView.onDraw",
+      "f() then Canvas.drawText or Canvas.drawPath"
+    ],
+    [
+      "tx0.b",
+      "getPathForBlur, weather path and Samsung SemBlurInfo"
+    ],
+    [
+      "DigitalHorizontalClockView.g0",
+      "qn1.D then vo1.E for per-slot axes"
+    ],
+    [
+      "ImageEngine.drawFrameOnCanvas",
+      "IntelligentCropHelper.getNearestCropHint and Canvas.drawBitmap"
+    ]
+  ],
+  "descriptorAmbiguity": "The provider covariant bridge has the same argument list as the real method and a View return. Flags 0x1041 distinguish it.",
+  "files": [
+    {
+      "dex": "com.android.systemui/SystemUI/classes2.dex",
+      "sha256": "20626b94af3584298bfbf63fb5c6460b91d10d0507260bf870adcd58de1c1ec7",
+      "evidence": "DEX declarations; body edges are listed separately",
+      "classes": [
+        {
+          "class": "Lcom/android/systemui/facewidget/plugin/PluginFaceWidgetManager;",
+          "methods": [
+            {
+              "name": "onPluginConnected",
+              "descriptor": "(Lcom/android/systemui/plugins/Plugin;Landroid/content/Context;)V",
+              "code_offset": 4273192,
+              "access_flags": "0x11"
+            },
+            {
+              "name": "onPluginDisconnected",
+              "descriptor": "(Lcom/android/systemui/plugins/Plugin;)V",
+              "code_offset": 4273364,
+              "access_flags": "0x11"
+            }
+          ]
+        },
+        {
+          "class": "Lcom/android/systemui/plugins/PluginWrapper;",
+          "methods": [
+            {
+              "name": "getPlugin",
+              "descriptor": "()Ljava/lang/Object;",
+              "code_offset": 0,
+              "access_flags": "0x401"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "dex": "com.android.systemui/SystemUI/classes3.dex",
+      "sha256": "4c614a1766b91a26a9f0ba3087901965958b9c1ec30d8dfcf7b2bfb0a452c3be",
+      "evidence": "DEX declarations; body edges are listed separately",
+      "classes": [
+        {
+          "class": "Lcom/android/systemui/shared/plugins/PluginInstance$PluginFactory;",
+          "methods": [
+            {
+              "name": "createClassLoader",
+              "descriptor": "()Ljava/lang/ClassLoader;",
+              "code_offset": 5137984,
+              "access_flags": "0x11"
+            },
+            {
+              "name": "createPlugin",
+              "descriptor": "(Lcom/android/systemui/shared/plugins/PluginInstance;)Lcom/android/systemui/plugins/Plugin;",
+              "code_offset": 5137620,
+              "access_flags": "0x11"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "dex": "com.android.systemui/SystemUI/classes4.dex",
+      "sha256": "38843eb61fb7169a34be14fc296b9966aee19a41392f71adbf1d7dee1dcdf1e8",
+      "evidence": "DEX declarations; body edges are listed separately",
+      "classes": [
+        {
+          "class": "Lcom/android/systemui/wallpaper/engines/WallpaperAnimator;",
+          "methods": [
+            {
+              "name": "isPlaying",
+              "descriptor": "()Z",
+              "code_offset": 2552876,
+              "access_flags": "0x11"
+            },
+            {
+              "name": "onTransitionScaleChanged",
+              "descriptor": "(F)V",
+              "code_offset": 2553760,
+              "access_flags": "0x11"
+            }
+          ]
+        },
+        {
+          "class": "Lcom/android/systemui/wallpaper/engines/WallpaperEngine;",
+          "methods": [
+            {
+              "name": "getWhich",
+              "descriptor": "()I",
+              "code_offset": 2555168,
+              "access_flags": "0x11"
+            },
+            {
+              "name": "isVisible",
+              "descriptor": "()Z",
+              "code_offset": 2555028,
+              "access_flags": "0x11"
+            }
+          ]
+        },
+        {
+          "class": "Lcom/android/systemui/wallpaper/engines/image/ImageEngine;",
+          "methods": [
+            {
+              "name": "drawFrameOnCanvas",
+              "descriptor": "(Landroid/graphics/Canvas;JLandroid/graphics/Rect;Landroid/graphics/Bitmap;Ljava/util/ArrayList;F)Lcom/android/systemui/wallpaper/engines/image/ImageEngine$DrawState;",
+              "code_offset": 2559916,
+              "access_flags": "0x11"
+            }
+          ]
+        },
+        {
+          "class": "Lcom/android/systemui/wallpaper/utils/IntelligentCropHelper;",
+          "methods": [
+            {
+              "name": "getNearestCropHint",
+              "descriptor": "(Landroid/graphics/Point;Ljava/util/ArrayList;)Landroid/graphics/Rect;",
+              "code_offset": 2622572,
+              "access_flags": "0x9"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "dex": "com.samsung.android.app.aodservice/base/classes.dex",
+      "sha256": "3880f0834a3cd6e6e8bee854deeb5e5cc131043b24553fb6e7e8e4a186b8ce62",
+      "evidence": "DEX declarations; body edges are listed separately",
+      "classes": [
+        {
+          "class": "Laod/qn1;",
+          "methods": [
+            {
+              "name": "D",
+              "descriptor": "(Lcom/samsung/android/clockpack/plugins/clock/ClockFontData;I)Ljava/lang/String;",
+              "code_offset": 3212400,
+              "access_flags": "0x19"
+            }
+          ]
+        },
+        {
+          "class": "Lcom/samsung/android/app/clockpack/profile/entity/LockProfileData;",
+          "methods": [
+            {
+              "name": "getClockFontHeights",
+              "descriptor": "()Ljava/util/List;",
+              "code_offset": 5760884,
+              "access_flags": "0x1"
+            }
+          ]
+        },
+        {
+          "class": "Lcom/samsung/android/app/facewidget/utils/KeyguardClockProvider;",
+          "methods": [
+            {
+              "name": "canApplyStretchFont",
+              "descriptor": "(Ljava/lang/Integer;I)Z",
+              "code_offset": 5705548,
+              "access_flags": "0x12"
+            },
+            {
+              "name": "measureClockSize",
+              "descriptor": "(I)Lkotlin/Pair;",
+              "code_offset": 5712012,
+              "access_flags": "0x12"
+            },
+            {
+              "name": "getClockFontData",
+              "descriptor": "()Lcom/samsung/android/clockpack/plugins/clock/ClockFontData;",
+              "code_offset": 5706828,
+              "access_flags": "0x11"
+            },
+            {
+              "name": "getClockView",
+              "descriptor": "(I)Landroid/view/View;",
+              "code_offset": 5704872,
+              "access_flags": "0x1041"
+            },
+            {
+              "name": "getClockView",
+              "descriptor": "(I)Lcom/samsung/android/uniform/widget/clock/AbsClockView;",
+              "code_offset": 5707944,
+              "access_flags": "0x1"
+            },
+            {
+              "name": "getClockView",
+              "descriptor": "(IZ)Lcom/samsung/android/uniform/widget/clock/AbsClockView;",
+              "code_offset": 5708560,
+              "access_flags": "0x11"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "dex": "com.samsung.android.app.aodservice/base/classes2.dex",
+      "sha256": "9a6062adcaaf1f8c283059549fda4b0daa815aaef596ead1dbfb790096b00eb6",
+      "evidence": "DEX declarations; body edges are listed separately",
+      "classes": [
+        {
+          "class": "Laod/tx0;",
+          "methods": [
+            {
+              "name": "b",
+              "descriptor": "(Landroid/widget/ImageView;Lcom/samsung/android/clockpack/plugins/clock/WeatherInfo;Laod/xb0;)Laod/pv2;",
+              "code_offset": 1169800,
+              "access_flags": "0x11"
+            },
+            {
+              "name": "d",
+              "descriptor": "()Landroid/view/ViewGroup;",
+              "code_offset": 1169644,
+              "access_flags": "0x11"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "dex": "com.samsung.android.app.aodservice/base/classes3.dex",
+      "sha256": "5835d42246008275c1b387da8e4494ada778e7a62b0eb3f204908e2f354eece2",
+      "evidence": "DEX declarations; body edges are listed separately",
+      "classes": [
+        {
+          "class": "Lcom/samsung/android/uniform/widget/clock/AbsClockView;",
+          "methods": [
+            {
+              "name": "getCategory",
+              "descriptor": "()Lcom/samsung/android/clockpack/plugins/Category;",
+              "code_offset": 5308276,
+              "access_flags": "0x1"
+            },
+            {
+              "name": "removeBlur",
+              "descriptor": "()V",
+              "code_offset": 5318400,
+              "access_flags": "0x1"
+            },
+            {
+              "name": "setBlurEffectEnabled",
+              "descriptor": "(Z)V",
+              "code_offset": 5319944,
+              "access_flags": "0x1"
+            },
+            {
+              "name": "setDozeAmount",
+              "descriptor": "(F)V",
+              "code_offset": 5321920,
+              "access_flags": "0x1"
+            },
+            {
+              "name": "setDozing",
+              "descriptor": "(Z)V",
+              "code_offset": 5322316,
+              "access_flags": "0x1"
+            },
+            {
+              "name": "setMediaExpanded",
+              "descriptor": "(Z)V",
+              "code_offset": 5324244,
+              "access_flags": "0x1"
+            }
+          ]
+        },
+        {
+          "class": "Laod/vo1;",
+          "methods": [
+            {
+              "name": "E",
+              "descriptor": "(FLaod/t97;)I",
+              "code_offset": 2102080,
+              "access_flags": "0x9"
+            },
+            {
+              "name": "L",
+              "descriptor": "(IIFFLaod/t97;)I",
+              "code_offset": 2102268,
+              "access_flags": "0x9"
+            }
+          ]
+        },
+        {
+          "class": "Lcom/samsung/android/clockpack/plugins/clock/ClockFontData;",
+          "methods": [
+            {
+              "name": "getFontHeights",
+              "descriptor": "()Ljava/util/List;",
+              "code_offset": 5818256,
+              "access_flags": "0x11"
+            },
+            {
+              "name": "getFontType",
+              "descriptor": "()I",
+              "code_offset": 5818160,
+              "access_flags": "0x11"
+            }
+          ]
+        },
+        {
+          "class": "Lcom/samsung/android/uniform/plugins/UfClockProvider;",
+          "methods": [
+            {
+              "name": "b",
+              "descriptor": "(IIZ)Lcom/samsung/android/uniform/widget/clock/AbsClockView;",
+              "code_offset": 5254928,
+              "access_flags": "0x11"
+            },
+            {
+              "name": "getClockView",
+              "descriptor": "(II)Lcom/samsung/android/clockpack/plugins/clock/ClockView;",
+              "code_offset": 5254724,
+              "access_flags": "0x11"
+            }
+          ]
+        },
+        {
+          "class": "Lcom/samsung/android/uniform/widget/NonePaddingTextView;",
+          "methods": [
+            {
+              "name": "f",
+              "descriptor": "()V",
+              "code_offset": 5862920,
+              "access_flags": "0x1"
+            },
+            {
+              "name": "getDrawBounds",
+              "descriptor": "()Landroid/graphics/Rect;",
+              "code_offset": 5283132,
+              "access_flags": "0x1"
+            },
+            {
+              "name": "getDrawPosition",
+              "descriptor": "()Landroid/graphics/Point;",
+              "code_offset": 5282684,
+              "access_flags": "0x1"
+            },
+            {
+              "name": "onDraw",
+              "descriptor": "(Landroid/graphics/Canvas;)V",
+              "code_offset": 5284964,
+              "access_flags": "0x1"
+            },
+            {
+              "name": "onMeasure",
+              "descriptor": "(II)V",
+              "code_offset": 5285472,
+              "access_flags": "0x1"
+            }
+          ]
+        },
+        {
+          "class": "Lcom/samsung/android/uniform/widget/ClockNonePaddingTextView;",
+          "methods": [
+            {
+              "name": "getPathForBlur",
+              "descriptor": "()Landroid/graphics/Path;",
+              "code_offset": 5266732,
+              "access_flags": "0x1"
+            },
+            {
+              "name": "onDraw",
+              "descriptor": "(Landroid/graphics/Canvas;)V",
+              "code_offset": 5268020,
+              "access_flags": "0x11"
+            }
+          ]
+        },
+        {
+          "class": "Lcom/samsung/android/uniform/widget/ClockTextView;",
+          "methods": [
+            {
+              "name": "getPathForBlur",
+              "descriptor": "()Landroid/graphics/Path;",
+              "code_offset": 5268988,
+              "access_flags": "0x1"
+            },
+            {
+              "name": "onDraw",
+              "descriptor": "(Landroid/graphics/Canvas;)V",
+              "code_offset": 5269904,
+              "access_flags": "0x11"
+            }
+          ]
+        },
+        {
+          "class": "Lcom/samsung/android/uniform/widget/clock/DigitalHorizontalClockView;",
+          "methods": [
+            {
+              "name": "g0",
+              "descriptor": "(Lcom/samsung/android/clockpack/plugins/clock/ClockFontData;)V",
+              "code_offset": 5367084,
+              "access_flags": "0x1"
+            }
+          ]
+        },
+        {
+          "class": "Lcom/samsung/android/uniform/widget/clock/DigitalVerticalClockView;",
+          "methods": [
+            {
+              "name": "g0",
+              "descriptor": "(Lcom/samsung/android/clockpack/plugins/clock/ClockFontData;)V",
+              "code_offset": 5378288,
+              "access_flags": "0x1"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "dex": "com.samsung.android.app.dressroom/base/classes2.dex",
+      "sha256": "0bc2511b796586fa5efa813c7c862ac5f2c94e55f123a781d65372d083b8ba67",
+      "evidence": "DEX declarations; body edges are listed separately",
+      "classes": [
+        {
+          "class": "Lcom/samsung/android/clockpack/plugins/clock/ClockFontData;",
+          "methods": [
+            {
+              "name": "getFontHeights",
+              "descriptor": "()Ljava/util/List;",
+              "code_offset": 7429944,
+              "access_flags": "0x11"
+            },
+            {
+              "name": "getFontType",
+              "descriptor": "()I",
+              "code_offset": 7429848,
+              "access_flags": "0x11"
+            }
+          ]
+        },
+        {
+          "class": "Lcom/samsung/android/lockscreen/editor/item/domain/entity/profile/LockProfileData;",
+          "methods": [
+            {
+              "name": "getClockFontHeights",
+              "descriptor": "()Ljava/lang/String;",
+              "code_offset": 7447904,
+              "access_flags": "0x11"
+            },
+            {
+              "name": "setClockFontHeights",
+              "descriptor": "(Ljava/lang/String;)V",
+              "code_offset": 3509348,
+              "access_flags": "0x11"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "dex": "framework.jar!/classes4.dex",
+      "sha256": "b3088ece8acfc76067eed2aefd2b93a0604da9b8645bd2f2f84012859fefb5c4",
+      "evidence": "DEX declarations; body edges are listed separately",
+      "classes": [
+        {
+          "class": "Landroid/view/View;",
+          "methods": [
+            {
+              "name": "semSetBlurInfo",
+              "descriptor": "(Landroid/view/SemBlurInfo;)V",
+              "code_offset": 4084860,
+              "access_flags": "0x1"
+            },
+            {
+              "name": "transformMatrixToGlobal",
+              "descriptor": "(Landroid/graphics/Matrix;)V",
+              "code_offset": 4105324,
+              "access_flags": "0x1"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

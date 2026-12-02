@@ -94,4 +94,33 @@ public class HeadsUpBlurPathTest {
         assertTrue(b.setRegionFade(1f));
         assertEquals(255, d.alpha);
     }
+
+    @Test public void wakeParkingWithdrawsRegionAndRestoresLatestParametersWithoutRamp() throws Exception {
+        FakeBlurDrawable d = new FakeBlurDrawable();
+        BackgroundBlurBridge b = BackgroundBlurBridge.of(d);
+        b.update(40, 0x20102030, new float[8]);
+        assertEquals(40, d.radius);
+        b.parkForWake();
+        assertEquals(0, d.radius);
+        assertEquals(0, d.alpha);
+        assertFalse(d.isVisible());
+        b.update(62, 0x30112233, new float[8]);
+        b.setRegionFade(1f);
+        b.setAlpha(255);
+        b.draw(new android.graphics.Canvas(), new android.graphics.Rect(0, 0, 200, 60));
+        assertEquals(0, d.draws);
+        assertEquals(0, d.radius);
+        assertEquals(0, d.alpha);
+        assertFalse(d.isVisible());
+        b.resumeFromWake(.5f);
+        assertTrue(d.isVisible());
+        assertEquals(62, d.radius);
+        assertEquals(0x30112233, d.color);
+        assertEquals(128, d.alpha);
+        b.parkForWake();
+        b.release();
+        b.resumeFromWake(1f);
+        assertEquals(0, d.radius);
+        assertFalse(d.isVisible());
+    }
 }

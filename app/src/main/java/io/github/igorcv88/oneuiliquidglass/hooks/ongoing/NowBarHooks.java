@@ -119,6 +119,8 @@ final class NowBarHooks {
         // separate left_icon). Each lease owns only its exact ImageView.
         final NowBarIconLease expandedOtherIcon = new NowBarIconLease();
         final NowBarIconLease expandedInfoIcon = new NowBarIconLease();
+        final NowBarGroupTone tone = new NowBarGroupTone(icon, expandedIcon,
+                expandedOtherIcon, expandedInfoIcon, expandedBridge);
         Float nativeElevation;
         boolean gradientHidden;
         WeakReference<View> hiddenGradient = new WeakReference<>(null);
@@ -281,9 +283,10 @@ final class NowBarHooks {
     private void syncExpandedIcon(View card, Card c, ImageView icon, boolean shown, String packageName) {
         if (!deferUnmeasuredExpanded(icon, shown, packageName)) {
             cancelPendingExpanded(c);
-            c.expandedIcon.sync(icon, shown, packageName);
+            c.expandedIcon.syncGroupTone(icon, shown, packageName, c.tone.light());
             c.expandedBridge.sync(icon, NativeIds.find(card, "expand_content_rootview"),
                     shown, packageName);
+            c.tone.syncBridge();
             return;
         }
         c.expandedBridge.restore();
@@ -299,9 +302,12 @@ final class NowBarHooks {
             View owner = ownerRef.get();
             if (owner == null || cards.get(owner) != c || c.host.get() == null
                     || !v.isAttachedToWindow() || !LiveChipHooks.within(v, owner)) return;
-            c.expandedIcon.sync((ImageView) v, true, c.iconPackage);
+            View host = c.host.get();
+            if (host == null || glass.glassOf(host) == null || !glass.glassOf(host).showsGlass()) return;
+            c.expandedIcon.syncGroupTone((ImageView) v, true, c.iconPackage, c.tone.light());
             c.expandedBridge.sync((ImageView) v,
                     NativeIds.find(owner, "expand_content_rootview"), true, c.iconPackage);
+            c.tone.syncBridge();
             if (Probe.trace) Probe.log("NOWBAR_EXPANDED_READY", "size="
                     + v.getWidth() + "x" + v.getHeight() + " once=true");
         };
@@ -325,20 +331,16 @@ final class NowBarHooks {
         }
         ImageView icon = c.icon.target();
         if (icon == null || !LiveChipHooks.within(icon, card)) icon = findIcon(card);
-        c.icon.sync(icon, shown, packageName);
-        // The expanded header and its secondary/info glyphs share one luma decision.
+        c.tone.sync(card, c.host.get(), shown, packageName);
+        c.icon.syncGroupTone(icon, shown, packageName, c.tone.light());
+        // All compact/expanded ink is controlled by the card, not individual icon captures.
         ImageView expandedIcon = expandedRoot == null ? null : expandedHeaderIcon(expandedRoot);
         Drawable expandedBefore = expandedIcon == null ? null : expandedIcon.getDrawable();
         syncExpandedIcon(card, c, expandedIcon, shown, packageName);
         ImageView other = expandedRoot == null ? null : expandedOtherIcon(expandedRoot, expandedIcon);
-        c.expandedOtherIcon.syncWithoutSampling(other, shown, packageName);
+        c.expandedOtherIcon.syncGroupTone(other, shown, packageName, c.tone.light());
         ImageView info = expandedRoot == null ? null : expandedInfoIcon(expandedRoot, expandedIcon, other);
-        c.expandedInfoIcon.syncWithoutSampling(info, shown, packageName);
-        Boolean backdrop = c.expandedIcon.sampledBackdrop();
-        if (backdrop != null) {
-            c.expandedOtherIcon.applyTone(backdrop);
-            c.expandedInfoIcon.applyTone(backdrop);
-        }
+        c.expandedInfoIcon.syncGroupTone(info, shown, packageName, c.tone.light());
         if (expandedIcon != null && expandedBefore != expandedIcon.getDrawable()) {
             Drawable after = expandedIcon.getDrawable();
             Probe.log("NOWBAR_EXPANDED_ICON", "glass=" + shown

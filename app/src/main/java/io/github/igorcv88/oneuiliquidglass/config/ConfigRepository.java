@@ -107,6 +107,7 @@ public final class ConfigRepository {
         for (Map.Entry<String, ?> entry : all.entrySet())
             if (ProductFlags.known(entry.getKey()) && entry.getValue() instanceof Boolean)
                 values.put(entry.getKey(), (Boolean) entry.getValue() ? "1" : "0");
+        clockLevels(all, values);
         Object generation = all.get("generation"), enabled = all.get(Config.KEY_ENABLED);
         return new Snapshot(
                 generation instanceof Long ? (Long) generation : 0,
@@ -127,7 +128,60 @@ public final class ConfigRepository {
         for (Map.Entry<String, ?> e : all.entrySet())
             if (ProductFlags.known(e.getKey()) && e.getValue() instanceof Boolean)
                 desired.put(e.getKey(), (Boolean) e.getValue() ? "1" : "0");
+        clockLevels(all, desired);
         return desired;
+    }
+
+    /** Clock glass levels (ClockSettings): validated strings, corrupt values dropped. */
+    private static void clockLevels(Map<String, ?> all, Map<String, String> out) {
+        for (String key : ClockSettings.KEYS) {
+            Object raw = all.get(key);
+            if (!(raw instanceof String)) continue;
+            try { out.put(key, ClockSettings.validate(key, (String) raw)); }
+            catch (IllegalArgumentException ignored) { }
+        }
+    }
+
+    /** Saves one clock glass level (one undo step), like a product flag. */
+    public synchronized void clockLevel(String key, String value) {
+        String valid = ClockSettings.validate(key, value);
+        snapshot(Source.EDIT);
+        prefs.edit()
+                .putString(key, valid)
+                .putLong("generation", generation() + 1)
+                .putLong("lastChange", System.currentTimeMillis())
+                .apply();
+        notifyChanged();
+    }
+
+    /**
+     * Stored round-6 levels become physical parameters once, with the value SystemUI already used
+     * (default × level, on the parameter grid): no visible change, no undo step, one source of truth.
+     */
+    public synchronized boolean migrateClockLegacy() {
+        Map<String, String> folded = ClockSettings.migrateLegacy(k -> prefs.getString(k, null));
+        if (folded.isEmpty()) return false;
+        SharedPreferences.Editor edit = prefs.edit();
+        for (Map.Entry<String, String> e : folded.entrySet()) {
+            if (e.getValue() == null) edit.remove(e.getKey());
+            else edit.putString(e.getKey(), e.getValue());
+        }
+        edit.putLong("generation", generation() + 1).apply();
+        notifyChanged();
+        return true;
+    }
+
+    /** Saves several clock parameters as one undo step (group restore, profile application). */
+    public synchronized void clockValues(Map<String, String> values) {
+        Map<String, String> valid = new LinkedHashMap<>();
+        for (Map.Entry<String, String> e : values.entrySet())
+            valid.put(e.getKey(), ClockSettings.validate(e.getKey(), e.getValue()));
+        if (valid.isEmpty()) return;
+        snapshot(Source.EDIT);
+        android.content.SharedPreferences.Editor edit = prefs.edit();
+        for (Map.Entry<String, String> e : valid.entrySet()) edit.putString(e.getKey(), e.getValue());
+        edit.putLong("generation", generation() + 1).putLong("lastChange", System.currentTimeMillis()).apply();
+        notifyChanged();
     }
 
     /** Pending icon values, including values that reset to the OS/default. */
@@ -268,7 +322,15 @@ public final class ConfigRepository {
             else if (ProductFlags.known(e.getKey())
                     && (e.getValue().equals("0") || e.getValue().equals("1")))
                 checked.put(e.getKey(), e.getValue());
+            else if (ClockSettings.known(e.getKey()))
+                checked.put(e.getKey(), ClockSettings.validate(e.getKey(), e.getValue()));
             else throw new IllegalArgumentException("Chave desconhecida: " + e.getKey());
+        }
+        // Legacy clock levels in an import become their physical values (one source of truth).
+        Map<String, String> folded = ClockSettings.migrateLegacy(checked::get);
+        for (Map.Entry<String, String> e : folded.entrySet()) {
+            if (e.getValue() == null) checked.remove(e.getKey());
+            else checked.put(e.getKey(), e.getValue());
         }
         boolean affectsRunningEngine = clear || enabled != null;
         for (String key : checked.keySet())
@@ -284,15 +346,19 @@ public final class ConfigRepository {
                 edit.putString(marker, before == null ? IconSettings.ABSENT : before);
             }
         }
+        for (String legacy : ClockSettings.LEGACY) if (folded.containsKey(legacy)) edit.remove(legacy);
         if (clear)
             for (String key : prefs.getAll().keySet())
                 if (key.startsWith(PREFIX) || key.startsWith(BASELINE)
                         || key.startsWith(BASELINE_BOOT) || key.startsWith(SOURCE)
-                        || key.startsWith(SOURCE_AT) || ProductFlags.known(key))
+                        || key.startsWith(SOURCE_AT) || ProductFlags.known(key)
+                        || ClockSettings.known(key))
                     edit.remove(key);
         for (Map.Entry<String, String> e : checked.entrySet()) {
             if (ProductFlags.known(e.getKey()))
                 edit.putBoolean(e.getKey(), e.getValue().equals("1"));
+            else if (ClockSettings.known(e.getKey()))
+                edit.putString(e.getKey(), e.getValue());
             else
                 edit.putString(PREFIX + e.getKey(), e.getValue())
                         .putString(BASELINE + e.getKey(), SystemPropertyReader.read(e.getKey()))

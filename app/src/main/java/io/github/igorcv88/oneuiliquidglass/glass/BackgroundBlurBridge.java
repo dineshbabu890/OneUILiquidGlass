@@ -26,6 +26,7 @@ public final class BackgroundBlurBridge implements Backdrop {
     private int lastPx, lastTint;
     private final float[] lastRadii = new float[8];
     private boolean built;
+    private boolean wakeParked;
     private BackgroundBlurBridge(Drawable d, boolean lensMode) throws ReflectiveOperationException {
         drawable = d;
         this.lensMode = lensMode;
@@ -108,6 +109,7 @@ public final class BackgroundBlurBridge implements Backdrop {
     }
     @Override public void update(int px, int tint, float[] radii) throws ReflectiveOperationException {
         lastPx = px; lastTint = tint; System.arraycopy(radii, 0, lastRadii, 0, 8); built = true;
+        if (wakeParked) return; // setters may run while the display is off; never reactivate the region
         float tl = radii[0], tr = radii[2], bl = radii[6], br = radii[4];
         if (lensMode) {
             Tuning t = Tuning.get();
@@ -260,6 +262,7 @@ public final class BackgroundBlurBridge implements Backdrop {
     private final float[] geometrySent = new float[4], geometryLogged = new float[4];
     private int geometryReports;
     @Override public void draw(Canvas canvas, Rect bounds) {
+        if (wakeParked) return;
         if (Probe.trace && geometryReports < 8 && (!geometryBounds.equals(bounds)
                 || !java.util.Arrays.equals(geometrySent, geometryLogged) || geometryReports == 0)) {
             geometryBounds.set(bounds);
@@ -282,7 +285,7 @@ public final class BackgroundBlurBridge implements Backdrop {
      */
     private int baseAlpha = 255;
     private float regionFade = 1f;
-    @Override public void setAlpha(int alpha) { drawable.setAlpha(Math.round(baseAlpha * regionFade)); }
+    @Override public void setAlpha(int alpha) { drawable.setAlpha(wakeParked ? 0 : Math.round(baseAlpha * regionFade)); }
     /**
      * Ancestor view alpha fades what the view draws, the glass included, but not the compositor's
      * blur region: on a pull up from the lockscreen the cards faded and their blur stayed (a ghost).
@@ -292,10 +295,28 @@ public final class BackgroundBlurBridge implements Backdrop {
         f = Math.max(0f, Math.min(1f, f));
         if (Math.abs(f - regionFade) < 0.004f) return false;
         regionFade = f;
-        drawable.setAlpha(Math.round(baseAlpha * regionFade));
+        drawable.setAlpha(wakeParked ? 0 : Math.round(baseAlpha * regionFade));
         return true;
     }
+    /** Keep the Java drawable/geometry, but withdraw its compositor region and stop any ramp. */
+    public void parkForWake() throws ReflectiveOperationException {
+        if (wakeParked) return;
+        wakeParked = true;
+        if (radiusRamp != null) { radiusRamp.cancel(); radiusRamp = null; }
+        drawable.setAlpha(0);
+        drawable.setVisible(false, false);
+        radius.invoke(drawable, 0);
+        shownPx = -1; // resume at the requested radius, not a 200 ms ramp from zero
+    }
+    public void resumeFromWake(float fade) throws ReflectiveOperationException {
+        if (!wakeParked) return;
+        wakeParked = false;
+        regionFade = Math.max(0f, Math.min(1f, fade));
+        if (built) update(lastPx, lastTint, lastRadii);
+        drawable.setAlpha(Math.round(baseAlpha * regionFade));
+    }
     @Override public void release() {
+        wakeParked = false;
         if (radiusRamp != null) { radiusRamp.cancel(); radiusRamp = null; }
         invalidator = null;
         try { radius.invoke(drawable, 0); } catch (ReflectiveOperationException | RuntimeException ignored) { }

@@ -1,0 +1,247 @@
+package io.github.igorcv88.oneuiliquidglass.ui;
+
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import io.github.igorcv88.oneuiliquidglass.R;
+import io.github.igorcv88.oneuiliquidglass.config.*;
+import io.github.igorcv88.oneuiliquidglass.ui.kit.*;
+
+/**
+ * Clock: every lock-screen clock control in one place. Style (Samsung or Apple-style figures; the
+ * native Samsung stretch editor keeps manual expansion), the depth effect (the wallpaper subject
+ * occludes the figures), Liquid Glass with its three levels, and the diagnostics under Advanced.
+ */
+final class ClockSheet extends Sheet {
+    private final Host host;
+
+    ClockSheet(Host host) {
+        super(host.activity(), host.theme(), host.activity().getString(R.string.clock_title));
+        this.host = host;
+        AppModel m = host.model();
+        ControlState st = m.state();
+
+        body().addView(Ui.section(activity, t, activity.getString(R.string.clock_style)));
+        LinearLayout style = Ui.card(activity, t);
+        style.setPadding(t.dp(16), t.dp(14), t.dp(16), t.dp(10));
+        boolean apple = "1".equals(st.shown(ProductFlags.CLOCK_ADAPTIVE));
+        Segmented styles = new Segmented(activity, t, new String[] {
+                activity.getString(R.string.clock_style_samsung), activity.getString(R.string.clock_style_apple)},
+                apple ? 1 : 0);
+        styles.listener(i -> {
+            m.flag(ProductFlags.CLOCK_ADAPTIVE, i == 1);
+            host.feedback(activity.getString(i == 1 ? R.string.clock_style_apple_on : R.string.clock_style_samsung_on));
+        });
+        style.addView(styles, Ui.match());
+        TextView styleNote = Ui.text(activity, t, activity.getString(R.string.clock_style_note), Theme.CAPTION, t.inkMuted, false);
+        styleNote.setPadding(t.dp(4), t.dp(10), t.dp(4), 0);
+        style.addView(styleNote);
+        style.addView(Ui.divider(activity, t, 0));
+        Toggle dateToggle = new Toggle(activity, t);
+        dateToggle.set("1".equals(st.shown(ProductFlags.CLOCK_DATE)), true);
+        dateToggle.listener((x, on) -> {
+            m.flag(ProductFlags.CLOCK_DATE, on);
+            host.feedback(activity.getString(on ? R.string.clock_date_on : R.string.clock_date_off));
+        });
+        LinearLayout date = Ui.listRow(activity, t, Icon.CLOCK, activity.getString(R.string.clock_date),
+                activity.getString(R.string.clock_date_desc), dateToggle);
+        date.setOnClickListener(v -> dateToggle.toggleByUser());
+        style.addView(date);
+        style.addView(Ui.divider(activity, t, 0));
+        Toggle depthToggle = new Toggle(activity, t);
+        depthToggle.set("1".equals(st.shown(ProductFlags.CLOCK_DEPTH)), true);
+        depthToggle.listener((x, on) -> {
+            m.flag(ProductFlags.CLOCK_DEPTH, on);
+            host.feedback(activity.getString(on ? R.string.clock_depth_on : R.string.clock_depth_off));
+        });
+        LinearLayout depth = Ui.listRow(activity, t, Icon.LAYERS, activity.getString(R.string.clock_depth),
+                activity.getString(R.string.clock_depth_desc), depthToggle);
+        depth.setOnClickListener(v -> depthToggle.toggleByUser());
+        style.addView(depth);
+        body().addView(style, Ui.match());
+
+        body().addView(Ui.section(activity, t, activity.getString(R.string.clock_glass)));
+        LinearLayout glass = Ui.card(activity, t);
+        Toggle glassToggle = new Toggle(activity, t);
+        glassToggle.set("1".equals(st.shown(ProductFlags.CLOCK_GLASS)), true);
+        glassToggle.listener((x, on) -> {
+            m.flag(ProductFlags.CLOCK_GLASS, on);
+            host.feedback(activity.getString(on ? R.string.clock_glass_on : R.string.clock_glass_off));
+        });
+        glass.addView(Ui.switchRow(activity, t, Icon.LOCK, activity.getString(R.string.home_clock_glass),
+                activity.getString(R.string.home_clock_glass_desc), glassToggle));
+        body().addView(glass, Ui.match());
+        material(m, apple);
+
+        android.view.View[] advanced = Ui.disclosure(activity, t, Icon.INFO, activity.getString(R.string.clock_advanced),
+                activity.getString(R.string.clock_advanced_desc), false, null);
+        LinearLayout advancedCard = Ui.card(activity, t);
+        advancedCard.addView(advanced[0]);
+        LinearLayout diagnostics = (LinearLayout) advanced[1];
+        flagRow(diagnostics, m, st, ProductFlags.CLOCK_FILL, R.string.home_clock_fill, R.string.home_clock_fill_desc);
+        flagRow(diagnostics, m, st, ProductFlags.CLOCK_GEOMETRY, R.string.home_clock_geometry, R.string.home_clock_geometry_desc);
+        advancedCard.addView(diagnostics);
+        body().addView(advancedCard, Ui.match(t.dp(16), 0));
+    }
+
+    private final java.util.List<ClockParamRow> rows = new java.util.ArrayList<>();
+    private final java.util.Map<String, Double> live = new java.util.LinkedHashMap<>();
+    private ClockPreviewView preview;
+
+    /**
+     * The clock material, parameter by parameter (ClockSettings): a live preview with the lock
+     * screen's own shader, then the four groups with exact values, units, ranges and resets.
+     */
+    private void material(AppModel m, boolean apple) {
+        ClockParamRow.Listener listener = new ClockParamRow.Listener() {
+            @Override public void preview(String key, double value) {
+                live.put(key, value);
+                preview.values(live);
+            }
+
+            @Override public String commit(String key, String raw) {
+                String saved = m.clockValue(key, raw);
+                refresh(m);
+                return saved;
+            }
+        };
+        simple(listener);
+        body().addView(Ui.section(activity, t, activity.getString(R.string.clock_preview)));
+        LinearLayout card = Ui.card(activity, t);
+        card.setPadding(t.dp(12), t.dp(12), t.dp(12), t.dp(10));
+        android.graphics.Typeface face = apple ? io.github.igorcv88.oneuiliquidglass.clock.ClockMaterialPreview.adaptiveFace() : null;
+        preview = new ClockPreviewView(activity, face != null ? face : android.graphics.Typeface.DEFAULT_BOLD);
+        card.addView(preview, Ui.match());
+        String[] kinds = io.github.igorcv88.oneuiliquidglass.clock.ClockMaterialPreview.BACKDROPS;
+        Segmented backdrops = new Segmented(activity, t, new String[] {
+                activity.getString(R.string.clock_backdrop_swirl), activity.getString(R.string.clock_backdrop_dark),
+                activity.getString(R.string.clock_backdrop_light), activity.getString(R.string.clock_backdrop_detail)}, 0);
+        backdrops.listener(i -> preview.backdrop(kinds[i]));
+        card.addView(backdrops, Ui.match(t.dp(10), 0));
+        TextView note = Ui.text(activity, t, activity.getString(R.string.clock_preview_note), Theme.CAPTION, t.inkMuted, false);
+        note.setPadding(t.dp(4), t.dp(8), t.dp(4), 0);
+        card.addView(note);
+        body().addView(card, Ui.match());
+
+        int[] titles = {R.string.clock_group_refraction, R.string.clock_group_bevel, R.string.clock_group_light,
+                R.string.clock_group_body};
+        Icon[] icons = {Icon.LENS, Icon.LAYERS, Icon.PULSE, Icon.CONTRAST};
+        for (int g = 0; g < ClockSettings.GROUPS.size(); g++) {
+            String group = ClockSettings.GROUPS.get(g);
+            java.util.List<String> keys = new java.util.ArrayList<>();
+            for (ClockSettings.Param p : ClockSettings.group(group)) keys.add(p.key());
+            String pref = "group.clock." + group;
+            String title = activity.getString(titles[g]);
+            io.github.igorcv88.oneuiliquidglass.ui.surfaces.GroupSection section =
+                    new io.github.igorcv88.oneuiliquidglass.ui.surfaces.GroupSection(activity, t, icons[g], title, keys,
+                            m.ui.getBoolean(pref, false), now -> m.ui.edit().putBoolean(pref, now).apply(),
+                            (holder, key) -> {
+                                if (holder.getChildCount() > 0) holder.addView(Ui.divider(activity, t, t.dp(20)));
+                                ClockParamRow row = new ClockParamRow(host, ClockSettings.param(key), listener);
+                                rows.add(row);
+                                holder.addView(row, Ui.match());
+                            },
+                            () -> restore(m, keys));
+            body().addView(section.card, Ui.match(t.dp(12), 0));
+        }
+        TextView all = Ui.button(activity, t, activity.getString(R.string.clock_material_restore), Icon.RESET,
+                Ui.ButtonStyle.TEXT, true);
+        java.util.List<String> every = new java.util.ArrayList<>();
+        for (ClockSettings.Param p : ClockSettings.params()) every.add(p.key());
+        all.setOnClickListener(v -> restore(m, every));
+        body().addView(all, Ui.match(t.dp(8), 0));
+        refresh(m);
+    }
+
+    private void restore(AppModel m, java.util.List<String> keys) {
+        java.util.Map<String, String> defaults = new java.util.LinkedHashMap<>();
+        for (String k : keys) defaults.put(k, ClockSettings.param(k).defaultText());
+        if (m.clockValues(defaults)) host.feedback(activity.getString(R.string.preset_restored));
+        refresh(m);
+    }
+
+    /** Rows and preview from the stored values (legacy levels resolved like SystemUI resolves them). */
+    private void refresh(AppModel m) {
+        java.util.Map<String, Double> values = ClockSettings.values(m::clockStored);
+        live.clear();
+        live.putAll(values);
+        for (ClockParamRow row : rows) row.bind(values.get(row.param.key()), m.clockStored(row.param.key()) != null);
+        for (ClockSimpleRow row : simple) row.bind(values.get(row.param.key()), m.clockStored(row.param.key()) != null);
+        if (preview != null) preview.values(values);
+    }
+
+    private final java.util.List<ClockSimpleRow> simple = new java.util.ArrayList<>();
+
+    /**
+     * Route indicator and the three basic controls (canonical AMPLITUDE, BLUR_SIGMA, INTENSITY).
+     * The route comes from SystemUI's last report (ClockStatus); on B or native the refraction
+     * control is dimmed with the reason, the others stay live (B keeps blur body and lighting).
+     */
+    private void simple(ClockParamRow.Listener listener) {
+        body().addView(Ui.section(activity, t, activity.getString(R.string.clock_simple)));
+        LinearLayout card = Ui.card(activity, t);
+        card.setPadding(0, t.dp(6), 0, t.dp(10));
+        android.content.SharedPreferences status = activity.getSharedPreferences(
+                io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.PREFS, android.content.Context.MODE_PRIVATE);
+        String tier = status.getString(io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.TIER, null);
+        boolean refraction = status.getBoolean(io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.REFRACTION, true);
+        TextView route = Ui.text(activity, t, routeText(status), Theme.CAPTION, t.inkMuted, false);
+        route.setPadding(t.dp(20), t.dp(8), t.dp(20), t.dp(4));
+        card.addView(route);
+        int[] titles = {R.string.clock_glass_refraction, R.string.clock_glass_blur, R.string.clock_glass_light};
+        for (int i = 0; i < ClockSettings.SIMPLE.size(); i++) {
+            ClockSimpleRow row = new ClockSimpleRow(host, ClockSettings.SIMPLE.get(i), activity.getString(titles[i]), listener);
+            if (i == 0) row.available(tier == null || refraction);
+            simple.add(row);
+            card.addView(row, Ui.match());
+        }
+        if (tier != null && !refraction) {
+            TextView why = Ui.text(activity, t, activity.getString(R.string.clock_route_no_refraction, tierName(tier)),
+                    Theme.CAPTION, t.inkMuted, false);
+            why.setPadding(t.dp(20), t.dp(4), t.dp(20), 0);
+            card.addView(why);
+        }
+        TextView note = Ui.text(activity, t, activity.getString(R.string.clock_simple_note), Theme.CAPTION, t.inkMuted, false);
+        note.setPadding(t.dp(20), t.dp(8), t.dp(20), 0);
+        card.addView(note);
+        body().addView(card, Ui.match());
+    }
+
+    private static String tierName(String tier) {
+        return switch (tier) {
+            case "direct" -> "A";
+            case "capture" -> "D";
+            case "samsungBlur", "pathBlur" -> "B";
+            default -> tier;
+        };
+    }
+
+    private String routeText(android.content.SharedPreferences status) {
+        String tier = status.getString(io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.TIER, null);
+        if (tier == null) return activity.getString(R.string.clock_route_none);
+        String geometry = status.getString(io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.GEOMETRY, "none");
+        String g = activity.getString("exact".equals(geometry) ? R.string.clock_geometry_exact
+                : "provisional".equals(geometry) ? R.string.clock_geometry_provisional : R.string.clock_geometry_none);
+        boolean texture = status.getBoolean(io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.REFRACTION, false);
+        String text = activity.getString(R.string.clock_route_state, tierName(tier) + " ("
+                        + status.getString(io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.ROUTE, "") + ")",
+                activity.getString(texture ? R.string.clock_route_texture : R.string.clock_route_no_texture), g);
+        String failure = status.getString(io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.FAILURE, "none");
+        if (!"none".equals(failure)) text += "\n" + activity.getString(R.string.clock_route_failure, failure);
+        return text;
+    }
+
+    private void flagRow(LinearLayout container, AppModel m, ControlState st, String key, int label, int description) {
+        Toggle toggle = new Toggle(activity, t);
+        toggle.set("1".equals(st.shown(key)), true);
+        toggle.listener((x, on) -> {
+            m.flag(key, on);
+            host.feedback(activity.getString(on ? R.string.home_surface_enabled : R.string.home_surface_disabled,
+                    activity.getString(label)));
+        });
+        LinearLayout row = Ui.listRow(activity, t, Icon.INFO, activity.getString(label), activity.getString(description), toggle);
+        row.setOnClickListener(v -> toggle.toggleByUser());
+        container.addView(Ui.divider(activity, t, t.dp(72)));
+        container.addView(row);
+    }
+}

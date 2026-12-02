@@ -2,6 +2,20 @@ plugins { id 'com.android.application' }
 // CI release passes -PreleaseVersionCode/-PreleaseVersionName; local builds keep the dev defaults.
 def releaseVersionCode = (findProperty('releaseVersionCode') ?: '1') as Integer
 def releaseVersionName = (findProperty('releaseVersionName') ?: '0.1.0-dev') as String
+// Unambiguous build identity: the PR head commit (HEAD^2 of the merge checkout on pull_request CI),
+// else HEAD. Shown in the version name and logged by the clock hooks; the signature is unchanged.
+def gitRev = { String rev ->
+    def out = providers.exec {
+        commandLine 'git', 'rev-parse', '--verify', '--quiet', rev
+        ignoreExitValue = true
+    }.standardOutput.asText.get().trim()
+    out.matches('[0-9a-f]{40}') ? out : null
+}
+def buildCommit = (providers.environmentVariable('GITHUB_EVENT_NAME').getOrElse('') == 'pull_request'
+        ? gitRev('HEAD^2') : null) ?: gitRev('HEAD') ?: 'unknown'
+def buildIdDir = layout.buildDirectory.dir('generated/oulgBuildId').get().asFile
+new File(buildIdDir, 'oulg').mkdirs()
+new File(buildIdDir, 'oulg/build-id.txt').text = buildCommit + '\n'
 android {
     namespace 'io.github.igorcv88.oneuiliquidglass'
     compileSdk 36
@@ -10,7 +24,7 @@ android {
         minSdk 33
         targetSdk 36
         versionCode releaseVersionCode
-        versionName releaseVersionName
+        versionName releaseVersionName + (buildCommit == 'unknown' ? '' : '+g' + buildCommit.substring(0, 10))
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     testOptions {
@@ -33,7 +47,10 @@ android {
     buildTypes { release { minifyEnabled false } }
     // SurfaceFlinger live bundle (sfhook/build.sh writes assets/sfhook/ there). A build without
     // the NDK step has no bundle, and the app shows the feature as unavailable (SfLive.bundled).
-    sourceSets { main { assets.srcDirs += "$rootDir/sfhook/build/apk-assets" } }
+    sourceSets { main {
+        assets.srcDirs += "$rootDir/sfhook/build/apk-assets"
+        resources.srcDirs += buildIdDir
+    } }
 }
 dependencies {
     compileOnly 'de.robv.android.xposed:api:82'

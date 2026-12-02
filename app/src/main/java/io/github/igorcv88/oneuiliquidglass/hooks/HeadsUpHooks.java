@@ -147,6 +147,106 @@ public final class HeadsUpHooks {
     private Boolean shadeExpanded;
     /** One SurfaceFlinger color-mode sample for the current shade transition, not for each frame. */
     private int shadeActiveColorMode = -1;
+    // One listener for the default display, no per-card polling during OFF or DOZE.
+    private android.hardware.display.DisplayManager wakeDisplayManager;
+    private android.os.PowerManager wakePower;
+    private int wakeDisplayState = android.view.Display.STATE_UNKNOWN;
+    private int lockedP3Mode = -1, lockedP3Generation;
+    private boolean lockedP3Pending;
+    private final Runnable lockedP3Settle = () -> refreshLockedP3("settled", false);
+
+    private boolean displayOn(View v) {
+        android.view.Display d = v == null ? null : v.getDisplay();
+        return d != null && d.getState() == android.view.Display.STATE_ON;
+    }
+    private boolean displaySleeping(View v) {
+        android.view.Display d = v == null ? null : v.getDisplay();
+        if (d == null) return false;
+        int state = d.getState();
+        return state == android.view.Display.STATE_OFF || state == android.view.Display.STATE_DOZE
+                || state == android.view.Display.STATE_DOZE_SUSPEND
+                || (wakePower != null && !wakePower.isInteractive());
+    }
+    private void installWakeDisplay(Context context) {
+        if (wakeDisplayManager != null) return;
+        try {
+            android.hardware.display.DisplayManager dm =
+                    context.getSystemService(android.hardware.display.DisplayManager.class);
+            if (dm == null) return;
+            wakePower = context.getSystemService(android.os.PowerManager.class);
+            android.view.Display d = dm.getDisplay(android.view.Display.DEFAULT_DISPLAY);
+            wakeDisplayState = d == null ? android.view.Display.STATE_UNKNOWN : d.getState();
+            dm.registerDisplayListener(new android.hardware.display.DisplayManager.DisplayListener() {
+                @Override public void onDisplayAdded(int id) { }
+                @Override public void onDisplayRemoved(int id) { }
+                @Override public void onDisplayChanged(int id) {
+                    if (id != android.view.Display.DEFAULT_DISPLAY) return;
+                    android.view.Display display = dm.getDisplay(id);
+                    int next = display == null ? android.view.Display.STATE_UNKNOWN : display.getState();
+                    if (next == wakeDisplayState) return;
+                    wakeDisplayState = next;
+                    resetLockedP3();
+                    Probe.log("KG_WAKE_DISPLAY", "state=" + next);
+                    if (next == android.view.Display.STATE_ON) {
+                        refreshLockedP3("displayOn", true);
+                        for (State st : stateSnapshot()) {
+                            if (st.wakeParked) {
+                                View v = st.background.get();
+                                if (v != null) st.resumeWake(v);
+                                st.invalidate(); // re-record at the first eligible traversal
+                            }
+                        }
+                    } else if (Eligibility.locked(barState)) {
+                        for (State st : stateSnapshot()) {
+                            View v = st.background.get();
+                            if (v != null && st.glass != null && st.compBridge != null && !st.pill)
+                                st.parkWake(v, displaySleeping(v));
+                        }
+                    }
+                }
+            }, main);
+            wakeDisplayManager = dm;
+        } catch (RuntimeException | LinkageError e) { Probe.error("KG_WAKE_LISTENER_FAILED", e); }
+    }
+    private void resetLockedP3() {
+        lockedP3Generation++;
+        lockedP3Mode = -1;
+        lockedP3Pending = false;
+        main.removeCallbacks(lockedP3Settle);
+    }
+    /** Bounded transition samples; use the existing worker, never query for each locked card/frame. */
+    private void refreshLockedP3(String phase, boolean settle) {
+        if (!enabled || !Eligibility.locked(barState) || !P3DisplayProbe.edgeCompatEnabled()) return;
+        View anchor = null;
+        for (State st : stateSnapshot()) {
+            View v = st.background.get();
+            if (!st.pill && v != null && v.isAttachedToWindow() && displayOn(v)) { anchor = v; break; }
+        }
+        if (anchor == null) return;
+        if (settle) {
+            main.removeCallbacks(lockedP3Settle);
+            main.postDelayed(lockedP3Settle, 120);
+        }
+        if (lockedP3Pending) return;
+        Context context = anchor.getContext();
+        int generation = lockedP3Generation;
+        lockedP3Pending = true;
+        p3PopupWorker.execute(() -> {
+            int mode = P3DisplayProbe.activeColorMode(context);
+            main.post(() -> {
+                if (generation != lockedP3Generation) return;
+                lockedP3Pending = false;
+                if (!enabled || !Eligibility.locked(barState)
+                        || wakeDisplayState != android.view.Display.STATE_ON) return;
+                lockedP3Mode = mode;
+                boolean compat = P3DisplayProbe.edgeCompatEnabled();
+                for (State st : stateSnapshot()) {
+                    if (st.glass != null) st.applyP3Mode(mode, phase, compat);
+                }
+                Probe.log("P3_LOCKED_SAMPLE", "phase=" + phase + " mode=" + mode + " barState=" + barState);
+            });
+        });
+    }
     /** Counts shade openings: the generation of the backdrop tone (shadetone=3). */
     private int shadeOpens;
     /**
@@ -442,6 +542,7 @@ public final class HeadsUpHooks {
         });
     }
     private void resolveConfig(android.content.Context context) {
+        installWakeDisplay(context);
         io.github.igorcv88.oneuiliquidglass.config.ConfigClient.start(context, value -> {
             enabled = value;
             if (quickSettings != null) quickSettings.refresh();
@@ -1453,7 +1554,12 @@ public final class HeadsUpHooks {
             @Override protected void afterHookedMethod(MethodHookParam p) {
                 Object state = Reflect.read(p.thisObject, "mState");
                 if (!(state instanceof Integer) || state.equals(barState)) return;
+                boolean stayedLocked = Eligibility.locked(barState) && Eligibility.locked((Integer) state);
+                int previousLockedMode = lockedP3Mode;
                 barState = (Integer) state;
+                resetLockedP3();
+                if (stayedLocked) lockedP3Mode = previousLockedMode;
+                shadeActiveColorMode = -1;
                 barStateAt = android.os.SystemClock.uptimeMillis();
                 Probe.log("BAR_STATE", "state=" + barState);
                 // Every card's optics timeline starts over on a state change (OPTICS lines).
@@ -1475,13 +1581,16 @@ public final class HeadsUpHooks {
                 // back to the lockscreen) would keep the expanded-shade blur. Re-decide now.
                 for (State s : stateSnapshot()) {
                     if (s.glass != null) {
-                        if (barState != Eligibility.BAR_SHADE) s.applyP3Mode(-1, "barState", false);
+                        if (Eligibility.locked(barState))
+                            s.applyP3Mode(lockedP3Mode, "barState", P3DisplayProbe.edgeCompatEnabled());
                         else if (s.isHeadsUp()) { s.sampleP3Mode("barState"); s.scheduleP3Settle(); }
+                        else s.applyP3Mode(-1, "barState", false);
+                        if (s.wakeParked && !Eligibility.locked(barState)) s.release();
                     }
                     s.refreshLens(); s.invalidate();
                 }
                 if (barState == Eligibility.BAR_SHADE) startP3PopupWatch();
-                else stopP3PopupWatch();
+                else { stopP3PopupWatch(); refreshLockedP3("barState", true); }
                 if (Probe.trace) {
                     // Scrims settle after the state change; snapshot them once the animation is done.
                     int at = barState;
@@ -1532,9 +1641,15 @@ public final class HeadsUpHooks {
             shadeActiveColorMode = p3Enabled && colorAnchor != null && barState != null
                     && barState == Eligibility.BAR_SHADE
                     ? P3DisplayProbe.activeColorMode(colorAnchor.getContext()) : -1;
-            boolean edgeCompat = P3EdgeSelection.eligible(barState != null
-                    && barState == Eligibility.BAR_SHADE, p3Enabled,
-                    shadeActiveColorMode);
+            if (Eligibility.locked(barState)) {
+                int previousLockedMode = lockedP3Mode;
+                resetLockedP3();
+                lockedP3Mode = previousLockedMode;
+                shadeActiveColorMode = lockedP3Mode;
+                refreshLockedP3(next ? "lockedShadeOpen" : "lockedShadeClose", true);
+            }
+            boolean edgeCompat = P3EdgeSelection.eligible(Eligibility.p3Notification(barState, false),
+                    p3Enabled, shadeActiveColorMode);
             for (State s : stateSnapshot()) {
                 if (s.glass != null) s.applyP3Mode(shadeActiveColorMode,
                         next ? "shadeOpen" : "shadeClose", p3Enabled);
@@ -2558,6 +2673,70 @@ public final class HeadsUpHooks {
          * material's drawables belong to): a held material survives a re-attach only there.
          */
         WeakReference<Object> glassWindow;
+        WeakReference<Object> wakeRoot;
+        int wakeSurfaceGeneration = -1;
+        boolean wakeParked;
+        Object viewRoot(View v) {
+            try { return Reflect.call(v, "getViewRootImpl"); }
+            catch (ReflectiveOperationException | RuntimeException e) { return null; }
+        }
+        int surfaceGeneration(Object root) {
+            Object surface = Reflect.read(root, "mSurface");
+            try {
+                Object value = surface == null ? null : Reflect.call(surface, "getGenerationId");
+                return value instanceof Integer ? (Integer) value : -1;
+            } catch (ReflectiveOperationException | RuntimeException e) { return -1; }
+        }
+        boolean sameWakeWindow(View v) {
+            Object token = glassWindow == null ? null : glassWindow.get();
+            Object root = wakeRoot == null ? null : wakeRoot.get();
+            return token != null && token == v.getWindowToken() && root != null && root == viewRoot(v);
+        }
+        boolean parkWake(View v, boolean sleeping) {
+            View r = row.get();
+            boolean reusable = !failed && glass != null && !glass.failed() && !glass.hasLens()
+                    && compBridge != null && glassKind == Backdrop.Kind.COMPOSITOR && !pill
+                    && v.isHardwareAccelerated() && kind() == glassKind;
+            boolean leaving = r == null || exit.held() || exit.leaving(android.os.SystemClock.uptimeMillis())
+                    || Boolean.TRUE.equals(Reflect.bool(r, "isRemoved", "mRemoved"));
+            if (!Eligibility.parkWake(Eligibility.locked(barState), enabled && surfaceEnabled(),
+                    v.isAttachedToWindow(), reusable && sameWakeWindow(v), reusable,
+                    leaving, sleeping, wakeParked)) return false;
+            if (wakeParked) return true;
+            try {
+                compBridge.parkForWake();
+                wakeParked = true;
+                if (veilRamp != null) { veilRamp.cancel(); veilRamp = null; }
+                if (settlePosted) { v.removeCallbacks(settle); settlePosted = false; }
+                Probe.log("KG_WAKE_MATERIAL", "state=park viewId=" + Integer.toHexString(System.identityHashCode(v)));
+                return true;
+            } catch (ReflectiveOperationException | RuntimeException e) {
+                Probe.error("KG_WAKE_PARK_FAILED", e);
+                return false;
+            }
+        }
+        void resumeWake(View v) {
+            if (!wakeParked || !displayOn(v) || !v.isShown()) return;
+            int currentGeneration = surfaceGeneration(viewRoot(v));
+            if (!sameWakeWindow(v) || (wakeSurfaceGeneration >= 0 && currentGeneration >= 0
+                    && wakeSurfaceGeneration != currentGeneration)
+                    || !eligible() || !parkWake(v, false)) {
+                release(); return;
+            }
+            try {
+                float fade = 1f;
+                for (Object p = v; p instanceof View; p = ((View) p).getParent())
+                    fade *= ((View) p).getAlpha();
+                compBridge.resumeFromWake(stacked ? 0f : fade);
+                wakeParked = false;
+                sampleP3Mode("wakeResume");
+                refreshLens();
+                Probe.log("KG_WAKE_MATERIAL", "state=resume viewId=" + Integer.toHexString(System.identityHashCode(v)));
+            } catch (ReflectiveOperationException | RuntimeException e) {
+                Probe.error("KG_WAKE_RESUME_FAILED", e);
+                release();
+            }
+        }
         /** Releases a material held over a detach unless the card came back first (CardExit.detach). */
         final Runnable heldRelease = this::releaseHeld;
         /** The current exit, for EXIT_END: frames drawn, and when the content and the region went. */
@@ -2568,6 +2747,7 @@ public final class HeadsUpHooks {
         String heldFor;
         void exitBegin(long now, String signal) {
             if (!exit.begin(now)) return;
+            if (wakeParked) release(false);
             exitFrames = 0; exitContentOff = -1; exitRegionOff = -1; lastExitTrace = null;
             View v = background.get(), r = row.get();
             Probe.log("EXIT_BEGIN", "viewId=" + (v == null ? "null" : Integer.toHexString(System.identityHashCode(v)))
@@ -2650,14 +2830,16 @@ public final class HeadsUpHooks {
         void sampleP3Mode(String phase) {
             View v = background.get();
             if (glass == null || v == null) return;
-            boolean p3Surface = !pill && barState != null && barState == Eligibility.BAR_SHADE;
+            boolean p3Surface = Eligibility.p3Notification(barState, pill);
             boolean p3Enabled = p3Surface && P3DisplayProbe.edgeCompatEnabled();
-            int mode = p3Enabled ? P3DisplayProbe.activeColorMode(v.getContext()) : -1;
+            int mode = !p3Enabled ? -1 : Eligibility.locked(barState) ? lockedP3Mode
+                    : P3DisplayProbe.activeColorMode(v.getContext());
+            if (p3Enabled && Eligibility.locked(barState) && mode < 0) refreshLockedP3(phase, false);
             applyP3Mode(mode, phase, p3Enabled);
         }
         void applyP3Mode(int mode, String phase, boolean p3Enabled) {
             if (glass == null) return;
-            boolean surface = !pill && barState != null && barState == Eligibility.BAR_SHADE;
+            boolean surface = Eligibility.p3Notification(barState, pill);
             boolean compat = P3EdgeSelection.eligible(surface, p3Enabled, mode);
             // composeGlass draws this drawable by hand: the background View is its callback but
             // not a verified host, so invalidateSelf() is dropped. Re-record the owner in place
@@ -2729,6 +2911,7 @@ public final class HeadsUpHooks {
             try { detached(view); } finally { Perf.end(Perf.DETACH, started); }
         }
         private void detached(View view) {
+            if (wakeParked) release(false); // never lease a sleeping region across a detach
             // A row leaving the stack is removed and, in the same message, added back as a transient
             // view for its disappear animation. Released here, its glass came back a frame later
             // and its region two frames later at full alpha (the flash, device log 27/10): the
@@ -2761,6 +2944,13 @@ public final class HeadsUpHooks {
                 // config change runs in full (lastEligible), and turning the glass on invalidates
                 // every card (resolveConfig), which then takes the full path again.
                 if (minimal()) return true;
+                if (wakeParked) {
+                    if (!parkWake(v, false)) release();
+                    else if (!displayOn(v)) return true;
+                    else resumeWake(v);
+                }
+                if (glass != null && Eligibility.locked(barState) && !displayOn(v)
+                        && parkWake(v, displaySleeping(v))) return true;
                 // A row scaled into the stack under a collapsed group: its blur region reaches the
                 // compositor at a fractional, elliptical size that drops the corner tag (white behind
                 // groups over a white app). Such rows carry no region; the glass draws the sliver.
@@ -2896,7 +3086,7 @@ public final class HeadsUpHooks {
                 if (lastEligible == null || lastEligible != eligible) {
                     lastEligible = eligible;
                     event("ELIGIBILITY");
-                    if (!eligible) release();
+                    if (!eligible && !parkWake(v, displaySleeping(v))) release();
                     invalidate();
                 }
                 if (width != v.getWidth() || height != v.getHeight()) {
@@ -3056,7 +3246,7 @@ public final class HeadsUpHooks {
             }
             // A leaving card's region is driven by its exit (onPreDraw): applying the last blur
             // again on startAppearAnimation re-set a region about to be cut.
-            if (glass != null && !exit.leaving(android.os.SystemClock.uptimeMillis())) glass.reassertBackdropIfLost();
+            if (glass != null && !wakeParked && !exit.leaving(android.os.SystemClock.uptimeMillis())) glass.reassertBackdropIfLost();
             // Glass off: nothing to repair or report per event; the lifecycle stays in the opt-in trace.
             if (!enabled && !Probe.trace) return;
             Probe.view("ROW_EVENT", v);
@@ -3087,7 +3277,17 @@ public final class HeadsUpHooks {
         GlassDrawable material(Drawable original) throws ReflectiveOperationException {
             View v = background.get();
             Backdrop.Kind kind = kind();
-            if (v == null || !eligible() || kind == null) { release(); return fallback(v == null ? "collected" : kind == null ? "noBackdrop" : reason()); }
+            if (v != null && wakeParked) {
+                resumeWake(v);
+                if (wakeParked) {
+                    if (parkWake(v, displaySleeping(v))) return fallback("hidden");
+                    release();
+                }
+            }
+            if (v == null || !eligible() || kind == null) {
+                if (v == null || !parkWake(v, displaySleeping(v))) release();
+                return fallback(v == null ? "collected" : kind == null ? "noBackdrop" : reason());
+            }
             boolean pressed = false;
             for (int state : original.getState()) if (state == android.R.attr.state_pressed) pressed = true;
             if (glass != null && glass.failed()) { failed = true; release(); return fallback("glassFailed"); }
@@ -3151,14 +3351,19 @@ public final class HeadsUpHooks {
                 glass = new GlassDrawable(backdrop, v.getResources().getDisplayMetrics().density, spec);
                 // Heads-up cards can appear while the shade is closed, so an opening-only probe
                 // is insufficient. A new card samples the live compositor mode exactly once.
-                boolean p3Surface = !pill && barState != null && barState == Eligibility.BAR_SHADE;
+                boolean p3Surface = Eligibility.p3Notification(barState, pill);
                 boolean p3Enabled = p3Surface && P3DisplayProbe.edgeCompatEnabled();
-                int p3Mode = !p3Enabled ? -1 : Boolean.TRUE.equals(shadeExpanded)
-                        && shadeActiveColorMode >= 0 ? shadeActiveColorMode
-                        : P3DisplayProbe.activeColorMode(v.getContext());
+                int p3Mode = !p3Enabled ? -1 : Eligibility.locked(barState) ? lockedP3Mode
+                        : Boolean.TRUE.equals(shadeExpanded) && shadeActiveColorMode >= 0
+                        ? shadeActiveColorMode : P3DisplayProbe.activeColorMode(v.getContext());
+                if (p3Enabled && Eligibility.locked(barState) && p3Mode < 0)
+                    refreshLockedP3("cardCreate", true);
                 boolean p3Compat = P3EdgeSelection.eligible(p3Surface, p3Enabled, p3Mode);
                 applyP3Mode(p3Mode, "cardCreate", p3Enabled);
                 glassWindow = new WeakReference<>(v.getWindowToken());
+                Object root = compBridge == null ? null : viewRoot(v);
+                wakeRoot = new WeakReference<>(root);
+                wakeSurfaceGeneration = surfaceGeneration(root);
                 heldFor = null;
                 glass.setLightStyle(lightStyle, Tuning.get().lightEdge);
                 glass.setSharedDarkFrost(darkNativeFrost);
@@ -3372,6 +3577,7 @@ public final class HeadsUpHooks {
          * is handed back later if the card is shown without glass.
          */
         void release(boolean restore) {
+            wakeParked = false; wakeRoot = null; wakeSurfaceGeneration = -1;
             if (p3SettlePosted) { main.removeCallbacks(p3Settle); p3SettlePosted = false; }
             p3LastMode = -1;
             p3LastCompat = null;
