@@ -150,6 +150,7 @@ public final class ClockHooks {
     public static void installEditorStretch(ClassLoader dressroom) {
         if (!ClockContract.supportedDevice()) return;
         EditorStretchArea.install(dressroom);
+        EditorNativeSubject.install(dressroom);
     }
 
     private static synchronized void bindEditor(Context context, ClassLoader loader, ClassLoader dressroom)

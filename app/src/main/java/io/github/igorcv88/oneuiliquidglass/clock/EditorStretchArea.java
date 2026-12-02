@@ -53,7 +53,7 @@ final class EditorStretchArea {
     }
 
     /** Obfuscated names are pinned to the decompiled Dressroom build. */
-    private static boolean supported() {
+    static boolean supported() {
         Boolean s = supported;
         if (s != null) return s;
         long version = -1;
