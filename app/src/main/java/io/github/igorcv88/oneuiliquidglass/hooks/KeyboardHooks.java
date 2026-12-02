@@ -2,28 +2,33 @@ package io.github.igorcv88.oneuiliquidglass.hooks;
 
 import android.app.Dialog;
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
 import android.graphics.LinearGradient;
-import android.graphics.Outline;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.inputmethodservice.InputMethodService;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.ViewOutlineProvider;
 import android.view.ViewParent;
+import android.view.ViewTreeObserver;
 import android.view.Window;
-import android.view.WindowManager;
-import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Set;
+import java.util.WeakHashMap;
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XSharedPreferences;
 import de.robv.android.xposed.XposedBridge;
@@ -31,16 +36,21 @@ import de.robv.android.xposed.XposedHelpers;
 import io.github.igorcv88.oneuiliquidglass.Config;
 import io.github.igorcv88.oneuiliquidglass.ui.KeyboardSheet;
 
-/** Applies customizable Liquid Glass blur, tint, reflection, and rim to Samsung Keyboard. */
+/**
+ * Applies real-time compositor blur (ViewRootImpl.createBackgroundBlurDrawable) + customizable
+ * Liquid Glass panel tint, key tint, accent key tint, reflection, and rim to Samsung Keyboard.
+ */
 public final class KeyboardHooks {
     public static final String PACKAGE = "com.samsung.android.honeyboard";
-    private static final String SERVICE = "com.samsung.android.honeyboard.service.HoneyBoardService";
-    private static final String LAYOUT = "com.samsung.android.honeyboard.keyboard.view.HoneyBoardLayout";
+    private static final String HONEY_BOARD_LAYOUT = "com.samsung.android.honeyboard.keyboard.view.HoneyBoardLayout";
+    private static final String TOOLBAR_ENTRY = "beehive_primary_constraint_layout";
     private static final String TAG = "OULG_KB: ";
-    private static final float CORNER_DP = 26f;
+    private static final float TOP_RADIUS_DP = 24f;
 
     private static volatile boolean installed;
-    private static volatile boolean loggedTree;
+    private static final Set<View> trackedDecors = Collections.newSetFromMap(new WeakHashMap<>());
+    private static final WeakHashMap<View, Drawable> blurDrawables = new WeakHashMap<>();
+    private static final WeakHashMap<View, Integer> originalPanelColors = new WeakHashMap<>();
 
     private static final class Prefs {
         boolean enabled = true;
@@ -52,6 +62,13 @@ public final class KeyboardHooks {
         int rim = KeyboardSheet.DEF_RIM;
     }
 
+    private static final class BoardViews {
+        View board;
+        View toolbar;
+        View keyboardHolder;
+        final List<View> keys = new ArrayList<>();
+    }
+
     private KeyboardHooks() {}
 
     public static void install(ClassLoader cl) {
@@ -60,21 +77,10 @@ public final class KeyboardHooks {
             installed = true;
         }
         try {
-            Class<?> serviceCls = XposedHelpers.findClass(SERVICE, cl);
-            XC_MethodHook refresh = new XC_MethodHook() {
+            Class<?> imsCls = XposedHelpers.findClass("android.inputmethodservice.InputMethodService", cl);
+            XposedBridge.hookAllMethods(imsCls, "onStartInputView", new XC_MethodHook() {
                 @Override protected void afterHookedMethod(MethodHookParam param) {
-                    applyFromService((InputMethodService) param.thisObject);
-                }
-            };
-            XposedBridge.hookAllMethods(serviceCls, "onCreateInputView", refresh);
-            XposedBridge.hookAllMethods(serviceCls, "onWindowShown", refresh);
-            XposedBridge.hookAllMethods(serviceCls, "onStartInputView", refresh);
-
-            Class<?> layoutCls = XposedHelpers.findClass(LAYOUT, cl);
-            XposedBridge.hookAllMethods(layoutCls, "onAttachedToWindow", new XC_MethodHook() {
-                @Override protected void afterHookedMethod(MethodHookParam param) {
-                    View v = (View) param.thisObject;
-                    v.post(() -> applyToLayout(v));
+                    onStartInput((InputMethodService) param.thisObject);
                 }
             });
             XposedBridge.log(TAG + "hooks installed");
@@ -104,128 +110,117 @@ public final class KeyboardHooks {
 
     private static int clamp(int v) { return Math.max(0, Math.min(100, v)); }
 
-    private static void applyFromService(InputMethodService ims) {
+    private static void onStartInput(InputMethodService ims) {
         if (ims == null) return;
-        Prefs p = readPrefs();
-        if (!p.enabled) return;
         try {
             Dialog d = ims.getWindow();
-            if (d != null && d.getWindow() != null) {
-                Window w = d.getWindow();
-                w.setFormat(PixelFormat.TRANSLUCENT);
-                w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-                int blurPx = Math.round(p.blur * 2.4f);
-                WindowManager.LayoutParams lp = w.getAttributes();
-                if (blurPx > 0) {
-                    lp.flags |= WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
-                    lp.setBlurBehindRadius(blurPx);
-                    try { w.setBackgroundBlurRadius(blurPx); } catch (Throwable ignored) {}
-                } else {
-                    lp.flags &= ~WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
-                    lp.setBlurBehindRadius(0);
-                }
-                w.setAttributes(lp);
-
-                View decor = w.getDecorView();
-                if (decor != null) {
-                    decor.setBackground(new ColorDrawable(Color.TRANSPARENT));
-                    View hb = findHoneyBoardLayout(decor);
-                    if (hb != null) {
-                        hb.post(() -> applyToLayout(hb));
-                        hb.postDelayed(() -> applyToLayout(hb), 150);
-                    }
-                }
-            }
+            if (d == null || d.getWindow() == null) return;
+            Window w = d.getWindow();
+            w.setFormat(PixelFormat.TRANSLUCENT);
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            View decor = w.getDecorView();
+            if (decor == null) return;
+            decor.post(() -> track(decor));
         } catch (Throwable t) {
-            XposedBridge.log(TAG + "service apply failed: " + t);
+            XposedBridge.log(TAG + "onStartInput failed: " + t);
         }
     }
 
-    private static View findHoneyBoardLayout(View root) {
-        if (root == null) return null;
-        if (LAYOUT.equals(root.getClass().getName())) return root;
-        if (root instanceof ViewGroup) {
-            ViewGroup vg = (ViewGroup) root;
-            for (int i = 0; i < vg.getChildCount(); i++) {
-                View found = findHoneyBoardLayout(vg.getChildAt(i));
-                if (found != null) return found;
-            }
-        }
-        return null;
-    }
-
-    private static void applyToLayout(View layout) {
-        if (layout == null) return;
-        Prefs p = readPrefs();
-        if (!p.enabled) {
-            if (layout.getForeground() instanceof GlassRimDrawable) layout.setForeground(null);
-            return;
-        }
-        try {
-            Context ctx = layout.getContext();
-            boolean dark = (ctx.getResources().getConfiguration().uiMode
-                    & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-            float radiusPx = CORNER_DP * ctx.getResources().getDisplayMetrics().density;
-
-            if (!loggedTree && layout.getWidth() > 0 && layout instanceof ViewGroup) {
-                loggedTree = true;
-                dumpTree((ViewGroup) layout, 0);
-            }
-
-            clearOpaqueAncestors(layout);
-            if (layout instanceof ViewGroup) {
-                clearOpaqueInnerViews((ViewGroup) layout, layout.getWidth(), layout.getHeight(), 0, p);
-            }
-
-            layout.setOutlineProvider(new ViewOutlineProvider() {
-                @Override public void getOutline(View view, Outline outline) {
-                    outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), radiusPx);
+    private static void track(View decor) {
+        if (trackedDecors.add(decor)) {
+            decor.getViewTreeObserver().addOnGlobalLayoutListener(new ViewTreeObserver.OnGlobalLayoutListener() {
+                @Override public void onGlobalLayout() {
+                    scan(decor);
                 }
             });
-            layout.setClipToOutline(true);
+        }
+        scan(decor);
+    }
 
-            int blurPx = Math.round(p.blur * 2.4f);
-            int panelAlpha = Math.round(p.panelTint * 1.85f);
-            int tint = dark
-                    ? Color.argb(panelAlpha, 18, 22, 30)
-                    : Color.argb(panelAlpha, 245, 248, 255);
-            applySemBlur(layout, blurPx, tint, radiusPx);
+    private static void scan(View decor) {
+        if (decor == null || !decor.isAttachedToWindow() || decor.getWidth() <= 0) return;
+        Prefs p = readPrefs();
+        if (!p.enabled) return;
 
-            if (!(layout.getForeground() instanceof GlassRimDrawable)) {
-                layout.setForeground(new GlassRimDrawable(radiusPx, dark, p.reflection, p.rim));
-            } else {
-                ((GlassRimDrawable) layout.getForeground()).update(radiusPx, dark, p.reflection, p.rim);
+        BoardViews bv = new BoardViews();
+        findBoard(decor, bv);
+        if (bv.board == null || !bv.board.isShown() || bv.board.getHeight() <= 0) return;
+
+        clearOpaqueAncestors(bv.board);
+
+        float topRadiusPx = TOP_RADIUS_DP * bv.board.getResources().getDisplayMetrics().density;
+        boolean dark = (bv.board.getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+
+        boolean attachedInner = false;
+        if (bv.toolbar != null && bv.toolbar.getWidth() > 0 && bv.toolbar.getHeight() > 0) {
+            attachPanel(bv.toolbar, topRadiusPx, true, dark, p);
+            attachedInner = true;
+        }
+        if (bv.keyboardHolder != null && bv.keyboardHolder.getWidth() > 0 && bv.keyboardHolder.getHeight() > 0) {
+            // If toolbar sits above, keep keyboardHolder top corners square; otherwise round them.
+            float holderTopR = (bv.toolbar != null && bv.toolbar.isShown()) ? 0f : topRadiusPx;
+            attachPanel(bv.keyboardHolder, holderTopR, bv.toolbar == null || !bv.toolbar.isShown(), dark, p);
+            attachedInner = true;
+        }
+        if (attachedInner) {
+            // Keep HoneyBoardLayout itself transparent so the blurred child slabs show through.
+            if (!(bv.board.getBackground() instanceof ColorDrawable
+                    && ((ColorDrawable) bv.board.getBackground()).getAlpha() == 0)) {
+                bv.board.setBackground(new ColorDrawable(Color.TRANSPARENT));
             }
+        } else {
+            // Fallback for non-KeysCafe layouts: apply the blurred slab directly to HoneyBoardLayout.
+            attachPanel(bv.board, topRadiusPx, true, dark, p);
+        }
 
-            if (layout.getTag(0x6F756C67) == null) {
-                layout.setTag(0x6F756C67, Boolean.TRUE);
-                layout.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-                    Drawable cur = v.getBackground();
-                    if (cur == null || !cur.getClass().getName().contains("BlurDrawable")) {
-                        v.post(() -> applyToLayout(v));
-                    }
-                });
-            }
-        } catch (Throwable t) {
-            XposedBridge.log(TAG + "layout apply failed: " + t);
+        for (View key : bv.keys) {
+            attachKey(key, dark, p);
         }
     }
 
-    private static void dumpTree(ViewGroup group, int depth) {
-        if (depth > 3) return;
-        for (int i = 0; i < group.getChildCount(); i++) {
-            View c = group.getChildAt(i);
-            if (c == null) continue;
-            Drawable bg = c.getBackground();
-            String idName = "";
-            try {
-                if (c.getId() != View.NO_ID) idName = c.getResources().getResourceEntryName(c.getId());
-            } catch (Throwable ignored) {}
-            XposedBridge.log(TAG + "d" + depth + " " + c.getClass().getName()
-                    + " id=" + idName + " " + c.getWidth() + "x" + c.getHeight()
-                    + " bg=" + (bg == null ? "null" : bg.getClass().getSimpleName()));
-            if (c instanceof ViewGroup) dumpTree((ViewGroup) c, depth + 1);
+    private static void findBoard(View view, BoardViews out) {
+        if (view == null) return;
+        if (HONEY_BOARD_LAYOUT.equals(view.getClass().getName())) {
+            if (view.getWidth() > 0 && view.getHeight() > 0) {
+                out.board = view;
+                collectBoardChildren(view, out);
+                return;
+            }
         }
+        if (view instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) view;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                findBoard(vg.getChildAt(i), out);
+                if (out.board != null) return;
+            }
+        }
+    }
+
+    private static void collectBoardChildren(View view, BoardViews out) {
+        if (view == null) return;
+        String cls = view.getClass().getName();
+        String entry = entryName(view);
+        if (TOOLBAR_ENTRY.equals(entry) && view.getWidth() > 0 && view.getHeight() > 0) {
+            out.toolbar = view;
+        } else if (cls.endsWith("HoneyTeaKeyboardViewHolder") && view.getWidth() > 0 && view.getHeight() > 0) {
+            out.keyboardHolder = view;
+        } else if (cls.endsWith("HoneyTeaKeyView") && view.getWidth() > 0 && view.getHeight() > 0) {
+            out.keys.add(view);
+            return;
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) view;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                collectBoardChildren(vg.getChildAt(i), out);
+            }
+        }
+    }
+
+    private static String entryName(View v) {
+        int id = v.getId();
+        if (id == View.NO_ID) return "";
+        try { return v.getResources().getResourceEntryName(id); } catch (Throwable ignored) { return ""; }
     }
 
     private static void clearOpaqueAncestors(View view) {
@@ -233,97 +228,233 @@ public final class KeyboardHooks {
         int depth = 0;
         while (p instanceof View && depth++ < 8) {
             View v = (View) p;
-            if (v.getBackground() != null) {
+            Drawable bg = v.getBackground();
+            if (bg != null && !(bg instanceof ColorDrawable && ((ColorDrawable) bg).getAlpha() == 0)) {
                 v.setBackground(new ColorDrawable(Color.TRANSPARENT));
             }
             p = v.getParent();
         }
     }
 
-    private static void clearOpaqueInnerViews(ViewGroup group, int rootW, int rootH, int depth, Prefs prefs) {
-        if (depth > 5) return;
-        for (int i = 0; i < group.getChildCount(); i++) {
-            View child = group.getChildAt(i);
-            if (child == null) continue;
-            String cls = child.getClass().getSimpleName().toLowerCase();
-            if (cls.contains("keyview")) {
-                Drawable bg = child.getBackground();
-                if (bg != null) {
-                    int alpha = Math.round(prefs.keyTint * 2.55f);
-                    bg.mutate().setAlpha(Math.max(15, alpha));
-                }
-                continue;
+    private static void attachPanel(View panel, float topRadiusPx, boolean drawTopRim, boolean dark, Prefs p) {
+        try {
+            Drawable currentBg = panel.getBackground();
+            if (!(currentBg instanceof GlassSlabDrawable)) {
+                int baseColor = extractColor(panel, dark ? 0xFF141820 : 0xFFF2F5FA);
+                originalPanelColors.put(panel, baseColor);
             }
-            if (cls.contains("button") || cls.contains("bubble") || cls.contains("popup") || cls.contains("textview")) {
-                continue;
-            }
-            // Clear opaque backgrounds on ANY full-width container OR full-bleed background leaf view.
-            boolean wideView = (rootW <= 0 || child.getWidth() >= rootW * 0.7f);
-            boolean tallBg = (rootH > 0 && child.getHeight() >= rootH * 0.45f && wideView);
-            boolean namedBg = cls.contains("background") || cls.contains("bg")
-                    || cls.contains("toolbar") || cls.contains("container")
-                    || cls.contains("holder") || cls.contains("keyboard");
+            int baseColor = originalPanelColors.containsKey(panel)
+                    ? originalPanelColors.get(panel)
+                    : (dark ? 0xFF141820 : 0xFFF2F5FA);
 
-            if ((child instanceof ViewGroup && wideView) || tallBg || namedBg) {
-                Drawable bg = child.getBackground();
-                if (bg != null && !(bg instanceof ColorDrawable && ((ColorDrawable) bg).getAlpha() == 0)) {
-                    child.setBackground(new ColorDrawable(Color.TRANSPARENT));
-                }
+            int blurPx = Math.round(p.blur * 1.6f); // 0..160 px native BackgroundBlurDrawable
+            Drawable blur = blurOf(panel, blurPx, topRadiusPx);
+            int tintAlpha = Math.round(p.panelTint * 2.2f);
+            int tintColor = (baseColor & 0x00FFFFFF) | (clampByte(tintAlpha) << 24);
+
+            if (currentBg instanceof GlassSlabDrawable) {
+                ((GlassSlabDrawable) currentBg).update(blur, tintColor, topRadiusPx, drawTopRim, dark, p.reflection, p.rim);
+            } else {
+                panel.setBackground(new GlassSlabDrawable(blur, tintColor, topRadiusPx, drawTopRim, dark, p.reflection, p.rim));
             }
-            if (child instanceof ViewGroup) {
-                clearOpaqueInnerViews((ViewGroup) child, rootW, rootH, depth + 1, prefs);
-            }
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + "attachPanel failed: " + t);
         }
     }
 
-    private static void applySemBlur(View host, int radius, int tint, float cornerRadiusPx) throws Exception {
-        Class<?> infoCls = Class.forName("android.view.SemBlurInfo");
-        Class<?> builderCls = Class.forName("android.view.SemBlurInfo$Builder");
-        int modeWindow = infoCls.getField("BLUR_MODE_WINDOW").getInt(null);
-
-        Object builder;
-        try {
-            Constructor<?> ctor = builderCls.getConstructor(int.class);
-            builder = ctor.newInstance(modeWindow);
-        } catch (NoSuchMethodException e) {
-            builder = builderCls.getConstructor().newInstance();
-            builderCls.getMethod("setBlurMode", int.class).invoke(builder, modeWindow);
+    private static Drawable blurOf(View view, int blurPx, float topRadiusPx) {
+        Drawable blur = blurDrawables.get(view);
+        if (blur == null) {
+            try {
+                Method getVri = View.class.getMethod("getViewRootImpl");
+                Object vri = getVri.invoke(view);
+                if (vri != null) {
+                    Method create = vri.getClass().getMethod("createBackgroundBlurDrawable");
+                    Object created = create.invoke(vri);
+                    if (created instanceof Drawable) {
+                        blur = (Drawable) created;
+                        blurDrawables.put(view, blur);
+                    }
+                }
+            } catch (Throwable ignored) {}
         }
-
-        try {
-            builderCls.getMethod("setRadius", int.class).invoke(builder, Math.max(1, radius));
-        } catch (NoSuchMethodException e) {
-            builderCls.getMethod("setBlurRadius", int.class).invoke(builder, Math.max(1, radius));
+        if (blur != null) {
+            try {
+                blur.getClass().getMethod("setBlurRadius", int.class).invoke(blur, blurPx);
+            } catch (Throwable ignored) {}
+            try {
+                blur.getClass().getMethod("setCornerRadius", float.class, float.class, float.class, float.class)
+                        .invoke(blur, topRadiusPx, topRadiusPx, 0f, 0f);
+            } catch (Throwable e) {
+                try {
+                    blur.getClass().getMethod("setCornerRadius", float.class).invoke(blur, topRadiusPx);
+                } catch (Throwable ignored) {}
+            }
         }
-        try { builderCls.getMethod("setBackgroundColor", int.class).invoke(builder, tint); } catch (NoSuchMethodException ignored) {}
-        try { builderCls.getMethod("setBackgroundCornerRadius", float.class).invoke(builder, cornerRadiusPx); } catch (NoSuchMethodException ignored) {}
-        try {
-            builderCls.getMethod("setColorCurve", float.class, float.class, float.class, float.class, float.class, float.class)
-                    .invoke(builder, 0f, 0f, 0f, 255f, 0f, 255f);
-        } catch (NoSuchMethodException ignored) {}
-
-        Object info = builderCls.getMethod("build").invoke(builder);
-        Method semSetBlurInfo = View.class.getMethod("semSetBlurInfo", infoCls);
-        semSetBlurInfo.invoke(host, info);
+        return blur;
     }
 
-    private static final class GlassRimDrawable extends Drawable {
-        private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private static void attachKey(View key, boolean dark, Prefs p) {
+        try {
+            Drawable bg = key.getBackground();
+            if (bg == null) return;
+            boolean accent = isAccent(key);
+            int pct = accent ? p.accentTint : p.keyTint;
+            int alpha = clampByte(Math.round(pct * 2.55f));
+            bg.mutate().setAlpha(alpha);
+
+            if (p.reflection > 0 || p.rim > 0) {
+                float kr = 8f * key.getResources().getDisplayMetrics().density;
+                if (bg instanceof GradientDrawable) {
+                    float gr = ((GradientDrawable) bg).getCornerRadius();
+                    if (gr > 0) kr = gr;
+                }
+                Drawable fg = key.getForeground();
+                if (fg instanceof KeyGlassOverlay) {
+                    ((KeyGlassOverlay) fg).update(kr, dark, p.reflection, p.rim);
+                } else {
+                    key.setForeground(new KeyGlassOverlay(kr, dark, p.reflection, p.rim));
+                }
+            } else if (key.getForeground() instanceof KeyGlassOverlay) {
+                key.setForeground(null);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private static boolean isAccent(View v) {
+        int c = extractColor(v, 0);
+        if (Color.alpha(c) < 20) return false;
+        float[] hsv = new float[3];
+        Color.colorToHSV(c, hsv);
+        return hsv[1] >= 0.28f && hsv[2] >= 0.20f;
+    }
+
+    private static int extractColor(View v, int fallback) {
+        ColorStateList tint = v.getBackgroundTintList();
+        if (tint != null) {
+            int c = tint.getColorForState(v.getDrawableState(), tint.getDefaultColor());
+            if (Color.alpha(c) > 0) return c;
+        }
+        Drawable bg = v.getBackground();
+        if (bg instanceof ColorDrawable) return ((ColorDrawable) bg).getColor();
+        if (bg instanceof GradientDrawable) {
+            ColorStateList cs = ((GradientDrawable) bg).getColor();
+            if (cs != null) return cs.getColorForState(v.getDrawableState(), cs.getDefaultColor());
+        }
+        return fallback;
+    }
+
+    private static int clampByte(int v) { return Math.max(0, Math.min(255, v)); }
+
+    /** Draws native BackgroundBlurDrawable + translucent tint + Liquid Glass reflection and rim. */
+    private static final class GlassSlabDrawable extends Drawable {
+        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint sheenPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final RectF strokeRect = new RectF();
-        private final RectF fillRect = new RectF();
+        private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path clipPath = new Path();
+        private final RectF rect = new RectF();
+        private Drawable blur;
+        private int tintColor;
+        private float topRadius;
+        private boolean drawTopRim;
+        private boolean dark;
+        private int reflectionPct;
+        private int rimPct;
+
+        GlassSlabDrawable(Drawable blur, int tintColor, float topRadius, boolean drawTopRim,
+                          boolean dark, int reflectionPct, int rimPct) {
+            this.blur = blur;
+            this.tintColor = tintColor;
+            this.topRadius = topRadius;
+            this.drawTopRim = drawTopRim;
+            this.dark = dark;
+            this.reflectionPct = reflectionPct;
+            this.rimPct = rimPct;
+            fillPaint.setStyle(Paint.Style.FILL);
+            sheenPaint.setStyle(Paint.Style.FILL);
+            rimPaint.setStyle(Paint.Style.STROKE);
+        }
+
+        void update(Drawable blur, int tintColor, float topRadius, boolean drawTopRim,
+                    boolean dark, int reflectionPct, int rimPct) {
+            if (this.blur == blur && this.tintColor == tintColor && this.topRadius == topRadius
+                    && this.drawTopRim == drawTopRim && this.dark == dark
+                    && this.reflectionPct == reflectionPct && this.rimPct == rimPct) return;
+            this.blur = blur;
+            this.tintColor = tintColor;
+            this.topRadius = topRadius;
+            this.drawTopRim = drawTopRim;
+            this.dark = dark;
+            this.reflectionPct = reflectionPct;
+            this.rimPct = rimPct;
+            rebuild(getBounds());
+            invalidateSelf();
+        }
+
+        @Override protected void onBoundsChange(Rect bounds) {
+            super.onBoundsChange(bounds);
+            rebuild(bounds);
+        }
+
+        private void rebuild(Rect b) {
+            if (b.isEmpty()) return;
+            rect.set(b);
+            clipPath.rewind();
+            clipPath.addRoundRect(rect,
+                    new float[]{topRadius, topRadius, topRadius, topRadius, 0f, 0f, 0f, 0f},
+                    Path.Direction.CW);
+            fillPaint.setColor(tintColor);
+
+            float sScale = reflectionPct / 100f;
+            int sheenTop = Color.argb(Math.round((dark ? 72 : 110) * sScale), 255, 255, 255);
+            int sheenMid = Color.argb(Math.round((dark ? 18 : 30) * sScale), 255, 255, 255);
+            sheenPaint.setShader(new LinearGradient(0, b.top, 0, b.bottom,
+                    new int[]{sheenTop, sheenMid, 0x00000000}, new float[]{0f, 0.35f, 1f}, Shader.TileMode.CLAMP));
+
+            float rScale = rimPct / 100f;
+            rimPaint.setStrokeWidth(Math.max(2f, topRadius * 0.05f));
+            int rimTop = Color.argb(Math.round((dark ? 165 : 225) * rScale), 255, 255, 255);
+            int rimMid = Color.argb(Math.round((dark ? 40 : 65) * rScale), 255, 255, 255);
+            rimPaint.setShader(new LinearGradient(0, b.top, 0, b.bottom,
+                    new int[]{rimTop, rimMid, 0x00FFFFFF}, new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+        }
+
+        @Override public void draw(Canvas canvas) {
+            Rect b = getBounds();
+            if (b.isEmpty()) return;
+            if (blur != null) {
+                try {
+                    blur.setBounds(b);
+                    blur.draw(canvas);
+                } catch (Throwable ignored) {}
+            }
+            canvas.drawPath(clipPath, fillPaint);
+            if (reflectionPct > 0) canvas.drawPath(clipPath, sheenPaint);
+            if (drawTopRim && rimPct > 0) canvas.drawPath(clipPath, rimPaint);
+        }
+
+        @Override public void setAlpha(int alpha) { fillPaint.setAlpha(alpha); }
+        @Override public void setColorFilter(ColorFilter cf) { fillPaint.setColorFilter(cf); }
+        @Override @SuppressWarnings("deprecation") public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+    }
+
+    /** Per-key specular reflection and subtle bevel rim. */
+    private static final class KeyGlassOverlay extends Drawable {
+        private final Paint sheenPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rect = new RectF();
         private float radius;
         private boolean dark;
         private int reflectionPct;
         private int rimPct;
 
-        GlassRimDrawable(float radius, boolean dark, int reflectionPct, int rimPct) {
+        KeyGlassOverlay(float radius, boolean dark, int reflectionPct, int rimPct) {
             this.radius = radius;
             this.dark = dark;
             this.reflectionPct = reflectionPct;
             this.rimPct = rimPct;
-            strokePaint.setStyle(Paint.Style.STROKE);
             sheenPaint.setStyle(Paint.Style.FILL);
+            rimPaint.setStyle(Paint.Style.STROKE);
         }
 
         void update(float radius, boolean dark, int reflectionPct, int rimPct) {
@@ -333,44 +464,35 @@ public final class KeyboardHooks {
             this.dark = dark;
             this.reflectionPct = reflectionPct;
             this.rimPct = rimPct;
-            updateShaders(getBounds());
+            rebuild(getBounds());
             invalidateSelf();
         }
 
         @Override protected void onBoundsChange(Rect bounds) {
             super.onBoundsChange(bounds);
-            updateShaders(bounds);
+            rebuild(bounds);
         }
 
-        private void updateShaders(Rect b) {
+        private void rebuild(Rect b) {
             if (b.isEmpty()) return;
-            float stroke = Math.max(2.5f, radius * 0.05f);
-            strokePaint.setStrokeWidth(stroke);
-            float inset = stroke * 0.5f;
-            strokeRect.set(b.left + inset, b.top + inset, b.right - inset, b.bottom - inset);
-            fillRect.set(b.left, b.top, b.right, b.bottom);
-
-            float rScale = rimPct / 100f;
-            int rimTop = Color.argb(Math.round((dark ? 160 : 220) * rScale), 255, 255, 255);
-            int rimMid = Color.argb(Math.round((dark ? 45 : 70) * rScale), 255, 255, 255);
-            int rimBot = Color.argb(Math.round((dark ? 75 : 120) * rScale), 255, 255, 255);
-            strokePaint.setShader(new LinearGradient(0, b.top, 0, b.bottom,
-                    new int[]{rimTop, rimMid, rimBot}, new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
-
+            rect.set(b.left + 1f, b.top + 1f, b.right - 1f, b.bottom - 1f);
             float sScale = reflectionPct / 100f;
-            int sheenTop = Color.argb(Math.round((dark ? 78 : 110) * sScale), 255, 255, 255);
-            int sheenMid = Color.argb(Math.round((dark ? 22 : 34) * sScale), 255, 255, 255);
             sheenPaint.setShader(new LinearGradient(0, b.top, 0, b.bottom,
-                    new int[]{sheenTop, sheenMid, 0x00000000}, new float[]{0f, 0.35f, 1f}, Shader.TileMode.CLAMP));
+                    new int[]{Color.argb(Math.round((dark ? 48 : 85) * sScale), 255, 255, 255), 0x00FFFFFF},
+                    new float[]{0f, 0.55f}, Shader.TileMode.CLAMP));
+            float rScale = rimPct / 100f;
+            rimPaint.setStrokeWidth(1.5f);
+            rimPaint.setColor(Color.argb(Math.round((dark ? 110 : 170) * rScale), 255, 255, 255));
         }
 
         @Override public void draw(Canvas canvas) {
-            if (fillRect.isEmpty()) return;
-            if (reflectionPct > 0) canvas.drawRoundRect(fillRect, radius, radius, sheenPaint);
-            if (rimPct > 0) canvas.drawRoundRect(strokeRect, radius, radius, strokePaint);
+            if (rect.isEmpty()) return;
+            if (reflectionPct > 0) canvas.drawRoundRect(rect, radius, radius, sheenPaint);
+            if (rimPct > 0) canvas.drawRoundRect(rect, radius, radius, rimPaint);
         }
-        @Override public void setAlpha(int alpha) { strokePaint.setAlpha(alpha); sheenPaint.setAlpha(alpha); }
-        @Override public void setColorFilter(ColorFilter cf) { strokePaint.setColorFilter(cf); sheenPaint.setColorFilter(cf); }
+
+        @Override public void setAlpha(int alpha) {}
+        @Override public void setColorFilter(ColorFilter cf) {}
         @Override @SuppressWarnings("deprecation") public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }
 }
