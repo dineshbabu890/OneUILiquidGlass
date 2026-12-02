@@ -61,10 +61,15 @@ static void *resolve(const char *name, void *ours) {
 // library, and keeps the values it replaced as the real functions. Loaded through DT_NEEDED those
 // entries already point here and are left alone. RELRO pages are made writable only for the write,
 // never executable.
-struct got_hook { const char *name; void *ours; void **real; int patched; };
+struct got_hook {
+    const char *name;
+    void *ours;
+    void **real;
+    int patched;
+    int main_patched;
+};
 static struct got_hook hooks[2];
-/** Entries replaced in surfaceflinger's own executable, where DZIF's RenderEngine imports both. */
-static int main_patched;
+/** Per-hook entries installed in surfaceflinger's own executable. */
 /** Pages whose protection could not be put back after a write (left writable). */
 static int prot_failed;
 
@@ -118,7 +123,12 @@ static void patch_reloc(uint64_t r_offset, uint64_t r_info, void *arg) {
     for (int h = 0; h < 2; h++) {
         if (strcmp(name, hooks[h].name) != 0) continue;
         void **slot = (void **) (c->info->dlpi_addr + r_offset);
-        if (*slot == hooks[h].ours) continue;
+        /* Already hooked is also a successful installation. */
+        if (*slot == hooks[h].ours) {
+            hooks[h].patched++;
+            if (c->is_main) hooks[h].main_patched++;
+            continue;
+        }
         void *was = *slot;
         if (!write_slot(slot, hooks[h].ours)) {
             __android_log_print(ANDROID_LOG_WARN, TAG, "GOT %s in %s: not writable (protection %d)", name, c->info->dlpi_name, page_prot((uintptr_t) slot));
@@ -126,7 +136,7 @@ static void patch_reloc(uint64_t r_offset, uint64_t r_info, void *arg) {
         }
         if (was && !*hooks[h].real) *hooks[h].real = was;
         hooks[h].patched++;
-        if (c->is_main) main_patched++;
+        if (c->is_main) hooks[h].main_patched++;
         __android_log_print(ANDROID_LOG_INFO, TAG, "GOT %s patched in %s (type %u, offset 0x%llx)", name,
                             c->info->dlpi_name && c->info->dlpi_name[0] ? c->info->dlpi_name : "(main)", type, (unsigned long long) r_offset);
     }
@@ -159,7 +169,7 @@ static int patch_object(struct dl_phdr_info *info, size_t size, void *self) {
         }
     }
     if (!c.symtab || !c.strtab) return 0;
-    c.is_main = info->dlpi_name && (info->dlpi_name[0] == 0 || strstr(info->dlpi_name, "/bin/surfaceflinger"));
+    c.is_main = info->dlpi_name && strcmp(info->dlpi_name, "/system/bin/surfaceflinger") == 0;
     oulg_rela_each(rel[0], relsz[0], patch_reloc, &c);
     oulg_rela_each(rel[1], relsz[1], patch_reloc, &c);
     if (packed && oulg_aps2_each(packed, packedsz, patch_reloc, &c) < 0)
@@ -190,12 +200,20 @@ __attribute__((constructor)) static void loaded(void) {
     dl_iterate_phdr(patch_object, NULL);
     // Objects loaded later are not walked. On DZIF the executable itself imports both functions
     // (dzif-port.md), and it is loaded before the entry point; main=0 means that did not hold.
-    __android_log_print(main_patched && !prot_failed ? ANDROID_LOG_INFO : ANDROID_LOG_WARN, TAG, "GOT_DONE glShaderSource=%d eglGetProcAddress=%d main=%d protfail=%d",
-                        hooks[0].patched, hooks[1].patched, main_patched, prot_failed);
+    int main_hooks_ok =
+        hooks[0].main_patched > 0 &&
+        hooks[1].main_patched > 0;
+
+    __android_log_print(main_hooks_ok && !prot_failed ? ANDROID_LOG_INFO : ANDROID_LOG_WARN,
+                        TAG,
+                        "GOT_DONE glShaderSource=%d eglGetProcAddress=%d "
+                        "main_glShaderSource=%d main_eglGetProcAddress=%d protfail=%d",
+                        hooks[0].patched, hooks[1].patched,
+                        hooks[0].main_patched, hooks[1].main_patched, prot_failed);
     char exe[256];
     ssize_t exe_len = readlink("/proc/self/exe", exe, sizeof exe - 1);
     if (exe_len > 0) { exe[exe_len] = 0; health_target = !strcmp(exe, "/system/bin/surfaceflinger"); }
-    health_got = main_patched > 0 && !prot_failed && hooks[0].patched > 0 && hooks[1].patched > 0;
+    health_got = main_hooks_ok && !prot_failed;
     publish_health(0);
 }
 
