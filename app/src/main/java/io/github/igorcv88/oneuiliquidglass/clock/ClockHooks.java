@@ -376,6 +376,7 @@ public final class ClockHooks {
             EditorStretchArea.configChanged();
         } else {
             NotificationAnchor.configChanged();
+            StretchBounce.configChanged();
         }
         if (!installed) return;
         // Material parameters: rebuilt once per configuration change; glyph shaders follow on redraw.
@@ -506,6 +507,7 @@ public final class ClockHooks {
             Method plainDraw = ClockContract.method(basic, "onDraw", void.class, Canvas.class);
             List<XC_MethodHook.Unhook> hooks = new ArrayList<>();
             StretchExclusion.install(loader);
+            StretchBounce.install(loader);
             try {
                 hooks.add(XposedBridge.hookMethod(parentDraw, new XC_MethodHook() {
                     @Override protected void beforeHookedMethod(MethodHookParam p) {

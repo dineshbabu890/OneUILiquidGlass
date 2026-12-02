@@ -23,7 +23,7 @@ D="$WORK/diagnostico"; mkdir -p "$D/logs"
 OUT="$DEST/OULG_Clock_R17c_${STAMP}.zip"
 COMPLETE=no
 EMPTY=0
-PATTERN='OULG_CLOCK|OULG_|EditorStretchAreaMediatorImpl|Stretch__|RunStretchMeasureProcessUseCase|GetClockMovableAreaRegionUseCase|ClockStretchMeasureManager|NotifStackSizeCalc|SharedNotificationContainerInteractor|KeyguardClockPositionAlgorithm|VexFwk|vexfwk|isAvailable :|WeatherEffect|WeatherSurfaceView|WeatherWallpaperPreview|EffectPreviewController|GetObjectProcess|SribObjectCaptureImpl|init api must be called first'
+PATTERN='OULG_CLOCK|OULG_|EditorStretchAreaMediatorImpl|Stretch__|RunStretchMeasureProcessUseCase|GetClockMovableAreaRegionUseCase|ClockStretchMeasureManager|NotifStackSizeCalc|SharedNotificationContainerInteractor|KeyguardClockPositionAlgorithm|VexFwk|vexfwk|isAvailable :|WeatherEffect|WeatherSurfaceView|WeatherWallpaperPreview|EffectPreviewController|GetObjectProcess|SribObjectCaptureImpl|init api must be called first|StretchAnimator|ClockAnimationStateManager'
 mark() { printf '%s epoch=%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S %z')" "$(date +%s.%N)" "$*" | tee -a "$D/timeline.txt"; }
 # Um snapshot só conta se o logcat, o filtro, a sanitização e a compressão funcionaram e se houver
 # linhas do módulo; um log vazio é registrado como VAZIO e a coleta sai como INCOMPLETA.
@@ -73,7 +73,7 @@ stage() {
   root '/system/bin/logcat -c' || :
 }
 stage E1_PREVIEW '1/4 — Depth ON, Expansão com Depth = 50%. Abra o editor da tela de bloqueio e toque no relógio: a altura do preview deve ser a da tela de bloqueio. Sem fechar o editor, vá ao app, mude a expansão para 100%, volte ao editor (o preview deve crescer). Não salve. Anote o que viu.'
-stage R1_ROTATING '2/4 — Depth ON. Aplique um wallpaper ROTATIVO (coleção que troca a foto). Bloqueie e desperte 6x, com 2–3 s entre cada. Anote em quais despertares o Depth faltou e se a borda/refração chegou depois do corpo desfocado.'
+stage R1_ROTATING '2/4 — Depth ON. Aplique um wallpaper ROTATIVO (coleção que troca a foto). Bloqueie e desperte 6x, com 2–3 s entre cada. Anote em quais despertares o Depth faltou, se a borda/refração chegou depois do corpo desfocado e se os números ainda fazem bounce.'
 stage N1_NOTIFICATIONS '3/4 — No app, Relógio > Posição das notificações = Inferior. Na tela de bloqueio, com 0, 1, 3 e 6 notificações (use notificações de teste do app): confira a posição, toque, deslize para dispensar, expanda a central, receba uma heads-up, abra o PIN. Depois volte para Samsung e confira.'
 stage S1_SEGMENTATION '4/4 — Wallpaper e estilo: aplique um efeito de CLIMA e outro efeito de fundo do Galaxy AI a uma foto de paisagem. Espere terminar. Não salve se não quiser.' 0
 mark COLLECTION_END

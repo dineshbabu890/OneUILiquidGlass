@@ -1,3 +1,83 @@
+# Round 17c — notifications, native landscape segmentation, editor slider, rotating wallpapers, bounce
+
+APK base: 0.1.132-pr222+g0d66f12bd9. Approved on the device, and kept without reopening:
+- saving with Depth on;
+- the expansion slider on the lock screen;
+- optics and wake continuity on a single static photo.
+
+"Confirmed" means read in the decompiled code; "inferred" means not yet seen on the device. Passing host tests is not physical validation.
+
+**Notifications (Samsung / Inferior), `clock.NotificationAnchor`.**
+- Contract (SystemUI S938BXXUCDZIF), confirmed in code:
+  - The keyguard stack is laid out from `AmbientState.getStackY()`, which places the children, the shelf (`getStackY() + mStackHeight`) and the QS expansion.
+  - `updateStackPosition` writes `mStackY` from the top padding (`getKeyguardNotificationStaticPadding()` → `getMinStackScrollerPadding()`).
+  - `updateContentHeight` sets `mIntrinsicContentHeight` from `computeHeight(stack, maxDisplayed, shelf)`.
+  - `requestScrollerTopPaddingUpdate` sets `mKeyguardBottomPadding` to the plugin's `getBottomMarginY()` plus Samsung's extras on keyguard, and to −1 elsewhere.
+- Inferior: adds to `getStackY()` the free room down to that margin, `height − bottomPadding − (stackY + content)`, never negative.
+  - The top padding, and so the available height and the number of notifications shown, stay Samsung's. Changing them would feed back into `computeMaxKeyguardNotifications`.
+  - The shift fades with the doze amount, `mFractionToShade` and `mQsExpansionFraction`, so AOD, pulsing, the shade, QS and the bouncer return continuously to Samsung's position.
+  - Portrait only. Heads-up (`mHeadsUpInset`), the wallpaper and the clock are untouched.
+  - There is no translation per card: touch, swipe, groups and animations follow the algorithm's positions.
+- Setting **Relógio > Posição das notificações** (`clock.notif.anchor`): Samsung or Inferior. The value 2 is reserved for Adaptativo, which is not implemented and not offered.
+- Log: `CLOCK_NOTIF_ANCHOR rest mode= stackY= content= height= bottomPadding= shift=`.
+- To check on the device:
+  - whether `getBottomMarginY()` leaves room for the Now Bar and Live Activities;
+  - heads-up on the lock screen with Inferior;
+  - the transition to the PIN.
+
+**Landscape segmentation, native services.**
+- `cat2025.txt` (VexFwk 3.0.00.7) has 139 object categories (background, people, animals, vehicles, food, utensils). It has no sky, mountain, building, water or vegetation, except "potted plant".
+  - `PORTRAIT_BOKEH_EFFECT` + `SEGMENTATION_MAP_OUTPUT` and `object_segmentation` separate objects from "background". They do not separate landscape planes.
+- `depthmap_processor` (IMAGE → MASK, `libdepthmap.so`) is the useful layer for landscapes: a monocular depth map.
+  - The VexFwk client inside Dressroom 3.0.10.38 lists 21 usecases (`VexFwkUsecase` 0–20), with no depth map among them.
+  - Availability goes through `VexFwkProvider.fetchPropertiesNative(usecase.id)`, so the depth product's id has to come from the service.
+  - The decompile of `VexFwkService_3.0.00.7.apk` (SHA-256 6a3ea5e3…211d9d) was stopped by the system for lack of memory and was not restarted. The id is still open.
+- Dressroom weather effect (`i7/g`, `WeatherSurfaceView.setImageConfiguration`), confirmed in code: it does not segment the sky.
+  - Foreground: the ObjectCapture cut-out (`d7.m.k`). Background: the whole photo. Plus the subject's bounds.
+  - `is_outdoor` and `is_night` come from the intent / editor data.
+- SamsungVisionModel 3.0.02.12 contains:
+  - `wallpaper/wallpaper_time_translation.tflite`: inferred from the name to be image-to-image time-of-day translation, not segmentation.
+  - `inoutpaint`: generation.
+- Nothing implemented and no external model added. Next steps:
+  - the service's usecase table, once memory allows;
+  - the `isAvailable :` lines in collection S1.
+
+**Editor slider (regression 1).**
+- Cause, from code (device log pending, because the R17 collection was empty):
+  - `ConfigClient.startReadOnly` is asynchronous. The first StretchMeasure can run with no configuration: Depth reads as off, so Samsung's adaptive stretch runs.
+  - A slider change made with the editor open never triggered a new measure.
+- Fix:
+  - A measure that runs without configuration is marked `pending`.
+  - A change of Depth or expansion, or a pending measure, re-runs the StretchMeasure stage with its own last input through Dressroom's scheduler (`ql.f.b(stage)` → `requestProcess` → `stage.e(now, stage.d)` on the pipeline's looper; confirmed in 301038000).
+  - Unreadable rects are now logged (`uniform unavailable`).
+- Logs: `CLOCK_EDITOR_STRETCH_LAYOUT mode=pending`, `CLOCK_EDITOR_STRETCH_REMEASURE requested config=`, `CLOCK_EDITOR_CONFIG ... expansion=`.
+
+**Samsung's bounce.**
+- `AbsClockView.enableStretchAnimator(false)` is called while the clock glass is on, using Samsung's own flag.
+  - This stops `StretchAnimator` (`aod.c97`, a per-digit spring on `setStretchAreaData`) and drops its foreground.
+  - Samsung's requested value is kept per view and restored when the glass is turned off.
+  - Other animations are untouched. It does not depend on Depth or on the font.
+- Inferred, to check: that this spring is the bounce, and that its transient heights rebuild geometry fields at wake.
+- Log: `CLOCK_STRETCH_BOUNCE requested= applied=`.
+
+**Rotating wallpapers (regressions 2 and 3): no change.**
+- What the code shows:
+  - With no scene id the token is `w<epoch>`, and `DepthPolicy.needsMeasure` only re-measures `s…` tokens.
+  - The B1 layout does not depend on the mask, so Depth heights appear when Samsung measures on its own (inferred).
+  - `transmissionFlatPending` is a geometry-cache miss for a new contour; the bounce is a candidate cause.
+- No device log yet (the R17 collection was empty). Collection R1 records it.
+
+### Next collection (`collect_r17c_termux.sh`, 4 stages)
+1. **E1:** editor preview at 50 %, then the slider set to 100 % with the editor still open.
+2. **R1:** rotating wallpaper, 6 wakes.
+3. **N1:** Inferior with 0, 1, 3 and 6 notifications: touch, dismiss, shade, heads-up, PIN. Then Samsung again.
+4. **S1:** the weather effect and one other background effect.
+
+About the collector:
+- It validates its regex before starting and uses `pipefail`.
+- A stage with no module line marks the ZIP `INCOMPLETO`.
+- It does not read the ConfigProvider.
+
 # Round 17b — consolidation of #222 and #223 (Depth, save, WYSIWYG, uniform expansion)
 
 Base: #222 with #221 merged (`a416acf`). From #223 (`b8a1f59`) only concepts were recovered, rewritten here; nothing was merged or cherry-picked. Contracts read in the decompiled Dressroom 301038000 / AOD 896703000 (owner's permission); "inferred" = not seen on the device yet. Host tests passing are not physical validation.
