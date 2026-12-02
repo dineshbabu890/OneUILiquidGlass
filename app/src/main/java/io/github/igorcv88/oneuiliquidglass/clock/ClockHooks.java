@@ -82,6 +82,8 @@ public final class ClockHooks {
     private static boolean depthWasOff = true;
     /** Expansion the last Depth measurement used (StretchExclusion.expansion). */
     private static float depthExpansion = Float.NaN;
+    /** R20: padlock and clock-top settings the Depth heights were measured for (the lift). */
+    private static String depthComposition = LockLayout.compositionKey();
     private static final int VISIBLE_GLYPH_LIMIT = 16;
     private static volatile ClockBackdrop backdrop;
     private static volatile Binding binding;
@@ -361,8 +363,15 @@ public final class ClockHooks {
      */
     static void depthApplied(java.util.List<?> heights) {
         if (editorProcess || !installed || !enabled(ProductFlags.CLOCK_DEPTH)) return;
+        // R20: the scene is read where Samsung applies the heights, and must still be the scene on
+        // screen when they are compared; otherwise this is a transition and nothing is re-measured.
+        String atSpring = WallpaperScene.last();
         MAIN.post(() -> {
             String token = WallpaperScene.last();
+            if (!DepthPolicy.sameScene(atSpring, token)) {
+                trace("CLOCK_DEPTH_APPLIED", "scene=" + token, "result=SKIPPED transitionFrom=" + atSpring);
+                return;
+            }
             DepthPolicy.Applied r = DEPTH_POLICY.applied(token, heights);
             if (r == DepthPolicy.Applied.UNKNOWN) return;
             trace("CLOCK_DEPTH_APPLIED", "scene=" + token, "result=" + r + " applied=" + heights);
@@ -447,6 +456,10 @@ public final class ClockHooks {
             // Same Depth, another uniform expansion: Samsung's solver measures the scene again.
             depthExpansion = StretchExclusion.expansion();
             StretchExclusion.remeasure("expansion=" + Math.round(depthExpansion * 100));
+        } else if (!clearDepth && !editorProcess && !LockLayout.compositionKey().equals(depthComposition)) {
+            // R20: another lift (padlock hidden/shown, clock top): the freed height changes the heights.
+            depthComposition = LockLayout.compositionKey();
+            StretchExclusion.remeasure("composition=" + depthComposition);
         } else if (!editorProcess) {
             // Same preference: the scene on screen still follows it (first snapshot after a start).
             String scene = WallpaperScene.last();

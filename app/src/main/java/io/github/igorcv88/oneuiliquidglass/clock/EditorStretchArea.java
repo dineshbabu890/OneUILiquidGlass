@@ -57,36 +57,35 @@ final class EditorStretchArea {
     static synchronized void install(ClassLoader dressroom) {
         if (installed) return;
         installed = true;
-        String step = "ql.c";
+        Class<?> stage;
         try {
-            Class<?> stage = Class.forName("ql.c", false, dressroom);
-            step = "ql.c#a:String";
+            stage = Class.forName("ql.c", false, dressroom);
             tag = ClockContract.field(stage, "a", String.class);
-            step = "ql.c#b:ql.c";
             next = ClockContract.field(stage, "b", stage);
-            step = "ql.h";
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            status = "unavailable:ql.c";
+            ClockHooks.event("CLOCK_EDITOR_STRETCH", "unavailable " + e.getClass().getSimpleName() + " at=ql.c");
+            return;
+        }
+        // R20: each stage binds on its own (R19: one wrong name disabled every hook). Names checked
+        // against Dressroom 301038000's dex (method and field tables), not jadx's rendering.
+        StringBuilder bound = new StringBuilder(), missing = new StringBuilder();
+        bind(bound, missing, "drawingSize", () -> {
             Class<?> drawing = Class.forName("ql.h", false, dressroom);
-            if (drawing.getSuperclass() != stage) throw new ClassNotFoundException("ql.h extends " + drawing.getSuperclass());
-            // R18 (E1 log: "unavailable NoSuchMethodException"): ql.h declares Region d(Region, Size);
-            // its d(Object, Object) is the compiler's synthetic bridge, which the contract lookup
-            // rightly skips. Every hook below was missing, so the editor ran Samsung's stretch.
-            step = "ql.h#d(Region,Size):Region";
-            XposedBridge.hookMethod(ClockContract.method(drawing, "d", Region.class, Region.class,
+            if (drawing.getSuperclass() != stage) throw new ClassNotFoundException("ql.h lineage");
+            XposedBridge.hookMethod(ClockContract.bySignature(drawing, Region.class, Region.class,
                     android.util.Size.class), SIZE_HOOK);
-            int hooked = 1;
-            for (String name : new String[] {"mb.a", "mb.b"}) {
-                step = name;
+        });
+        for (String name : new String[] {"mb.a", "mb.b"}) {
+            bind(bound, missing, name, () -> {
                 Class<?> c = Class.forName(name, false, dressroom);
-                if (c.getSuperclass() != stage) throw new ClassNotFoundException(name + " extends " + c.getSuperclass());
-                step = name + "#d(Object,Object):Object";
-                Method d = ClockContract.method(c, "d", Object.class, Object.class, Object.class);
-                XposedBridge.hookMethod(d, HOOK);
-                hooked++;
-            }
-            // R19 (E2: Samsung's StretchMeasure ran 4084 times, no module stage line). The pipeline's
-            // own executor, the final ql.c.e(long, Object), counts every run; deoptimized so the
-            // virtual d() call it makes cannot be inlined past the stage hooks.
-            step = "ql.c#e(long,Object):void";
+                if (c.getSuperclass() != stage) throw new ClassNotFoundException(name + " lineage");
+                XposedBridge.hookMethod(ClockContract.method(c, "d", Object.class, Object.class, Object.class), HOOK);
+            });
+        }
+        // The pipeline's executor, the final ql.c.e(long, Object), counts every StretchMeasure run;
+        // deoptimized so the virtual d() call it makes cannot be inlined past the stage hooks.
+        bind(bound, missing, "executor", () -> {
             Method exec = ClockContract.method(stage, "e", void.class, long.class, Object.class);
             XposedBridge.hookMethod(exec, new XC_MethodHook() {
                 @Override protected void beforeHookedMethod(MethodHookParam p) {
@@ -96,14 +95,25 @@ final class EditorStretchArea {
                 }
             });
             ClockHooks.deoptimize(exec);
-            loaderName = dressroom.getClass().getSimpleName() + "@" + Integer.toHexString(System.identityHashCode(dressroom));
-            status = "installed:" + hooked;
-            ClockHooks.event("CLOCK_EDITOR_STRETCH", "installed stages=" + hooked + " process="
-                    + android.app.Application.getProcessName() + " loader=" + loaderName);
+        });
+        loaderName = dressroom.getClass().getSimpleName() + "@" + Integer.toHexString(System.identityHashCode(dressroom));
+        status = (missing.length() == 0 ? "installed:" : "partial:") + bound
+                + (missing.length() == 0 ? "" : " missing:" + missing);
+        ClockHooks.event("CLOCK_EDITOR_STRETCH", status + " process=" + android.app.Application.getProcessName()
+                + " loader=" + loaderName);
+    }
+
+    private interface Step {
+        void run() throws ReflectiveOperationException;
+    }
+
+    private static void bind(StringBuilder bound, StringBuilder missing, String name, Step step) {
+        try {
+            step.run();
+            bound.append(bound.length() == 0 ? "" : ",").append(name);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-            status = "unavailable:" + step;
-            ClockHooks.event("CLOCK_EDITOR_STRETCH", "unavailable " + e.getClass().getSimpleName() + " at=" + step
-                    + " detail=" + e.getMessage());
+            missing.append(missing.length() == 0 ? "" : ",").append(name).append('(')
+                    .append(e.getClass().getSimpleName()).append(')');
         }
     }
 
@@ -210,31 +220,17 @@ final class EditorStretchArea {
         Region layout = new Region(0, 0, size[0], size[1]);
         Region excluded = EXCLUDED.get(p.thisObject);
         if (excluded != null && !excluded.isEmpty()) layout.op(excluded, Region.Op.DIFFERENCE);
+        // R20 (owner: the editor restricted the manual resize; do not limit editing to imitate the
+        // preview): the editor's measure gets the whole subject-free layout with Samsung's own max
+        // rects, so its bounds are the real free area. The lock screen applies the expansion and the
+        // freed height on its own solve after the save (DepthPolicy re-measures on a mismatch).
         Region uniform = layout;
-        float expansion = StretchExclusion.expansion();
-        String beyond = "";
-        try {
-            Rect[] min = (Rect[]) field(p.args[1], "a"), max = (Rect[]) field(p.args[1], "b");
-            StretchArea.Expansion e = StretchArea.expand(layout, min, max, expansion);
-            uniform = e.layout();
-            beyond = " target=" + e.target();
-            if (e.beyond()) {
-                // R19: same as the lock screen: taller max rects for this measure only.
-                p.setObjectExtra("oulg.maxSaved", max.clone());
-                p.setObjectExtra("oulg.maxArray", max);
-                System.arraycopy(e.max(), 0, max, 0, max.length);
-                beyond += " beyondMax";
-            }
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            // Rects unreadable: the subject-free layout without the uniform cap (logged: this
-            // fills to Samsung's max rects whatever the expansion is).
-            once("CLOCK_EDITOR_STRETCH_LAYOUT", "uniform", "unavailable " + e.getClass().getSimpleName());
-        }
+        String beyond = " ceiling=samsungMax";
         p.setObjectExtra("oulg.semantic", semantic);
         p.args[0] = uniform;
         once("CLOCK_EDITOR_STRETCH_LAYOUT", "mode=depth", "frame=" + size[0] + "x" + size[1] + " excluded="
                 + StretchArea.describe(excluded) + " semantic=" + StretchArea.describe(semantic) + " layout="
-                + StretchArea.describe(uniform) + " expansion=" + Math.round(expansion * 100) + "%" + beyond);
+                + StretchArea.describe(uniform) + " expansion=lockScreen" + beyond);
     }
 
     /** The result carries the photo's semantic region again (regionValue); geometry from the layout. */

@@ -121,7 +121,12 @@ final class DepthPolicy {
     }
 
     /** Result of comparing the clock's applied heights with the scene's confirmed ones. */
-    enum Applied { MATCH, MISMATCH, UNKNOWN }
+    enum Applied { MATCH, MISMATCH, UNKNOWN, OTHER_SCENE }
+
+    /** R20: the scene at the wake spring is still the scene when the heights are compared. */
+    static boolean sameScene(String atSpring, String atCheck) {
+        return atSpring != null && atSpring.equals(atCheck);
+    }
 
     static final float HEIGHT_TOLERANCE = .03f;
 
@@ -138,6 +143,11 @@ final class DepthPolicy {
         java.util.List<Float> got = floats(heights);
         if (want == null || got == null || got.size() != want.size()) return Applied.UNKNOWN;
         for (float v : got) if (!(v > .5f && v < 4f)) return Applied.UNKNOWN;
+        if (!close(got, want)) {
+            // R20: another scene's confirmed heights: a scene transition, this scene is not rewritten.
+            for (java.util.Map.Entry<String, java.util.List<Float>> e : solvedHeights.entrySet())
+                if (!e.getKey().equals(token) && close(got, e.getValue())) return Applied.OTHER_SCENE;
+        }
         for (int i = 0; i < got.size(); i++) {
             if (Math.abs(got.get(i) - want.get(i)) > HEIGHT_TOLERANCE) {
                 measured.remove(token);
@@ -146,6 +156,12 @@ final class DepthPolicy {
             }
         }
         return Applied.MATCH;
+    }
+
+    private static boolean close(java.util.List<Float> a, java.util.List<Float> b) {
+        if (a == null || b == null || a.size() != b.size()) return false;
+        for (int i = 0; i < a.size(); i++) if (Math.abs(a.get(i) - b.get(i)) > HEIGHT_TOLERANCE) return false;
+        return true;
     }
 
     private static java.util.List<Float> floats(java.util.List<?> in) {
