@@ -353,7 +353,8 @@ public class GlyphMaterialBoardTest {
             });
             // Default light 236 deg: from the upper left. Mid-bevel on the upper-left outer edge
             // (facing the light) and on the lower-right one (facing away), past the rim.
-            double d = 7, o = (outer - d) / Math.sqrt(2);
+            // Inside the bevel (round 16: a narrow slab edge, 7.5 px on this ring), past the rim.
+            double d = 3, o = (outer - d) / Math.sqrt(2);
             lumas[i][0] = (float) luma(out, 320 - o, 210 - o);
             lumas[i][1] = (float) luma(out, 320 + o, 210 + o);
         }

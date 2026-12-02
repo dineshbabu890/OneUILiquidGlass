@@ -128,7 +128,7 @@ final class LockBackdropSource {
     private volatile float blur = BLUR_SIGMA_PIXELS;
 
     void setBlur(float sigma) {
-        float next = Math.max(0f, Math.min(12f, sigma));
+        float next = Math.max(0f, Math.min(24f, sigma));
         if (next != blur) recent.clear();
         blur = next;
     }

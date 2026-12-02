@@ -1,3 +1,11 @@
+# Round 16 — flat frosted slab with a narrow edge (after v0.1.132)
+
+Owner's photos after v0.1.132: chrome-like, inflated, grey digits; further from the reference (a flat frosted glass slab) than the round-12 look. Cause: round 15 widened the bevel to 0.95 of the half-stroke with relief over all of it, and the lift mixed the body toward white (grey on dark/saturated backdrops). Kept from round 15: the exact vector distance field and the lens displacement profile.
+
+Defaults now (host board against a reference-like composition, `renders/round16/r16-reference-look.png`): bevel ratio 0.5, min 2, max 14 px (flat body, narrow slab edge); refraction 3 px (with 6 px the fold guard widened every bevel to ~13 px and the stroke read as a tube); relief 2.0 on that narrow edge (light side bright, far side dark: the slab's thickness); rim 1.2 px, key 0.6 / back 0.05, Fresnel 0.02 (no uniform white outline); body lift 0.3 as a **gamma frost** (hue kept, darks lifted most, lights barely, a small milky part) instead of a mix toward white; blur 10 px (range 0–24, the texture blur clamp follows); saturation 1.12. Route B keeps a faint milky body (0.4 × lift).
+
+Not yet (owner's requests, see the PR): reflection of a foreground object (an occluder) on the glass edge; vertical fill with Depth on; multi-layer depth (mountains vs subject).
+
 # Round 15d — bevel profile: a rounded cross-section instead of an edge spike and a mid-bevel band
 
 Owner's photo after `bc90f02` (outline improved): right after the outer contour an abrupt concave band that reads as a reflection, another one against the inner contour, a shadow band on the lower left; lighting abrupt and artificial. Reproduced on a Samsung-like thick "0" (half stroke 35 px): two bands per stroke with a crease in the middle on a light backdrop, narrow swirls of compressed backdrop along the edges on a textured one (`renders/round15/r15d-zero-profile.png`, left).

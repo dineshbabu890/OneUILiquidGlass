@@ -173,8 +173,10 @@ final class GlyphGlass {
                     // drawn, premultiplied (no refraction, no fill, no backdrop sample).
                     float light = (key * key * edge * weights.x + back * edge * weights.y + edge * edge * weights.z) * lit;
                     float shadeA = back * band * (1.0 - band) * 0.04 * weights.w * lit;
-                    float a = clamp(light + shadeA + lift * lit, 0.0, 1.0) * (1.0 - dim.a);
-                    return half4(half3(clamp(light + lift * lit, 0.0, 1.0) * (1.0 - dim.a)), half(a));
+                    // Route B: a faint milky body only (the glass lift is a gamma frost since round 16).
+                    float veil = 0.4 * lift * lit;
+                    float a = clamp(light + shadeA + veil, 0.0, 1.0) * (1.0 - dim.a);
+                    return half4(half3(clamp(light + veil, 0.0, 1.0) * (1.0 - dim.a)), half(a));
                 }
                 // Round 15d: a rounded cross-section over the bevel (parabolic height), not a Snell
                 // spike at the edge. The displacement (1 - u)^2 goes to zero at the end of the bevel
@@ -251,7 +253,11 @@ final class GlyphGlass {
                 // vanishes on light ones, where the body instead takes a slight smoky tint, so the
                 // volume stays visible on any wallpaper (adaptRange scales both).
                 float bright = smoothstep(0.35, 0.9, ambient);
-                shown = mix(shown, half3(1.0), half(lift * lit * (1.0 - 0.75 * bright)));
+                // Round 16: frosted body by a gamma lift (hue kept, darks lifted most, lights barely),
+                // plus a small milky part; mixing toward white turned navy backdrops grey.
+                float frost = lift * lit * (1.0 - 0.6 * bright);
+                shown = pow(max(shown, half3(0.0)), half3(1.0 / (1.0 + 2.0 * frost)));
+                shown = mix(shown, half3(1.0), half(0.12 * frost));
                 shown = shown * half(1.0 - adaptRange * 0.45 * bright * lit);
                 // Distributed sheen (round 12): a soft reflection across the whole body, strongest on
                 // the side facing the light, so the body reads as a lit glass volume and not only as
