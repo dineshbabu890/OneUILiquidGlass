@@ -217,6 +217,8 @@ final class DepthSource {
     }
 
     private static void load(Context context, int width, int height, int rotation) {
+        // R19: landscape Depth (VexFwk usecase 21) availability, logged once per process.
+        VexFwkDepth.probe(context);
         ManagerBackdrop managerSource = new ManagerBackdrop(context);
         // The scene token is in the identity (rotating collections keep their wallpaper ids).
         String scene = WallpaperScene.token(context);
