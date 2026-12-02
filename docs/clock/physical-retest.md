@@ -1,3 +1,65 @@
+# Round 19 — protected region, no late reposition, applied heights, layout controls, landscape probe, luminance audit
+
+Tested base: 92e625eb (R18 collection: N2 and W2 with mode=1; Adaptativo afterwards, E2 included). Approved, not reopened:
+- saving with Depth;
+- the lock-screen expansion slider;
+- a single static photo's optics;
+- wake.
+
+"Confirmed" = read in decompiled code or seen in the R18 log. "Inferred" = not yet seen on the device. Host tests are not physical validation.
+
+**1a. Adaptativo protected region (b2914919).**
+- Confirmed in R18:
+  - obelisk photo: head=934..1494, which is the chin; the cards started on it;
+  - sea photo: head=710..2309; the shoulders were taken as the head, and it was right only by overflow.
+- Now the region follows the head's own scale:
+  - head width: within one width of the top;
+  - chin: the narrowest row between 0.8 and 1.8 widths, before the shoulders;
+  - collar: chin + ½ head height, or the shoulders' onset, at most 0.7;
+  - margin: 0.1 head height, at least 0.6 % of the screen.
+- Log: `CLOCK_NOTIF_ANCHOR head top= chin= collar= clear=`.
+
+**1b. No late reposition (f84a0a3f).**
+- Confirmed in E2: cache hits were published 250–870 ms after the scene's first draw.
+- At the scene change (main thread), the scene's cached mask becomes current synchronously, or none; never the previous scene's mask.
+- Adaptativo holds one region per scene per wake. A photo seen for the first time keeps its first resting position until the next wake: no jump and no animation.
+- Logs: `CLOCK_DEPTH_MASK reused … sync=sceneChange` or `cleared`, and `CLOCK_NOTIF_ANCHOR frozen`.
+- Prefetching the next photos was not implemented; the cache keeps 4 recent scenes.
+
+**1c. Editor and regression after saving (61960027, 7a55f996).**
+- Editor: every `CLOCK_EDITOR_CONFIG`/`REMEASURE` line now carries `stretch=installed:n|unavailable:<step> measureRuns= measureHooked= loader=`.
+  - The executor `ql.c.e(long,Object)` counts runs and records the measure stage; it is deoptimized.
+  - This shows whether 50 % failed because of the install or because the stage hooks were not reached. The cause is still to be confirmed in E3.
+- After saving: `DepthPolicy` now keeps the heights the solver confirmed per scene and compares them with what Samsung hands the clock at each wake (`ClockFontData.getFontHeights`).
+  - A mismatch measures the scene again through Samsung's manager, with no SystemUI restart.
+  - Log: `CLOCK_DEPTH_APPLIED result=`.
+- Not done: detecting the editor's confirm event directly. Recovery is driven by the applied heights instead.
+
+**2. Layout controls (efe3fc42, 856d9051).**
+- Expansion: 100 % = each digit's real free run, beyond Samsung's maxRects. The solver gets taller max rects for that call only.
+  - Inferred risk: the font axis or the clock container may clip above the default max. Check in L3.
+- Padlock: `imageAlpha 0` on `SecLockIconView.mSecLockIcon`. The view stays, for the accessibility tap, Lottie and errors.
+- Clock top: `getTopMargin` is moved 0–100 % toward the status bar with the padlock hidden, or toward just below it when visible.
+- Date: size, wght, date–time gap, and its own translucency switch (85 %, up to 95 % for thin weights).
+  - This is translucency, not refraction: glass refraction on the date is not implemented.
+- `CLOCK_DATE applied why=… previousRepeats=` says what Samsung keeps resetting.
+- Not done: the editor preview's clock position (Dressroom).
+
+**3. Landscape Depth (b7e521b7).**
+- Confirmed in the APKs:
+  - The VexFwk client SDK is not in the service APK; the AIDL contract is documented in `VexFwkDepth`.
+  - SystemUI, AOD and Dressroom do not declare `BIND_BROKER_SERVICE`.
+- Only an availability probe ships: `CLOCK_LANDSCAPE_DEPTH probe service= permission= held= bind=`.
+- The session, buffers and output depend on that answer and are not implemented.
+
+**4. Luminance (a21347ed).**
+- `CLOCK_LUMA_AUDIT` logs once per scene the shown wallpaper (capture below SystemUI) against the original photo: mean, p10/p50/p90, ratio, colour spaces.
+- The scrim is `dim=` in the material line. Material and shader are unchanged.
+
+**5. P1 scene-switch sync and notification micro-descent.** Not started this round.
+
+**Collector:** `tools/clock-diag/collect_r19_termux.sh` (A3_ADAPTIVE, R3_ROTATING, E3_EDITOR, L3_LAYOUT, P3_LANDSCAPE).
+
 # Round 18 — Adaptativo notifications, wake continuity, rotating wallpapers, editor binding, bounce
 
 Validated base: f77cf06 (R17c collection, all four stages with valid logs). Still approved, not reopened:
