@@ -1100,8 +1100,16 @@ public final class ClockHooks {
                 Contour contour = path.isEmpty() ? null : Contour.of(path);
                 if (contour != null && !contour.equals(glyph.contour)) {
                     GlyphGlass.Geometry cached = CACHE.get(contour);
+                    float[] ratio = new float[1];
+                    GlyphGlass.Geometry scaled = cached == null ? CACHE.scaled(contour, ratio) : null;
                     if (cached != null) {
                         glyph.adopt(contour, cached, "cached");
+                    } else if (scaled != null) {
+                        // Same figure at another size (wake / AOD transition): its field, scaled. Only a
+                        // large change asks for an exact raster, in the background.
+                        glyph.adopt(contour, scaled, "scaled");
+                        event("CLOCK_GEOMETRY", "scaled " + glyph.slotTag() + " ratio=" + Math.round(ratio[0] * 100) / 100f);
+                        if (Math.abs(ratio[0] - 1f) > SCALED_EXACT) JOBS.request(contour, () -> path, true);
                     } else {
                         // Never another glyph's field: flat glass until this one is exact.
                         glyph.adopt(contour, flat(), "flat");
@@ -1505,6 +1513,9 @@ public final class ClockHooks {
         }
     }
 
+    /** Scale change above which a scaled field is replaced by an exact raster (in the background). */
+    static final float SCALED_EXACT = .15f;
+
     /** Contours some slot shows flat now (main thread writes, the field worker reads). */
     private static final java.util.Set<Contour> WANTED = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
@@ -1512,7 +1523,8 @@ public final class ClockHooks {
     static void refreshWanted() {
         java.util.Set<Contour> now = new java.util.HashSet<>();
         GLYPHS.forEach((view, glyph) -> {
-            if ("flat".equals(glyph.source) && glyph.contour != null && view.isAttachedToWindow()) now.add(glyph.contour);
+            if (("flat".equals(glyph.source) || "scaled".equals(glyph.source)) && glyph.contour != null
+                    && view.isAttachedToWindow()) now.add(glyph.contour);
         });
         WANTED.retainAll(now);
         WANTED.addAll(now);
@@ -1588,11 +1600,32 @@ public final class ClockHooks {
             return entries.get(key);
         }
 
+        /** Latest cached contour per shape hash (scale/translation invariant). */
+        private final Map<Long, Contour> byShape = new HashMap<>();
+
+        /**
+         * A cached field of the same shape at another size, mapped onto {@code key}'s position and
+         * size (the raster is shared; origin, scale and half stroke are rescaled). {@code ratio[0]}
+         * receives the size ratio. Null when no such field is cached.
+         */
+        GlyphGlass.Geometry scaled(Contour key, float[] ratio) {
+            Contour from = byShape.get(key.shape());
+            if (from == null || from.equals(key)) return null;
+            GlyphGlass.Geometry g = entries.get(from);
+            if (g == null || from.height() <= 0f) return null;
+            float k = key.height() / from.height();
+            if (!(k > .25f && k < 4f)) return null;
+            ratio[0] = k;
+            return new GlyphGlass.Geometry(g.distance(), g.thickness(), key.leftPx() + k * (g.left() - from.leftPx()),
+                    key.topPx() + k * (g.top() - from.topPx()), g.scale() / k, g.halfStroke() * k);
+        }
+
         boolean contains(Object key) {
             return entries.containsKey(key);
         }
 
         void put(Object key, GlyphGlass.Geometry geometry) {
+            if (key instanceof Contour c) byShape.put(c.shape(), c);
             GlyphGlass.Geometry old = entries.put(key, geometry);
             if (old != null) bytes -= size(old);
             bytes += size(geometry);
@@ -1601,6 +1634,7 @@ public final class ClockHooks {
                 var eldest = iterator.next();
                 if (eldest.getValue() == geometry) continue;
                 bytes -= size(eldest.getValue());
+                if (eldest.getKey() instanceof Contour c && c.equals(byShape.get(c.shape()))) byShape.remove(c.shape());
                 iterator.remove();
             }
         }

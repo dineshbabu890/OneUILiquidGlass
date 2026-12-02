@@ -88,15 +88,27 @@ final class VectorDistance {
             if (len < 1e-5f) continue;
             float nx = -dy / len, ny = dx / len;
             int pieces = Math.max(1, (int) Math.ceil(len));
-            for (int k = 0; k < pieces; k++) {
-                float t0 = k / (float) pieces, t1 = (k + 1) / (float) pieces, tm = (t0 + t1) * .5f;
-                float mx = x0 + dx * tm, my = y0 + dy * tm;
-                if (covered(coverage, width, height, mx + nx, my + ny) && covered(coverage, width, height, mx - nx, my - ny)) continue;
-                if (count + 4 > out.length) out = java.util.Arrays.copyOf(out, out.length * 2);
-                out[count++] = x0 + dx * t0;
-                out[count++] = y0 + dy * t0;
-                out[count++] = x0 + dx * t1;
-                out[count++] = y0 + dy * t1;
+            // Runs of consecutive boundary pieces are emitted as one segment (cost: the refinement
+            // visits a band around every segment, so 1 px pieces multiplied its work).
+            int runStart = -1;
+            for (int k = 0; k <= pieces; k++) {
+                boolean keep = false;
+                if (k < pieces) {
+                    float tm = (k + .5f) / pieces;
+                    float mx = x0 + dx * tm, my = y0 + dy * tm;
+                    keep = !(covered(coverage, width, height, mx + nx, my + ny)
+                            && covered(coverage, width, height, mx - nx, my - ny));
+                }
+                if (keep && runStart < 0) runStart = k;
+                if (!keep && runStart >= 0) {
+                    float t0 = runStart / (float) pieces, t1 = k / (float) pieces;
+                    if (count + 4 > out.length) out = java.util.Arrays.copyOf(out, out.length * 2);
+                    out[count++] = x0 + dx * t0;
+                    out[count++] = y0 + dy * t0;
+                    out[count++] = x0 + dx * t1;
+                    out[count++] = y0 + dy * t1;
+                    runStart = -1;
+                }
             }
         }
         return count == 0 ? null : java.util.Arrays.copyOf(out, count);
