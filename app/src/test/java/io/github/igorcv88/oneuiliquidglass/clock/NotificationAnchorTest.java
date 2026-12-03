@@ -1,6 +1,7 @@
 package io.github.igorcv88.oneuiliquidglass.clock;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
@@ -46,5 +47,25 @@ public class NotificationAnchorTest {
         assertEquals(NotificationAnchor.ADAPTIVE, NotificationAnchor.mode("2"));
         assertEquals(S, NotificationAnchor.mode("7"));
         assertEquals(S, NotificationAnchor.mode("x"));
+    }
+
+    /**
+     * R21: the wake descent follows Samsung's doze animation eased (smoothstep): it starts and
+     * settles gently instead of linearly. No animator of its own; the drags stay linear.
+     */
+    @Test public void theWakeDescentIsEasedOnSamsungsDozeAnimation() {
+        assertEquals(0f, NotificationAnchor.rest(1f, 0f, 0f), 0f);
+        assertEquals(1f, NotificationAnchor.rest(0f, 0f, 0f), 0f);
+        assertEquals(.5f, NotificationAnchor.rest(.5f, 0f, 0f), 1e-6);
+        assertTrue("slow start", NotificationAnchor.rest(.9f, 0f, 0f) < .1f * .5f);
+        assertTrue("gentle settle", 1f - NotificationAnchor.rest(.1f, 0f, 0f) < .1f * .5f);
+        float previous = 0f;
+        for (int i = 0; i <= 100; i++) {
+            float r = NotificationAnchor.rest(1f - i / 100f, 0f, 0f);
+            assertTrue("monotonic", r >= previous);
+            assertTrue("no step larger than linear's twice", r - previous <= .0151f);
+            previous = r;
+        }
+        assertEquals("a drag stays linear", .3f, NotificationAnchor.rest(0f, .7f, 0f), 1e-6);
     }
 }

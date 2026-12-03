@@ -79,8 +79,17 @@ public final class NotificationAnchor {
         if (bottomPadding < 0 || contentHeight <= 0 || height <= 0) return 0f;
         float free = (height - bottomPadding) - (stackY + contentHeight);
         if (!(free > 0)) return 0f;
-        float rest = clamp(1 - dozeAmount) * clamp(1 - fractionToShade) * clamp(1 - qsFraction);
-        return free * rest;
+        return free * rest(dozeAmount, fractionToShade, qsFraction);
+    }
+
+    /**
+     * How much of the offset applies: R21 eases the wake (Samsung's doze amount) with smoothstep,
+     * so the descent starts and settles gently on Samsung's own animation (no animator added). The
+     * shade and QS drags follow the finger linearly.
+     */
+    static float rest(float doze, float toShade, float qs) {
+        float w = clamp(1 - doze);
+        return w * w * (3 - 2 * w) * clamp(1 - toShade) * clamp(1 - qs);
     }
 
     private static float clamp(float v) {
@@ -210,7 +219,7 @@ public final class NotificationAnchor {
         float floor = height - (plugin >= 0 ? plugin : bottomPadding);
         float need = need(stack);
         NotificationPlacement.Plan plan = NotificationPlacement.plan(stackY, used, height, floor, headTop, headBottom, need);
-        float rest = clamp(1 - d) * clamp(1 - s) * clamp(1 - q);
+        float rest = rest(d, s, q);
         capRoom = plan.room();
         float out = plan.shift() * rest;
         if (d == 0 && s == 0 && q == 0) {
