@@ -2,6 +2,7 @@ package io.github.igorcv88.oneuiliquidglass.clock;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
@@ -34,20 +35,55 @@ public class DepthModeTest {
         BOTH = new DepthSource.Choices(PERSON, GROUND);
     }
 
-    @Test public void manualModesPickTheirMaskAndFallBackOnlyWhenItIsMissing() {
-        assertSame(PERSON, DepthSource.select(BOTH, DepthSource.MODE_SUBJECT, new Rect()));
-        assertSame("landscape, people included", GROUND, DepthSource.select(BOTH, DepthSource.MODE_LANDSCAPE, new Rect()));
-        assertSame(GROUND, DepthSource.select(new DepthSource.Choices(null, GROUND), DepthSource.MODE_SUBJECT, null));
-        assertSame(PERSON, DepthSource.select(new DepthSource.Choices(PERSON, null), DepthSource.MODE_LANDSCAPE, null));
+    @Test public void manualLandscapeReportsUnavailableInsteadOfUsingThePerson() {
+        assertSame(PERSON, DepthSource.select(BOTH, DepthSource.MODE_SUBJECT, 0, 0, 0));
+        assertSame(GROUND, DepthSource.select(BOTH, DepthSource.MODE_LANDSCAPE, 0, 0, 0));
+        assertSame(GROUND, DepthSource.select(new DepthSource.Choices(null, GROUND), DepthSource.MODE_SUBJECT, 0, 0, 0));
+        assertNull(DepthSource.select(new DepthSource.Choices(PERSON, null), DepthSource.MODE_LANDSCAPE, 0, 0, 0));
     }
 
-    @Test public void automaticPicksTheMaskTheClockCrossesWhileStayingLegible() {
-        // Clock above the person's head, its lower part over the mountains: landscape.
-        assertSame(GROUND, DepthSource.select(BOTH, DepthSource.MODE_AUTO, new Rect(40, 100, 360, 290)));
-        // Clock over the head and the ridge: the subject first.
-        assertSame(PERSON, DepthSource.select(BOTH, DepthSource.MODE_AUTO, new Rect(40, 200, 360, 360)));
-        // Clock unknown: the subject (Samsung's own behaviour).
-        assertSame(PERSON, DepthSource.select(BOTH, DepthSource.MODE_AUTO, new Rect()));
+    @Test public void automaticSelectsTheMeaningfulAndLegibleLayer() {
+        assertSame(GROUND, DepthSource.select(BOTH, DepthSource.MODE_AUTO, 0, 30, 100));
+        assertSame(PERSON, DepthSource.select(BOTH, DepthSource.MODE_AUTO, 10, 30, 100));
+        assertSame(GROUND, DepthSource.select(BOTH, DepthSource.MODE_AUTO, 60, 30, 100));
+        assertNull(DepthSource.select(BOTH, DepthSource.MODE_AUTO, 0, 80, 100));
+        assertNull(DepthSource.select(BOTH, DepthSource.MODE_AUTO, 0, 1, 100));
+    }
+
+    @Test public void automaticUsesThePaintedAreaInsteadOfTheClockBox() {
+        android.graphics.Path outline = new android.graphics.Path();
+        // This slot's rectangular bounds intersect both layers, but the painted pixels miss the person.
+        outline.addRect(60, 190, 80, 290, android.graphics.Path.Direction.CW);
+        outline.addRect(300, 230, 320, 330, android.graphics.Path.Direction.CW);
+        long[] areas = new long[3];
+        DepthMask.addCoverage(outline, PERSON, GROUND, areas);
+        assertEquals(0, areas[0]);
+        assertEquals(2400, areas[1]);
+        assertEquals(4000, areas[2]);
+        assertNull(DepthSource.select(BOTH, DepthSource.MODE_AUTO, areas[0], areas[1], areas[2]));
+        outline.addRect(60, 150, 80, 190, android.graphics.Path.Direction.CW);
+        areas = new long[3];
+        DepthMask.addCoverage(outline, PERSON, GROUND, areas);
+        assertSame(GROUND, DepthSource.select(BOTH, DepthSource.MODE_AUTO, areas[0], areas[1], areas[2]));
+    }
+
+    @Test public void negativeSkyResultBelongsToExactlyOneProjectionAndContentRevision() {
+        DepthSource.Frame negative = new DepthSource.Frame("id", "s", W, H, 0, 7,
+                new DepthSource.Choices(PERSON, null), "live:next", "noSky", "ready");
+        assertTrue(negative.matches("s", W, H, 0, 7));
+        assertTrue(!negative.matches("anotherScene", W, H, 0, 7));
+        assertTrue(!negative.matches("s", W, H, 1, 7));
+        assertTrue(!negative.matches("s", W, H, 0, 8));
+        assertTrue(!negative.retry());
+        assertSame(PERSON, DepthSource.select(negative.choices(), DepthSource.MODE_SUBJECT, 20, 0, 100));
+        assertNull(DepthSource.select(negative.choices(), DepthSource.MODE_LANDSCAPE, 20, 0, 100));
+    }
+
+    @Test public void aTransientSubjectFailureKeepsLandscapeAvailableWhileItRetries() {
+        DepthSource.Frame partial = new DepthSource.Frame("id", "s", W, H, 0, 7,
+                new DepthSource.Choices(null, GROUND), "native", "ready", "error");
+        assertTrue(partial.retry());
+        assertSame(GROUND, DepthSource.select(partial.choices(), DepthSource.MODE_LANDSCAPE, 0, 20, 100));
     }
 
     /** The landscape clip is the subpixel polyline, not the mask's pixel staircase. */
@@ -84,5 +120,19 @@ public class DepthModeTest {
         assertEquals("objectCapture+native", c.subject().route());
         assertEquals("sky+native", c.landscape().route());
         assertEquals(250, c.landscape().bounds().top);
+
+        b.putByteArray("mask", new byte[] {1});
+        DepthSource.Choices landscapeOnly = DepthSource.choices(b, "id", "s", W, H);
+        assertNotNull(landscapeOnly);
+        assertNull(landscapeOnly.subject());
+        assertNotNull(landscapeOnly.landscape());
+
+        b.putByteArray("mask", SubjectMask.deflate(subject));
+        border[0] = Float.NaN;
+        b.putFloatArray("skyBorder", border);
+        DepthSource.Choices subjectOnly = DepthSource.choices(b, "id", "s", W, H);
+        assertNotNull(subjectOnly);
+        assertNotNull(subjectOnly.subject());
+        assertNull(subjectOnly.landscape());
     }
 }

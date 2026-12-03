@@ -1,3 +1,21 @@
+# Round 23 — Landscape Depth on the lock screen
+
+R22 device evidence: W6 published an ObjectCapture mask in both attempts and rejected sky before IPC. M6 did not record a new segmentation. A repeated scene could therefore reuse a subject-only reply, and explicit Landscape silently selected that subject. The missing R22 reason cannot be recovered from those logs.
+
+The R22 segmenter also rejects the original sea photo on the host. At 720 × 1560 with an approximated centre crop, the estimated sky occupies 32.5% and passes the smoothness and extent gates, but the global colour separation is 0.296 (minimum 2.0). Water below the ridge shares much of the sky colour. The score stays below 2.0 in left/right crops and an uncropped resize. These are independent host reproductions, distinct from the phone's W6 source. The supplied grey-sky obelisk has a different failure risk: a narrow tall foreground interrupts the sky, and the old outermost columns can default to full-height sky.
+
+R23 scores the local change across each candidate ridge and retains subpixel refinement. It admits the supplied source photos for these projections in a host run. The acceptance still depends on supported sky/ground evidence across the frame, so ambiguous scenes can be unavailable. The landscape layer is carried as a border independently of the native cut-out. A confident rejection is reused for that content and projection. Scene changes and wallpaper saves fence pending results. Notifications use the native subject with its semantic region. The landscape settings apply to the rendered lock screen. Dressroom uses the native preview subject.
+
+## Physical retest on DZIF
+
+1. **Same sea portrait, three modes.** Keep Depth enabled and use the crop where the mountains cross the lower part of the numbers and the person's head is below them. Switch Sujeito → Paisagem → Automático → Paisagem, waking once in each mode. The digits stay in front of the sky. Paisagem cuts the lower digits at the ridge. Automático should do the same when the person has no meaningful overlap with the painted glyphs. Sujeito uses the person. Check the edge for stair steps or missing bits of sky.
+2. **Mountain ridge and indoor control.** Save a static mountain photo with a ridge across roughly the bottom quarter of the clock. Confirm Paisagem and Automático. Then save an indoor photo without sky and select Paisagem. The clock should stay whole. If the ridge crosses most of the height, try a higher clock position before judging segmentation. The legibility limit is 55% of the painted clock area.
+3. **One rotation.** In a collection with mountains and a no-sky photo, wake through both. The occlusion follows each photo. Check that the glass, clock height, centred date and Adaptive notification position still look like R22.
+
+Collector: `tools/clock-diag/collect_r23_termux.sh` via Termux and su. Pair `CLOCK_DEPTH_PRODUCER sky`, `CLOCK_DEPTH_MASK`, `CLOCK_DEPTH_MODE` and `CLOCK_DEPTH_CLIP applied=` by key. The clip line is emitted after the canvas accepts the path. A matching `landscapeUnavailable`, `noOverlap` or `legibility` distinguishes detection, placement and readability. In a cached photo, switching modes should add mode and clip events without a new producer event.
+
+R22's residual stretch-save validation warnings remain tracked in the handoff. The supplied originals and R22 logs are private test inputs.
+
 # Round 22 — expansion in one frame, effective contour values, glass after a wallpaper save, landscape modes
 
 Tested base: a4d37f4f (R21 collection, 20,082 lines, P5 empty). Approved in R21 and not reopened: date centring, adaptive notifications, neck margin, editor resize, glass stability once acquired. Collector: `tools/clock-diag/collect_r22_termux.sh` (four stages).

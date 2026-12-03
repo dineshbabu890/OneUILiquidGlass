@@ -275,7 +275,7 @@ public final class NotificationAnchor {
 
     /** Region of the current scene's subject mask (display px), cached per mask; none for another scene's mask. */
     private static void head(float height, String scene) {
-        DepthSource.Mask mask = DepthSource.current();
+        DepthSource.Mask mask = DepthSource.currentSubject();
         if (mask != null && !java.util.Objects.equals(scene, mask.scene())) mask = null;
         String key = mask == null ? null : mask.identity() + "|" + mask.bounds().toShortString();
         if (java.util.Objects.equals(key, headKey)) return;
