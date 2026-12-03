@@ -66,6 +66,49 @@ public class SkySegmentationTest {
         assertTrue("misclassified " + wrong + "/" + total, wrong <= total / 50);
     }
 
+    @Test public void blueWaterDoesNotCancelTheSkyAboveTheMountain() {
+        int[] px = new int[W * H];
+        Random r = new Random(22);
+        for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
+            int noise = r.nextInt(25) - 12;
+            px[y * W + x] = y < ridge(x) ? rgb(83, 135, 195)
+                    : y < ridge(x) + 95 ? rgb(115 + noise, 112 + noise, 108 + noise)
+                    : rgb(81 + noise, 134 + noise, 193 + noise);
+        }
+        SkySegmentation.Result sky = SkySegmentation.segment(px, W, H);
+        assertNotNull(sky);
+        for (int x = 15; x < W - 15; x += 11) assertEquals(ridge(x), sky.border()[x], 6f);
+        assertEquals(255, sky.mask()[(H - 1) * W + W / 2] & 255);
+    }
+
+    @Test public void grayCloudySkyFollowsTheRidgeEvenWithATallObject() {
+        int[] px = new int[W * H];
+        Random r = new Random(23);
+        for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
+            int edge = x > 160 && x < 182 ? 65 : ridge(x);
+            int cloud = (int) (14 * Math.sin(y / 31.0) * Math.cos(x / 77.0));
+            int texture = r.nextInt(61) - 30;
+            px[y * W + x] = y < edge ? rgb(181 + cloud, 188 + cloud, 193 + cloud)
+                    : rgb(115 + texture, 109 + texture, 101 + texture);
+        }
+        SkySegmentation.Result sky = SkySegmentation.segment(px, W, H);
+        assertNotNull(sky);
+        for (int x : new int[] {52, 93, 120, 264, 306}) assertEquals(ridge(x), sky.border()[x], 8f);
+        assertEquals(65, sky.border()[170], 8f);
+    }
+
+    @Test public void aFlatNeutralWallBoundaryDoesNotBecomeSky() {
+        int[] px = new int[W * H];
+        Random r = new Random(24);
+        for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
+            int v = y < H / 2 ? 190 : 105 + r.nextInt(61) - 30;
+            px[y * W + x] = rgb(v, v, v);
+        }
+        SkySegmentation.Detection detection = SkySegmentation.detect(px, W, H);
+        assertNull(detection.result());
+        assertTrue(detection.detail(), detection.detail().startsWith("flatNeutralBoundary"));
+    }
+
     @Test public void aUniformImageHasNoSky() {
         int[] px = new int[W * H];
         java.util.Arrays.fill(px, rgb(120, 120, 120));

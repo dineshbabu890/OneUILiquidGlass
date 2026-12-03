@@ -56,6 +56,31 @@ final class DepthMask {
         return new long[] {area(glyph), total};
     }
 
+    /** Accumulate subject, landscape and total painted pixels from one rasterization. */
+    static void addCoverage(Path outline, DepthSource.Mask subject, DepthSource.Mask landscape, long[] areas) {
+        android.graphics.RectF bounds = new android.graphics.RectF();
+        outline.computeBounds(bounds, true);
+        Rect clip = new Rect();
+        bounds.roundOut(clip);
+        if (clip.isEmpty()) return;
+        Region glyph = new Region();
+        glyph.setPath(outline, new Region(clip));
+        addCoverage(glyph, subject, landscape, areas);
+    }
+
+    static void addCoverage(Region glyph, DepthSource.Mask subject, DepthSource.Mask landscape, long[] areas) {
+        areas[2] += area(glyph);
+        areas[0] += covered(glyph, subject);
+        areas[1] += covered(glyph, landscape);
+    }
+
+    private static long covered(Region glyph, DepthSource.Mask mask) {
+        if (mask == null || glyph.quickReject(mask.bounds())) return 0;
+        Region cut = new Region(glyph);
+        cut.op(mask.subject(), Region.Op.INTERSECT);
+        return area(cut);
+    }
+
     /** Whole-clock legibility: occlude every slot when the subject hides at most MAX_HIDDEN of the clock. */
     static boolean groupOccludes(long hidden, long painted) {
         return painted == 0 || hidden <= (long) (painted * (double) MAX_HIDDEN);

@@ -408,7 +408,6 @@ public final class ClockHooks {
             StretchBounce.configChanged();
             LockLayout.configChanged();
             MAIN.post(ClockDate::refresh);
-            MAIN.post(DepthSource::configChanged);
         }
         if (!installed) return;
         // Material parameters: rebuilt once per configuration change; glyph shaders follow on redraw.
@@ -600,7 +599,7 @@ public final class ClockHooks {
                         if (!active || p.hasThrowable() || !(p.getResult() instanceof Path path)
                                 || !enabled(ProductFlags.CLOCK_DEPTH) || Looper.myLooper() != Looper.getMainLooper()) return;
                         Glyph glyph = GLYPHS.get((View) p.thisObject);
-                        if (glyph == null || glyph.depthLocal == null || !currentMask(glyph.depthMask)) return;
+                        if (measuringDepth || glyph == null || glyph.depthLocal == null || !currentDepth((View) p.thisObject, glyph)) return;
                         Path out = new Path(path);
                         if (out.op(glyph.depthLocal, Path.Op.DIFFERENCE)) p.setResult(out);
                     }
@@ -922,10 +921,11 @@ public final class ClockHooks {
             return thumb;
         }
 
-        /** Per clock owner: the decision key (mask, every slot's text, transform and face) and result. */
-        private final Map<View, String> ownerKey = new WeakHashMap<>();
-        private final Map<View, Boolean> ownerResult = new WeakHashMap<>();
-        private final Map<View, String> ownerMaskLogged = new WeakHashMap<>();
+        private record Occlusion(String geometry, DepthSource.Choices masks, int mode, DepthSource.Mask clip,
+                String status) {}
+        private final Map<View, Occlusion> ownerDepth = new WeakHashMap<>();
+        private final Map<View, DepthSource.Mask> appliedDepth = new WeakHashMap<>();
+        private boolean measuringDepth;
 
         /** Every visible digit/colon slot of an owner, in layout order. */
         private List<TextView> ownerSlots(View owner) {
@@ -946,18 +946,11 @@ public final class ClockHooks {
             if (v instanceof android.view.ViewGroup g) for (int i = 0; i < g.getChildCount(); i++) collectSlots(g.getChildAt(i), out);
         }
 
-        /**
-         * Whole-clock occlusion, atomic (round 12). Round 11 summed only the slots already measured
-         * (six decisions with slots=1 in the physical log). Here every visible slot of the owner is
-         * measured now, with its current outline, face and view-to-display transform, before one
-         * decision is published for all of them; it is recomputed only when the mask, a slot's text,
-         * transform or face, or the slot set changes. The subject may hide up to MAX_HIDDEN of the
-         * clock's painted area; otherwise the whole clock is drawn in front.
-         */
-        private boolean ownerOccludes(View owner, DepthSource.Mask mask) throws ReflectiveOperationException {
+        /** One decision for all slots, based on their current outlines in display pixels. */
+        private DepthSource.Mask ownerClip(View owner, DepthSource.Choices masks, int mode,
+                DepthSource.Frame frame) throws ReflectiveOperationException {
             List<TextView> slots = ownerSlots(owner);
-            // R22: one photo has two masks (subject, landscape): the route is part of the key.
-            StringBuilder key = new StringBuilder(mask.identity()).append('|').append(mask.route());
+            StringBuilder key = new StringBuilder();
             float[] values = new float[9];
             int[] root = new int[2];
             owner.getRootView().getLocationOnScreen(root);
@@ -969,49 +962,90 @@ public final class ClockHooks {
                 t.getValues(values);
                 transforms.add(t);
                 key.append('|').append(v.getId()).append(':').append(v.getText()).append(':')
-                        .append(System.identityHashCode(v.getPaint().getTypeface())).append(':').append(v.getTextSize());
+                        .append(System.identityHashCode(v.getPaint().getTypeface())).append(':').append(v.getTextSize())
+                        .append(':').append(v.getWidth()).append('x').append(v.getHeight());
                 for (float f : values) key.append(',').append(Math.round(f * 4));
             }
-            String k = key.toString();
-            android.graphics.Rect clockBox = new android.graphics.Rect();
-            for (int i = 0; i < slots.size(); i++)
-                clockBox.union(DepthMask.displayBox(transforms.get(i), slots.get(i).getWidth(), slots.get(i).getHeight()));
-            if (!editorProcess) DepthSource.clockBand(clockBox);
-            Boolean cached = ownerResult.get(owner);
-            if (cached != null && k.equals(ownerKey.get(owner))) return cached;
-            long hidden = 0, painted = 0;
-            for (int i = 0; i < slots.size(); i++) {
-                TextView v = slots.get(i);
-                Path outline = (Path) noPaddingPath.invoke(v);
-                long[] areas;
-                if (outline == null || outline.isEmpty()) {
-                    android.graphics.Rect box = DepthMask.displayBox(transforms.get(i), v.getWidth(), v.getHeight());
-                    long total = (long) box.width() * box.height();
-                    areas = new long[] {Math.round(DepthMask.hiddenFraction(mask.subject(), box) * total), total};
-                } else {
-                    Path onDisplay = new Path();
-                    outline.transform(transforms.get(i), onDisplay);
-                    areas = DepthMask.glyphAreas(mask.subject(), onDisplay);
+            String geometry = key.toString();
+            Occlusion last = ownerDepth.get(owner);
+            if (last != null && last.mode() == mode && last.masks().equals(masks)
+                    && last.geometry().equals(geometry)) return last.clip();
+
+            boolean useSubject = mode != DepthSource.MODE_LANDSCAPE && masks.subject() != null;
+            boolean useSky = mode != DepthSource.MODE_SUBJECT || masks.subject() == null;
+            DepthSource.Mask subject = useSubject ? masks.subject() : null;
+            DepthSource.Mask landscape = useSky ? masks.landscape() : null;
+            long[] areas = new long[3];
+            if (subject != null || landscape != null) {
+                // The path hook can itself subtract a previous cut. Measure the original glyphs.
+                measuringDepth = true;
+                try {
+                    for (int i = 0; i < slots.size(); i++) {
+                        TextView v = slots.get(i);
+                        Matrix transform = transforms.get(i);
+                        android.graphics.Rect box = DepthMask.displayBox(transform, v.getWidth(), v.getHeight());
+                        Path outline = (Path) noPaddingPath.invoke(v);
+                        if (outline == null || outline.isEmpty()) {
+                            DepthMask.addCoverage(new android.graphics.Region(box), subject, landscape, areas);
+                        } else {
+                            Path onDisplay = new Path();
+                            outline.transform(transform, onDisplay);
+                            DepthMask.addCoverage(onDisplay, subject, landscape, areas);
+                        }
+                    }
+                } finally {
+                    measuringDepth = false;
                 }
-                hidden += areas[0];
-                painted += areas[1];
             }
-            boolean occlude = DepthMask.groupOccludes(hidden, painted);
-            Boolean before = ownerResult.put(owner, occlude);
-            ownerKey.put(owner, k);
-            // Logged on a new decision and once per mask (scene), so every scene of a rotating
-            // collection shows its own decision even when it equals the previous scene's.
-            boolean newMask = !mask.identity().equals(ownerMaskLogged.put(owner, mask.identity()));
-            if (before == null || before != occlude || newMask) {
-                float fraction = painted == 0 ? 0f : hidden / (float) painted;
-                trace("CLOCK_DEPTH_LEGIBILITY", "owner=" + Integer.toHexString(System.identityHashCode(owner)),
-                        "clock hidden=" + Math.round(fraction * 100) + "% slots=" + slots.size() + "/" + slots.size()
-                                + (occlude ? " occluded" : " drawnWhole") + " scene=" + mask.scene()
-                                + " layout=" + DEPTH_POLICY.measured(mask.scene()));
-                // Every slot follows the same decision in the same frame.
-                for (TextView v : slots) v.invalidate();
+            DepthSource.Mask selected = DepthSource.select(masks, mode, areas[0], areas[1], areas[2]);
+            long hidden = selected == subject ? areas[0] : areas[1];
+            DepthSource.Mask clip = selected != null && (frame == null || hidden > 0)
+                    && DepthMask.groupOccludes(hidden, areas[2]) ? selected : null;
+            String reason;
+            if (selected != null) reason = clip != null ? "eligible" : hidden == 0 ? "noOverlap" : "legibility";
+            else if (mode == DepthSource.MODE_LANDSCAPE) reason = "landscapeUnavailable";
+            else if (subject == null && landscape == null) reason = "noMask";
+            else reason = "noLegibleOverlap";
+            String status = "requested=" + DepthSource.modeName(mode)
+                    + " effective=" + (clip == null ? "none" : clip.route()) + " reason=" + reason;
+            ownerDepth.put(owner, new Occlusion(geometry, masks, mode, clip, status));
+            if (last == null || !last.masks().equals(masks) || !last.status().equals(status)) {
+                String coverage = " subjectHidden=" + percent(areas[0], areas[2])
+                        + "% landscapeHidden=" + percent(areas[1], areas[2]) + "% slots=" + slots.size();
+                if (frame != null) {
+                    trace("CLOCK_DEPTH_MODE", "key=" + DepthSource.hash(frame.identity()),
+                            "scene=" + frame.scene() + " " + status + " sky=" + frame.skyStatus() + coverage);
+                } else if (selected != null) {
+                    trace("CLOCK_DEPTH_LEGIBILITY", "owner=" + Integer.toHexString(System.identityHashCode(owner)),
+                            "clock hidden=" + percent(hidden, areas[2]) + "% slots=" + slots.size() + "/" + slots.size()
+                                    + (clip == null ? " drawnWhole" : " occluded") + " scene=" + selected.scene()
+                                    + " layout=" + DEPTH_POLICY.measured(selected.scene()));
+                }
+                if (last == null || last.clip() != clip) {
+                    appliedDepth.remove(owner);
+                    for (TextView v : slots) v.invalidate();
+                }
             }
-            return occlude;
+            return clip;
+        }
+
+        private int percent(long part, long total) {
+            return total == 0 ? 0 : Math.round(100f * part / total);
+        }
+
+        private boolean currentDepth(View view, Glyph glyph) {
+            DepthSource.Mask mask = glyph.depthMask;
+            if (mask == null) return false;
+            if (editorProcess) {
+                EditorBackdrop scene = editor;
+                DepthSource.Mask nativeMask = scene == null ? null : scene.mask();
+                return nativeMask != null && mask.identity().equals(nativeMask.identity());
+            }
+            DepthSource.Frame frame = DepthSource.current();
+            View owner = glyph.owner.get();
+            Occlusion decision = ownerDepth.get(owner == null ? view : owner);
+            return frame != null && decision != null && decision.mode() == DepthSource.mode()
+                    && decision.masks() == frame.choices() && decision.clip() == mask;
         }
 
         private final Matrix depthMatrix = new Matrix();
@@ -1035,19 +1069,18 @@ public final class ClockHooks {
             if (ClockGate.AOD.equals(glyph.phase)) return null;
             android.view.Display display = view.getDisplay();
             display.getRealSize(depthDisplay);
-            DepthSource.Mask mask;
+            DepthSource.Frame frame = null;
+            DepthSource.Mask mask = null;
             if (editorProcess) {
                 EditorBackdrop scene = editor;
                 mask = scene == null ? null : scene.mask();
+                if (mask == null || mask.width() != depthDisplay.x || mask.height() != depthDisplay.y) return null;
             } else {
                 DepthSource.refresh(view.getContext(), depthDisplay.x, depthDisplay.y, display.getRotation());
-                mask = DepthSource.current();
+                WallpaperScene.token(view.getContext());
+                frame = DepthSource.current();
+                if (frame == null) return null;
             }
-            glyph.depthLocal = null;
-            if (mask == null || mask.width() != depthDisplay.x || mask.height() != depthDisplay.y) return null;
-            // Texture and mask change as one unit: a mask of another scene (rotating wallpaper) is
-            // never clipped, even before the producer has replaced it.
-            if (!editorProcess && !mask.scene().equals(WallpaperScene.token(view.getContext()))) return null;
             view.getRootView().getLocationOnScreen(depthRoot);
             depthMatrix.reset();
             view.transformMatrixToGlobal(depthMatrix);
@@ -1056,11 +1089,15 @@ public final class ClockHooks {
             glyph.depthTracked = true;
             observe(view);
             android.graphics.Rect box = DepthMask.displayBox(depthMatrix, view.getWidth(), view.getHeight());
-            if (!android.graphics.Rect.intersects(box, mask.bounds())) return null;
-            // Legibility is decided for the whole clock, from every slot's painted area, and applied
-            // to every slot alike: never some numerals behind the subject and others in front.
             View owner = glyph.owner.get();
-            if (owner != null && !ownerOccludes(owner, mask)) return null;
+            if (editorProcess) {
+                if (!android.graphics.Rect.intersects(box, mask.bounds())) return null;
+                if (owner != null) mask = ownerClip(owner, new DepthSource.Choices(mask, null), DepthSource.MODE_SUBJECT, null);
+            } else {
+                if (owner == null) owner = view;
+                mask = ownerClip(owner, frame.choices(), DepthSource.mode(), frame);
+            }
+            if (mask == null || !android.graphics.Rect.intersects(box, mask.bounds())) return null;
             Path local = DepthMask.local(mask.path(), depthMatrix);
             if (local == null) return null;
             int save = canvas.save();
@@ -1071,7 +1108,11 @@ public final class ClockHooks {
                 throw e;
             }
             glyph.depthLocal = local;
-            glyph.depthMask = mask.identity();
+            glyph.depthMask = mask;
+            if (frame != null && appliedDepth.put(owner, mask) != mask) {
+                trace("CLOCK_DEPTH_CLIP", "key=" + DepthSource.hash(mask.identity()),
+                        "scene=" + mask.scene() + " applied=" + mask.route());
+            }
             return save;
         }
 
@@ -1480,19 +1521,6 @@ public final class ClockHooks {
                 + profile.amplitude() + (amp < profile.amplitude() - .05f ? "(foldCap)" : "");
     }
 
-    /** The mask a slot's subject cut was made from is still the one in force (scene included). */
-    static boolean currentMask(String identity) {
-        if (identity == null) return false;
-        DepthSource.Mask mask;
-        if (editorProcess) {
-            EditorBackdrop scene = editor;
-            mask = scene == null ? null : scene.mask();
-        } else {
-            mask = DepthSource.current();
-        }
-        return mask != null && identity.equals(mask.identity());
-    }
-
     /** Glyph-local box the shader samples for: the field's box, else the outline's, else the view. */
     static RectF sampledBox(Glyph glyph, View view) {
         GlyphGlass.Geometry g = glyph.geometry;
@@ -1830,7 +1858,7 @@ public final class ClockHooks {
         Contour contour;
         RectF outlineBounds;
         /** Identity of the mask {@link #depthLocal} was cut from. */
-        String depthMask;
+        DepthSource.Mask depthMask;
         long flatSince;
         GlyphGlass.Geometry geometry;
         RuntimeShader shader;

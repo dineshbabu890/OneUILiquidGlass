@@ -8,19 +8,9 @@ package io.github.igorcv88.oneuiliquidglass.clock;
  * noSubject:notCaptured). SystemUI may not bind VexFwk's broker (R20: permission=0x12 held=false
  * bind=securityException). No Samsung component installed here segments sky.
  *
- * <p>Method: the border energy optimisation of Shen &amp; Wang, "Sky region detection in a single
- * image for autonomous ground robot navigation" (2013), reduced to its core:
- * <ul>
- *   <li>Sobel gradient on a small copy (160 px wide);</li>
- *   <li>for each candidate threshold, each column's border is the first row whose gradient
- *       exceeds it (top to bottom), median-smoothed across columns;</li>
- *   <li>the threshold whose border best separates sky and ground colours (squared distance of
- *       the means over the sum of variances) wins.</li>
- * </ul>
- * Own code, no model or library (nothing to license), a few ms, about 100 KB.
- *
- * <p>Explicit confidence: no result (Samsung's behaviour) unless the sky touches the top, covers
- * 8–85 % of the image, is smooth, and the separation is clear.
+ * <p>Search first-edge horizons at several thresholds. Score each plausible candidate using
+ * the colour change immediately across the ridge. Comparing the sky to the entire lower image
+ * confuses blue water with sky and makes a person below the ridge affect its confidence.
  */
 final class SkySegmentation {
     static final float MIN_CONFIDENCE = .5f;
@@ -33,8 +23,14 @@ final class SkySegmentation {
      */
     record Result(byte[] mask, float[] border, int width, int height, float skyFraction, float confidence, String why) {}
 
+    record Detection(Result result, String detail) {}
+
     static Result segment(int[] argb, int w, int h) {
-        if (argb == null || w < 8 || h < 8 || argb.length < w * h) return null;
+        return detect(argb, w, h).result();
+    }
+
+    static Detection detect(int[] argb, int w, int h) {
+        if (argb == null || w < 8 || h < 8 || argb.length < (long) w * h) return new Detection(null, "badInput");
         int sw = Math.min(w, WORK_WIDTH), sh = Math.max(8, Math.round(h * sw / (float) w));
         float[] r = new float[sw * sh], g = new float[sw * sh], b = new float[sw * sh], l = new float[sw * sh];
         for (int y = 0; y < sh; y++) {
@@ -60,41 +56,82 @@ final class SkySegmentation {
             }
         }
         float[] grad = sobel(l, sw, sh);
-        int[] best = null;
-        float bestJ = 0;
-        for (float t = .02f; t <= .30f; t += .02f) {
-            int[] border = smooth(border(grad, sw, sh, t));
-            float j = energy(border, r, g, b, sw, sh);
-            if (j > bestJ) {
-                bestJ = j;
-                best = border;
+        Candidate best = null;
+        Candidate rejected = null;
+        for (int step = 1; step <= 15; step++) {
+            int[] edge = smooth(border(grad, sw, sh, step * .02f));
+            Candidate c = evaluate(edge, grad, r, g, b, sw, sh);
+            if (c.rejection() == null) {
+                if (best == null || c.score() > best.score()) best = c;
+            } else if (rejected == null || c.score() > rejected.score()) {
+                rejected = c;
             }
         }
-        if (best == null) return null;
-        // Confidence: a clear separation, a sky that touches the top, a plausible share, smooth.
-        long sky = 0;
-        int touching = 0;
-        float skyGrad = 0;
-        for (int x = 0; x < sw; x++) {
-            sky += best[x];
-            if (best[x] >= 2) touching++;
-            for (int y = 1; y < best[x] - 1; y++) skyGrad += grad[y * sw + x];
+        if (best == null) return new Detection(null, rejected.rejection() + " " + rejected.metrics());
+        float[] border = refine(argb, w, h, best.edge(), sw, sh);
+        String detail = best.metrics() + " refined=" + w + "x" + h;
+        Result result = new Result(mask(border, w, h), border, w, h, best.fraction(),
+                Math.min(1f, best.score() / 2f), detail);
+        return new Detection(result, detail);
+    }
+
+    private record Candidate(int[] edge, float fraction, float smoothness, float support, float blue,
+            float ridgeRange, float score, String rejection) {
+        String metrics() {
+            return String.format(java.util.Locale.ROOT, "sky=%.2f smooth=%.3f support=%.2f blue=%.2f range=%.2f score=%.2f",
+                    fraction, smoothness, support, blue, ridgeRange, score);
         }
-        float fraction = sky / (float) (sw * sh);
-        float smoothness = sky > 0 ? skyGrad / sky : 1f;
-        if (fraction < .08f || fraction > .85f || touching < sw * .6f || smoothness > .05f) return null;
-        float confidence = Math.min(1f, bestJ / 4f);
-        if (confidence < MIN_CONFIDENCE) return null;
-        float[] border = refine(argb, w, h, best, sw, sh);
-        return new Result(mask(border, w, h), border, w, h, fraction, confidence, String.format(java.util.Locale.ROOT,
-                "sky=%.2f energy=%.2f smooth=%.3f refined=%dx%d", fraction, bestJ, smoothness, w, h));
+    }
+
+    private static Candidate evaluate(int[] edge, float[] grad, float[] r, float[] g, float[] b, int w, int h) {
+        int strip = Math.max(4, h / 28), touching = 0, supported = 0, blue = 0, sky = 0;
+        float skyGradient = 0f, score = 0f;
+        int[] supportedRows = new int[w];
+        for (int x = 0; x < w; x++) {
+            int row = edge[x];
+            sky += row;
+            if (row >= 2) touching++;
+            for (int y = 1; y < row - 1; y++) skyGradient += grad[y * w + x];
+            if (row < strip + 2 || row >= h - strip - 2) continue;
+            float dr = 0f, dg = 0f, db = 0f, blueAbove = 0f, grayAbove = 0f, texture = 0f;
+            for (int k = 2; k < strip + 2; k++) {
+                int above = (row - k) * w + x, below = (row + k) * w + x;
+                dr += r[above] - r[below];
+                dg += g[above] - g[below];
+                db += b[above] - b[below];
+                blueAbove += b[above] - r[above];
+                grayAbove += Math.max(r[above], Math.max(g[above], b[above]))
+                        - Math.min(r[above], Math.min(g[above], b[above]));
+                texture += grad[below];
+            }
+            float contrast = (float) Math.sqrt(dr * dr + dg * dg + db * db) / strip;
+            boolean blueSky = blueAbove / strip >= .10f && db > dr;
+            boolean graySky = grayAbove / strip <= .19f && dr + dg + db > .17f * strip
+                    && texture >= .014f * strip;
+            if (contrast < .07f || !(blueSky || graySky)) continue;
+            supportedRows[supported++] = row;
+            if (blueSky) blue++;
+            score += Math.min(.32f, contrast) / .16f;
+        }
+        java.util.Arrays.sort(supportedRows, 0, supported);
+        float range = supported == 0 ? 0 : (supportedRows[supported * 9 / 10] - supportedRows[supported / 10]) / (float) h;
+        float fraction = sky / (float) (w * h);
+        float smooth = sky > 0 ? skyGradient / sky : 1f;
+        float support = supported / (float) w;
+        score /= w;
+        String rejection = null;
+        if (fraction < .08f || fraction > .85f || touching < w * .6f) rejection = "skyExtent";
+        else if (smooth > .05f) rejection = "skyTexture";
+        else if (support < .55f || score < MIN_CONFIDENCE * 2f) rejection = "ridgeContrast";
+        else if (blue < w * .4f && range < .025f) rejection = "flatNeutralBoundary";
+        return new Candidate(edge, fraction, smooth, support, blue / (float) w, range, score, rejection);
     }
 
     /**
      * R22: the border at the image's own resolution (R21 drew the 160-column estimate, so the
      * ridge was a staircase of ~9 display px and bits of sky were hidden). The coarse border is
      * the starting estimate. Per column, only a band around it is searched in the original
-     * photo's luminance:
+     * photo's colour:
      * <ul>
      *   <li>the first strong vertical edge from the sky side, so texture inside the rock does not
      *       pull the border down;</li>
@@ -105,7 +142,7 @@ final class SkySegmentation {
      */
     static float[] refine(int[] argb, int w, int h, int[] coarse, int sw, int sh) {
         float rowScale = h / (float) sh, colScale = w / (float) sw;
-        int band = (int) Math.ceil(2 * rowScale) + 2;
+        int band = (int) Math.ceil(3 * rowScale) + 2;
         float[] estimate = new float[w], out = new float[w];
         for (int x = 0; x < w; x++) {
             // Coarse column centres, linearly interpolated: no 9 px steps in the estimate either.
@@ -114,9 +151,13 @@ final class SkySegmentation {
             float t = Math.max(0f, Math.min(1f, cx - c0));
             estimate[x] = ((1 - t) * coarse[c0] + t * coarse[c1]) * rowScale;
         }
-        float[] g = new float[2 * band + 3];
+        float[] g = new float[4 * band + 3];
         for (int x = 0; x < w; x++) {
-            int y0 = Math.max(1, Math.round(estimate[x]) - band), y1 = Math.min(h - 2, Math.round(estimate[x]) + band);
+            int slope = Math.round(Math.abs(estimate[Math.min(w - 1, x + 2)]
+                    - estimate[Math.max(0, x - 2)]) / 2f);
+            int search = band + Math.min(band, slope);
+            int y0 = Math.max(1, Math.round(estimate[x]) - search);
+            int y1 = Math.min(h - 2, Math.round(estimate[x]) + search);
             if (y1 <= y0 || estimate[x] >= h) {
                 out[x] = Math.min(h, estimate[x]);
                 continue;
@@ -124,7 +165,7 @@ final class SkySegmentation {
             float max = 0;
             for (int y = y0; y <= y1; y++) {
                 // The column's own vertical gradient: neighbours on a slope would smear the peak.
-                float v = Math.abs(luma(argb[(y + 1) * w + x]) - luma(argb[(y - 1) * w + x]));
+                float v = colourDifference(argb[(y + 1) * w + x], argb[(y - 1) * w + x]);
                 g[y - y0] = v;
                 max = Math.max(max, v);
             }
@@ -134,7 +175,7 @@ final class SkySegmentation {
             }
             int peak = -1;
             for (int y = y0; y <= y1; y++) {
-                if (g[y - y0] < .5f * max) continue;
+                if (g[y - y0] < .7f * max) continue;
                 // The local peak of the first strong run, from the sky side.
                 peak = y;
                 while (peak + 1 <= y1 && g[peak + 1 - y0] >= g[peak - y0]) peak++;
@@ -152,7 +193,7 @@ final class SkySegmentation {
         for (int x = 0; x < w; x++) {
             for (int k = -2; k <= 2; k++) win[k + 2] = out[Math.max(0, Math.min(w - 1, x + k))];
             java.util.Arrays.sort(win);
-            smoothed[x] = Math.max(estimate[x] - band, Math.min(estimate[x] + band, win[2]));
+            smoothed[x] = win[2];
         }
         return smoothed;
     }
@@ -169,8 +210,11 @@ final class SkySegmentation {
         return mask;
     }
 
-    private static float luma(int c) {
-        return (.299f * ((c >> 16) & 0xff) + .587f * ((c >> 8) & 0xff) + .114f * (c & 0xff)) / 255f;
+    private static float colourDifference(int a, int b) {
+        int dr = ((a >> 16) & 255) - ((b >> 16) & 255);
+        int dg = ((a >> 8) & 255) - ((b >> 8) & 255);
+        int db = (a & 255) - (b & 255);
+        return (float) Math.sqrt(dr * dr + dg * dg + db * db) / 255f;
     }
 
     private static float[] sobel(float[] l, int w, int h) {
@@ -189,50 +233,24 @@ final class SkySegmentation {
     private static int[] border(float[] grad, int w, int h, float t) {
         int[] out = new int[w];
         for (int x = 0; x < w; x++) {
+            int column = Math.max(1, Math.min(w - 2, x));
             int y = 1;
-            while (y < h - 1 && grad[y * w + x] <= t) y++;
+            while (y < h - 1 && grad[y * w + column] <= t) y++;
             out[x] = y >= h - 1 ? h : y;
         }
         return out;
     }
 
-    /** Median over 7 columns: a single noisy column does not cut a notch into the ridge. */
+    /** Median over 3 columns: a single noisy column does not cut a notch into the ridge. */
     private static int[] smooth(int[] border) {
-        int[] out = new int[border.length], win = new int[7];
+        int[] out = new int[border.length], win = new int[3];
         for (int x = 0; x < border.length; x++) {
             int n = 0;
-            for (int k = -3; k <= 3; k++) win[n++] = border[Math.max(0, Math.min(border.length - 1, x + k))];
+            for (int k = -1; k <= 1; k++) win[n++] = border[Math.max(0, Math.min(border.length - 1, x + k))];
             java.util.Arrays.sort(win, 0, n);
             out[x] = win[n / 2];
         }
         return out;
-    }
-
-    /** Separation of sky and ground colours: squared distance of the means over the summed variances. */
-    private static float energy(int[] border, float[] r, float[] g, float[] b, int w, int h) {
-        double[] s = new double[7], q = new double[7];
-        for (int x = 0; x < w; x++) {
-            for (int y = 0; y < h; y++) {
-                int i = y * w + x;
-                double[] a = y < border[x] ? s : q;
-                a[0]++;
-                a[1] += r[i];
-                a[2] += g[i];
-                a[3] += b[i];
-                a[4] += r[i] * r[i];
-                a[5] += g[i] * g[i];
-                a[6] += b[i] * b[i];
-            }
-        }
-        double total = w * (double) h;
-        if (s[0] < .05 * total || q[0] < .05 * total) return 0f;
-        double dist = 0, var = 0;
-        for (int c = 1; c <= 3; c++) {
-            double ms = s[c] / s[0], mq = q[c] / q[0];
-            dist += (ms - mq) * (ms - mq);
-            var += s[c + 3] / s[0] - ms * ms + q[c + 3] / q[0] - mq * mq;
-        }
-        return (float) (dist / (var + 1e-3));
     }
 
     private SkySegmentation() {}
