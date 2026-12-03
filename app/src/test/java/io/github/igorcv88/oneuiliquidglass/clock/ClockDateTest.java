@@ -256,4 +256,40 @@ public class ClockDateTest {
         assertFalse(ClockDate.installable(true));
         assertTrue(ClockDate.installable(false));
     }
+
+    /** On-screen x of the text's visual centre, through the view's transform. */
+    private static float visualCentre(TextView v) {
+        android.text.Layout l = v.getLayout();
+        float centre = v.getCompoundPaddingLeft() + (l.getLineLeft(0) + l.getLineRight(0)) / 2f;
+        float[] pt = {centre, v.getHeight() / 2f};
+        v.getMatrix().mapPoints(pt);
+        return v.getLeft() + pt[0];
+    }
+
+    private static void layOut(TextView v, int gravity) {
+        v.setGravity(gravity);
+        v.measure(android.view.View.MeasureSpec.makeMeasureSpec(1248, android.view.View.MeasureSpec.EXACTLY),
+                android.view.View.MeasureSpec.makeMeasureSpec(80, android.view.View.MeasureSpec.EXACTLY));
+        v.layout(96, 0, 1344, 80);
+    }
+
+    /**
+     * R21 (157670/157673: the 70 % date sat left of the clock): the size is scaled about the text's
+     * visual centre, whatever the view's width or gravity, so the date stays where Samsung centred it.
+     */
+    @Test public void theScaledDateKeepsItsVisualCentre() {
+        for (int gravity : new int[] {android.view.Gravity.START, android.view.Gravity.CENTER_HORIZONTAL,
+                android.view.Gravity.END}) {
+            SamsungDate date = new SamsungDate();
+            layOut(date, gravity);
+            float before = visualCentre(date);
+            ClockDate.style(date, new ClockDate.Style(.7f, 600, 0f, true), null);
+            layOut(date, gravity);
+            assertEquals("gravity " + gravity, before, visualCentre(date), .5f);
+            assertEquals(.7f, date.getScaleX(), 1e-6);
+            ClockDate.restore(date);
+            assertEquals(1f, date.getScaleX(), 0f);
+            assertEquals(0f, date.getTranslationX(), 0f);
+        }
+    }
 }

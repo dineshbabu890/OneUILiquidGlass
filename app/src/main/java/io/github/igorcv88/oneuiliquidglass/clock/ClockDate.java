@@ -397,7 +397,7 @@ final class ClockDate {
                 + "% samsungPx=" + Math.round(v.getTextSize()) + " gap=" + Math.round(style.gap() * n.direction));
     }
 
-    /** Scale about the edge facing the figures, so the gap does not move with the size. */
+    /** Scale about the text's visual centre (x) and the edge facing the figures (y): the gap does not move. */
     private static void transform(TextView v, Native n) {
         float k = n.style.size();
         int w = v.getWidth(), h = v.getHeight();
@@ -413,13 +413,21 @@ final class ClockDate {
         n.shownTranslation = v.getTranslationY();
     }
 
-    private static float pivotX(TextView v, int w) {
-        int g = v.getGravity() & android.view.Gravity.HORIZONTAL_GRAVITY_MASK;
-        boolean rtl = v.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
-        if (g == android.view.Gravity.LEFT || (g == android.view.Gravity.START && !rtl)) return 0;
-        if (g == android.view.Gravity.RIGHT || (g == android.view.Gravity.START && rtl)
-                || (g == android.view.Gravity.END && !rtl)) return w;
-        return w / 2f;
+    /**
+     * R21: the text's visual centre (its laid-out lines, padding included), not the view's gravity
+     * or width: the 70 % date scaled about the view's start edge sat left of the clock. Before the
+     * first layout, the view's centre.
+     */
+    static float pivotX(TextView v, int w) {
+        android.text.Layout l = v.getLayout();
+        if (l == null || l.getLineCount() == 0) return w / 2f;
+        float left = Float.MAX_VALUE, right = -Float.MAX_VALUE;
+        for (int i = 0; i < l.getLineCount(); i++) {
+            left = Math.min(left, l.getLineLeft(i));
+            right = Math.max(right, l.getLineRight(i));
+        }
+        if (!(right > left)) return w / 2f;
+        return v.getCompoundPaddingLeft() - v.getScrollX() + (left + right) / 2f;
     }
 
     private static void relayout(TextView v, Native n, View owner) {
