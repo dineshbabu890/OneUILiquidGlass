@@ -1,3 +1,35 @@
+# Round 22 — expansion in one frame, effective contour values, glass after a wallpaper save, landscape modes
+
+Tested base: a4d37f4f (R21 collection, 20,082 lines, P5 empty). Approved in R21 and not reopened: date centring, adaptive notifications, neck margin, editor resize, glass stability once acquired. Collector: `tools/clock-diag/collect_r22_termux.sh` (four stages).
+
+**1. Expansion (cc5afd08).**
+- R21 logged 43 rejections. ut0's rect already lay in the lifted area (100 %: [96,144][1344,1164]); `StretchSave.place` lifted it a second time (to [96,-34][1344,986]).
+- Now:
+  - the solved height is kept and its top is put at the area's top, where getTopMargin draws it: 100 % = [96,128][1344,1148], 1020 px; 50 % = 810 px;
+  - computed, valid, persisted (hook on `aod.yc6.a`) and applied are separate stages;
+  - only a valid result confirms the layout.
+- Look for: `CLOCK_DEPTH_SOLVER placed … valid=true`, `CLOCK_STRETCH_SAVE persisted`, `CLOCK_STRETCH_SAVE applied`, and no `skip invalid stretch save`.
+
+**2. Contour and luminance (68e991fa).**
+- The stored 0.60/0.60/1.20 were the old defaults, written by an earlier "Restore".
+- Restore now removes values. The app offers an explicit "Use current contour defaults" when exactly the old defaults are stored.
+- The original for the luminance audit now comes from the Depth producer's native draw, paired by wallpaper ids and scene.
+- Look for: `CLOCK_LUMA_AUDIT pair … ratio=` and `light{… stored=[…] formerDefaults=0}`.
+
+**3. Glass after a wallpaper save (26652797).**
+- Cause: a capture refused at publish (old photo still on screen) completed the epoch as ready with no texture, so nothing asked again until another edit.
+- Now:
+  - ready means published;
+  - refused captures are retried with bounded backoff;
+  - a wake rearms one round;
+  - READY and REJECTED are not rate-limited.
+- Look for: `CLOCK_BACKDROP_REJECTED stage=reacquire` followed by `CLOCK_BACKDROP_READY`.
+
+**4. Landscape mask and modes (33c4941f, f5d620ae).**
+- The border is refined at mask resolution with subpixel position, and the clip is a polyline.
+- Depth modes: Automático, Sujeito and Paisagem. Both masks are kept, and a mode change never re-segments.
+- Look for: `CLOCK_DEPTH_PRODUCER sky … refined=` and `CLOCK_DEPTH_MASK mode=`.
+
 # Round 21 — expansion saved by Samsung's manager, centred date, luminance audit and contour, landscape Depth, wake descent
 
 Tested base: 361da839 (R20 collection, five stages, 41,111 lines). Host tests are not physical validation. Collector: `tools/clock-diag/collect_r21_termux.sh`.
