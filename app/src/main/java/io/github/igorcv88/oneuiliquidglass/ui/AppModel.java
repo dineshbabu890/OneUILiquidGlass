@@ -357,6 +357,12 @@ public final class AppModel {
         }
     }
 
+    /** Removes stored clock values so the code defaults apply (and keep applying after updates). */
+    public void clockUnset(java.util.Collection<String> keys) {
+        repo.clockUnset(keys);
+        notifyChanged();
+    }
+
     /** Stored clock value, or null when the default applies. */
     public String clockStored(String key) {
         return repo.preferences().getString(key, null);

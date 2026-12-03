@@ -94,6 +94,15 @@ public class DepthMaskTest {
         assertTrue(DepthSource.retryAllowed(otherWallpaper, same, DepthSource.MAX_FAILURES, 0, 0));
     }
 
+    /** Content identity: photo + projection. A set wallpaper is new content even with the same ids. */
+    @Test public void aSetWallpaperIsNewContentButTheSameContentKeepsItsMask() {
+        String before = DepthSource.identity("mgr:5:5:t0", "scene", W, H, 0);
+        assertEquals("deterministic: nothing optical in it", before, DepthSource.identity("mgr:5:5:t0", "scene", W, H, 0));
+        assertNotEquals("another projection", before, DepthSource.identity("mgr:5:5:t0", "scene", W, H, 1));
+        DepthSource.contentChanged();
+        assertNotEquals(before, DepthSource.identity("mgr:5:5:t0", "scene", W, H, 0));
+    }
+
     @Test public void solverRelaxationIsBoundedAndOnlyForTheStretchConsumer() {
         Region background = new Region(0, 0, W, 600);   // coarse native placement region
         background.op(0, 0, W, H, Region.Op.INTERSECT);

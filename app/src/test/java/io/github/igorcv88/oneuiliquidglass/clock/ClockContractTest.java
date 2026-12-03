@@ -60,4 +60,27 @@ public class ClockContractTest {
         assertFalse(AdaptiveClock.validHeights(List.of(.9f)));
         assertFalse(AdaptiveClock.validHeights(List.of(1f, 1f, 1f, 1f, 1f, 1f)));
     }
+
+    abstract static class Stage<I, D, R> {
+        abstract R d(I input, D data);
+    }
+
+    static final class Drawing extends Stage<String, Integer, String> {
+        @Override String d(String input, Integer data) { return input; }
+    }
+
+    /**
+     * R18 (E1 log "CLOCK_EDITOR_STRETCH unavailable NoSuchMethodException"): Dressroom's ql.h
+     * declares Region d(Region, Size) over a generic stage; d(Object, Object) is only the
+     * compiler's synthetic bridge, which the contract skips. The real signature binds.
+     */
+    @Test public void aGenericStageIsBoundByItsDeclaredSignatureNotItsBridge() throws Exception {
+        try {
+            ClockContract.method(Drawing.class, "d", Object.class, Object.class, Object.class);
+            fail("the bridge must not bind");
+        } catch (NoSuchMethodException expected) {
+            // The erased signature exists only as a bridge.
+        }
+        assertEquals("d", ClockContract.method(Drawing.class, "d", String.class, String.class, Integer.class).getName());
+    }
 }

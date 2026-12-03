@@ -41,6 +41,25 @@ public final class ClockContract {
         return Class.forName(name, false, loader);
     }
 
+    /**
+     * R20: the one declared, non-bridge, non-synthetic method with this exact signature, whatever
+     * its (obfuscated) name. Dressroom's {@code ql.h} declares {@code h(Region, Size)} and a bridge
+     * {@code d(Object, Object)}; jadx printed the typed method as {@code d}, which does not exist
+     * in the bytecode (R18/R19 bound nothing). Ambiguous or absent: NoSuchMethodException.
+     */
+    static Method bySignature(Class<?> owner, Class<?> result, Class<?>... parameters) throws NoSuchMethodException {
+        Method match = null;
+        for (Method method : owner.getDeclaredMethods()) {
+            if (method.getReturnType() != result || method.isSynthetic() || method.isBridge()
+                    || !Arrays.equals(method.getParameterTypes(), parameters)) continue;
+            if (match != null) throw new NoSuchMethodException(owner.getName() + " (ambiguous signature)");
+            match = method;
+        }
+        if (match == null) throw new NoSuchMethodException(owner.getName() + " (no such signature)");
+        match.setAccessible(true);
+        return match;
+    }
+
     static Method method(Class<?> owner, String name, Class<?> result, Class<?>... parameters)
             throws NoSuchMethodException {
         Method match = null;

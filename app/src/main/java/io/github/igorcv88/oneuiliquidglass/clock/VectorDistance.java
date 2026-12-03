@@ -74,6 +74,53 @@ final class VectorDistance {
     }
 
     /**
+     * Only the pieces of the outline that are on the filled shape's boundary (round 16): fonts draw
+     * some figures with overlapping contours (the 4's bar crossing its stem), and the parts of those
+     * contours buried inside the fill are not edges. Each segment is cut into pieces of at most one
+     * raster pixel; a piece whose two sides (one pixel along its normal) are both covered is dropped.
+     */
+    static float[] boundary(float[] seg, int[] coverage, int width, int height) {
+        float[] out = new float[seg.length * 2 + 16];
+        int count = 0;
+        for (int s = 0; s + 3 < seg.length; s += 4) {
+            float x0 = seg[s], y0 = seg[s + 1], x1 = seg[s + 2], y1 = seg[s + 3];
+            float dx = x1 - x0, dy = y1 - y0, len = (float) Math.hypot(dx, dy);
+            if (len < 1e-5f) continue;
+            float nx = -dy / len, ny = dx / len;
+            int pieces = Math.max(1, (int) Math.ceil(len));
+            // Runs of consecutive boundary pieces are emitted as one segment (cost: the refinement
+            // visits a band around every segment, so 1 px pieces multiplied its work).
+            int runStart = -1;
+            for (int k = 0; k <= pieces; k++) {
+                boolean keep = false;
+                if (k < pieces) {
+                    float tm = (k + .5f) / pieces;
+                    float mx = x0 + dx * tm, my = y0 + dy * tm;
+                    keep = !(covered(coverage, width, height, mx + nx, my + ny)
+                            && covered(coverage, width, height, mx - nx, my - ny));
+                }
+                if (keep && runStart < 0) runStart = k;
+                if (!keep && runStart >= 0) {
+                    float t0 = runStart / (float) pieces, t1 = k / (float) pieces;
+                    if (count + 4 > out.length) out = java.util.Arrays.copyOf(out, out.length * 2);
+                    out[count++] = x0 + dx * t0;
+                    out[count++] = y0 + dy * t0;
+                    out[count++] = x0 + dx * t1;
+                    out[count++] = y0 + dy * t1;
+                    runStart = -1;
+                }
+            }
+        }
+        return count == 0 ? null : java.util.Arrays.copyOf(out, count);
+    }
+
+    private static boolean covered(int[] coverage, int width, int height, float x, float y) {
+        int px = (int) Math.floor(x), py = (int) Math.floor(y);
+        if (px < 0 || py < 0 || px >= width || py >= height) return false;
+        return (coverage[py * width + px] >>> 24) >= 192;
+    }
+
+    /**
      * Replaces {@code signed} (positive inside) within the band by the exact distance to the
      * segments; the sign is the existing one (coverage). Returns the number of pixels replaced.
      */

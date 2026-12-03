@@ -116,4 +116,29 @@ public class RotatingWallpaperTest {
         assertFalse(WallpaperScene.rotating(0));
         assertFalse(WallpaperScene.rotating(7));
     }
+
+    /**
+     * Round 16f: a settled capture must still read the wallpaper type. Otherwise, with Depth off,
+     * a static layered wallpaper (type 7, no scene id) stays "unknown" and the wake epoch advances on
+     * every screen-on, so no texture is ever reused.
+     */
+    @Test public void aSettledCaptureStillReadsTheWallpaperType() {
+        String[] route = new String[1];
+        Context context = RuntimeEnvironment.getApplication();
+        CaptureBackdrop c = new CaptureBackdrop(context, () -> true, new Photos(A, A));
+        c.sleeper = ms -> { };
+        c.scene = () -> "w1";
+        int[] reads = {0};
+        c.rotating = () -> { reads[0]++; return false; };
+        drawn(c, route);
+        assertEquals("capture:belowSystemUi", route[0]);
+        assertEquals("type read on the settled path", 1, reads[0]);
+    }
+
+    @Test public void aKnownStaticTypeKeepsItsEpochAcrossQuickWakes() {
+        assertFalse(WallpaperScene.advanceEpoch(7, 3_000L));
+        assertTrue(WallpaperScene.advanceEpoch(WallpaperScene.TYPE_UNKNOWN, 3_000L));
+        assertTrue(WallpaperScene.advanceEpoch(3, 3_000L));
+        assertFalse(WallpaperScene.advanceEpoch(7, WallpaperScene.STATIC_REFRESH_MS));
+    }
 }

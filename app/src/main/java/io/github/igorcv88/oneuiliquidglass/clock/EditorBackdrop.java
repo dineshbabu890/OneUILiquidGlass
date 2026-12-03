@@ -1,10 +1,8 @@
 package io.github.igorcv88.oneuiliquidglass.clock;
 
-import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Picture;
-import android.graphics.Region;
 import android.graphics.drawable.Drawable;
 import android.os.Handler;
 import android.os.Looper;
@@ -15,8 +13,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 /**
  * Backdrop and depth source of the Samsung lock-screen editor (Dressroom process).
@@ -34,42 +30,37 @@ import java.util.concurrent.Executors;
  * process) copies as blank or fails: reported as {@code editorSurface}/{@code editorBlank}, and the
  * editor clock stays native; nothing is simulated.</p>
  *
- * <p>Depth: ObjectCapture runs in this process (the SDK lives in Dressroom) on the same scene image,
- * debounced, once per scene content, so the subject mask follows the unsaved wallpaper and its crop.</p>
+ * <p>Depth: Samsung's own ObjectCapture result for the edited image (EditorNativeSubject), projected
+ * through the preview's current drawable bounds, so it follows the unsaved wallpaper, crop and pan.
+ * The module runs no segmentation here.</p>
  */
 final class EditorBackdrop {
     /** Texture scale relative to the window (half: the material blurs and refracts a few px). */
     static final float SCALE = .5f;
-    static final long RENDER_MS = 250L, DEPTH_DEBOUNCE_MS = 600L;
+    static final long RENDER_MS = 250L;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
-    private static final ExecutorService WORKER = Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "oulg-editor-depth");
-        t.setPriority(Thread.MIN_PRIORITY);
-        return t;
-    });
 
     private final ClassLoader dressroom;
     private LockBackdropSource.Frame frame;
     private long renderedAt, revision;
     private int contentKey;
     private String lastReason;
-    private volatile DepthSource.Mask mask;
-    private String maskKey, pendingKey;
-    private final Runnable segment = this::segmentLatest;
-    private Bitmap depthImage;
-    private int[] depthDisplay;
+    private java.lang.ref.WeakReference<View> lastRoot;
 
     EditorBackdrop(ClassLoader dressroom) {
         this.dressroom = dressroom;
     }
 
+    /** Main thread: the native subject for the window last rendered, or null. */
     DepthSource.Mask mask() {
-        return mask;
+        View root = lastRoot == null ? null : lastRoot.get();
+        return root == null ? null : nativeMask(root);
     }
 
     /** Main thread. The editor scene below this glyph's clock, or null with a logged reason. */
     ClockBackdrop.Placed forView(View glyph, View owner) {
         View root = glyph.getRootView();
+        lastRoot = new java.lang.ref.WeakReference<>(root);
         int[] onScreen = new int[2];
         root.getLocationOnScreen(onScreen);
         long now = SystemClock.uptimeMillis();
@@ -129,7 +120,6 @@ final class EditorBackdrop {
             lastReason = null;
             ClockHooks.event("CLOCK_EDITOR_BACKDROP", "frame gen=" + revision + " size=" + w + "x" + h
                     + " texture=" + texture.getWidth() + "x" + texture.getHeight() + " config=" + texture.getConfig());
-            depthRequest(root, picture, w, h);
             return null;
         } finally {
             probe.recycle();
@@ -293,91 +283,19 @@ final class EditorBackdrop {
     }
 
     /**
-     * Depth on the edited scene. The mask is in display pixels, so it is produced only for a
-     * full-screen editor window at the display origin (the editor's own layout); otherwise depth is
-     * reported unavailable in the editor and the clock is drawn whole.
+     * Depth on the edited scene: Samsung's own subject (EditorNativeSubject), projected through the
+     * preview's drawable bounds. The module never runs ObjectCapture in the editor: the engine is
+     * Samsung's while an editor activity is started (EngineOwnership).
      */
-    private void depthRequest(View root, Picture picture, int w, int h) {
-        if (!ClockHooks.enabled(io.github.igorcv88.oneuiliquidglass.config.ProductFlags.CLOCK_DEPTH)) return;
+    private static DepthSource.Mask nativeMask(View root) {
+        if (!ClockHooks.enabled(io.github.igorcv88.oneuiliquidglass.config.ProductFlags.CLOCK_DEPTH)) return null;
         android.view.Display display = root.getDisplay();
-        if (display == null) return;
+        if (display == null) return null;
         android.graphics.Point real = new android.graphics.Point();
         display.getRealSize(real);
         int[] at = new int[2];
         root.getLocationOnScreen(at);
-        if (at[0] != 0 || at[1] != 0 || w != real.x || h != real.y) {
-            ClockHooks.event("CLOCK_EDITOR_DEPTH", "unavailable reason=window root=" + at[0] + "," + at[1] + "+" + w + "x"
-                    + h + " display=" + real.x + "x" + real.y);
-            mask = null;
-            return;
-        }
-        String key = frame.identity();
-        if (key.equals(maskKey) || key.equals(pendingKey)) return;
-        Bitmap image;
-        try {
-            image = Bitmap.createBitmap(picture, Math.max(1, Math.round(w * DepthProducer.SCALE)),
-                    Math.max(1, Math.round(h * DepthProducer.SCALE)), Bitmap.Config.ARGB_8888)
-                    .copy(Bitmap.Config.ARGB_8888, false);
-        } catch (RuntimeException | OutOfMemoryError e) {
-            return;
-        }
-        if (depthImage != null) depthImage.recycle();
-        depthImage = image;
-        depthDisplay = new int[] {real.x, real.y};
-        pendingKey = key;
-        // Debounced: a drag or crop gesture produces many scenes; only the one it settles on is segmented.
-        MAIN.removeCallbacks(segment);
-        MAIN.postDelayed(segment, DEPTH_DEBOUNCE_MS);
-    }
-
-    private void segmentLatest() {
-        Bitmap image = depthImage;
-        int[] display = depthDisplay;
-        String key = pendingKey;
-        View any = ClockHooks.anyGlyphView();
-        Context context = any == null ? null : any.getContext().getApplicationContext();
-        if (image == null || display == null || key == null || context == null) return;
-        depthImage = null;
-        WORKER.execute(() -> {
-            long started = SystemClock.uptimeMillis();
-            DepthSource.Mask next = null;
-            String failure = null;
-            try {
-                List<ObjectCaptureContract.Subject> subjects = new ObjectCaptureContract(dressroom).segment(context, image);
-                int w = image.getWidth(), h = image.getHeight();
-                byte[] m = new byte[w * h];
-                for (ObjectCaptureContract.Subject s : subjects) {
-                    byte[] part = SubjectMask.fromCutout(s.cutout(), s.bounds(), w, h);
-                    for (int i = 0; i < m.length; i++) if ((part[i] & 0xff) > (m[i] & 0xff)) m[i] = part[i];
-                }
-                float covered = SubjectMask.coverage(m);
-                if (covered <= 0f) failure = "invalidMask:empty";
-                else if (covered > .95f) failure = "invalidMask:fullFrame";
-                else {
-                    Region subject = SubjectMask.region(m, w, h, display[0], display[1]);
-                    if (subject.isEmpty()) failure = "invalidMask:region";
-                    else next = new DepthSource.Mask(key, "editor", subject, subject.getBoundaryPath(), subject.getBounds(),
-                            display[0], display[1], "objectCapture+editor");
-                }
-            } catch (ObjectCaptureContract.Failure f) {
-                failure = f.stage;
-            } catch (RuntimeException | LinkageError | OutOfMemoryError e) {
-                failure = "capture:" + e.getClass().getSimpleName();
-            } finally {
-                image.recycle();
-            }
-            DepthSource.Mask published = next;
-            String reason = failure;
-            long ms = SystemClock.uptimeMillis() - started;
-            MAIN.post(() -> {
-                if (!key.equals(pendingKey)) return; // A newer scene is pending: this one is stale.
-                pendingKey = null;
-                maskKey = key;
-                mask = published;
-                ClockHooks.event("CLOCK_EDITOR_DEPTH", published == null ? "failure=" + reason + " ms=" + ms
-                        : "mask subject=" + published.bounds().toShortString() + " ms=" + ms);
-                ClockHooks.invalidateGlyphs();
-            });
-        });
+        if (at[0] != 0 || at[1] != 0 || root.getWidth() != real.x || root.getHeight() != real.y) return null;
+        return EditorNativeSubject.mask(real.x, real.y);
     }
 }

@@ -136,6 +136,7 @@ final class ManagerBackdrop implements LockBackdropSource.Engine {
             return "!manager:" + e.getClass().getSimpleName();
         }
         int type = type(which);
+        WallpaperScene.lockType(type);
         if (!stillType(type)) return "!manager:animatedType" + type;
         // A rotating collection keeps its ids while the photo changes; the stored image (cropped or
         // file) cannot be proven to be the photo on screen now, so this route declines and the

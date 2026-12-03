@@ -87,6 +87,47 @@ public class LockBackdropSourceTest {
         assertNotNull(source.current());
     }
 
+    /**
+     * Round 17b, owner's long-idle wake log: the static refresh bound made the first wake lose its
+     * texture (noFrame, native body, refraction after ~1 s). Revalidation keeps serving the frame
+     * of the same identity while the re-render runs, then publishes the fresh one.
+     */
+    @Test public void revalidationKeepsTheTextureOnScreenWhileItIsRerendered() {
+        FakeEngine engine = new FakeEngine();
+        ArrayDeque<Runnable> queue = new ArrayDeque<>();
+        LockBackdropSource source = new LockBackdropSource(queue::add, DIRECT, null, new Events());
+        source.attach(engine);
+        source.setEnabled(true);
+        source.current();
+        while (!queue.isEmpty()) queue.poll().run();
+        LockBackdropSource.Frame first = source.current();
+        assertNotNull(first);
+        assertEquals("rerender", source.revalidate());
+        assertSame("no gap at wake: the valid frame is served", first, source.current());
+        assertEquals("one background render, not one per draw", 1, queue.size());
+        assertSame(first, source.current());
+        queue.poll().run();
+        LockBackdropSource.Frame fresh = source.current();
+        assertNotSame(first, fresh);
+        assertTrue(fresh.revision() > first.revision());
+        assertTrue("nothing more is produced afterwards", queue.isEmpty());
+        assertSame(fresh, source.current());
+    }
+
+    @Test public void aChangedWallpaperIsNeverServedTheOldTextureDuringRevalidation() {
+        FakeEngine engine = new FakeEngine();
+        ArrayDeque<Runnable> queue = new ArrayDeque<>();
+        LockBackdropSource source = new LockBackdropSource(queue::add, DIRECT, null, new Events());
+        source.attach(engine);
+        source.setEnabled(true);
+        source.current();
+        while (!queue.isEmpty()) queue.poll().run();
+        assertNotNull(source.current());
+        source.revalidate();
+        engine.wallpaper = engine.wallpaper + "-new";
+        assertNull("another identity: the old photo is not reused", source.current());
+    }
+
     @Test public void routesFallBackAndNeverAssumeACentreCrop() {
         FakeEngine engine = new FakeEngine();
         engine.nativeResult = "!engine:IllegalStateException";
@@ -422,6 +463,7 @@ public class LockBackdropSourceTest {
         assertTrue(production.isEmpty());
         // A new scene while the check is pending: its production starts at once.
         engine.wallpaper = "6:12:3:sNext";
+        engine.base = Color.rgb(200, 40, 40); // another photo (the same pixels would be refused: R18)
         assertNull(source.current());
         assertEquals(1, production.size());
         production.poll().run();
@@ -489,5 +531,64 @@ public class LockBackdropSourceTest {
         }
         @Override public String copySurface(Bitmap target) { return surfaceResult; }
         @Override public String checkNative(Bitmap target) { return drawNative(target); }
+    }
+
+    private static float[] sig(float base) {
+        float[] s = new float[LockBackdropSource.SIG_W * LockBackdropSource.SIG_H];
+        for (int i = 0; i < s.length; i++) s[i] = base + (i % 7) * .05f;
+        return s;
+    }
+
+    /** R18: the previous photo, or a black undrawn wallpaper, is never stored under a new scene. */
+    @Test public void aCaptureOfAnotherScenesPixelsOrABlankWallpaperIsRefused() {
+        java.util.Map<String, float[]> others = new java.util.HashMap<>();
+        others.put("live:157:37:sA", sig(.2f));
+        assertEquals("foreignScene", LockBackdropSource.admission(sig(.2f), "live:157:37:sB", others));
+        assertEquals("blank", LockBackdropSource.admission(new float[others.get("live:157:37:sA").length],
+                "live:157:37:sB", others));
+        assertNull("its own scene re-captured", LockBackdropSource.admission(sig(.2f), "live:157:37:sA", others));
+        assertNull("another photo", LockBackdropSource.admission(sig(.5f), "live:157:37:sB", others));
+        assertNull(LockBackdropSource.admission(null, "x", others));
+    }
+
+    /**
+     * R22 (G5): after a wallpaper save the first capture still showed the previous photo and was
+     * refused, yet the epoch was completed as ready. No texture for the new photo, and request()
+     * never asked again: tier B at every wake until another edit. Ready now means published.
+     */
+    @Test public void aRefusedCaptureAfterASaveIsAskedAgainAndTheWakeRearmsIt() {
+        FakeEngine engine = new FakeEngine();
+        engine.nativeResult = "capture:belowSystemUi";
+        engine.wallpaper = "6:12:3:sOld";
+        engine.base = Color.rgb(30, 90, 40);
+        Events events = new Events();
+        LockBackdropSource source = new LockBackdropSource(DIRECT, DIRECT, null, events);
+        source.attach(engine);
+        source.setEnabled(true);
+        assertNotNull(source.current());
+        // Saved: new identity, but the capture still shows the old photo (same pixels).
+        engine.wallpaper = "6:13:3:sNew";
+        assertNull(source.current());
+        assertTrue(events.reasons.toString(), events.reasons.contains("publish:foreignScene"));
+        assertFalse("refused is not ready", source.status().contains("ready=true"));
+        // Every attempt of this round refused: exhausted, backing off.
+        assertNull(source.current());
+        assertNull(source.current());
+        int draws = engine.nativeDraws;
+        assertNull(source.current());
+        assertEquals("backoff: no fourth attempt on a draw", draws, engine.nativeDraws);
+        // The new photo is now on screen; back on the lock screen the wake rearms one round.
+        engine.base = Color.rgb(230, 230, 240); // a brighter photo (equal luma would read as the old one)
+        source.verify("wake");
+        assertTrue(events.reasons.stream().anyMatch(r -> r.startsWith("reacquire:wake")));
+        LockBackdropSource.Frame fresh = source.current();
+        assertNotNull("the new photo's texture, without another edit " + events.reasons + " " + source.status(), fresh);
+        assertEquals("6:13:3:sNew", engine.wallpaper);
+        assertTrue(source.status().contains("ready=true"));
+        // A served texture is not reacquired again.
+        int ready = events.ready;
+        source.verify("wake");
+        assertSame(fresh, source.current());
+        assertEquals(ready, events.ready);
     }
 }

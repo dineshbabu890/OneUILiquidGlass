@@ -131,7 +131,8 @@ final class ClockBackdrop {
 
         backdrop = new LockBackdropSource(WORKER, MAIN::post, this::replay, new LockBackdropSource.Listener() {
             @Override public void backdropChanged(LockBackdropSource.Frame frame) {
-                ClockHooks.event("CLOCK_BACKDROP_READY", "route=" + frame.route() + " gen=" + frame.revision()
+                // R22: never rate-limited (event() drops a name repeated within 2 s; G5 lost them).
+                ClockHooks.trace("CLOCK_BACKDROP_READY", "", "route=" + frame.route() + " gen=" + frame.revision()
                         + " surface=" + frame.width() + "x" + frame.height()
                         + " texture=" + frame.bitmap().getWidth() + "x" + frame.bitmap().getHeight()
                         + " config=" + frame.bitmap().getConfig());
@@ -139,7 +140,7 @@ final class ClockBackdrop {
             }
 
             @Override public void backdropRejected(String stage, String reason, long revision, String route) {
-                ClockHooks.event("CLOCK_BACKDROP_REJECTED", "stage=" + stage + " reason=" + reason
+                ClockHooks.trace("CLOCK_BACKDROP_REJECTED", "stage=" + stage, "reason=" + reason
                         + " gen=" + revision + (route == null ? "" : " route=" + route));
             }
 
@@ -148,6 +149,8 @@ final class ClockBackdrop {
                         + frame.route() + " scene=" + sceneOf(frame.identity()) + " diff="
                         + (diff < 0 ? "none" : String.valueOf(Math.round(diff * 1000) / 1000f))
                         + (replaced ? " replaced" : " kept"));
+                // Different pixels under the same identity: the subject mask is of the old content.
+                if (replaced) DepthSource.contentChanged();
             }
 
             @Override public void backdropReused(LockBackdropSource.Frame frame) {
@@ -219,6 +222,13 @@ final class ClockBackdrop {
     /** Main thread: content check of the texture in use (round 15), see LockBackdropSource.verify. */
     void verify(String why) {
         if (backdrop != null) backdrop.verify(why);
+    }
+
+    /** Main thread: the texture's identity holds but its content is due a check (LockBackdropSource.revalidate). */
+    void revalidate(String why) {
+        if (backdrop == null) return;
+        String how = backdrop.revalidate();
+        ClockHooks.trace("CLOCK_BACKDROP_REVALIDATE", "why=" + why, "how=" + how);
     }
 
     /** The scene token inside a frame identity ("...:s1a2b3c|state"), for logs. */
@@ -347,7 +357,9 @@ final class ClockBackdrop {
         long now = SystemClock.uptimeMillis();
         if (now - statusAt > 10_000L) {
             statusAt = now;
-            ClockHooks.event("CLOCK_PRODUCER_STATUS", backdrop.status() + " depth{" + DepthSource.status() + "}");
+            ClockHooks.event("CLOCK_PRODUCER_STATUS", backdrop.status() + " depth{" + DepthSource.status() + "} luma{"
+                    + LumaAudit.last() + "} light{" + LumaAudit.effective() + "} stretch{" + StretchSave.LEDGER.describe()
+                    + "}");
             ClockStatus.failure(view.getContext(), backdrop.lastFailure());
         }
         // A transient rejection must not leave the native display list in place, but a persistent one
@@ -390,6 +402,16 @@ final class ClockBackdrop {
         if (glassEnabled()) backdrop.request();
     }
 
+    /** Samsung's wallpaper dim amount (hidden WallpaperManager API), or "?" when unreadable. */
+    private static String dim(WallpaperManager wm) {
+        try {
+            Object v = WallpaperManager.class.getMethod("getWallpaperDimAmount").invoke(wm);
+            return v instanceof Float f ? String.format(java.util.Locale.ROOT, "%.3f", f) : "?";
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return "?";
+        }
+    }
+
     /** Route 3 of {@link LockBackdropSource}: WallpaperManager + the observed native projection. */
     @android.annotation.SuppressLint("MissingPermission")
     private String replay(Canvas canvas, LockBackdropSource.Observation seen) {
@@ -408,14 +430,16 @@ final class ClockBackdrop {
             if (!(drawable instanceof BitmapDrawable bd) || bd.getBitmap() == null) return "!noImage";
             Bitmap bitmap = bd.getBitmap();
             // The observed hints are in original-image pixels times the observed bitmap scale.
-            float original = seen.bitmapWidth() / Math.max(seen.scale(), 1e-6f);
-            float scale = bitmap.getWidth() / original;
-            Matrix matrix = NativeProjection.matrix(bitmap.getWidth(), bitmap.getHeight(), seen.hints(), scale,
+            // Without an observation (R20 luminance audit), the engine's no-hint centre crop.
+            List<Rect> hints = seen == null ? List.of() : seen.hints();
+            float scale = seen == null ? 1f
+                    : bitmap.getWidth() / (seen.bitmapWidth() / Math.max(seen.scale(), 1e-6f));
+            Matrix matrix = NativeProjection.matrix(bitmap.getWidth(), bitmap.getHeight(), hints, scale,
                     canvas.getWidth(), canvas.getHeight());
             if (matrix == null) return "!projection";
             Paint nativePaint = new Paint((Paint) paint.get(engine.engine));
             canvas.drawBitmap(bitmap, matrix, nativePaint);
-            return "wallpaperManager";
+            return (seen == null ? "wallpaperManager:centerCrop" : "wallpaperManager") + ":dim=" + dim(wm);
         } catch (ReflectiveOperationException | RuntimeException | OutOfMemoryError e) {
             return "!" + e.getClass().getSimpleName();
         }

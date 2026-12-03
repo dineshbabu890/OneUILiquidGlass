@@ -117,6 +117,49 @@ public class DepthPolicyTest {
         assertTrue("rotating collection: every wake", WallpaperScene.advanceEpoch(3, 0));
         assertFalse("static/layered: cache kept", WallpaperScene.advanceEpoch(7, 5_000));
         assertFalse(WallpaperScene.advanceEpoch(0, 60_000));
-        assertTrue("bounded staleness", WallpaperScene.advanceEpoch(7, WallpaperScene.STATIC_REFRESH_MS));
+        assertFalse("expiry revalidates, it does not invalidate", WallpaperScene.advanceEpoch(7, WallpaperScene.STATIC_REFRESH_MS));
+        assertEquals(WallpaperScene.WakeAction.REVALIDATE, WallpaperScene.wakeAction(7, WallpaperScene.STATIC_REFRESH_MS));
+        assertEquals(WallpaperScene.WakeAction.KEEP, WallpaperScene.wakeAction(7, 5_000));
+        assertEquals(WallpaperScene.WakeAction.ADVANCE, WallpaperScene.wakeAction(3, WallpaperScene.STATIC_REFRESH_MS));
+    }
+
+    /** R19: a native edit rewrote the scene's heights under the same scene id. */
+    @Test public void appliedHeightsThatDifferFromTheConfirmedOnesMeasureTheSceneAgain() {
+        DepthPolicy p = new DepthPolicy();
+        java.util.List<Float> depth = java.util.List.of(1.3233f, 1.3233f, 1.3233f, 1.3233f, 1.3233f);
+        p.solved("sa30cf2ff", DepthPolicy.DEPTH, depth);
+        assertEquals(DepthPolicy.Applied.MATCH, p.applied("sa30cf2ff", depth));
+        assertFalse(p.needsMeasure("sa30cf2ff", true));
+        assertEquals(DepthPolicy.Applied.MISMATCH, p.applied("sa30cf2ff", java.util.List.of(1.0f, 1.6f, 1.6f, 1.2f, 1.0f)));
+        assertTrue("measured again", p.needsMeasure("sa30cf2ff", true));
+        assertEquals("nothing to compare", DepthPolicy.Applied.UNKNOWN, p.applied("sNone", depth));
+        p.solved("sX", DepthPolicy.DEPTH, depth);
+        assertEquals("not height factors", DepthPolicy.Applied.UNKNOWN, p.applied("sX", java.util.List.of(300f, 300f, 300f, 300f, 300f)));
+        assertEquals("other count", DepthPolicy.Applied.UNKNOWN, p.applied("sX", java.util.List.of(1.3f)));
+    }
+
+    /**
+     * R20 (E3: MISMATCH on sf548b774 with [1.58,1,1,1,1.58] during the editor's scene changes):
+     * heights that are another scene's confirmed heights belong to a transition, not to a native
+     * rewrite of this scene; the scene keeps its state and is not measured again.
+     */
+    @Test public void anotherScenesHeightsAreATransitionNotAMismatch() {
+        DepthPolicy p = new DepthPolicy();
+        java.util.List<Float> a = java.util.List.of(1.32f, 1.32f, 1.32f, 1.32f, 1.32f);
+        java.util.List<Float> b = java.util.List.of(1.83f, 1.83f, 1.83f, 1.83f, 1.83f);
+        p.solved("sA", DepthPolicy.DEPTH, a);
+        p.solved("sB", DepthPolicy.DEPTH, b);
+        assertEquals(DepthPolicy.Applied.OTHER_SCENE, p.applied("sA", b));
+        assertFalse("sA keeps its measurement", p.needsMeasure("sA", true));
+        assertEquals(DepthPolicy.Applied.MATCH, p.applied("sA", a));
+        assertEquals("a real native rewrite still measures again",
+                DepthPolicy.Applied.MISMATCH, p.applied("sA", java.util.List.of(1.58f, 1f, 1f, 1f, 1.58f)));
+    }
+
+    /** The scene seen when Samsung applied the heights must still be on screen when they are compared. */
+    @Test public void comparisonNeedsTheSameSceneOnBothSides() {
+        assertTrue(DepthPolicy.sameScene("sA", "sA"));
+        assertFalse("changed between the spring and the check", DepthPolicy.sameScene("sA", "sB"));
+        assertFalse(DepthPolicy.sameScene(null, "sA"));
     }
 }

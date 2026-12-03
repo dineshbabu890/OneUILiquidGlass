@@ -43,17 +43,53 @@ final class ObjectCaptureContract {
 
     record Subject(Bitmap cutout, Rect bounds) {}
 
-    private final ClassLoader loader;
-    private final String providerName, captureName;
+    /**
+     * Who else uses the engine. SribObjectCaptureImpl keeps its state process-wide (static
+     * CLASS_LOCK, static AtomicBoolean IS_INIT_STATE; init() returns early when already set,
+     * release() deinits whoever initialized): a finished init() never proves the module owns it.
+     */
+    interface Ownership {
+        /** A Samsung editor or native SDK session is active: the module must not touch the engine. */
+        boolean nativeBusy();
 
-    ObjectCaptureContract(ClassLoader loader) {
-        this(loader, PROVIDER, CAPTURE);
+        /** Increments on every native init(); a change during module work forbids the release. */
+        long nativeEpoch();
+
+        /** Marks the current thread as the module's, so lifecycle observers ignore its calls. */
+        void module(boolean on);
+
     }
 
-    ObjectCaptureContract(ClassLoader loader, String providerName, String captureName) {
+    private final ClassLoader loader;
+    private final String providerName, captureName;
+    private final Ownership ownership;
+
+    /** Production: Dressroom's observed lifecycle decides; refuses until the observers are in place. */
+    ObjectCaptureContract(ClassLoader loader) {
+        this(loader, PROVIDER, CAPTURE, DressroomEngineGate.OWNERSHIP);
+    }
+
+    ObjectCaptureContract(ClassLoader loader, String providerName, String captureName, Ownership ownership) {
         this.loader = loader;
         this.providerName = providerName;
         this.captureName = captureName;
+        this.ownership = ownership;
+    }
+
+    /** The engine's process-wide static state, or a "busy" failure when it cannot be verified. */
+    private static Object staticField(Class<?> type, String name) throws Failure {
+        for (Class<?> c = type; c != null; c = c.getSuperclass()) {
+            try {
+                java.lang.reflect.Field f = c.getDeclaredField(name);
+                f.setAccessible(true);
+                return f.get(null);
+            } catch (NoSuchFieldException ignored) {
+                // Superclass.
+            } catch (ReflectiveOperationException | RuntimeException e) {
+                break;
+            }
+        }
+        throw new Failure("busy", "ownershipUnverified:" + type.getSimpleName() + "#" + name, null);
     }
 
     /** First method that exists among {@code names} with {@code params}, else a "method" failure. */
@@ -83,7 +119,26 @@ final class ObjectCaptureContract {
         }
     }
 
-    /** Runs one segmentation; the SDK instance is always released. */
+    /**
+     * Runs one segmentation only on an engine nobody else initialized, abandoning it as soon as
+     * Samsung shows up. Races, all against the SDK's static CLASS_LOCK / IS_INIT_STATE:
+     *
+     * <ul>
+     *   <li>check vs init: the check and init() run in one CLASS_LOCK section (init takes the same
+     *   lock reentrantly), so a native init either precedes it (engine in use: refuse) or waits and
+     *   then finds the module's engine (epoch bump: the module never releases it).</li>
+     *   <li>init vs capture: before capture, still under the lock, the module re-checks the epoch and
+     *   IS_INIT_STATE; any native call or started activity since init abandons the capture.</li>
+     *   <li>native release during capture: SDK capture reads IS_INIT_STATE before taking the lock,
+     *   so a release could slip between them and Execute would run on a deinitialized engine. The
+     *   module therefore holds CLASS_LOCK across its capture; a native release waits for it.</li>
+     *   <li>capture vs release: release only when no native call is in flight, no activity started
+     *   and the epoch is unchanged; otherwise the initialized engine is left to Samsung, whose own
+     *   GetObjectProcess init() then finds it ready.</li>
+     * </ul>
+     * Lock holds are the SDK's own (init, Execute) plus the SDK's result conversion inside capture;
+     * nothing of the module (mask building, IPC) runs under the lock.
+     */
     List<Subject> segment(Context context, Bitmap image) throws Failure {
         Class<?> provider, capture;
         try {
@@ -97,12 +152,33 @@ final class ObjectCaptureContract {
         Method init = method(capture, new Class<?>[0], "init");
         Method run = method(capture, new Class<?>[] {Bitmap.class}, "capture");
         Method release = method(capture, new Class<?>[0], "release");
+        if (ownership.nativeBusy()) throw new Failure("busy", "native", null);
         Object instance = call("sdk", getInstance, null, context);
         if (instance == null) throw new Failure("sdk", "getInstance returned null", null);
+        Object lock = staticField(instance.getClass(), "CLASS_LOCK");
+        if (!(staticField(instance.getClass(), "IS_INIT_STATE") instanceof java.util.concurrent.atomic.AtomicBoolean state)
+                || lock == null) throw new Failure("busy", "ownershipUnverified", null);
+        boolean owned = false;
+        long epoch = 0;
+        ownership.module(true);
         try {
             if (!Boolean.TRUE.equals(call("sdk", supported, instance))) throw new Failure("sdk", "unsupported", null);
-            call("init", init, instance);
-            Object result = call("capture", run, instance, image);
+            synchronized (lock) {
+                // Epoch first, then busy: a native call that starts between the two is seen by the
+                // busy check, and one that starts after both bumps the epoch checked before capture
+                // and before release (review of 17b: read the other way round, a native init could
+                // slip in unnoticed between the two reads).
+                epoch = ownership.nativeEpoch();
+                if (state.get() || ownership.nativeBusy()) throw new Failure("busy", "engineInUse", null);
+                call("init", init, instance);
+                owned = state.get();
+            }
+            Object result;
+            synchronized (lock) {
+                if (!owned || !state.get() || ownership.nativeBusy() || ownership.nativeEpoch() != epoch)
+                    throw new Failure("busy", "nativeArrived", null);
+                result = call("capture", run, instance, image);
+            }
             if (result == null) throw new Failure("noSubject", "nullResult", null);
             Class<?> resultClass = result.getClass();
             Method captured = method(resultClass, new Class<?>[0], "isCaptured", "getIsCaptured");
@@ -125,9 +201,15 @@ final class ObjectCaptureContract {
             return subjects;
         } finally {
             try {
-                release.invoke(instance);
+                if (owned) {
+                    synchronized (lock) {
+                        if (!ownership.nativeBusy() && ownership.nativeEpoch() == epoch) release.invoke(instance);
+                    }
+                }
             } catch (ReflectiveOperationException | RuntimeException ignored) {
-                // Released with the process otherwise.
+                // Never retried: the engine may now be Samsung's.
+            } finally {
+                ownership.module(false);
             }
         }
     }

@@ -167,6 +167,8 @@ public final class HeadsUpHooks {
                 || state == android.view.Display.STATE_DOZE_SUSPEND
                 || (wakePower != null && !wakePower.isInteractive());
     }
+    /** When the default display last turned on (uptime ms): the wake fade window (Eligibility.untagMotion). */
+    private volatile long displayOnAt = Long.MIN_VALUE / 2;
     private void installWakeDisplay(Context context) {
         if (wakeDisplayManager != null) return;
         try {
@@ -188,6 +190,7 @@ public final class HeadsUpHooks {
                     resetLockedP3();
                     Probe.log("KG_WAKE_DISPLAY", "state=" + next);
                     if (next == android.view.Display.STATE_ON) {
+                        displayOnAt = android.os.SystemClock.uptimeMillis();
                         refreshLockedP3("displayOn", true);
                         for (State st : stateSnapshot()) {
                             if (st.wakeParked) {
@@ -2991,7 +2994,11 @@ public final class HeadsUpHooks {
                     // The tag cannot survive a scaled region; with the finger nearly still the scale
                     // wobbled between 1 and 0.999 and the tag switched every frame. Once the card
                     // scales or fades it stays untagged until it has been still for SETTLE_MS.
-                    if (Math.abs(sx - 1f) > 0.001f || Math.abs(sy - 1f) > 0.001f || a < 0.999f) {
+                    // R18: on the lock screen just after the display turns on, Samsung fades the cards
+                    // in. Their region keeps its size, so the refraction tag stays: untagging made the
+                    // blurred body show first and the edge/refraction 300 ms after the fade (R17c).
+                    if (Eligibility.untagMotion(Math.abs(sx - 1f) > 0.001f || Math.abs(sy - 1f) > 0.001f, a < 0.999f,
+                            Eligibility.locked(barState), now - displayOnAt < Eligibility.WAKE_FADE_MS)) {
                         lastMotion = now;
                         // One pending redraw, moved forward when it fires (settled): a remove and a
                         // post on the main queue for every moving card on every frame cost more.

@@ -133,7 +133,13 @@ public class MaterialCalibrationTest {
             float limit = GlyphGlass.amplitude(shipped.amplitude(), bevel);
             report.append(size).append(' ').append(m[0]).append(' ').append(bevel).append(' ').append(limit)
                     .append(' ').append(m[1]).append('\n');
-            assertTrue("measured " + m[1] + " vs model " + limit + "\n" + report, m[1] > limit * .75f && m[1] < limit + 1.2f);
+            // The measurement keeps pixels whose 3x3 neighbourhood is inside the glyph, so its
+            // outermost samples sit ~1.5 px deep. Round 15d/16: the lens profile falls quadratically
+            // from the edge and the bevel is narrow, so the model is taken at that depth (the peak
+            // itself is on the edge pixel, which the measurement excludes).
+            float atMeasuredDepth = GlyphGlass.shift(1.5f, bevel, shipped.amplitude());
+            assertTrue("measured " + m[1] + " vs model " + atMeasuredDepth + " (peak " + limit + ")\n" + report,
+                    m[1] > atMeasuredDepth * .75f && m[1] < limit + 1.2f);
             if (size >= 500f) {
                 assertTrue("fold guard keeps >= 80% of the set amplitude at clock size\n" + report,
                         limit >= shipped.amplitude() * .8f);

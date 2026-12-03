@@ -61,3 +61,67 @@ Tests: `DepthMaskTest` (subject complement, solver band and bounds, legibility f
 ## Eighth round correction
 
 The seventh-round device log showed `background_region` as 8 rectangles, whose complement covered almost the whole display. It is a placement region, not a subject silhouette. Using it as the mask hid every glyph, and the legibility guard drew them whole. The mask now comes from Samsung ObjectCapture in the Dressroom process (`DepthProducer`, `DepthSource`), and the solver change is limited to `aod.k49`. Details are in `physical-retest.md`, eighth round.
+
+## Round 17 — height with Depth, and the landscape layer
+
+Read in AOD 8.9.67.3 / Dressroom 3.0.10.38, decompiled with JADX 1.5.7 (owner's permission; output kept outside the repo). "Confirmed" = read in the decompiled code; "inferred" = not yet seen on the device.
+
+### Solver contract (confirmed)
+
+| Step | Class / method | What it does |
+| --- | --- | --- |
+| Region | `aod.bt2.b(sceneId, category, rt0, Region bg, float scale)` (GetClockMovableAreaRegionUseCase) | `bg − exclusive`, exclusive = display − [movable area from `defaultRects[0].top·scale` down to `bottom − (rt0.c + rt0.e)·scale − widgetContainer`] ∪ shortcut area (inset). Called only from stretch measurement (`ws3`/`ys3` lock, `rt2`/`lp7` sub-launcher, `vr3`/`fu3`). |
+| Solve | `aod.fa6.a` → `aod.o97.a(region, min/max/default)` | Column of `maxRects` fully free (`vi1.E` = height of the first run of `rect ∩ region`) → `FULL_STRETCHED` = `maxRects`; else per digit `min(free, max)` or the min rect; any digit at min → default rects (`DEFAULT_NO_SPACE` / `PARTIALLY_NO_SPACE_PARTIALLY_STRETCHED`). |
+| Heights | `aod.ee5.calculateStretchHeightList` | `(result.h − pad·scale) / (min.h − pad·scale)`; then `qn1.X` per clock type. |
+| Ceiling | `StretchMeasureData.maxRects` via `ee5.getStretchMeasureData(offset, scale, gravity)` | The clock's own max-height rects, placed at the clock position. |
+| Editor | Dressroom `p8.h0` (EditorStretchAreaMediatorImpl), `mb.d` / `mb.c` pipelines of `ql.c` stages, `mb.b` case 4 = same algorithm | Result → `vo.t` (ApplyStretchResultUseCase): `ClockStretchData.setFontHeight/FontHeightRects`, and the region into `PositionSuggestionData.regionValue`. Requires `ClockData.stretchEnabled`. |
+
+Answers to the round-17 questions: (1) heights are result/min height ratios; the ceiling is `maxRects`, then the region (confirmed). (2) The Depth layout capped at the envelope of `bt2`'s output (confirmed in code; device log pending). (3) The editor measures in Dressroom's own pipeline, from the editor's object region (source inferred: its own object detection) or Samsung's `BgRegion`, cropped, minus its exclusive region (confirmed). (4) Manual vertical expansion: not found as a separate control in the code read; the editor's heights come from this solver (inferred: no vertical drag exists that Depth disables).
+
+Implemented: see `physical-retest.md`, rounds 17 and 17b.
+
+Correction (17b), confirmed in code:
+- The `bt2` region is not stretch-only. `vr3` also passes it to `PositionSuggestionConfig.setRegion`.
+- In the editor, the StretchMeasure input is stored as `regionValue` (`vo.t`).
+- Round 17 changed both semantics.
+- 17b changes only the solver's input and keeps both regions as Samsung made them.
+
+### ObjectCapture engine (17b, confirmed in code)
+
+| Element | Contract |
+| --- | --- |
+| `SribObjectCaptureImpl` | Static `CLASS_LOCK` and static `AtomicBoolean IS_INIT_STATE`. `init()` holds `CLASS_LOCK`, and if the flag is set it returns ("already init state"). `release()` holds `CLASS_LOCK` and does `if (IS_INIT_STATE.getAndSet(false)) native release`. `capture()` checks the flag outside the lock, then runs `Execute` under `CLASS_LOCK`. |
+| `ObjectCaptureProvider.getInstance` | A new implementation object per call; the state above is shared by the whole process. |
+| Samsung `GetObjectProcess` (`d7.g.k`, `d7.d`) | Its own `l.f` "initialized" flag; it skips `init()` when set, and `release()` clears it. |
+| `objectRegion` (`d7.m.n`) | Run-length Region of the cut-out's non-zero pixels plus `boundRect` origin. Binary; capture-image space. |
+| `setObjectRegion` (`p8.h0.j`) | Receives that same Region object (`q7.i0`, MultiplePreviewController). |
+
+### Landscape layer (item 3, P0 local part)
+
+- No segmentation model in SpriteWallpaper (wallpaper.live), AOD, clockpackage or SystemUI APKs (entry names only).
+- Dressroom: `V-1.0.15_0015.tflite`, `object_detection_model.tflite`, `saliency_detection_model.tflite`, `nanodet/*.ort`, DVS (`srib.vizinsight.dvs`, touch/object segmentation). No sky/landscape segmenter.
+- Candidate for route S (confirmed as an API, semantics inferred): the system Vision Extension framework client `com.samsung.android.vexfwk.sdk` inside Dressroom. `VexFwkPortraitBokehEffect` accepts `VexFwkBokehEffectFeature.SEGMENTATION_MAP_OUTPUT` and returns a segmentation map with `VexFwkMetadataKey.SEGMENT_CATEGORY_MAP` (`Map<Integer,String>`). Which categories exist (sky? background? person only?) must be read on the device. `VexFwkHumanSegmentor` gives a person mask only.
+- The weather effect's segmenter is in another component; `find_scene_segmentation_termux.sh` lists candidates on the device.
+
+
+## Round 17b — notifications: where the keyguard stack is placed (read only, not implemented)
+
+Read in the decompiled SystemUI of the same firmware.
+- Confirmed in code:
+  - The keyguard stack's top is a real layout input: `NotificationStackScrollLayout.updateStackPosition` sets `AmbientState.mStackY` from `getTopPadding()`.
+  - `NotificationPanelViewController` computes that padding from `KeyguardClockPositionAlgorithm.getLockscreenNotifPadding()`, falling back to `Result.stackScrollerPadding`.
+  - On Samsung, `getLockscreenNotifPadding()` is `FaceWidgetPositionAlgorithmWrapper.getLockscreenNotifPadding()`, which returns `PluginSecKeyguardClockPositionAlgorithm.getMinStackScrollerPadding()` (the face-widget plugin's clock bottom).
+  - The stack's own height for N rows comes from `NotificationStackSizeCalculator.computeHeight(stack, maxNotifs, shelfHeight)`.
+- Inferred plan for the "Inferior" mode:
+  - Return `max(native, bottomLimit − computeHeight(shown))` from that padding. `bottomLimit` would be the space Samsung already reserves above the bottom area and shortcuts.
+  - The stack would then lay out at the bottom through SystemUI's own position. No `translationY` per card; the wallpaper crop is untouched.
+- Constraints to verify before any code:
+  - Heads-up and pulsing use `mHeadsUpInset` (bypass and pulse branches), not this padding.
+  - The expanded shade uses `stackScrollerPaddingExpanded`.
+  - Calls, alarms, auth and Live Activities each have their own containers.
+  - `KEYGUARD_DCM_LIVE_UX` adds a mascot offset.
+- Next step: a device log of `getLockscreenNotifPadding`, `computeHeight` and the space values with 0, 1, 3 and 6 notifications. Then implement Samsung / Inferior; Adaptativo only after that.
+
+## Round 17b — landscape layer
+
+No change since round 17: the VexFwk route (`VexFwkPortraitBokehEffect`, `SEGMENTATION_MAP_OUTPUT`, `SEGMENT_CATEGORY_MAP`) waits for the device P0 (`find_scene_segmentation_termux.sh`). SegFormer B0 and Depth Anything V2 Small are not evaluated yet (license, size and latency first). The same engine-ownership rule applies to any Dressroom engine reused.
