@@ -68,7 +68,11 @@ final class StretchExclusion {
                         List<Rect> min = rectList(p.args[3], "getMinRects"), max = rectList(p.args[3], "getMaxRects");
                         if (min != null && max != null) {
                             Rect movable = p.args[4] instanceof Rect r ? r : null;
-                            int lift = movable == null ? 0 : LockLayout.lift(movable.top);
+                            // R21: the movable area starts at the freed top (LockLayout.area); the
+                            // solver still measures from Samsung's top, so its frame is lifted by
+                            // the freed height and the result is placed back afterwards.
+                            int lift = movable == null ? 0 : LockLayout.freed(movable.top);
+                            if (lift > 0) p.setObjectExtra("oulg.freed", lift);
                             StretchArea.Expansion e = StretchArea.expand(layout, min.toArray(new Rect[0]),
                                     max.toArray(new Rect[0]), expansion(), lift);
                             uniform = e.layout();
@@ -90,6 +94,8 @@ final class StretchExclusion {
                 @Override protected void afterHookedMethod(MethodHookParam p) {
                     restoreMax(p);
                     Object out = p.getResult();
+                    if (out != null && !p.hasThrowable() && p.getObjectExtra("oulg.freed") instanceof Integer freed
+                            && p.args[4] instanceof Rect movable) placeResult(out, movable, freed);
                     List<?> h = null;
                     try {
                         h = out == null ? null : (List<?>) heights.get(out);
@@ -253,6 +259,27 @@ final class StretchExclusion {
 
     /** Swaps the solver's max rects for this call; false when Samsung's list is immutable. */
     @SuppressWarnings("unchecked")
+    /**
+     * R21: ut0 placed the solved rect from Samsung's top; it is moved to the freed top and the bottom
+     * ratio (rt0.h) recomputed against the movable area aod.ws3 checks, so the save is accepted.
+     */
+    private static void placeResult(Object result, Rect movable, int freed) {
+        try {
+            java.lang.reflect.Field k = ClockContract.field(result.getClass(), "k", Rect.class);
+            java.lang.reflect.Field h = ClockContract.field(result.getClass(), "h", float.class);
+            Rect solved = (Rect) k.get(result);
+            if (solved == null) return;
+            StretchSave.Placed placed = StretchSave.place(solved, movable, freed);
+            k.set(result, placed.clock());
+            h.setFloat(result, placed.bottomRatio());
+            ClockHooks.trace("CLOCK_DEPTH_SOLVER", "placed", "solved=" + solved.toShortString() + " clock="
+                    + placed.clock().toShortString() + " movable=" + movable.toShortString() + " freed=" + freed
+                    + " bottomRatio=" + placed.bottomRatio() + " accepted=" + StretchSave.accepted(placed.clock(), movable));
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            ClockHooks.trace("CLOCK_DEPTH_SOLVER", "placed", "unavailable " + e.getClass().getSimpleName());
+        }
+    }
+
     private static boolean swapMax(XC_MethodHook.MethodHookParam p, List<Rect> list, Rect[] taller) {
         Rect[] saved = list.toArray(new Rect[0]);
         try {

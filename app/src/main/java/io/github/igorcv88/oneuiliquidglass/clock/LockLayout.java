@@ -77,7 +77,13 @@ public final class LockLayout {
                         lastStatusBar = bar;
                         lastIconBottom = icon;
                         int area = movableTop, moved, composition = -1;
-                        if (area > 0) {
+                        int lifted = areaTop;
+                        if (lifted > 0) {
+                            // R21: Samsung's area already starts at the composition's top (gs0 hook):
+                            // the clock is placed there, never lifted again.
+                            composition = lifted;
+                            moved = place(samsung, composition);
+                        } else if (area > 0) {
                             // R20: the composition's top is fixed by the movable area; the clock grown by
                             // the lift already reaches it (Samsung anchors the bottom), so it is placed
                             // there, never lifted a second time.
@@ -102,8 +108,41 @@ public final class LockLayout {
                 }
             });
             ClockHooks.event("CLOCK_POSITION", "installed");
+            installArea(aod);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             ClockHooks.event("CLOCK_POSITION", "unavailable " + e.getClass().getSimpleName() + ":" + e.getMessage());
+        }
+    }
+
+    /**
+     * R21: aod.gs0.b(Integer clockType, Rect expected, SizeF size, String caller), Samsung's one
+     * resolver of the clock's movable area (position item J.e, the stretch manager's check, the
+     * bottom-ratio placement). Its result starts at the composition's top. Lock screen only: the
+     * editor never installs the position hooks.
+     */
+    private static void installArea(ClassLoader aod) {
+        try {
+            Class<?> resolver = Class.forName("aod.gs0", false, aod);
+            Method b = ClockContract.method(resolver, "b", android.graphics.Rect.class, Integer.class,
+                    android.graphics.Rect.class, android.util.SizeF.class, String.class);
+            XposedBridge.hookMethod(b, new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam p) {
+                    if (p.hasThrowable() || !(p.getResult() instanceof android.graphics.Rect samsung)) return;
+                    try {
+                        android.graphics.Rect out = area(samsung);
+                        if (out != samsung) {
+                            p.setResult(out);
+                            log("area samsung=" + samsung.toShortString() + " area=" + out.toShortString()
+                                    + " caller=" + p.args[3]);
+                        }
+                    } catch (RuntimeException ignored) {
+                        // Samsung's area.
+                    }
+                }
+            });
+            ClockHooks.event("CLOCK_POSITION", "area installed");
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            ClockHooks.event("CLOCK_POSITION", "area unavailable " + e.getClass().getSimpleName() + ":" + e.getMessage());
         }
     }
 
@@ -147,6 +186,58 @@ public final class LockLayout {
 
     static void movableTop(int top) {
         if (top > 0) movableTop = top;
+    }
+
+    /** R21: Samsung's movable top and the top this module gave the area (-1: not lifted). */
+    private static volatile int samsungTop = -1, areaTop = -1;
+
+    /**
+     * R21: Samsung's movable area (aod.gs0, ClockMovableAreaResolver) with its top at the
+     * composition's top: a new Rect, Samsung's own never changed. An area this module already
+     * lifted (Samsung keeps and passes it back) is returned as it is, never lifted twice.
+     */
+    static android.graphics.Rect area(android.graphics.Rect samsung) {
+        if (samsung == null || (samsung.top == areaTop && samsungTop > areaTop)) return samsung;
+        int bar = lastStatusBar >= 0 ? lastStatusBar : systemStatusBar();
+        if (bar < 0) return samsung;
+        return area(samsung, lift(samsung.top, bar, lastIconBottom, iconHidden(), fraction()));
+    }
+
+    static android.graphics.Rect area(android.graphics.Rect samsung, int lift) {
+        if (samsung.top == areaTop && samsungTop > areaTop) return samsung;
+        if (lift <= 0) {
+            samsungTop = -1;
+            areaTop = -1;
+            return samsung;
+        }
+        samsungTop = samsung.top;
+        areaTop = samsung.top - lift;
+        return new android.graphics.Rect(samsung.left, areaTop, samsung.right, samsung.bottom);
+    }
+
+    /** Height freed above Samsung's top when {@code movableTop} is the lifted area's top, else 0. */
+    static int freed(int movableTop) {
+        int s = samsungTop, a = areaTop;
+        return a > 0 && movableTop == a && s > a ? s - a : 0;
+    }
+
+    static int areaTop() {
+        return areaTop;
+    }
+
+    static void resetArea() {
+        samsungTop = -1;
+        areaTop = -1;
+    }
+
+    private static int systemStatusBar() {
+        try {
+            android.content.res.Resources r = android.content.res.Resources.getSystem();
+            int id = r.getIdentifier("status_bar_height", "dimen", "android");
+            return id == 0 ? -1 : r.getDimensionPixelSize(id);
+        } catch (RuntimeException e) {
+            return -1;
+        }
     }
 
     /** Samsung's top for this height, moved up to the composition's top; never down. */
