@@ -49,14 +49,39 @@ final class LumaAudit {
         return true;
     }
 
+    /** R21: the latest audit (or why none ran), repeated in CLOCK_PRODUCER_STATUS: a logcat clear loses nothing. */
+    private static volatile String last = "notRun";
+    private static final java.util.Set<String> SKIPPED = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
+
+    static String last() {
+        return last;
+    }
+
+    /** An audit that cannot run says why, once per reason and wallpaper (never silent). */
+    static void skipped(String reason, String wallpaper) {
+        String line = "skipped reason=" + reason;
+        last = line;
+        if (SKIPPED.add(reason + "|" + wallpaper)) ClockHooks.event("CLOCK_LUMA_AUDIT", line);
+    }
+
+    /** Light gains the shader applies on top of the sampled pixels (the profile in use). */
+    static String gains(GlyphGlass.Profile p) {
+        if (p == null) return "gains{none}";
+        return String.format(java.util.Locale.ROOT,
+                "gains{intensity=%.2f rimKey=%.2f rimBack=%.2f fresnel=%.3f inner=%.2f relief=%.2f rimWidth=%.2f lift=%.2f}",
+                p.intensity(), p.rim(), p.cool(), p.fresnel(), p.inner(), p.shade(), p.rimWidth(), p.lift());
+    }
+
     static void log(String scene, String route, float[] shown, Bitmap shownBitmap, float[] original, Bitmap originalBitmap,
             String originalRoute) {
         Stats a = stats(shown), b = stats(original);
-        ClockHooks.event("CLOCK_LUMA_AUDIT", "scene=" + scene + " route=" + route + " originalRoute=" + originalRoute
+        String line = "scene=" + scene + " route=" + route + " originalRoute=" + originalRoute
                 + " shown{" + (a == null ? "none" : a.text())
                 + "} original{" + (b == null ? "none" : b.text()) + "} ratio="
                 + String.format(java.util.Locale.ROOT, "%.3f", ratio(a, b)) + " shownSpace=" + space(shownBitmap)
-                + " originalSpace=" + space(originalBitmap));
+                + " originalSpace=" + space(originalBitmap) + " " + gains(ClockHooks.profile());
+        last = line;
+        ClockHooks.event("CLOCK_LUMA_AUDIT", line);
     }
 
     private static String space(Bitmap b) {

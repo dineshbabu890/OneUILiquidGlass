@@ -356,7 +356,8 @@ final class ClockBackdrop {
         long now = SystemClock.uptimeMillis();
         if (now - statusAt > 10_000L) {
             statusAt = now;
-            ClockHooks.event("CLOCK_PRODUCER_STATUS", backdrop.status() + " depth{" + DepthSource.status() + "}");
+            ClockHooks.event("CLOCK_PRODUCER_STATUS", backdrop.status() + " depth{" + DepthSource.status() + "} luma{"
+                    + LumaAudit.last() + "}");
             ClockStatus.failure(view.getContext(), backdrop.lastFailure());
         }
         // A transient rejection must not leave the native display list in place, but a persistent one

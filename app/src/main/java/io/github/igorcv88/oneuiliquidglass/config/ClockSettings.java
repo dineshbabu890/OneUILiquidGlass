@@ -84,11 +84,11 @@ public final class ClockSettings {
         p(BEVEL_MAX, GROUP_BEVEL, "Bisel máximo", "Largura máxima do bisel em traços largos (relógio expandido).", "px", 2, 40, .5, 8);
         p(INTENSITY, GROUP_LIGHT, "Intensidade da iluminação", "Ganho de todos os termos de luz (borda, Fresnel, linha interna, sombra e véu). Zero mostra só o fundo transmitido.", "×", 0, 2, .01, 1);
         p(ANGLE, GROUP_LIGHT, "Direção da luz", "Direção de desempate da luz, em graus (0 = da direita, 90 = de baixo, 180 = da esquerda, 270 = de cima). A direção efetiva vem do gradiente de luminância do papel de parede; este ângulo só pesa quando o fundo tem um lado claramente mais claro.", "°", 0, 359, 1, 236);
-        p(RIM_WIDTH, GROUP_LIGHT, "Largura do reflexo de borda", "Largura da linha especular no contorno, independente do bisel.", "px", .5, 6, .1, 1.2);
-        p(RIM_KEY, GROUP_LIGHT, "Reflexo do lado iluminado", "Brilho da borda voltada para o lado mais claro do papel de parede (em fundo uniforme, o reflexo é a média dos dois lados, igual em todo o contorno).", "", 0, 1, .01, 0.6);
+        p(RIM_WIDTH, GROUP_LIGHT, "Largura do reflexo de borda", "Largura da linha especular no contorno, independente do bisel.", "px", .5, 6, .1, 1.0);
+        p(RIM_KEY, GROUP_LIGHT, "Reflexo do lado iluminado", "Brilho da borda voltada para o lado mais claro do papel de parede (em fundo uniforme, o reflexo é a média dos dois lados, igual em todo o contorno).", "", 0, 1, .01, 0.45);
         p(RIM_BACK, GROUP_LIGHT, "Reflexo do lado oposto", "Brilho da borda do lado contrário (o vidro reflete dos dois lados).", "", 0, 1, .01, 0.05);
         p(FRESNEL, GROUP_LIGHT, "Fresnel", "Clareamento uniforme no contorno, sem direção.", "", 0, .3, .005, 0.02);
-        p(INNER, GROUP_LIGHT, "Linha interna em fundo claro", "Linha escura logo dentro do reflexo, proporcional ao brilho do fundo: separa o número de papéis de parede claros.", "", 0, .6, .01, 0.6);
+        p(INNER, GROUP_LIGHT, "Linha interna em fundo claro", "Linha escura logo dentro do reflexo, proporcional ao brilho do fundo: separa o número de papéis de parede claros.", "", 0, .6, .01, 0.35);
         p(ADAPT, GROUP_LIGHT, "Adaptação ao fundo", "Quanto o reflexo se adapta à luminância local do papel de parede (mais forte no escuro, mais fraco no claro).", "", 0, .6, .01, 0.4);
         p(SHADE, GROUP_BODY, "Relevo do bisel", "Volume do traço: ao longo do bisel, clareia o lado voltado para a luz e escurece o oposto (com metade da força). A direção vem do gradiente do papel de parede (do ângulo da luz em fundo uniforme). Zero deixa o vidro plano, só com transmissão e borda.", "", 0, 3, .01, 2);
         p(LIFT, GROUP_BODY, "Véu leitoso", "Vidro fosco: clareia o corpo preservando a cor (mais nos tons escuros, quase nada nos claros), com um leve toque leitoso.", "", 0, .4, .01, 0.3);

@@ -166,7 +166,9 @@ final class GlyphGlass {
                 float band = 1.0 - smoothstep(0.0, max(b, 1.0), depth);
                 // Specular rim: its own narrow width, independent of the refracting bevel; a flat top
                 // over the first ~0.6 width so every contour pixel reaches it (crisp, unaliased line).
-                float edge = 1.0 - smoothstep(0.6 * rimWidth, 1.4 * rimWidth, depth);
+                // R21 (157670/157673: bright rims, abrupt dark lines): a thinner rim with a softer
+                // falloff; the refracting bevel is unchanged.
+                float edge = 1.0 - smoothstep(0.35 * rimWidth, 1.25 * rimWidth, depth);
                 float key = smoothstep(-0.35, 1.0, facing);
                 float back = smoothstep(-0.35, 1.0, -facing);
                 if (rimOnly > 0.5) {
@@ -250,8 +252,10 @@ final class GlyphGlass {
                 linear = mix(half3(l), linear, half(1.0 + (saturation - 1.0) * lit));
                 // Adaptive inner line just inside the rim: on a bright backdrop the glass edge reads by
                 // a faint darker line (legibility on light wallpapers); it fades out on dark ones.
-                float inner = smoothstep(0.8 * rimWidth, 1.6 * rimWidth, depth)
-                        * (1.0 - smoothstep(1.6 * rimWidth, 3.2 * rimWidth, depth));
+                // R21: kept apart from the rim and ramped in and out gradually (no dark line glued
+                // to the highlight).
+                float inner = smoothstep(1.0 * rimWidth, 2.2 * rimWidth, depth)
+                        * (1.0 - smoothstep(2.2 * rimWidth, 4.0 * rimWidth, depth));
                 float darken = inner * innerLine * ambient * ambient;
                 linear = linear * half(max(0.0, 1.0 + relief * lit - darken * lit) * (1.0 + 0.03 * lit));
                 // Second specular on the edges facing away from the light (both sides of a glass edge

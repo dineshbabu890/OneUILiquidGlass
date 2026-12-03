@@ -6,7 +6,12 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
 
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 35)
 public class LumaAuditTest {
     @Test public void statsAreAggregatesOfCells() {
         float[] cells = new float[100];
@@ -36,5 +41,17 @@ public class LumaAuditTest {
         assertFalse(LumaAudit.due(null, "wStatic1"));
         assertTrue(LumaAudit.due(null, "wStatic2"));
         assertFalse(LumaAudit.due(null, null));
+    }
+
+    /** R21: R20 had no audit line at all. A run that cannot complete says why, and the status keeps it. */
+    @Test public void anAuditThatCannotRunSaysWhy() {
+        LumaAudit.skipped("original:!noEngine", "wSkip");
+        assertEquals("skipped reason=original:!noEngine", LumaAudit.last());
+    }
+
+    @Test public void theAuditLineCarriesTheShaderGains() {
+        GlyphGlass.Profile p = GlyphGlass.Profile.of(java.util.Map.of());
+        String g = LumaAudit.gains(p);
+        assertTrue(g, g.contains("rimKey=") && g.contains("inner=") && g.contains("relief=") && g.contains("intensity="));
     }
 }

@@ -642,7 +642,15 @@ final class LockBackdropSource {
             android.graphics.Point t, String wallpaper) {
         // R20: no Observation (the engine's draw arguments) no longer skips the audit: the original
         // is then projected with the engine's no-hint centre crop, and the route says so.
-        if (replay == null || !route.startsWith("capture") || !LumaAudit.due(WallpaperScene.last(), wallpaper)) return;
+        if (replay == null) {
+            LumaAudit.skipped("noReplay", wallpaper);
+            return;
+        }
+        if (!route.startsWith("capture")) {
+            LumaAudit.skipped("route=" + route, wallpaper);
+            return;
+        }
+        if (!LumaAudit.due(WallpaperScene.last(), wallpaper)) return; // audited: the result is in the status line
         Bitmap original = null;
         try {
             original = Bitmap.createBitmap(t.x, t.y, Bitmap.Config.ARGB_8888);
@@ -653,6 +661,7 @@ final class LockBackdropSource {
                 original.getPixels(px, 0, t.x, 0, 0, t.x, t.y);
                 o = signature(px, t.x, t.y);
             }
+            if (o == null) LumaAudit.skipped("original:" + r, wallpaper);
             LumaAudit.log(WallpaperScene.last(), route, signature, shown, o, original, r);
         } catch (RuntimeException | OutOfMemoryError e) {
             ClockHooks.event("CLOCK_LUMA_AUDIT", "unavailable " + e.getClass().getSimpleName());
