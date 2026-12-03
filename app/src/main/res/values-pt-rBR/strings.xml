@@ -569,6 +569,8 @@
     <string name="clock_param_range">Faixa %1$s – %2$s · passo %3$s · padrão %4$s</string>
     <string name="clock_param_apply">Aplicar</string>
     <string name="clock_preview">Prévia</string>
+    <string name="clock_former_contour">Os valores de contorno salvos são os padrões anteriores a esta atualização (largura do reflexo 1,2 px, reflexo 0,60, linha interna 0,60). Os padrões atuais são mais finos e suaves.</string>
+    <string name="clock_former_contour_apply">Usar padrões atuais do contorno</string>
     <string name="clock_preview_note">Desenhada com o próprio shader de vidro da tela de bloqueio sobre um fundo de amostra. Atualiza enquanto você arrasta.</string>
     <string name="clock_group_refraction">Refração</string>
     <string name="clock_group_bevel">Bisel</string>

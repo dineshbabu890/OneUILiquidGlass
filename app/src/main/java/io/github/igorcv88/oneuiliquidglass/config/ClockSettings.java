@@ -262,6 +262,28 @@ public final class ClockSettings {
         };
     }
 
+    /**
+     * Contour defaults before R21 (rim width 1.2 px, key 0.6, inner line 0.6). "Restore" used to
+     * write the default text, so a device that restored once keeps these as explicit values and
+     * never receives a later default (R21 audit: gains rimKey=0.60 inner=0.60 rimWidth=1.20).
+     */
+    public static final Map<String, Double> FORMER_DEFAULTS = Map.of(RIM_WIDTH, 1.2, RIM_KEY, 0.6, INNER, 0.6);
+
+    /** Stored keys whose value is exactly a former default: candidates for the explicit migration. */
+    public static List<String> formerDefaults(Function<String, String> stored) {
+        List<String> out = new ArrayList<>();
+        for (String key : List.of(RIM_WIDTH, RIM_KEY, INNER)) {
+            String raw = stored.apply(key);
+            if (raw == null) continue;
+            try {
+                if (Math.abs(Double.parseDouble(raw.trim()) - FORMER_DEFAULTS.get(key)) < 1e-9) out.add(key);
+            } catch (NumberFormatException ignored) {
+                // Not a number: validate() rejects it anyway.
+            }
+        }
+        return out;
+    }
+
     /** All parameter values, keyed, for one snapshot of the stored strings. */
     public static Map<String, Double> values(Function<String, String> stored) {
         Map<String, Double> out = new LinkedHashMap<>();

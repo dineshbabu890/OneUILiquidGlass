@@ -79,9 +79,80 @@ final class LumaAudit {
                 + " shown{" + (a == null ? "none" : a.text())
                 + "} original{" + (b == null ? "none" : b.text()) + "} ratio="
                 + String.format(java.util.Locale.ROOT, "%.3f", ratio(a, b)) + " shownSpace=" + space(shownBitmap)
-                + " originalSpace=" + space(originalBitmap) + " " + gains(ClockHooks.profile());
+                + " originalSpace=" + space(originalBitmap) + " " + effective();
         last = line;
         ClockHooks.event("CLOCK_LUMA_AUDIT", line);
+    }
+
+    /**
+     * R22: the route actually used (FallbackBackdrop) has no Adapter, so replay() never gave an
+     * original (R21: originalRoute=!noEngine ratio=NaN). The Depth producer, on the Dressroom side,
+     * draws the original photo natively for the mask anyway; its aggregates come back with the
+     * mask. Each side is kept with its identity, scene and route. Both are compared once they
+     * describe the same wallpaper (lock and system ids) and the same scene.
+     */
+    record Side(String key, String identity, String route, Stats stats) {}
+
+    private static Side shownSide, originalSide;
+    private static String paired;
+
+    /** Lock and system wallpaper ids of any engine's identity ("prefix:lock:system..."), plus the scene. */
+    static String key(String identity, String scene) {
+        if (identity == null) return null;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^[^:]*:(-?\\d+):(-?\\d+)").matcher(identity);
+        return m.find() ? m.group(1) + ":" + m.group(2) + "|" + scene : null;
+    }
+
+    static void shown(String scene, String identity, String route, float[] cells) {
+        Side s = new Side(key(identity, scene), identity, route, stats(cells));
+        synchronized (LumaAudit.class) {
+            shownSide = s;
+        }
+        pair();
+    }
+
+    static void original(String scene, String identity, String route, float[] cells) {
+        Side s = new Side(key(identity, scene), identity, route, stats(cells));
+        synchronized (LumaAudit.class) {
+            originalSide = s;
+        }
+        pair();
+    }
+
+    private static void pair() {
+        Side a, b;
+        synchronized (LumaAudit.class) {
+            a = shownSide;
+            b = originalSide;
+            if (a == null || b == null || a.key() == null || !a.key().equals(b.key()) || a.stats() == null
+                    || b.stats() == null) return;
+            String id = a.key() + "|" + a.route() + "|" + b.route();
+            if (id.equals(paired)) return;
+            paired = id;
+        }
+        String line = "pair key=" + a.key() + " shown{route=" + a.route() + " id=" + a.identity() + " " + a.stats().text()
+                + "} original{route=" + b.route() + " id=" + b.identity() + " " + b.stats().text() + "} ratio="
+                + String.format(java.util.Locale.ROOT, "%.3f", ratio(a.stats(), b.stats())) + " " + effective();
+        last = line;
+        ClockHooks.event("CLOCK_LUMA_AUDIT", line);
+    }
+
+    /**
+     * The light the shader uses now, with where each contour value comes from: stored (owner or an
+     * old "Restore") or the code default. Read live, so a configuration change shows at once.
+     */
+    static String effective() {
+        java.util.List<String> stored = new java.util.ArrayList<>();
+        for (String k : java.util.List.of(io.github.igorcv88.oneuiliquidglass.config.ClockSettings.RIM_WIDTH,
+                io.github.igorcv88.oneuiliquidglass.config.ClockSettings.RIM_KEY,
+                io.github.igorcv88.oneuiliquidglass.config.ClockSettings.INNER,
+                io.github.igorcv88.oneuiliquidglass.config.ClockSettings.INTENSITY))
+            if (io.github.igorcv88.oneuiliquidglass.config.ConfigClient.override(k) != null)
+                stored.add(k.substring(k.lastIndexOf('.') + 1));
+        return gains(ClockHooks.profile()) + " stored=" + stored + " formerDefaults="
+                + io.github.igorcv88.oneuiliquidglass.config.ClockSettings.formerDefaults(
+                        io.github.igorcv88.oneuiliquidglass.config.ConfigClient::override).size()
+                + " revision=" + io.github.igorcv88.oneuiliquidglass.config.ConfigClient.revision();
     }
 
     private static String space(Bitmap b) {

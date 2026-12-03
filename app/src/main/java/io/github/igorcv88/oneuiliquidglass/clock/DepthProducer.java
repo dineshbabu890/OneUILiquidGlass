@@ -183,7 +183,15 @@ public final class DepthProducer {
                 if (live == null) return error("wallpaper:" + route);
                 route = live;
             }
-            return segmentImage(context, loader, image, display, route);
+            // R22 luminance audit: aggregates of the photo as drawn here (native = the original;
+            // live = the engine's frame), returned with the mask or its failure. Metadata only.
+            int[] px = new int[w * h];
+            image.getPixels(px, 0, w, 0, 0, w, h);
+            float[] luma = LockBackdropSource.signature(px, w, h);
+            Bundle reply = segmentImage(context, loader, image, display, route);
+            reply.putFloatArray("luma", luma);
+            reply.putString("lumaRoute", route);
+            return reply;
         } catch (RuntimeException | LinkageError | OutOfMemoryError e) {
             return error("capture:" + e.getClass().getSimpleName());
         } finally {

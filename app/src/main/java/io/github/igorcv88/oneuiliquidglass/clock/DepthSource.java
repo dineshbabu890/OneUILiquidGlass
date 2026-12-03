@@ -261,6 +261,8 @@ final class DepthSource {
         } catch (RuntimeException e) {
             reply = DepthProducer.error("binder:" + e.getClass().getSimpleName());
         }
+        if (reply != null && reply.getFloatArray("luma") != null)
+            LumaAudit.original(scene, wallpaper, "depth:" + reply.getString("lumaRoute"), reply.getFloatArray("luma"));
         if (!scene.equals(WallpaperScene.token(context))) {
             // The photo changed while the mask was made: it belongs to the previous scene.
             report("stale", "sceneChanged");

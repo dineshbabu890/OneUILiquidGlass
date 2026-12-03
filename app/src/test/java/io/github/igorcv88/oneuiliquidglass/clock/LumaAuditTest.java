@@ -54,4 +54,33 @@ public class LumaAuditTest {
         String g = LumaAudit.gains(p);
         assertTrue(g, g.contains("rimKey=") && g.contains("inner=") && g.contains("relief=") && g.contains("intensity="));
     }
+
+    /** R22: engines name the same wallpaper with different prefixes; the ids and the scene pair them. */
+    @Test public void engineIdentitiesPairByWallpaperIdsAndScene() {
+        assertEquals("12:7|s1", LumaAudit.key("cap:12:7:s1", "s1"));
+        assertEquals("12:7|s1", LumaAudit.key("mgr:12:7:t0:s1", "s1"));
+        assertEquals("12:7|s1", LumaAudit.key("lock:12:7", "s1"));
+        assertNull(LumaAudit.key("cap:unknown", "s1"));
+    }
+
+    /**
+     * R22: on FallbackBackdrop (no replay) the original came from nowhere (ratio=NaN). The Depth
+     * producer's original pairs with what is shown, in either order, for one wallpaper and scene.
+     */
+    @Test public void theDepthOriginalPairsWithWhatIsShown() {
+        float[] shown = new float[] {.2f, .4f, .6f}, original = new float[] {.4f, .8f, 1f};
+        LumaAudit.original("sP", "mgr:31:31:t0:sP", "depth:native", original);
+        LumaAudit.shown("sP", "cap:31:31:sP", "capture:belowSystemUi", shown);
+        String line = LumaAudit.last();
+        assertTrue(line, line.startsWith("pair key=31:31|sP"));
+        assertTrue(line, line.contains("ratio=0.545"));
+        assertTrue(line, line.contains("route=depth:native") && line.contains("stored="));
+    }
+
+    @Test public void anotherWallpapersOriginalIsNeverCompared() {
+        LumaAudit.skipped("reset", "wX");
+        LumaAudit.original("sQ", "mgr:40:40:t0:sQ", "depth:native", new float[] {.5f});
+        LumaAudit.shown("sQ", "cap:41:41:sQ", "capture:belowSystemUi", new float[] {.5f});
+        assertEquals("skipped reason=reset", LumaAudit.last());
+    }
 }

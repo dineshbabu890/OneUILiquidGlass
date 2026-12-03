@@ -160,4 +160,32 @@ public class ClockSettingsTest {
         Config.open(context).edit().putString(ClockSettings.RIM_WIDTH, "99").commit();
         assertNull("corrupt storage never reaches SystemUI", repo.snapshotValues().overrides.get(ClockSettings.RIM_WIDTH));
     }
+
+    /**
+     * R22: R21 changed the contour defaults, yet the device kept 0.60/0.60/1.20: an earlier
+     * "Restore" had written the old defaults as values. Exactly those are offered for migration;
+     * a value the owner chose is not.
+     */
+    @Test public void onlyFormerContourDefaultsAreOfferedForMigration() {
+        Map<String, String> stored = new HashMap<>();
+        stored.put(ClockSettings.RIM_KEY, "0.60");
+        stored.put(ClockSettings.INNER, "0.6");
+        stored.put(ClockSettings.RIM_WIDTH, "1.5");
+        stored.put(ClockSettings.INTENSITY, "1.00");
+        assertEquals(java.util.List.of(ClockSettings.RIM_KEY, ClockSettings.INNER), ClockSettings.formerDefaults(stored::get));
+        assertTrue(ClockSettings.formerDefaults(k -> null).isEmpty());
+        assertEquals(.45, ClockSettings.value(ClockSettings.RIM_KEY, k -> null), 1e-9);
+    }
+
+    /** R22: restoring removes the stored value, so later default changes reach SystemUI. */
+    @Test public void unsetLetsTheCodeDefaultApply() {
+        Context c = RuntimeEnvironment.getApplication();
+        ConfigRepository repo = new ConfigRepository(c);
+        repo.clockValues(Map.of(ClockSettings.RIM_KEY, "0.60"));
+        assertEquals("0.60", repo.preferences().getString(ClockSettings.RIM_KEY, null));
+        long before = repo.generation();
+        repo.clockUnset(java.util.List.of(ClockSettings.RIM_KEY));
+        assertFalse(repo.preferences().contains(ClockSettings.RIM_KEY));
+        assertTrue(repo.generation() > before);
+    }
 }

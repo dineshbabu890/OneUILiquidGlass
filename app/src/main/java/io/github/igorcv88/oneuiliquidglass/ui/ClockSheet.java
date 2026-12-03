@@ -168,6 +168,7 @@ final class ClockSheet extends Sheet {
         card.addView(note);
         body().addView(card, Ui.match());
 
+        formerContour(m);
         int[] titles = {R.string.clock_group_refraction, R.string.clock_group_bevel, R.string.clock_group_light,
                 R.string.clock_group_body};
         Icon[] icons = {Icon.LENS, Icon.LAYERS, Icon.PULSE, Icon.CONTRAST};
@@ -199,11 +200,33 @@ final class ClockSheet extends Sheet {
         refresh(m);
     }
 
+    /** R22: restoring removes the stored values, so the code defaults apply and follow later updates. */
     private void restore(AppModel m, java.util.List<String> keys) {
-        java.util.Map<String, String> defaults = new java.util.LinkedHashMap<>();
-        for (String k : keys) defaults.put(k, ClockSettings.param(k).defaultText());
-        if (m.clockValues(defaults)) host.feedback(activity.getString(R.string.preset_restored));
+        m.clockUnset(keys);
+        host.feedback(activity.getString(R.string.preset_restored));
         refresh(m);
+    }
+
+    /**
+     * R22: the contour values saved by an earlier "Restore" are the pre-R21 defaults; the owner
+     * chooses, explicitly, to move them to the current ones. Nothing else is touched.
+     */
+    private void formerContour(AppModel m) {
+        java.util.List<String> former = ClockSettings.formerDefaults(m::clockStored);
+        if (former.isEmpty()) return;
+        LinearLayout card = Ui.card(activity, t);
+        TextView text = Ui.text(activity, t, activity.getString(R.string.clock_former_contour), Theme.BODY, t.ink, false);
+        card.addView(text);
+        TextView use = Ui.button(activity, t, activity.getString(R.string.clock_former_contour_apply), Icon.RESET,
+                Ui.ButtonStyle.TEXT, true);
+        use.setOnClickListener(v -> {
+            m.clockUnset(former);
+            card.setVisibility(android.view.View.GONE);
+            host.feedback(activity.getString(R.string.preset_restored));
+            refresh(m);
+        });
+        card.addView(use, Ui.match(t.dp(8), 0));
+        body().addView(card, Ui.match(t.dp(12), 0));
     }
 
     private static final String[][] ANCHORS = {
