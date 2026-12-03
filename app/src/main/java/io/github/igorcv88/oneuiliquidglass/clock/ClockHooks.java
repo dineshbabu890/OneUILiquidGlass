@@ -80,6 +80,10 @@ public final class ClockHooks {
         return p;
     }
     private static boolean depthWasOff = true;
+    /** Expansion the last Depth measurement used (StretchExclusion.expansion). */
+    private static float depthExpansion = Float.NaN;
+    /** R20: padlock and clock-top settings the Depth heights were measured for (the lift). */
+    private static String depthComposition = LockLayout.compositionKey();
     private static final int VISIBLE_GLYPH_LIMIT = 16;
     private static volatile ClockBackdrop backdrop;
     private static volatile Binding binding;
@@ -144,6 +148,13 @@ public final class ClockHooks {
             event("CLOCK_EDITOR_UNAVAILABLE", "contract:" + e.getClass().getSimpleName());
             return;
         }
+    }
+
+    /** Dressroom process: the editor's stretch pipeline (its own classes, not the AOD plugin's). */
+    public static void installEditorStretch(ClassLoader dressroom) {
+        if (!ClockContract.supportedDevice()) return;
+        EditorStretchArea.install(dressroom);
+        EditorNativeSubject.install(dressroom);
     }
 
     private static synchronized void bindEditor(Context context, ClassLoader loader, ClassLoader dressroom)
@@ -284,17 +295,38 @@ public final class ClockHooks {
     static final DepthPolicy DEPTH_POLICY = new DepthPolicy();
 
     /** Screen on (any thread): once the lock screen is up, the texture's content is checked. */
-    static void woke() {
+    static void woke(boolean revalidate) {
         if (editorProcess || !installed) return;
+        if (revalidate) {
+            // Static wallpaper past its refresh bound: keep the texture, re-check it in the background.
+            MAIN.post(() -> {
+                ClockBackdrop source = backdrop;
+                if (source != null && enabled(ProductFlags.CLOCK_GLASS)) source.revalidate("staticExpiry");
+            });
+        }
         MAIN.postDelayed(() -> {
             ClockBackdrop source = backdrop;
             if (source != null && enabled(ProductFlags.CLOCK_GLASS)) source.verify("wake");
         }, 800L);
     }
 
+    /** A wallpaper was set (any thread): new mask content revision, scenes measured again. */
+    static void wallpaperSaved() {
+        if (editorProcess || !installed) return;
+        MAIN.post(() -> {
+            DEPTH_POLICY.wallpaperSaved();
+            DepthSource.contentChanged();
+            event("CLOCK_WALLPAPER_SAVED", "contentRevision+1");
+            invalidateGlyphs();
+        });
+    }
+
     /** The lock wallpaper's scene changed (any thread): its stretch layout follows the Depth policy. */
     static void sceneChanged(String token) {
         if (editorProcess || !installed) return;
+        // R19: the scene's mask (and so the notification region) is current before this draw ends.
+        if (Looper.myLooper() == Looper.getMainLooper()) DepthSource.sceneShown(token);
+        else MAIN.post(() -> DepthSource.sceneShown(token));
         MAIN.post(() -> depthScene(token, "scene"));
     }
 
@@ -324,6 +356,29 @@ public final class ClockHooks {
     private static String lastPolicyLine;
     private static java.lang.ref.WeakReference<View> lastDepthOwner = new java.lang.ref.WeakReference<>(null);
 
+    /**
+     * R19: the heights Samsung is about to apply to the clock (wake spring, any thread). Compared
+     * with the scene's confirmed Depth heights; a mismatch (a native edit rewrote them under the
+     * same scene id) measures the scene again.
+     */
+    static void depthApplied(java.util.List<?> heights) {
+        if (editorProcess || !installed || !enabled(ProductFlags.CLOCK_DEPTH)) return;
+        // R20: the scene is read where Samsung applies the heights, and must still be the scene on
+        // screen when they are compared; otherwise this is a transition and nothing is re-measured.
+        String atSpring = WallpaperScene.last();
+        MAIN.post(() -> {
+            String token = WallpaperScene.last();
+            if (!DepthPolicy.sameScene(atSpring, token)) {
+                trace("CLOCK_DEPTH_APPLIED", "scene=" + token, "result=SKIPPED transitionFrom=" + atSpring);
+                return;
+            }
+            DepthPolicy.Applied r = DEPTH_POLICY.applied(token, heights);
+            if (r == DepthPolicy.Applied.UNKNOWN) return;
+            trace("CLOCK_DEPTH_APPLIED", "scene=" + token, "result=" + r + " applied=" + heights);
+            if (r == DepthPolicy.Applied.MISMATCH) depthScene(token, "appliedMismatch");
+        });
+    }
+
     /** Solver answered without heights for this scene (any thread): unconfirmed, retried later. */
     static void depthUnconfirmed(String token) {
         DEPTH_POLICY.unconfirmed(token);
@@ -344,7 +399,16 @@ public final class ClockHooks {
                     "enabled=" + "1".equals(ConfigClient.override("enabled"))
                             + " glass=" + enabled(ProductFlags.CLOCK_GLASS)
                             + " depth=" + enabled(ProductFlags.CLOCK_DEPTH)
-                            + " fill=" + enabled(ProductFlags.CLOCK_FILL));
+                            + " fill=" + enabled(ProductFlags.CLOCK_FILL)
+                            + " expansion=" + Math.round(StretchExclusion.expansion() * 100) + "%"
+                            + " " + EditorStretchArea.status());
+            EditorStretchArea.configChanged();
+        } else {
+            NotificationAnchor.configChanged();
+            StretchBounce.configChanged();
+            LockLayout.configChanged();
+            MAIN.post(ClockDate::refresh);
+            MAIN.post(DepthSource::configChanged);
         }
         if (!installed) return;
         // Material parameters: rebuilt once per configuration change; glyph shaders follow on redraw.
@@ -385,10 +449,19 @@ public final class ClockHooks {
         boolean clearDepth = !enabled(ProductFlags.CLOCK_DEPTH);
         if (clearDepth != depthWasOff) {
             depthWasOff = clearDepth;
+            depthExpansion = StretchExclusion.expansion();
             // The stretch solver measures again now, with (or without) the subject obstacle.
             StretchExclusion.remeasure(clearDepth ? "depthOff" : "depthOn");
             // Switched on again: the mask producer starts over (failures and backoff forgotten).
             if (!clearDepth) DepthSource.wallpaperChanged();
+        } else if (!clearDepth && !editorProcess && StretchExclusion.expansion() != depthExpansion) {
+            // Same Depth, another uniform expansion: Samsung's solver measures the scene again.
+            depthExpansion = StretchExclusion.expansion();
+            StretchExclusion.remeasure("expansion=" + Math.round(depthExpansion * 100));
+        } else if (!clearDepth && !editorProcess && !LockLayout.compositionKey().equals(depthComposition)) {
+            // R20: another lift (padlock hidden/shown, clock top): the freed height changes the heights.
+            depthComposition = LockLayout.compositionKey();
+            StretchExclusion.remeasure("composition=" + depthComposition);
         } else if (!editorProcess) {
             // Same preference: the scene on screen still follows it (first snapshot after a start).
             String scene = WallpaperScene.last();
@@ -470,6 +543,13 @@ public final class ClockHooks {
             Method plainDraw = ClockContract.method(basic, "onDraw", void.class, Canvas.class);
             List<XC_MethodHook.Unhook> hooks = new ArrayList<>();
             StretchExclusion.install(loader);
+            StretchBounce.install(loader);
+            // R20 editor P0: the clock position (padlock, top) and the date style are the lock
+            // screen's. In the editor they made manual resize unstable; it keeps Samsung's own.
+            if (ClockDate.installable(editorProcess)) {
+                LockLayout.installPosition(loader);
+                ClockDate.install(abs, () -> active && enabled(ProductFlags.CLOCK_DATE));
+            }
             try {
                 hooks.add(XposedBridge.hookMethod(parentDraw, new XC_MethodHook() {
                     @Override protected void beforeHookedMethod(MethodHookParam p) {
@@ -623,10 +703,6 @@ public final class ClockHooks {
                 }
                 RECOVERY.remove(view);
                 if (preset) adaptive.observe(glyph.owner.get(), view, glyph.context);
-                // Independent opt-in (default off): the date stays Samsung's unless the owner asks.
-                if (enabled(ProductFlags.CLOCK_DATE) || ClockDate.styled()) {
-                    ClockDate.apply(glyph.owner.get(), enabled(ProductFlags.CLOCK_DATE), enabled(ProductFlags.CLOCK_GLASS));
-                }
                 GlyphFill.Role role = router.role(view, paint);
                 // The OEM shadow pass is native output by contract; only the body pass is requested.
                 boolean requested = mode != 0 && role != GlyphFill.Role.SHADOW;
@@ -880,7 +956,8 @@ public final class ClockHooks {
          */
         private boolean ownerOccludes(View owner, DepthSource.Mask mask) throws ReflectiveOperationException {
             List<TextView> slots = ownerSlots(owner);
-            StringBuilder key = new StringBuilder(mask.identity());
+            // R22: one photo has two masks (subject, landscape): the route is part of the key.
+            StringBuilder key = new StringBuilder(mask.identity()).append('|').append(mask.route());
             float[] values = new float[9];
             int[] root = new int[2];
             owner.getRootView().getLocationOnScreen(root);
@@ -896,6 +973,10 @@ public final class ClockHooks {
                 for (float f : values) key.append(',').append(Math.round(f * 4));
             }
             String k = key.toString();
+            android.graphics.Rect clockBox = new android.graphics.Rect();
+            for (int i = 0; i < slots.size(); i++)
+                clockBox.union(DepthMask.displayBox(transforms.get(i), slots.get(i).getWidth(), slots.get(i).getHeight()));
+            if (!editorProcess) DepthSource.clockBand(clockBox);
             Boolean cached = ownerResult.get(owner);
             if (cached != null && k.equals(ownerKey.get(owner))) return cached;
             long hidden = 0, painted = 0;
@@ -1100,8 +1181,16 @@ public final class ClockHooks {
                 Contour contour = path.isEmpty() ? null : Contour.of(path);
                 if (contour != null && !contour.equals(glyph.contour)) {
                     GlyphGlass.Geometry cached = CACHE.get(contour);
+                    float[] ratio = new float[1];
+                    GlyphGlass.Geometry scaled = cached == null ? CACHE.scaled(contour, ratio) : null;
                     if (cached != null) {
                         glyph.adopt(contour, cached, "cached");
+                    } else if (scaled != null) {
+                        // Same figure at another size (wake / AOD transition): its field, scaled. Only a
+                        // large change asks for an exact raster, in the background.
+                        glyph.adopt(contour, scaled, "scaled");
+                        event("CLOCK_GEOMETRY", "scaled " + glyph.slotTag() + " ratio=" + Math.round(ratio[0] * 100) / 100f);
+                        if (Math.abs(ratio[0] - 1f) > SCALED_EXACT) JOBS.request(contour, () -> path, true);
                     } else {
                         // Never another glyph's field: flat glass until this one is exact.
                         glyph.adopt(contour, flat(), "flat");
@@ -1127,9 +1216,23 @@ public final class ClockHooks {
             if (pathBlur.installed()) MAIN.post(pathBlur::clear);
             float gain = profile.amplitude();
             float lit = profile.intensity();
-            if (glyph.shader == null || glyph.frame != frame || glyph.profile != profile) {
-                glyph.shader = GlyphGlass.create(profile, glyph.geometry, frame.bitmap(), frame.width(), frame.height(),
+            // R18: the clock's slots switch to refraction together (ClockCoherence).
+            long[] oldest = new long[1];
+            int flatSiblings = flatSiblings(glyph, oldest);
+            boolean held = ClockCoherence.hold("flat".equals(glyph.source), flatSiblings, oldest[0]);
+            if (held && !glyph.holdPosted) {
+                glyph.holdPosted = true;
+                MAIN.postDelayed(() -> {
+                    glyph.holdPosted = false;
+                    view.invalidate();
+                }, ClockCoherence.remaining(oldest[0]) + 1);
+            }
+            GlyphGlass.Geometry used = held ? flat() : glyph.geometry;
+            if (glyph.shader == null || glyph.frame != frame || glyph.profile != profile
+                    || glyph.shaderGeometry != used) {
+                glyph.shader = GlyphGlass.create(profile, used, frame.bitmap(), frame.width(), frame.height(),
                         gain, lit);
+                glyph.shaderGeometry = used;
                 glyph.profile = profile;
                 glyph.frame = frame;
                 glyph.gain = gain;
@@ -1158,7 +1261,7 @@ public final class ClockHooks {
             if (GlyphGlass.position(glyph.shader, transform, placed.surfaceLeft(), placed.surfaceTop(),
                     glyph.matrixValues)) {
                 observe(view);
-                boolean flatField = "flat".equals(glyph.source);
+                boolean flatField = "flat".equals(glyph.source) || held;
                 route(frame.route().startsWith("capture") ? "D" : "A", frame.route(), true);
                 if (!flatField && !editorProcess) {
                     long ms = WallpaperScene.wakeStage("refraction");
@@ -1167,7 +1270,8 @@ public final class ClockHooks {
                 }
                 // Flat = the field is pending: transmission only, no bevel, no displacement. Logged as
                 // such, never as refraction (round 14: 180 "refraction" events had ampPx=0).
-                draw.log("CLOCK_GLASS_MATERIAL", "material=" + (flatField ? "transmissionFlatPending" : "refraction")
+                draw.log("CLOCK_GLASS_MATERIAL", "material=" + (held ? "transmissionHeld siblings=" + flatSiblings
+                        : flatField ? "transmissionFlatPending" : "refraction")
                         + " gen=" + frame.revision() + " route=" + frame.route()
                         + " surfaceOrigin=" + placed.surfaceLeft() + "," + placed.surfaceTop() + " frame=" + frame.width()
                         + "x" + frame.height() + " tex=" + frame.bitmap().getWidth() + "x" + frame.bitmap().getHeight()
@@ -1192,7 +1296,7 @@ public final class ClockHooks {
             if (!editorProcess && !"native".equals(tier)) {
                 long waited = WallpaperScene.wakeLatency();
                 if (waited >= 0) trace("CLOCK_WAKE_LATENCY", "tier=" + tier, "firstGlassDrawMs=" + waited
-                        + " route=" + detail + " epochAdvanced=" + WallpaperScene.lastWakeAdvanced() + " proxy=draw");
+                        + " route=" + detail + " epochAdvanced=" + WallpaperScene.lastWakeAdvanced() + " wake=" + WallpaperScene.lastWakeAction() + " proxy=draw");
             }
             String next = tier + ":" + detail;
             if (next.equals(route)) return;
@@ -1505,6 +1609,9 @@ public final class ClockHooks {
         }
     }
 
+    /** Scale change above which a scaled field is replaced by an exact raster (in the background). */
+    static final float SCALED_EXACT = .15f;
+
     /** Contours some slot shows flat now (main thread writes, the field worker reads). */
     private static final java.util.Set<Contour> WANTED = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
@@ -1512,7 +1619,8 @@ public final class ClockHooks {
     static void refreshWanted() {
         java.util.Set<Contour> now = new java.util.HashSet<>();
         GLYPHS.forEach((view, glyph) -> {
-            if ("flat".equals(glyph.source) && glyph.contour != null && view.isAttachedToWindow()) now.add(glyph.contour);
+            if (("flat".equals(glyph.source) || "scaled".equals(glyph.source)) && glyph.contour != null
+                    && view.isAttachedToWindow()) now.add(glyph.contour);
         });
         WANTED.retainAll(now);
         WANTED.addAll(now);
@@ -1538,6 +1646,32 @@ public final class ClockHooks {
             }, WANTED::contains);
 
     /** Adopts a delivered field on every slot showing that contour, with per-slot telemetry. */
+    /** Flat slots of the same clock as {@code glyph}, attached; {@code oldest[0]} their longest wait (ms). */
+    private static int flatSiblings(Glyph glyph, long[] oldest) {
+        View owner = glyph.owner.get();
+        long now = SystemClock.uptimeMillis();
+        int count = 0;
+        oldest[0] = -1;
+        if (owner == null) return 0;
+        for (Map.Entry<View, Glyph> e : GLYPHS.entrySet()) {
+            Glyph other = e.getValue();
+            if (other == glyph || other.owner.get() != owner || !"flat".equals(other.source)
+                    || other.flatSince == 0 || !e.getKey().isAttachedToWindow()) continue;
+            count++;
+            oldest[0] = Math.max(oldest[0], now - other.flatSince);
+        }
+        return count;
+    }
+
+    /** A slot left flat: its held siblings in the same clock draw again (ClockCoherence). */
+    private static void releaseSiblings(Glyph glyph) {
+        View owner = glyph.owner.get();
+        if (owner == null) return;
+        GLYPHS.forEach((view, other) -> {
+            if (other != glyph && other.owner.get() == owner && other.shaderGeometry != other.geometry) view.invalidate();
+        });
+    }
+
     private static void adoptExact(Contour key, GlyphGlass.Geometry geometry, long queuedAt, int attempt, String via) {
         long now = SystemClock.uptimeMillis();
         GLYPHS.forEach((view, glyph) -> {
@@ -1551,6 +1685,7 @@ public final class ClockHooks {
                         + " queued=" + FIELDS.queued());
                 if (!editorProcess) ClockStatus.geometry(view.getContext(), "exact");
                 view.invalidate();
+                releaseSiblings(glyph);
             }
         });
     }
@@ -1588,11 +1723,32 @@ public final class ClockHooks {
             return entries.get(key);
         }
 
+        /** Latest cached contour per shape hash (scale/translation invariant). */
+        private final Map<Long, Contour> byShape = new HashMap<>();
+
+        /**
+         * A cached field of the same shape at another size, mapped onto {@code key}'s position and
+         * size (the raster is shared; origin, scale and half stroke are rescaled). {@code ratio[0]}
+         * receives the size ratio. Null when no such field is cached.
+         */
+        GlyphGlass.Geometry scaled(Contour key, float[] ratio) {
+            Contour from = byShape.get(key.shape());
+            if (from == null || from.equals(key)) return null;
+            GlyphGlass.Geometry g = entries.get(from);
+            if (g == null || from.height() <= 0f) return null;
+            float k = key.height() / from.height();
+            if (!(k > .25f && k < 4f)) return null;
+            ratio[0] = k;
+            return new GlyphGlass.Geometry(g.distance(), g.thickness(), key.leftPx() + k * (g.left() - from.leftPx()),
+                    key.topPx() + k * (g.top() - from.topPx()), g.scale() / k, g.halfStroke() * k);
+        }
+
         boolean contains(Object key) {
             return entries.containsKey(key);
         }
 
         void put(Object key, GlyphGlass.Geometry geometry) {
+            if (key instanceof Contour c) byShape.put(c.shape(), c);
             GlyphGlass.Geometry old = entries.put(key, geometry);
             if (old != null) bytes -= size(old);
             bytes += size(geometry);
@@ -1601,6 +1757,7 @@ public final class ClockHooks {
                 var eldest = iterator.next();
                 if (eldest.getValue() == geometry) continue;
                 bytes -= size(eldest.getValue());
+                if (eldest.getKey() instanceof Contour c && c.equals(byShape.get(c.shape()))) byShape.remove(c.shape());
                 iterator.remove();
             }
         }
@@ -1677,6 +1834,9 @@ public final class ClockHooks {
         long flatSince;
         GlyphGlass.Geometry geometry;
         RuntimeShader shader;
+        /** The field {@link #shader} was built from (the flat one while held by ClockCoherence). */
+        GlyphGlass.Geometry shaderGeometry;
+        boolean holdPosted;
         LockBackdropSource.Frame frame;
         float gain, lit;
         GlyphGlass.Profile profile;

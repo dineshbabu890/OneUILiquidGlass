@@ -60,6 +60,9 @@ final class DepthSource {
     private static volatile String wanted;
     private static volatile String failedIdentity;
     private static int failures;
+    /** Engine owned by Samsung: next attempt not before this (uptime ms). */
+    private static volatile long busyUntil;
+    static final long BUSY_WAIT_MS = 5_000L;
     private static long failedAt, checkedAt;
     private static boolean running;
     private static String lastSolverLog;
@@ -67,6 +70,15 @@ final class DepthSource {
 
     static Mask current() {
         return current;
+    }
+
+    /** Bumped when a wallpaper is set (a native save may keep the wallpaper ids and scene token). */
+    private static volatile long contentRevision;
+
+    /** A wallpaper was set: new content revision; the shown mask stops matching and is replaced. */
+    static void contentChanged() {
+        contentRevision++;
+        wallpaperChanged();
     }
 
     /** Main thread: a wallpaper change re-checks at once and forgets a failure. */
@@ -79,7 +91,46 @@ final class DepthSource {
     }
 
     /** Main thread. Throttled identity check; segmentation only runs for a new identity. */
+    /** Display projection of the last refresh (main thread): what a cached mask must match. */
+    private static volatile int lastWidth, lastHeight, lastRotation = -1;
+
+    /**
+     * R19 (E2: cache hits published 250-870 ms after the new scene's first draw: the reuse went
+     * through the worker, an IPC for the wallpaper ids, a post back and the 1 s check throttle).
+     * Main thread, at the scene change itself: the scene's cached mask becomes current at once
+     * (same scene token, content revision and projection; rotating collections keep their wallpaper
+     * ids), or none. Never the previous scene's. The full identity check still runs at the next
+     * draw, unthrottled.
+     */
+    static void sceneShown(String token) {
+        if (token == null) return;
+        Mask shown = current;
+        if (shown != null && token.equals(shown.scene())) return;
+        String revision = "|c" + contentRevision + "|", projection = "|r" + lastRotation;
+        Mask kept = null;
+        synchronized (RECENT) {
+            for (Mask m : RECENT.values()) {
+                if (token.equals(m.scene()) && m.width() == lastWidth && m.height() == lastHeight
+                        && m.identity().contains(revision) && m.identity().endsWith(projection)) kept = m;
+            }
+        }
+        kept = chosen(kept);
+        current = kept;
+        checkedAt = 0;
+        if (kept != null) {
+            clearSolverCache();
+            ClockHooks.event("CLOCK_DEPTH_MASK", "reused scene#" + Integer.toHexString(kept.scene().hashCode())
+                    + " sync=sceneChange");
+        } else if (shown != null) {
+            ClockHooks.event("CLOCK_DEPTH_MASK", "cleared scene=" + token + " reason=sceneChange");
+        }
+        ClockHooks.invalidateGlyphs();
+    }
+
     static void refresh(Context context, int width, int height, int rotation) {
+        lastWidth = width;
+        lastHeight = height;
+        lastRotation = rotation;
         long now = SystemClock.uptimeMillis();
         if (now - checkedAt < CHECK_MS || running) return;
         checkedAt = now;
@@ -94,8 +145,13 @@ final class DepthSource {
         });
     }
 
+    /**
+     * Content identity of a mask: the photo (wallpaper ids, scene token, content revision) and its
+     * projection (display size, rotation). Nothing optical (blur, light, refraction, wake, clock
+     * geometry or the glass frame's revision) is part of it, so those never re-segment.
+     */
     static String identity(String wallpaper, String scene, int width, int height, int rotation) {
-        return wallpaper + "|" + scene + "|" + width + "x" + height + "|r" + rotation;
+        return wallpaper + "|" + scene + "|c" + contentRevision + "|" + width + "x" + height + "|r" + rotation;
     }
 
     /** Whether a failed identity may be retried now (bounded, with backoff). */
@@ -113,7 +169,8 @@ final class DepthSource {
     static String status() {
         Mask m = current;
         return "mask=" + (m == null ? "none" : m.route() + " " + m.bounds().toShortString()) + " failures=" + failures
-                + "/" + MAX_FAILURES + " lastFailure=" + lastFailure + " running=" + running;
+                + "/" + MAX_FAILURES + " lastFailure=" + lastFailure + " running=" + running + " landscapeDepth{"
+                + VexFwkDepth.last() + "}";
     }
 
     private static volatile String lastFailure = "none";
@@ -162,6 +219,8 @@ final class DepthSource {
     }
 
     private static void load(Context context, int width, int height, int rotation) {
+        // R21: the VexFwk probe is settled (R20: bind=securityException, SystemUI lacks
+        // BIND_BROKER_SERVICE) and no longer runs; landscapes use SkySegmentation.
         ManagerBackdrop managerSource = new ManagerBackdrop(context);
         // The scene token is in the identity (rotating collections keep their wallpaper ids).
         String scene = WallpaperScene.token(context);
@@ -174,7 +233,7 @@ final class DepthSource {
         if (mask != null && mask.identity().equals(identity)) return;
         // Round 14: the scene shown again (rotating collection, next lap): its own mask, at once.
         // Same identity = same wallpaper ids, scene token, display size and rotation.
-        Mask kept = recent(identity);
+        Mask kept = chosen(recent(identity));
         if (kept != null) {
             MAIN.post(() -> {
                 if (current != null && current.identity().equals(identity)) return;
@@ -194,7 +253,7 @@ final class DepthSource {
             }
         });
         long now = SystemClock.uptimeMillis();
-        if (!retryAllowed(identity, failedIdentity, failures, failedAt, now)) return;
+        if (now < busyUntil || !retryAllowed(identity, failedIdentity, failures, failedAt, now)) return;
         wanted = identity;
         Bundle reply;
         try {
@@ -203,6 +262,8 @@ final class DepthSource {
         } catch (RuntimeException e) {
             reply = DepthProducer.error("binder:" + e.getClass().getSimpleName());
         }
+        if (reply != null && reply.getFloatArray("luma") != null)
+            LumaAudit.original(scene, wallpaper, "depth:" + reply.getString("lumaRoute"), reply.getFloatArray("luma"));
         if (!scene.equals(WallpaperScene.token(context))) {
             // The photo changed while the mask was made: it belongs to the previous scene.
             report("stale", "sceneChanged");
@@ -211,6 +272,13 @@ final class DepthSource {
         Mask next = decode(reply, identity, scene, width, height);
         if (next == null) {
             String reason = reply == null ? "noReply" : reply.getString("error", "invalidReply");
+            if (reason.startsWith("busy")) {
+                // Samsung is using its engine (editor, analysis, save): wait, never count it as a
+                // failure, and keep whatever mask/policy is current (no fallback to adaptive stretch).
+                busyUntil = SystemClock.uptimeMillis() + BUSY_WAIT_MS;
+                report(reason, "native priority wait=" + BUSY_WAIT_MS);
+                return;
+            }
             failures = identity.equals(failedIdentity) ? failures + 1 : 1;
             failedIdentity = identity;
             failedAt = SystemClock.uptimeMillis();
@@ -265,8 +333,64 @@ final class DepthSource {
         }
     }
 
+    /** R20: native semantic detections per mask identity (display px), beside the mask. */
+    private static final java.util.Map<String, SubjectRegion.Semantics> SEMANTICS =
+            java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>(8, .75f, true) {
+                @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, SubjectRegion.Semantics> e) {
+                    return size() > 8;
+                }
+            });
+
+    static SubjectRegion.Semantics semantics(String identity) {
+        return identity == null ? null : SEMANTICS.get(identity);
+    }
+
+    static void semantics(String identity, Bundle reply, float sx, float sy) {
+        String status = reply.getString(SemanticProbe.STATUS);
+        if (status == null) {
+            SEMANTICS.remove(identity);
+            return;
+        }
+        int[] faces = SemanticProbe.toDisplay(reply.getIntArray(SemanticProbe.FACES), 5, 0, sx, sy);
+        int[] objects = SemanticProbe.toDisplay(reply.getIntArray(SemanticProbe.OBJECTS), 5, 1, sx, sy);
+        SEMANTICS.put(identity, new SubjectRegion.Semantics(faces, objects, Float.NaN));
+        ClockHooks.event("CLOCK_SEMANTIC", status + " labels=" + labels(objects));
+    }
+
+    private static String labels(int[] objects) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i + 4 < objects.length; i += 5) b.append(i == 0 ? "" : ",").append(objects[i]);
+        return b.length() == 0 ? "-" : b.toString();
+    }
+
     /** Reply to mask; null when absent, malformed or for another display size. */
     static Mask decode(Bundle reply, String identity, String scene, int width, int height) {
+        Choices c = choices(reply, identity, scene, width, height);
+        if (c == null) return null;
+        synchronized (CHOICES) {
+            CHOICES.put(identity, c);
+        }
+        return select(c, mode(), band);
+    }
+
+    /**
+     * R22 Depth modes: the subject (ObjectCapture) and landscape (sky/horizon) masks of one photo,
+     * both kept. A mode change or the clock moving picks again from these, never segments again.
+     */
+    record Choices(Mask subject, Mask landscape) {}
+
+    static final int MODE_AUTO = 0, MODE_SUBJECT = 1, MODE_LANDSCAPE = 2;
+
+    private static final java.util.LinkedHashMap<String, Choices> CHOICES = new java.util.LinkedHashMap<>(8, .75f, true) {
+        @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, Choices> eldest) {
+            return size() > 8;
+        }
+    };
+
+    /** Where the clock was last drawn on the display (main thread); empty until known. */
+    private static volatile Rect band = new Rect();
+
+    static Choices choices(Bundle reply, String identity, String scene, int width, int height) {
         if (reply == null || reply.containsKey("error")) return null;
         int w = reply.getInt("width"), h = reply.getInt("height");
         if (w <= 0 || h <= 0 || reply.getInt("displayWidth") != width || reply.getInt("displayHeight") != height) {
@@ -274,10 +398,126 @@ final class DepthSource {
         }
         byte[] mask = SubjectMask.inflate(reply.getByteArray("mask"), w * h);
         if (mask == null) return null;
-        Region subject = SubjectMask.region(mask, w, h, width, height);
-        if (subject.isEmpty()) return null;
-        return new Mask(identity, scene, subject, subject.getBoundaryPath(), subject.getBounds(), width, height,
-                reply.getString("route", "objectCapture"));
+        String route = reply.getString("route", "objectCapture");
+        float[] border = reply.getFloatArray("skyBorder");
+        Mask landscape = border != null && border.length == w
+                ? landscape(border, w, h, identity, scene, width, height, reply.getString("skyRoute", "sky")) : null;
+        Mask subject = null;
+        if (!route.startsWith("sky")) {
+            Region r = SubjectMask.region(mask, w, h, width, height);
+            if (!r.isEmpty()) subject = new Mask(identity, scene, r, r.getBoundaryPath(), r.getBounds(), width, height, route);
+        } else if (landscape == null) {
+            // R21 replies: the ground mask only.
+            Region r = SubjectMask.region(mask, w, h, width, height);
+            if (!r.isEmpty()) landscape = new Mask(identity, scene, r, r.getBoundaryPath(), r.getBounds(), width, height, route);
+        }
+        if (subject == null && landscape == null) return null;
+        semantics(identity, reply, width / (float) w, height / (float) h);
+        return new Choices(subject, landscape);
+    }
+
+    /**
+     * The ground as a smooth polyline through the subpixel border (one vertex per mask column),
+     * closed along the bottom: the clip follows the ridge instead of the mask's pixel staircase.
+     */
+    static Mask landscape(float[] border, int w, int h, String identity, String scene, int width, int height,
+            String route) {
+        float sx = width / (float) w, sy = height / (float) h;
+        Path path = new Path();
+        path.moveTo(0, height);
+        path.lineTo(0, Math.max(0, Math.min(height, border[0] * sy)));
+        for (int x = 0; x < w; x++) path.lineTo((x + .5f) * sx, Math.max(0, Math.min(height, border[x] * sy)));
+        path.lineTo(width, Math.max(0, Math.min(height, border[w - 1] * sy)));
+        path.lineTo(width, height);
+        path.close();
+        // The region (coverage tests) per display column span, rounded to display rows.
+        Region region = new Region();
+        for (int x = 0; x < w; x++) {
+            int left = Math.round(x * sx), right = Math.round((x + 1) * sx);
+            int top = Math.max(0, Math.min(height, Math.round(border[x] * sy)));
+            if (right > left && top < height) region.op(left, top, right, height, Region.Op.UNION);
+        }
+        if (region.isEmpty()) return null;
+        return new Mask(identity, scene, region, path, region.getBounds(), width, height, route);
+    }
+
+    static int mode() {
+        String raw = io.github.igorcv88.oneuiliquidglass.config.ConfigClient.override(
+                io.github.igorcv88.oneuiliquidglass.config.ClockSettings.DEPTH_MODE);
+        try {
+            int m = raw == null ? MODE_AUTO : (int) Math.round(Double.parseDouble(raw));
+            return m == MODE_SUBJECT || m == MODE_LANDSCAPE ? m : MODE_AUTO;
+        } catch (NumberFormatException e) {
+            return MODE_AUTO;
+        }
+    }
+
+    /**
+     * Subject: ObjectCapture's mask, the landscape only without one. Landscape: the sky/horizon
+     * mask, people included, the subject only without a sky. Automatic, from the part of the
+     * clock each mask covers:
+     * <ul>
+     *   <li>a mask that covers some of the clock but leaves it legible (DepthMask.MAX_HIDDEN)
+     *       wins, the subject first;</li>
+     *   <li>when none does, the one hiding the least;</li>
+     *   <li>while the clock's place is unknown, the subject.</li>
+     * </ul>
+     */
+    static Mask select(Choices c, int mode, Rect clock) {
+        if (c == null) return null;
+        if (c.subject() == null) return c.landscape();
+        if (c.landscape() == null) return c.subject();
+        if (mode == MODE_SUBJECT) return c.subject();
+        if (mode == MODE_LANDSCAPE) return c.landscape();
+        if (clock == null || clock.isEmpty()) return c.subject();
+        float s = DepthMask.hiddenFraction(c.subject().subject(), clock);
+        float l = DepthMask.hiddenFraction(c.landscape().subject(), clock);
+        boolean sOk = s > .01f && s <= DepthMask.MAX_HIDDEN, lOk = l > .01f && l <= DepthMask.MAX_HIDDEN;
+        if (sOk) return c.subject();
+        if (lOk) return c.landscape();
+        return s <= l ? c.subject() : c.landscape();
+    }
+
+    /** The mask chosen for a known photo now (mode, clock), from its kept choices; else {@code m}. */
+    static Mask chosen(Mask m) {
+        if (m == null) return null;
+        Choices c;
+        synchronized (CHOICES) {
+            c = CHOICES.get(m.identity());
+        }
+        Mask out = c == null ? null : select(c, mode(), band);
+        return out == null ? m : out;
+    }
+
+    /**
+     * Main thread. The clock's display box (union of its slots). A move of more than a slot's
+     * height can change the automatic choice; it is re-picked from the kept masks.
+     */
+    static void clockBand(Rect box) {
+        if (box == null || box.isEmpty()) return;
+        Rect before = band;
+        if (Math.abs(before.top - box.top) < box.height() / 4 && Math.abs(before.bottom - box.bottom) < box.height() / 4
+                && !before.isEmpty()) return;
+        band = new Rect(box);
+        if (mode() == MODE_AUTO) reselect("clock");
+    }
+
+    /** Main thread: configuration changed (the Depth mode may have). */
+    static void configChanged() {
+        reselect("config");
+    }
+
+    private static void reselect(String why) {
+        Mask shown = current;
+        Mask next = chosen(shown);
+        if (next == null || next == shown) return;
+        current = next;
+        remember(next);
+        ClockHooks.event("CLOCK_DEPTH_MASK", "mode=" + mode() + " route=" + next.route() + " why=" + why
+                + " scene#" + Integer.toHexString(next.scene().hashCode()));
+        clearSolverCache();
+        ClockHooks.invalidateGlyphs();
+        ClockHooks.depthScene(next.scene(), "mode");
     }
 
     private static String scene(WallpaperManager manager) {

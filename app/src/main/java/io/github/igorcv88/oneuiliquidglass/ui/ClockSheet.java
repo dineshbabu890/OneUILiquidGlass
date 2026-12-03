@@ -58,6 +58,60 @@ final class ClockSheet extends Sheet {
                 activity.getString(R.string.clock_depth_desc), depthToggle);
         depth.setOnClickListener(v -> depthToggle.toggleByUser());
         style.addView(depth);
+        // Depth geometry: one uniform expansion for every digit, the same value the editor preview
+        // and the lock screen apply (ClockSettings.DEPTH_EXPANSION through StretchArea.uniformLayout).
+        ClockParamRow expansion = new ClockParamRow(host, ClockSettings.param(ClockSettings.DEPTH_EXPANSION),
+                new ClockParamRow.Listener() {
+                    @Override public void preview(String key, double value) {
+                        // Geometry is applied by Samsung's solver on the next measure, not live here.
+                    }
+
+                    @Override public String commit(String key, String raw) {
+                        String saved = m.clockValue(key, raw);
+                        refresh(m);
+                        return saved;
+                    }
+                });
+        rows.add(expansion);
+        style.addView(Ui.divider(activity, t, 0));
+        style.addView(expansion, Ui.match());
+        // R17b: lock-screen notification position (SystemUI NotificationAnchor). Adaptativo (2) is
+        // reserved and not offered until it ships.
+        style.addView(Ui.divider(activity, t, 0));
+        LinearLayout anchor = Ui.column(activity);
+        anchor.setPadding(t.dp(14), t.dp(10), t.dp(14), t.dp(6));
+        anchor.addView(Ui.text(activity, t, ClockSettings.param(ClockSettings.NOTIF_ANCHOR).title(), Theme.BODY, t.ink, true));
+        LinearLayout anchorChoices = Ui.column(activity);
+        anchor.addView(anchorChoices, Ui.match());
+        anchorChoices(m, anchorChoices);
+        style.addView(anchor, Ui.match());
+        // R22: Depth mode (automatic, subject, landscape).
+        style.addView(Ui.divider(activity, t, 0));
+        LinearLayout depthMode = Ui.column(activity);
+        depthMode.setPadding(t.dp(14), t.dp(10), t.dp(14), t.dp(6));
+        depthMode.addView(Ui.text(activity, t, ClockSettings.param(ClockSettings.DEPTH_MODE).title(), Theme.BODY, t.ink, true));
+        LinearLayout depthChoices = Ui.column(activity);
+        depthMode.addView(depthChoices, Ui.match());
+        choices(m, depthChoices, ClockSettings.DEPTH_MODE, DEPTH_MODES);
+        style.addView(depthMode, Ui.match());
+        // R19 layout controls: padlock, clock top, and the date's size, weight, gap and translucency.
+        for (String key : new String[] {ClockSettings.LOCK_ICON_HIDDEN, ClockSettings.CLOCK_TOP, ClockSettings.DATE_SIZE,
+                ClockSettings.DATE_WEIGHT, ClockSettings.DATE_GAP, ClockSettings.DATE_GLASS}) {
+            ClockParamRow row = new ClockParamRow(host, ClockSettings.param(key), new ClockParamRow.Listener() {
+                @Override public void preview(String k, double value) {
+                    // Applied by SystemUI on commit (configuration change), not live here.
+                }
+
+                @Override public String commit(String k, String raw) {
+                    String saved = m.clockValue(k, raw);
+                    refresh(m);
+                    return saved;
+                }
+            });
+            rows.add(row);
+            style.addView(Ui.divider(activity, t, 0));
+            style.addView(row, Ui.match());
+        }
         body().addView(style, Ui.match());
 
         body().addView(Ui.section(activity, t, activity.getString(R.string.clock_glass)));
@@ -123,6 +177,7 @@ final class ClockSheet extends Sheet {
         card.addView(note);
         body().addView(card, Ui.match());
 
+        formerContour(m);
         int[] titles = {R.string.clock_group_refraction, R.string.clock_group_bevel, R.string.clock_group_light,
                 R.string.clock_group_body};
         Icon[] icons = {Icon.LENS, Icon.LAYERS, Icon.PULSE, Icon.CONTRAST};
@@ -147,17 +202,94 @@ final class ClockSheet extends Sheet {
         TextView all = Ui.button(activity, t, activity.getString(R.string.clock_material_restore), Icon.RESET,
                 Ui.ButtonStyle.TEXT, true);
         java.util.List<String> every = new java.util.ArrayList<>();
-        for (ClockSettings.Param p : ClockSettings.params()) every.add(p.key());
+        for (String group : ClockSettings.GROUPS)
+            for (ClockSettings.Param p : ClockSettings.group(group)) every.add(p.key());
         all.setOnClickListener(v -> restore(m, every));
         body().addView(all, Ui.match(t.dp(8), 0));
         refresh(m);
     }
 
+    /** R22: restoring removes the stored values, so the code defaults apply and follow later updates. */
     private void restore(AppModel m, java.util.List<String> keys) {
-        java.util.Map<String, String> defaults = new java.util.LinkedHashMap<>();
-        for (String k : keys) defaults.put(k, ClockSettings.param(k).defaultText());
-        if (m.clockValues(defaults)) host.feedback(activity.getString(R.string.preset_restored));
+        m.clockUnset(keys);
+        host.feedback(activity.getString(R.string.preset_restored));
         refresh(m);
+    }
+
+    /**
+     * R22: the contour values saved by an earlier "Restore" are the pre-R21 defaults; the owner
+     * chooses, explicitly, to move them to the current ones. Nothing else is touched.
+     */
+    private void formerContour(AppModel m) {
+        java.util.List<String> former = ClockSettings.formerDefaults(m::clockStored);
+        if (former.isEmpty()) return;
+        LinearLayout card = Ui.card(activity, t);
+        TextView text = Ui.text(activity, t, activity.getString(R.string.clock_former_contour), Theme.BODY, t.ink, false);
+        card.addView(text);
+        TextView use = Ui.button(activity, t, activity.getString(R.string.clock_former_contour_apply), Icon.RESET,
+                Ui.ButtonStyle.TEXT, true);
+        use.setOnClickListener(v -> {
+            m.clockUnset(former);
+            card.setVisibility(android.view.View.GONE);
+            host.feedback(activity.getString(R.string.preset_restored));
+            refresh(m);
+        });
+        card.addView(use, Ui.match(t.dp(8), 0));
+        body().addView(card, Ui.match(t.dp(12), 0));
+    }
+
+    private static final String[][] ANCHORS = {
+            {"0", "Samsung", "Logo abaixo do relógio, como no sistema."},
+            {"1", "Inferior", "Ancoradas embaixo, acima dos atalhos; o espaço sob o relógio fica livre."},
+            {"2", "Adaptativo", "Abaixo do rosto ou da cabeça na foto; se não couberem, menos cartões visíveis e o restante na prateleira."}};
+
+    private static final String[][] DEPTH_MODES = {
+            {"0", "Automático", "Escolhe entre sujeito e paisagem pela parte do relógio que cada um cobre, sem perder a leitura."},
+            {"1", "Sujeito", "Pessoa ou objeto detectado pela Samsung à frente do relógio; paisagem quando não houver."},
+            {"2", "Paisagem", "Relógio atrás de montanhas, prédios e árvores e na frente do céu, também em fotos com pessoas."}};
+
+    private void anchorChoices(AppModel m, LinearLayout holder) {
+        choices(m, holder, ClockSettings.NOTIF_ANCHOR, ANCHORS);
+    }
+
+    /** One-of choice rows for an integer clock setting. */
+    private void choices(AppModel m, LinearLayout holder, String key, String[][] options) {
+        String stored = m.clockStored(key);
+        String current;
+        try {
+            current = stored == null ? "0" : String.valueOf((int) Math.round(Double.parseDouble(stored)));
+        } catch (NumberFormatException e) {
+            current = "0";
+        }
+        holder.removeAllViews();
+        for (String[] o : options) {
+            boolean on = o[0].equals(current);
+            LinearLayout r = Ui.row(activity);
+            r.setMinimumHeight(t.dp(52));
+            r.setPadding(t.dp(10), t.dp(6), t.dp(10), t.dp(6));
+            r.setBackground(Ui.ripple(t, Ui.rounded(on ? t.accentSoft : 0, t.dpf(14)), t.dpf(14)));
+            LinearLayout texts = Ui.column(activity);
+            texts.addView(Ui.text(activity, t, o[1], Theme.BODY, t.ink, on));
+            texts.addView(Ui.text(activity, t, o[2], Theme.CAPTION, t.inkMuted, false));
+            r.addView(texts, new LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            Icon.View check = new Icon.View(activity, Icon.CHECK, t.accent);
+            check.setVisibility(on ? android.view.View.VISIBLE : android.view.View.INVISIBLE);
+            r.addView(check, new LinearLayout.LayoutParams(t.dp(22), t.dp(22)));
+            r.setOnClickListener(v -> {
+                m.clockValue(key, o[0]);
+                choices(m, holder, key, options);
+            });
+            r.setAccessibilityDelegate(new android.view.View.AccessibilityDelegate() {
+                @Override public void onInitializeAccessibilityNodeInfo(android.view.View h,
+                        android.view.accessibility.AccessibilityNodeInfo info) {
+                    super.onInitializeAccessibilityNodeInfo(h, info);
+                    info.setClassName(android.widget.RadioButton.class.getName());
+                    info.setCheckable(true);
+                    info.setChecked(on);
+                }
+            });
+            holder.addView(r, Ui.match());
+        }
     }
 
     /** Rows and preview from the stored values (legacy levels resolved like SystemUI resolves them). */

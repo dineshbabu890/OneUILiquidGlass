@@ -152,7 +152,10 @@ public class BackdropRoutesTest {
             p.setShader(rim);
             c.drawPath(ring, p);
         });
+        // The rim's peak across its width (round 16: 1.2 px, narrower than the old 1.6 px sample).
         int centre = out.getPixel(60, 60), edge = out.getPixel(60 - 49, 60);
+        for (int x = 60 - 50; x <= 60 - 47; x++)
+            if (Color.alpha(out.getPixel(x, 60)) > Color.alpha(edge)) edge = out.getPixel(x, 60);
         // Body: only the profile's milky lift as a faint white veil, never an opaque fill.
         // Round 12 default lift 0.22 (calibrated visible body): still a translucent veil.
         assertTrue("translucent body " + Integer.toHexString(centre), Color.alpha(centre) < 64);

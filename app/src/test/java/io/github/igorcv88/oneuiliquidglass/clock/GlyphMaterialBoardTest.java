@@ -328,8 +328,12 @@ public class GlyphMaterialBoardTest {
     static final GlyphGlass.Profile RIM_ONLY_LIGHT = GlyphGlass.Profile.of(java.util.Map.of(
             io.github.igorcv88.oneuiliquidglass.config.ClockSettings.SHADE, 0.0));
 
-    /** Round 15: the bevel relief brightens the side facing the light and darkens the other. */
-    @Test public void bevelReliefLightsTheSideFacingTheLight() {
+    /**
+     * Round 16c: the edge is a lip and a step down into a flat face, so the relief shades inverted:
+     * the step's wall on the side facing the light turns away from it (darker), the far wall faces
+     * it (brighter). Round 15's convex edge did the opposite and read as a bulge.
+     */
+    @Test public void stepReliefShadesTheWallsInverted() {
         float outer = 60, inner = 30;
         Path ring = new Path();
         ring.setFillType(Path.FillType.EVEN_ODD);
@@ -353,11 +357,12 @@ public class GlyphMaterialBoardTest {
             });
             // Default light 236 deg: from the upper left. Mid-bevel on the upper-left outer edge
             // (facing the light) and on the lower-right one (facing away), past the rim.
-            double d = 7, o = (outer - d) / Math.sqrt(2);
+            // Inside the bevel (round 16: a narrow slab edge, 7.5 px on this ring), past the rim.
+            double d = 3, o = (outer - d) / Math.sqrt(2);
             lumas[i][0] = (float) luma(out, 320 - o, 210 - o);
             lumas[i][1] = (float) luma(out, 320 + o, 210 + o);
         }
-        assertTrue("lit side brighter with relief: " + java.util.Arrays.deepToString(lumas), lumas[1][0] > lumas[0][0] + 4);
-        assertTrue("far side darker with relief: " + java.util.Arrays.deepToString(lumas), lumas[1][1] < lumas[0][1] - 4);
+        assertTrue("lit-side wall darker (step): " + java.util.Arrays.deepToString(lumas), lumas[1][0] < lumas[0][0] - 3);
+        assertTrue("far wall brighter (step): " + java.util.Arrays.deepToString(lumas), lumas[1][1] > lumas[0][1] + 4);
     }
 }

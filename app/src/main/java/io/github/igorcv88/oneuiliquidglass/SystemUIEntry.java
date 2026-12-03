@@ -16,6 +16,8 @@ public final class SystemUIEntry implements IXposedHookLoadPackage {
             io.github.igorcv88.oneuiliquidglass.clock.DepthProducer.install(p.classLoader);
             // Lock-screen editor: the clock views Dressroom loads from the AOD plugin.
             ClockHooks.installEditor(p.classLoader);
+            // Round 17: the editor's own stretch pipeline follows the Depth layout too.
+            ClockHooks.installEditorStretch(p.classLoader);
             return;
         }
         if (!"com.android.systemui".equals(p.packageName) || !"com.android.systemui".equals(p.processName)) return;
@@ -30,6 +32,9 @@ public final class SystemUIEntry implements IXposedHookLoadPackage {
             // Unreadable file: the value is fetched from ConfigProvider once SystemUI has a Context.
             new HeadsUpHooks(p.classLoader, readable ? Boolean.valueOf(enabled) : null).install();
             ClockHooks.install(p.classLoader);
+            // R17b: lock-screen notification stack position (SystemUI's own classes, not the AOD plugin).
+            io.github.igorcv88.oneuiliquidglass.clock.NotificationAnchor.install(p.classLoader);
+            io.github.igorcv88.oneuiliquidglass.clock.LockLayout.install(p.classLoader);
         } catch (RuntimeException | LinkageError e) { Probe.error("INSTALL_FAILED", e); }
     }
 }

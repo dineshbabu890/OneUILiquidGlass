@@ -155,4 +155,26 @@ public class VectorDistanceBoardTest {
         for (int k = 0; k < 2; k++) canvas.drawBitmap(render(GlyphGlass.CLOCK, walls[k], zero, 20, 20), k * 640, 0, null);
         GlyphMaterialBoardTest.save("r15d-zero.png", board);
     }
+
+    /**
+     * Round 16b: overlapping contours (a 4's bar crossing its stem) must not leave edges inside the
+     * fill. A cross made of two separate rectangles: the field at the crossing's centre is the
+     * distance to the union's boundary, not ~0 from the buried edges.
+     */
+    @Test public void overlappingContoursLeaveNoInnerEdges() {
+        Path cross = new Path();
+        cross.addRect(0, 40, 120, 80, Path.Direction.CW);   // bar
+        cross.addRect(40, 0, 80, 120, Path.Direction.CW);   // stem, same winding: union
+        GlyphGlass.Geometry g = GlyphGlass.rasterize(cross);
+        int w = g.distance().getWidth(), h = g.distance().getHeight();
+        int[] px = new int[w * h];
+        g.distance().getPixels(px, 0, w, 0, 0, w, h);
+        // Points on the buried edges (x = 40 and y = 40 inside the crossing), 10 px from any real edge.
+        float[][] probes = {{40, 60}, {80, 60}, {60, 40}, {60, 80}, {60, 60}};
+        for (float[] q : probes) {
+            int x = Math.round((q[0] - g.left()) * g.scale() - .5f), y = Math.round((q[1] - g.top()) * g.scale() - .5f);
+            float depth = ContourDistance.decodeDepth((px[y * w + x] >> 16) & 255) / g.scale();
+            assertTrue("no edge buried at " + q[0] + "," + q[1] + ": depth " + depth, depth > 15f);
+        }
+    }
 }

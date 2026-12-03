@@ -184,6 +184,24 @@ public final class ConfigRepository {
         notifyChanged();
     }
 
+    /**
+     * Removes stored clock values: the code default applies, now and after a later default change
+     * (writing the default's text froze it; see ClockSettings.FORMER_DEFAULTS).
+     */
+    public synchronized void clockUnset(java.util.Collection<String> keys) {
+        android.content.SharedPreferences.Editor edit = prefs.edit();
+        boolean any = false;
+        for (String key : keys) {
+            if (ClockSettings.param(key) == null || !prefs.contains(key)) continue;
+            if (!any) snapshot(Source.EDIT);
+            edit.remove(key);
+            any = true;
+        }
+        if (!any) return;
+        edit.putLong("generation", generation() + 1).putLong("lastChange", System.currentTimeMillis()).apply();
+        notifyChanged();
+    }
+
     /** Pending icon values, including values that reset to the OS/default. */
     public Map<String, String> pendingIcons() {
         Map<String, ?> all = prefs.getAll();

@@ -109,6 +109,7 @@ final class GlyphGlass {
             uniform float2 boxOrigin;
             uniform float2 boxSize;
             uniform float sheen;
+            uniform float edgeForm;  // +1 convex (pillow), -1 lip and step down (round 16c)
 
             float shiftAt(float depth, float b) {
                 if (depth >= b || b <= 0.0) return 0.0;
@@ -165,7 +166,9 @@ final class GlyphGlass {
                 float band = 1.0 - smoothstep(0.0, max(b, 1.0), depth);
                 // Specular rim: its own narrow width, independent of the refracting bevel; a flat top
                 // over the first ~0.6 width so every contour pixel reaches it (crisp, unaliased line).
-                float edge = 1.0 - smoothstep(0.6 * rimWidth, 1.4 * rimWidth, depth);
+                // R21 (157670/157673: bright rims, abrupt dark lines): a thinner rim with a softer
+                // falloff; the refracting bevel is unchanged.
+                float edge = 1.0 - smoothstep(0.35 * rimWidth, 1.25 * rimWidth, depth);
                 float key = smoothstep(-0.35, 1.0, facing);
                 float back = smoothstep(-0.35, 1.0, -facing);
                 if (rimOnly > 0.5) {
@@ -173,8 +176,10 @@ final class GlyphGlass {
                     // drawn, premultiplied (no refraction, no fill, no backdrop sample).
                     float light = (key * key * edge * weights.x + back * edge * weights.y + edge * edge * weights.z) * lit;
                     float shadeA = back * band * (1.0 - band) * 0.04 * weights.w * lit;
-                    float a = clamp(light + shadeA + lift * lit, 0.0, 1.0) * (1.0 - dim.a);
-                    return half4(half3(clamp(light + lift * lit, 0.0, 1.0) * (1.0 - dim.a)), half(a));
+                    // Route B: a faint milky body only (the glass lift is a gamma frost since round 16).
+                    float veil = 0.4 * lift * lit;
+                    float a = clamp(light + shadeA + veil, 0.0, 1.0) * (1.0 - dim.a);
+                    return half4(half3(clamp(light + veil, 0.0, 1.0) * (1.0 - dim.a)), half(a));
                 }
                 // Round 15d: a rounded cross-section over the bevel (parabolic height), not a Snell
                 // spike at the edge. The displacement (1 - u)^2 goes to zero at the end of the bevel
@@ -184,6 +189,10 @@ final class GlyphGlass {
                 float uB = clamp(depth / max(b, 0.0001), 0.0, 1.0);
                 float amp = min(gain, foldLimit * b);
                 float s = amp * (1.0 - uB) * (1.0 - uB);
+                // Round 16c: a lip and a step down into the flat face. The step's wall leans inward, so it
+                // refracts what lies just outside the figure (a neighbouring shape's colour shows on
+                // the edge, as in the reference) instead of pulling the inside outward like a bulge.
+                s *= edgeForm;
                 half3 c = half3(sampleScreen(P + inwardD * (s * (1.0 - dispersion))).r,
                                 sampleScreen(P + inwardD * s).g,
                                 sampleScreen(P + inwardD * (s * (1.0 + dispersion))).b);
@@ -192,7 +201,9 @@ final class GlyphGlass {
                 float luma = dot(float3(linear), float3(0.2126, 0.7152, 0.0722));
                 // Local adaptation from a fixed, normal-independent display footprint: the backdrop is
                 // already blurred, so this is a continuous low-frequency luminance.
-                float r = b + 6.0;
+                // Round 16b: a wider footprint (was b + 6): next to a sharp backdrop edge the gradient
+                // used to turn within a pixel or two, so the rim vanished and the relief flipped.
+                float r = b + 24.0;
                 float3 lum = float3(0.2126, 0.7152, 0.0722);
                 float lpp = dot(float3(toLinearSrgb(sampleScreen(P + float2(r, r)))), lum);
                 float lmp = dot(float3(toLinearSrgb(sampleScreen(P + float2(-r, r)))), lum);
@@ -213,20 +224,25 @@ final class GlyphGlass {
                 float keyW = smoothstep(-0.35, 1.0, facingW);
                 float backW = smoothstep(-0.35, 1.0, -facingW);
                 float even = 0.5 * (weights.x + weights.y) * edge;
-                float rim = mix(even * 0.75, keyW * keyW * edge * weights.x, directional) * adapt;
-                float cool = mix(even * 0.25, backW * edge * weights.y, directional) * adapt;
+                // A continuous floor: the rim narrows and widens with the light but never disappears.
+                float rim = max(mix(even * 0.75, keyW * keyW * edge * weights.x, directional), 0.45 * even) * adapt;
+                float cool = max(mix(even * 0.25, backW * edge * weights.y, directional), 0.15 * even) * adapt;
                 float fresnel = edge * edge * weights.z;
                 // Bevel relief (round 15): across the whole bevel, brighter on the side facing the
                 // light and darker on the other, so the stroke reads as a rounded glass volume and not
                 // as a transparent body inside a line (round-14 photo). The light is the wallpaper's
                 // local gradient where there is one; on a uniform backdrop the profile angle, weaker.
-                float2 reliefDir = normalize(lightDir * (1.0 - directional) + towardLight * directional + float2(0.00001));
+                // Round 16b: the profile's light leads, the backdrop only bends it: one consistent
+                // shading along a figure instead of bands that flip at every backdrop edge.
+                float2 reliefDir = normalize(lightDir * (1.0 - 0.35 * directional) + towardLight * 0.35 * directional
+                        + float2(0.00001));
                 float facingR = dot(outward, reliefDir);
                 // Slope of the rounded section: largest at the edge, zero at the end of the bevel, so
                 // the shading crosses the middle of the stroke linearly (a lit cylinder), with no
                 // band in the middle of the bevel (round-15 photo: two bright/dark bands per stroke).
                 float reliefPeak = (1.0 - clamp(depth / max(b, 0.0001), 0.0, 1.0));
-                float relief = weights.w * (0.6 + 0.4 * directional) * reliefPeak * facingR;
+                // A step down shades inverted: the wall on the lit side faces away from the light.
+                float relief = edgeForm * weights.w * (0.6 + 0.4 * directional) * reliefPeak * facingR;
                 // The far side darkens at half the rate the lit side brightens: full-strength
                 // darkening turned mid-grey strokes into chrome bands (owner's photo, round 15).
                 relief = relief < 0.0 ? relief * 0.5 : relief;
@@ -236,8 +252,10 @@ final class GlyphGlass {
                 linear = mix(half3(l), linear, half(1.0 + (saturation - 1.0) * lit));
                 // Adaptive inner line just inside the rim: on a bright backdrop the glass edge reads by
                 // a faint darker line (legibility on light wallpapers); it fades out on dark ones.
-                float inner = smoothstep(0.8 * rimWidth, 1.6 * rimWidth, depth)
-                        * (1.0 - smoothstep(1.6 * rimWidth, 3.2 * rimWidth, depth));
+                // R21: kept apart from the rim and ramped in and out gradually (no dark line glued
+                // to the highlight).
+                float inner = smoothstep(1.0 * rimWidth, 2.2 * rimWidth, depth)
+                        * (1.0 - smoothstep(2.2 * rimWidth, 4.0 * rimWidth, depth));
                 float darken = inner * innerLine * ambient * ambient;
                 linear = linear * half(max(0.0, 1.0 + relief * lit - darken * lit) * (1.0 + 0.03 * lit));
                 // Second specular on the edges facing away from the light (both sides of a glass edge
@@ -251,7 +269,11 @@ final class GlyphGlass {
                 // vanishes on light ones, where the body instead takes a slight smoky tint, so the
                 // volume stays visible on any wallpaper (adaptRange scales both).
                 float bright = smoothstep(0.35, 0.9, ambient);
-                shown = mix(shown, half3(1.0), half(lift * lit * (1.0 - 0.75 * bright)));
+                // Round 16: frosted body by a gamma lift (hue kept, darks lifted most, lights barely),
+                // plus a small milky part; mixing toward white turned navy backdrops grey.
+                float frost = lift * lit * (1.0 - 0.6 * bright);
+                shown = pow(max(shown, half3(0.0)), half3(1.0 / (1.0 + 2.0 * frost)));
+                shown = mix(shown, half3(1.0), half(0.12 * frost));
                 shown = shown * half(1.0 - adaptRange * 0.45 * bright * lit);
                 // Distributed sheen (round 12): a soft reflection across the whole body, strongest on
                 // the side facing the light, so the body reads as a lit glass volume and not only as
@@ -270,6 +292,9 @@ final class GlyphGlass {
      * narrow strokes. 448 keeps a tall figure above ~0.45 texel per display pixel (bilinear field,
      * sub-pixel contour) for ~0.8 MB per glyph (two ARGB rasters), computed off the main thread.
      */
+    /** +1: convex edge (round 15); -1: a lip and a step down into a flat face (round 16c). */
+    static volatile float EDGE_FORM = -1f;
+
     static final int MAX_DIMENSION = 448;
 
     record Geometry(Bitmap distance, Bitmap thickness, float left, float top, float scale, float halfStroke) {
@@ -310,6 +335,7 @@ final class GlyphGlass {
         // Round 15: exact distance to the vector outline near the contour (the anti-aliased
         // transform stays as the far field and the fallback).
         float[] segments = VectorDistance.segments(outline, scale, left, top);
+        if (segments != null) segments = VectorDistance.boundary(segments, pixels, w, h);
         if (segments != null && VectorDistance.enabled) VectorDistance.refine(signed, w, h, segments);
         float[] field = signed.clone();
         for (int i = 0; i < field.length; i++) field[i] = Math.max(0f, field[i]);
@@ -374,6 +400,7 @@ final class GlyphGlass {
         shader.setFloatUniform("boxSize", Math.max(1f, (geometry.distance().getWidth() - 4) / geometry.scale()),
                 Math.max(1f, (geometry.distance().getHeight() - 4) / geometry.scale()));
         shader.setFloatUniform("sheen", profile.sheen());
+        shader.setFloatUniform("edgeForm", EDGE_FORM);
         return shader;
     }
 

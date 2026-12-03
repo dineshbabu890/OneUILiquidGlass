@@ -1,3 +1,524 @@
+# Round 22 — expansion in one frame, effective contour values, glass after a wallpaper save, landscape modes
+
+Tested base: a4d37f4f (R21 collection, 20,082 lines, P5 empty). Approved in R21 and not reopened: date centring, adaptive notifications, neck margin, editor resize, glass stability once acquired. Collector: `tools/clock-diag/collect_r22_termux.sh` (four stages).
+
+**1. Expansion (cc5afd08).**
+- R21 logged 43 rejections. ut0's rect already lay in the lifted area (100 %: [96,144][1344,1164]); `StretchSave.place` lifted it a second time (to [96,-34][1344,986]).
+- Now:
+  - the solved height is kept and its top is put at the area's top, where getTopMargin draws it: 100 % = [96,128][1344,1148], 1020 px; 50 % = 810 px;
+  - computed, valid, persisted (hook on `aod.yc6.a`) and applied are separate stages;
+  - only a valid result confirms the layout.
+- Look for: `CLOCK_DEPTH_SOLVER placed … valid=true`, `CLOCK_STRETCH_SAVE persisted`, `CLOCK_STRETCH_SAVE applied`, and no `skip invalid stretch save`.
+
+**2. Contour and luminance (68e991fa).**
+- The stored 0.60/0.60/1.20 were the old defaults, written by an earlier "Restore".
+- Restore now removes values. The app offers an explicit "Use current contour defaults" when exactly the old defaults are stored.
+- The original for the luminance audit now comes from the Depth producer's native draw, paired by wallpaper ids and scene.
+- Look for: `CLOCK_LUMA_AUDIT pair … ratio=` and `light{… stored=[…] formerDefaults=0}`.
+
+**3. Glass after a wallpaper save (26652797).**
+- Cause: a capture refused at publish (old photo still on screen) completed the epoch as ready with no texture, so nothing asked again until another edit.
+- Now:
+  - ready means published;
+  - refused captures are retried with bounded backoff;
+  - a wake rearms one round;
+  - READY and REJECTED are not rate-limited.
+- Look for: `CLOCK_BACKDROP_REJECTED stage=reacquire` followed by `CLOCK_BACKDROP_READY`.
+
+**4. Landscape mask and modes (33c4941f, f5d620ae).**
+- The border is refined at mask resolution with subpixel position, and the clip is a polyline.
+- Depth modes: Automático, Sujeito and Paisagem. Both masks are kept, and a mode change never re-segments.
+- Look for: `CLOCK_DEPTH_PRODUCER sky … refined=` and `CLOCK_DEPTH_MASK mode=`.
+
+# Round 21 — expansion saved by Samsung's manager, centred date, luminance audit and contour, landscape Depth, wake descent
+
+Tested base: 361da839 (R20 collection, five stages, 41,111 lines). Host tests are not physical validation. Collector: `tools/clock-diag/collect_r21_termux.sh`.
+
+**1. Expansion saved (e8a9826f).**
+- Confirmed (L4 at 100%): the solver returned FULL_STRETCHED, but the save was skipped 4 times with "skip invalid stretch save clockRect=Rect(96, 306 - 1344, 1323), movableArea=Rect(96, 306 - 1344, 1164)", so the bundle kept the 50% heights.
+- The contract, from the decompile with names checked in the dex:
+  - aod.gs0.b gives the movable area, which becomes J.e;
+  - aod.ut0.a places rt0.k from Samsung's top, growing down, and saves rt0.h;
+  - aod.ws3 saves only when rt0.k lies inside J.e.
+- Fix:
+  - gs0's area starts at the freed top. It is a new Rect, never lifted twice, lock screen only.
+  - The solved rect is placed at that top, with rt0.h recomputed.
+  - Samsung's validation stays.
+- Tests: StretchSaveTest reproduces ws3's rule on the L4 case.
+
+**2. Date centred (cbc601bd).** The scale pivot was the TextView's gravity edge. It is now the visual centre of the laid-out text. The vertical pivot, gap and restore are unchanged, and the editor keeps Samsung's date.
+
+**3. Luminance and contour (a51b7cbe).**
+- R20 had 3 CLOCK_BACKDROP_READY lines and no audit line: the once-per-wallpaper audit ran before logcat -c.
+- Every early return now logs its reason, the last result is repeated in CLOCK_PRODUCER_STATUS luma{…}, and the line carries the shader gains.
+- Contour:
+  - rim 1.0 px with a softer falloff;
+  - key highlight 0.45;
+  - inner line 0.35, set apart from the rim.
+- Bevel and refraction are unchanged. The new defaults apply where the owner has not saved explicit values.
+
+**4. Landscape Depth (6361fb16).**
+- When ObjectCapture finds no subject, a local sky segmentation runs: per-column sky/ground border with the Shen & Wang 2013 energy criterion. Own code, no model, a few ms.
+- The ground becomes the subject, so the clock goes behind mountains and in front of the sky.
+- Explicit confidence; otherwise Samsung's behaviour. The VexFwk probe is retired.
+
+**5. Wake (fbacf71f).**
+- O4: the cards are hidden at display ON, and the material resumes in the frame of their first visible draw. The 132–248 ms are Samsung's card reveal.
+- The adaptive descent is eased (smoothstep) on Samsung's doze animation. There is no new animator, and the drags stay linear.
+
+**6. Neck margin (84b250d5).** 0.25 face heights below the collar for a person detected with confidence. Capacity first.
+
+# Round 20 — date stability, expansion into the freed top, editor resize, notification capacity, semantic region
+
+Tested base: e1514405 (R19 collection, five stages, 31,190 lines). Approved, not reopened: saving with Depth, the lock-screen expansion slider, a single static photo's optics, wake. "Confirmed" = read in the dex/decompile or in the R19 log; "inferred" = not yet on the device. Host tests are not physical validation. Collector: `tools/clock-diag/collect_r20_termux.sh`.
+
+**1. Date (d2732f32).**
+- Confirmed (R3: 29→22→14→11→7→5→3 px): AbsClockView o0/p0 re-read the base size from the view (getBaseTextSize()/scale). The module's factor, written into textSize, became Samsung's base on the next wake.
+- Fix:
+  - Size is now scaleX/scaleY with the pivot at the edge facing the figures, and the gap is a translation. Samsung's textSize is never written.
+  - Colour and font are treated in TextView.setTextColor/setTypeface as Samsung writes them (native kept apart), not per draw. With the module off, every native value is restored.
+- Tests: ClockDateTest (factor never compounds over 8 wakes; font change; owner recreated; restore).
+
+**1b. Editor instability with the date styled (707fa57c).**
+- Confirmed (OULG_Editor_Resize_AB, R19 build): CLOCK_DATE ran in Dressroom (pid 14625) 2, 340 and 625 times per stage, up to 55/s, why=size. It was called from the numerals' onDraw and wrote textSize, which requests a layout, during the gesture.
+- Fix:
+  - The draw no longer reaches ClockDate; the style is applied at inflation, setters, layout passes and settings changes.
+  - The transform never requests a layout.
+  - In Dressroom, neither the date style nor the position/padlock hook is installed: the editor keeps Samsung's date, top and limits.
+- Not isolated: the padlock option's own effect on the lock screen. In the editor it no longer exists.
+
+**2. Expansion (9de15550).**
+- Confirmed (L3): the top went 306→128 while the solver kept movable=[96,306][1344,1164], so the clock moved and did not grow. Samsung anchors the clock's bottom (306+841 = 372+775 = 1147).
+- Fix:
+  - The composition is [movable top − lift, Samsung's bottom]. The lift comes from the movable area's fixed top.
+  - The solver's layout is moved by the lift, with the freed band added. 100 % is the free height there.
+  - A clock grown by the lift is not lifted again.
+- Tests: LockLayoutTest, StretchAreaTest.
+
+**3. Editor (d33f3133).**
+- Confirmed (dex of Dressroom 301038000): ql.h's typed method is h(Region, Size); d(Object, Object) is the synthetic bridge, which jadx printed as d.
+- Fix:
+  - Binding is by signature, stage by stage. The status lists what is missing.
+  - The editor measures with the subject-free layout and Samsung's own max rects. The resize log showed native limits: left 96 and region bottom 1143..1157.
+  - CLOCK_DEPTH_APPLIED reads the scene at the wake spring. A scene change in between gives SKIPPED; heights of another confirmed scene give OTHER_SCENE, not MISMATCH.
+
+**4. Notification capacity and no subject (38bb5599).**
+- MIN_ROOM (8 %) is gone. The room is never under one full card (the first row's intrinsic height), the shelf and two notification_divider_height gaps.
+- When the area below the region is shorter, the stack starts just high enough (plan=capacity). When even Samsung's start cannot hold it, Samsung's position and capacity stay.
+- plan=noSubject keeps Samsung's position (R19 P3: shift=785).
+
+**5. Semantic region (c81f2386).**
+- The width-profile head (A3: 8 px) is removed.
+- Dressroom runs Samsung's SemFaceDetection and the deepsky object model (object_detection_model.tflite, score > 0.39) on the masked image, as IntelligentCrop does. Only boxes and labels are passed on.
+- Per kind:
+  - person: hair, chin, neck and collar from the face's scale;
+  - animal: head plus neck;
+  - object: its box;
+  - landscape or a mask with no class: Samsung's position.
+- Confidence threshold 0.5. Log: CLOCK_SEMANTIC and CLOCK_NOTIF_ANCHOR head kind=… confidence=….
+- Open: there is no part segmentation on S938BXXUCDZIF, in SystemUI or in Dressroom; V-1.0.15 is an indoor/outdoor classifier. The open-shirt chest rule is tested, but on the device a closed collar is assumed.
+
+**6. Luminance (7aca27da).**
+- R19 had no lines because there was no engine Observation, and a static photo has no scene token.
+- The audit is due once per scene, or once per wallpaper, and without an Observation it uses the no-hint centre crop. It logs originalRoute and Samsung's dim amount. The shader is unchanged.
+
+**7. Landscape Depth (0bf383be).**
+- The probe result goes into CLOCK_PRODUCER_STATUS landscapeDepth{…} (every 10 s) and survives logcat -c.
+- The collector reads from dumpsys whether SystemUI holds BIND_BROKER_SERVICE.
+
+**Open, not fixed:**
+- Wake flash. R19 R3 shows park, then display OFF, then resume ~190 ms later from the draw path (no KG_WAKE_DISPLAY state=2 before it). resumeFromWake restores the material in a single frame. The R20 O4 stage gives the order of display ON, first card draw and resume before any change.
+- Date/clock micro-descent: not investigated in this round.
+
+# Round 19 — protected region, no late reposition, applied heights, layout controls, landscape probe, luminance audit
+
+Tested base: 92e625eb (R18 collection: N2 and W2 with mode=1; Adaptativo afterwards, E2 included). Approved, not reopened:
+- saving with Depth;
+- the lock-screen expansion slider;
+- a single static photo's optics;
+- wake.
+
+"Confirmed" = read in decompiled code or seen in the R18 log. "Inferred" = not yet seen on the device. Host tests are not physical validation.
+
+**1a. Adaptativo protected region (b2914919).**
+- Confirmed in R18:
+  - obelisk photo: head=934..1494, which is the chin; the cards started on it;
+  - sea photo: head=710..2309; the shoulders were taken as the head, and it was right only by overflow.
+- Now the region follows the head's own scale:
+  - head width: within one width of the top;
+  - chin: the narrowest row between 0.8 and 1.8 widths, before the shoulders;
+  - collar: chin + ½ head height, or the shoulders' onset, at most 0.7;
+  - margin: 0.1 head height, at least 0.6 % of the screen.
+- Log: `CLOCK_NOTIF_ANCHOR head top= chin= collar= clear=`.
+
+**1b. No late reposition (f84a0a3f).**
+- Confirmed in E2: cache hits were published 250–870 ms after the scene's first draw.
+- At the scene change (main thread), the scene's cached mask becomes current synchronously, or none; never the previous scene's mask.
+- Adaptativo holds one region per scene per wake. A photo seen for the first time keeps its first resting position until the next wake: no jump and no animation.
+- Logs: `CLOCK_DEPTH_MASK reused … sync=sceneChange` or `cleared`, and `CLOCK_NOTIF_ANCHOR frozen`.
+- Prefetching the next photos was not implemented; the cache keeps 4 recent scenes.
+
+**1c. Editor and regression after saving (61960027, 7a55f996).**
+- Editor: every `CLOCK_EDITOR_CONFIG`/`REMEASURE` line now carries `stretch=installed:n|unavailable:<step> measureRuns= measureHooked= loader=`.
+  - The executor `ql.c.e(long,Object)` counts runs and records the measure stage; it is deoptimized.
+  - This shows whether 50 % failed because of the install or because the stage hooks were not reached. The cause is still to be confirmed in E3.
+- After saving: `DepthPolicy` now keeps the heights the solver confirmed per scene and compares them with what Samsung hands the clock at each wake (`ClockFontData.getFontHeights`).
+  - A mismatch measures the scene again through Samsung's manager, with no SystemUI restart.
+  - Log: `CLOCK_DEPTH_APPLIED result=`.
+- Not done: detecting the editor's confirm event directly. Recovery is driven by the applied heights instead.
+
+**2. Layout controls (efe3fc42, 856d9051).**
+- Expansion: 100 % = each digit's real free run, beyond Samsung's maxRects. The solver gets taller max rects for that call only.
+  - Inferred risk: the font axis or the clock container may clip above the default max. Check in L3.
+- Padlock: `imageAlpha 0` on `SecLockIconView.mSecLockIcon`. The view stays, for the accessibility tap, Lottie and errors.
+- Clock top: `getTopMargin` is moved 0–100 % toward the status bar with the padlock hidden, or toward just below it when visible.
+- Date: size, wght, date–time gap, and its own translucency switch (85 %, up to 95 % for thin weights).
+  - This is translucency, not refraction: glass refraction on the date is not implemented.
+- `CLOCK_DATE applied why=… previousRepeats=` says what Samsung keeps resetting.
+- Not done: the editor preview's clock position (Dressroom).
+
+**3. Landscape Depth (b7e521b7).**
+- Confirmed in the APKs:
+  - The VexFwk client SDK is not in the service APK; the AIDL contract is documented in `VexFwkDepth`.
+  - SystemUI, AOD and Dressroom do not declare `BIND_BROKER_SERVICE`.
+- Only an availability probe ships: `CLOCK_LANDSCAPE_DEPTH probe service= permission= held= bind=`.
+- The session, buffers and output depend on that answer and are not implemented.
+
+**4. Luminance (a21347ed).**
+- `CLOCK_LUMA_AUDIT` logs once per scene the shown wallpaper (capture below SystemUI) against the original photo: mean, p10/p50/p90, ratio, colour spaces.
+- The scrim is `dim=` in the material line. Material and shader are unchanged.
+
+**5. P1 scene-switch sync and notification micro-descent.** Not started this round.
+
+**Collector:** `tools/clock-diag/collect_r19_termux.sh` (A3_ADAPTIVE, R3_ROTATING, E3_EDITOR, L3_LAYOUT, P3_LANDSCAPE).
+
+# Round 18 — Adaptativo notifications, wake continuity, rotating wallpapers, editor binding, bounce
+
+Validated base: f77cf06 (R17c collection, all four stages with valid logs). Still approved, not reopened:
+- saving with Depth;
+- the expansion slider on the lock screen;
+- a single static photo.
+
+"Confirmed" means read in the decompiled code or seen in the R17c log; "inferred" means not yet seen on the device. Host tests are not physical validation.
+
+**Editor slider (P1). Cause confirmed in E1.**
+- Log: `CLOCK_EDITOR_STRETCH unavailable NoSuchMethodException`, then `REMEASURE skipped reason=noStage`.
+- What did not match: `ql.h` (DrawingSize stage, Dressroom 301038000) declares `Region d(Region, Size)`. `d(Object, Object)` exists only as the compiler's synthetic bridge, which `ClockContract.method` skips.
+- So the install stopped at the first hook, and none of the editor stages was bound.
+- Fix: bind the declared signature. A failure now logs `at=<class#method(signature)>` and `detail=`.
+- The configuration was already arriving (`expansion=50%`, then `expansion=100%`). The ConfigProvider is unchanged.
+
+**Bounce (P1). Path confirmed in code (AOD 896703000).**
+- The R17c hook (`enableStretchAnimator`, `aod.c97`) only acted in Dressroom.
+- The spring logged by `ClockAnimationStateManager.setSpringAnimationRunning` (23 lines in R1) is `aod.nr0.e(ClockFontData, List axes)`:
+  - It builds the HEGT/weight animators (380 ms, then 270 ms), starts the `AnimatorSet`, and stores it in `nr0.i`.
+  - Callers: `AbsClockView.startSpringAnimation` and the doze path `AbsClockView.K0`.
+- Fix: with the clock glass on, the set is `end()`ed right after it starts. The final values are applied, and Samsung's update and end listeners run.
+- Glass off: untouched. The `enableStretchAnimator` override was removed.
+- R1 shows the effect on the optics (timing, an inference):
+  - In 5 of 6 slow wakes, the first refraction came 80–160 ms after the spring ended (spring 280–370 ms; refraction at 222–336 ms).
+  - Wakes without a running spring took 9–58 ms.
+
+**Rotating wallpapers (P0).**
+- **Numerals switch together (`ClockCoherence`).** While a numeral of the same clock is flat (its exact field pending), a numeral whose field is ready keeps the transmission-only material.
+  - When the last field arrives, they all switch on the same frame.
+  - The hold is bounded at 500 ms. Log: `material=transmissionHeld siblings=`.
+  - Static photo: every field is cached, so nothing is held.
+- **Another scene's pixels and black frames.**
+  - R1 note (last cycle): the wallpaper went black and the clock showed the previous photo. The R1 log ends at 16:18:42, before that cycle, so the origin is not in the log.
+  - Code path that allows it: a capture is stamped with the identity read at publication. Right after a scene-id change, the engine can still show the previous photo, or nothing.
+  - Fix: a capture whose signature is within 0.03 of another recent scene's texture is refused (`foreignScene`), as is an all-dark one (`blank`). This applies at publication and at the wake verify. Logs: `CLOCK_BACKDROP_REJECTED reason=foreignScene|blank`, `CLOCK_BACKDROP_VERIFY why=wake:foreignScene`.
+- **Depth.** In R1 every scene had `mask=ready` (masks reused per scene) and `layout=depth`. The intermittent Depth was not reproduced in this log, and nothing was changed for it.
+
+**Notifications: Adaptativo (P0).**
+- N1 and the screenshot (Inferior): stackY 1214, content 696, bottomPadding 936, shift 274. The stack lay over the face.
+- 936 = 0.3 × 3120. Confirmed in code: with dynamic lock, `mKeyguardBottomPadding = max(plugin getBottomMarginY, height × mNotiCardBottomPaddingRatio)`. So it is the wallpaper's card ratio, not the space actually occupied below.
+- Adaptativo (`NotificationPlacement`):
+  - **Region to keep clear: the head, not the body box.** It is taken from the subject mask's width profile: from the top down to the neck (the narrowest row before the shoulders), capped at 1.5 head widths.
+  - **Placement.** The stack starts 1.2 % of the height below the head, down to the plugin's floor (`FaceWidgetPositionAlgorithmWrapper.mPositionAlgorithm.getBottomMarginY()`, read after `requestScrollerTopPaddingUpdate`).
+  - **Overflow.** When the cards do not fit, `notifSpace` passed to `computeMaxKeyguardNotifications` (`SharedNotificationContainerBinder$$ExternalSyntheticLambda0.invoke`) is capped to the room below the head. Samsung's own overflow shelf then takes the rest. At least 8 % of the height is always offered.
+  - **No subject:** the lowest position down to the floor.
+  - **Head above Samsung's start:** Samsung's position.
+- Same fades as Inferior (AOD, shade, QS). Portrait only. Offered in the app as the third option.
+- Logs:
+  - `CLOCK_NOTIF_ANCHOR head subject= head=`;
+  - `rest mode=2 plan=belowHead|overflow|clear|noSubject floor= plugin= head= shift= room=`;
+  - `capacity notifSpace= room=`.
+- To check on the device:
+  - whether the plugin's margin keeps the Now Bar and the shortcuts clear;
+  - whether the overflow shelf appears;
+  - heads-up and PIN.
+
+**Notification wake continuity (P1).**
+- Cause confirmed in code (no device line: the R17c filter took `OULG_` only, and the notification probe logs under the tag `OULG`).
+- In `HeadsUpHooks`, a card whose ancestors fade (alpha < 0.999) or scale loses its compositor refraction tag (`BackgroundBlurBridge.setScaled`) until it has been still for 300 ms.
+- Samsung fades the lock-screen cards in at wake. So the blurred body appeared first, and the edge and refraction after the fade.
+- Fix: on the lock screen, within 1.2 s of the display turning on, a fade no longer removes the tag (`Eligibility.untagMotion`).
+- Unchanged:
+  - scale still removes the tag;
+  - the shade and the pull-up keep the earlier rule;
+  - the #218 park/resume.
+
+**Landscape Depth (P0). Contract identified, not implemented.**
+- `VexFwkUsecase.DEPTHMAP_PROCESSOR = 21` (VexFwk 3.0.00.7). The Dressroom client only goes up to 20.
+- Node `VexFwkDepthmapProcessorNode`:
+  - parameters `VexFwkDepthMapParams(DepthModeType AUTO|LOW|MID|HIGH, DepthDataType BYTE|FLOAT, depth level, VexFwkOrientation)` under `DEPTHMAP_PARAMS`;
+  - capabilities under `vexfwk.property.depthmapCapabilities`;
+  - input up to 8160 px per side.
+- Access (`VexFwkAccessControlManager.isAllowedUsecase`): a caller signed with a Samsung signature (Platform, App, …) is allowed. SystemUI is Platform-signed, so the native route is open to the module inside SystemUI.
+- Missing: a client (session, buffers and metadata over the service binder) inside SystemUI. Nothing implemented, and no external model added.
+
+### Next collection (`collect_r18_termux.sh`, 4 stages)
+1. **N2:** Adaptativo with a face photo and 1, 3 and 6 notifications: touch, dismiss, shade, heads-up, PIN.
+2. **W2:** the same photo with 3 notifications, 5 wakes. Notification and clock continuity, and bounce.
+3. **R2:** a rotating wallpaper, 8 wakes. Depth, numeral by numeral, black or foreign texture.
+4. **E2:** the editor preview at 50 %, then the slider at 100 % with the editor still open.
+
+The filter now also takes the notification probe (` OULG *:`).
+
+# Round 17c — notifications, native landscape segmentation, editor slider, rotating wallpapers, bounce
+
+APK base: 0.1.132-pr222+g0d66f12bd9. Approved on the device, and kept without reopening:
+- saving with Depth on;
+- the expansion slider on the lock screen;
+- optics and wake continuity on a single static photo.
+
+"Confirmed" means read in the decompiled code; "inferred" means not yet seen on the device. Passing host tests is not physical validation.
+
+**Notifications (Samsung / Inferior), `clock.NotificationAnchor`.**
+- Contract (SystemUI S938BXXUCDZIF), confirmed in code:
+  - The keyguard stack is laid out from `AmbientState.getStackY()`, which places the children, the shelf (`getStackY() + mStackHeight`) and the QS expansion.
+  - `updateStackPosition` writes `mStackY` from the top padding (`getKeyguardNotificationStaticPadding()` → `getMinStackScrollerPadding()`).
+  - `updateContentHeight` sets `mIntrinsicContentHeight` from `computeHeight(stack, maxDisplayed, shelf)`.
+  - `requestScrollerTopPaddingUpdate` sets `mKeyguardBottomPadding` to the plugin's `getBottomMarginY()` plus Samsung's extras on keyguard, and to −1 elsewhere.
+- Inferior: adds to `getStackY()` the free room down to that margin, `height − bottomPadding − (stackY + content)`, never negative.
+  - The top padding, and so the available height and the number of notifications shown, stay Samsung's. Changing them would feed back into `computeMaxKeyguardNotifications`.
+  - The shift fades with the doze amount, `mFractionToShade` and `mQsExpansionFraction`, so AOD, pulsing, the shade, QS and the bouncer return continuously to Samsung's position.
+  - Portrait only. Heads-up (`mHeadsUpInset`), the wallpaper and the clock are untouched.
+  - There is no translation per card: touch, swipe, groups and animations follow the algorithm's positions.
+- Setting **Relógio > Posição das notificações** (`clock.notif.anchor`): Samsung or Inferior. The value 2 is reserved for Adaptativo, which is not implemented and not offered.
+- Log: `CLOCK_NOTIF_ANCHOR rest mode= stackY= content= height= bottomPadding= shift=`.
+- To check on the device:
+  - whether `getBottomMarginY()` leaves room for the Now Bar and Live Activities;
+  - heads-up on the lock screen with Inferior;
+  - the transition to the PIN.
+
+**Landscape segmentation, native services.**
+- `cat2025.txt` (VexFwk 3.0.00.7) has 139 object categories (background, people, animals, vehicles, food, utensils). It has no sky, mountain, building, water or vegetation, except "potted plant".
+  - `PORTRAIT_BOKEH_EFFECT` + `SEGMENTATION_MAP_OUTPUT` and `object_segmentation` separate objects from "background". They do not separate landscape planes.
+- `depthmap_processor` (IMAGE → MASK, `libdepthmap.so`) is the useful layer for landscapes: a monocular depth map.
+  - The VexFwk client inside Dressroom 3.0.10.38 lists 21 usecases (`VexFwkUsecase` 0–20), with no depth map among them.
+  - Availability goes through `VexFwkProvider.fetchPropertiesNative(usecase.id)`, so the depth product's id has to come from the service.
+  - The decompile of `VexFwkService_3.0.00.7.apk` (SHA-256 6a3ea5e3…211d9d) was stopped by the system for lack of memory and was not restarted. The id is still open.
+- Dressroom weather effect (`i7/g`, `WeatherSurfaceView.setImageConfiguration`), confirmed in code: it does not segment the sky.
+  - Foreground: the ObjectCapture cut-out (`d7.m.k`). Background: the whole photo. Plus the subject's bounds.
+  - `is_outdoor` and `is_night` come from the intent / editor data.
+- SamsungVisionModel 3.0.02.12 contains:
+  - `wallpaper/wallpaper_time_translation.tflite`: inferred from the name to be image-to-image time-of-day translation, not segmentation.
+  - `inoutpaint`: generation.
+- Nothing implemented and no external model added. Next steps:
+  - the service's usecase table, once memory allows;
+  - the `isAvailable :` lines in collection S1.
+
+**Editor slider (regression 1).**
+- Cause, from code (device log pending, because the R17 collection was empty):
+  - `ConfigClient.startReadOnly` is asynchronous. The first StretchMeasure can run with no configuration: Depth reads as off, so Samsung's adaptive stretch runs.
+  - A slider change made with the editor open never triggered a new measure.
+- Fix:
+  - A measure that runs without configuration is marked `pending`.
+  - A change of Depth or expansion, or a pending measure, re-runs the StretchMeasure stage with its own last input through Dressroom's scheduler (`ql.f.b(stage)` → `requestProcess` → `stage.e(now, stage.d)` on the pipeline's looper; confirmed in 301038000).
+  - Unreadable rects are now logged (`uniform unavailable`).
+- Logs: `CLOCK_EDITOR_STRETCH_LAYOUT mode=pending`, `CLOCK_EDITOR_STRETCH_REMEASURE requested config=`, `CLOCK_EDITOR_CONFIG ... expansion=`.
+
+**Samsung's bounce.**
+- `AbsClockView.enableStretchAnimator(false)` is called while the clock glass is on, using Samsung's own flag.
+  - This stops `StretchAnimator` (`aod.c97`, a per-digit spring on `setStretchAreaData`) and drops its foreground.
+  - Samsung's requested value is kept per view and restored when the glass is turned off.
+  - Other animations are untouched. It does not depend on Depth or on the font.
+- Inferred, to check: that this spring is the bounce, and that its transient heights rebuild geometry fields at wake.
+- Log: `CLOCK_STRETCH_BOUNCE requested= applied=`.
+
+**Rotating wallpapers (regressions 2 and 3): no change.**
+- What the code shows:
+  - With no scene id the token is `w<epoch>`, and `DepthPolicy.needsMeasure` only re-measures `s…` tokens.
+  - The B1 layout does not depend on the mask, so Depth heights appear when Samsung measures on its own (inferred).
+  - `transmissionFlatPending` is a geometry-cache miss for a new contour; the bounce is a candidate cause.
+- No device log yet (the R17 collection was empty). Collection R1 records it.
+
+### Next collection (`collect_r17c_termux.sh`, 4 stages)
+1. **E1:** editor preview at 50 %, then the slider set to 100 % with the editor still open.
+2. **R1:** rotating wallpaper, 6 wakes.
+3. **N1:** Inferior with 0, 1, 3 and 6 notifications: touch, dismiss, shade, heads-up, PIN. Then Samsung again.
+4. **S1:** the weather effect and one other background effect.
+
+About the collector:
+- It validates its regex before starting and uses `pipefail`.
+- A stage with no module line marks the ZIP `INCOMPLETO`.
+- It does not read the ConfigProvider.
+
+# Round 17b — consolidation of #222 and #223 (Depth, save, WYSIWYG, uniform expansion)
+
+Base: #222 with #221 merged (`a416acf`). From #223 (`b8a1f59`) only concepts were recovered, rewritten here; nothing was merged or cherry-picked. Contracts read in the decompiled Dressroom 301038000 / AOD 896703000 (owner's permission); "inferred" = not seen on the device yet. Host tests passing are not physical validation.
+
+**P0 — Dressroom save with Depth on.**
+- Contract (confirmed in code): `SribObjectCaptureImpl` keeps `CLASS_LOCK` and `IS_INIT_STATE` static (process-wide). `init()` returns at once when the flag is set ("already init state"). `release()` deinits whoever initialized. `capture()` reads the flag before taking the lock. Samsung's `GetObjectProcess` (`d7.l`/`d7.d`) keeps its own "initialized" flag and skips `init()` when it is set.
+- Cause (code): the module's unconditional `release()` deinitialized an engine Samsung believed ready. Samsung's next capture then threw "init api must be called first", failing analysis and save. Device log pending.
+- Fix:
+  - `ObjectCaptureContract` refuses (`busy`) when:
+    - a Dressroom activity is started;
+    - a native init, capture or release is in flight;
+    - the engine is already initialized;
+    - the static state cannot be read.
+  - Locking:
+    - The check and `init()` run in one `CLASS_LOCK` section.
+    - The capture runs under `CLASS_LOCK`, after re-checking the epoch and the flag. A native release therefore cannot fall between the SDK's flag read and `Execute`.
+    - The release also runs under `CLASS_LOCK`, and only when nothing native happened since `init`. Otherwise the engine is left initialized for Samsung.
+    - Lock holds are the SDK's own (`init`, `Execute`) plus its result conversion; mask building and IPC run outside.
+  - `EngineOwnership` / `DressroomEngineGate` is the production policy:
+    - It observes `Instrumentation` start/stop and the implementation's `init`/`capture` (both overloads)/`release`, on threads other than the module's.
+    - It reports `busy` until both observers are installed.
+  - SystemUI treats `busy` as a 5 s wait, not a failure. The current mask and policy stay: no fallback to adaptive stretch.
+- The editor no longer runs ObjectCapture (see WYSIWYG).
+
+**WYSIWYG — editor subject.**
+- `objectRegion` (`d7.m.n`), confirmed in code:
+  - It is a binary run-length Region of the cut-out's non-zero pixels, translated by the bound rect (`ObjectBitmapRegionDetector`).
+  - So it is a silhouette at capture resolution, not a placement box, and has no coverage information.
+- Source used instead: the cut-out itself.
+  - The cut-out is `d7.m.h` (alpha) at `d7.m.f`, copied to a ≤720 px grid on Samsung's thread.
+  - Each copy is bound to its `setObjectRegion` call by identity (the same `Region` object).
+  - The capture image size comes from `d7.i`.
+- Projection to the screen:
+  - It uses `CropImageView.getDrawableBounds()` (effective crop, zoom and pan) plus the view's screen origin.
+  - It is refused when the preview is rotated or when the drawable's aspect differs from the capture image (`CLOCK_EDITOR_SUBJECT unprojected reason=`).
+- Inferred, to check on the device: that the preview drawable is the whole capture image, scaled uniformly.
+
+**B1 / C1 — geometry only at the solver input; `regionValue` semantic.**
+- Lock screen:
+  - `aod.bt2.b` is no longer altered. Its region is semantic: `vr3` (`KeyguardStretchClockPositionSuggester`) hands the same object to `PositionSuggestionConfig.setRegion` and to `fa6`.
+  - With Depth on, the module calls `bt2` a second time with a whole-display background.
+  - It stashes that layout against the returned `Region` object: by identity and scene, one-shot, bounded, weak.
+  - The matching `fa6` call swaps the layout in. `fa6` uses the region only for the solver and its log.
+- Editor:
+  - No crop stage is changed.
+  - StretchMeasure's input becomes the last DrawingSize frame minus the ExclusiveRegion stage's exclusion, recorded per measure-stage instance.
+  - The `pl.a` result is rebuilt with the original region, so `vo.t` stores Samsung's semantic `regionValue`.
+  - Known gap: frame wallpapers whose frame paths clip the region are not modelled.
+
+**Uniform expansion.**
+- `StretchArea.uniformLayout` is one function, used by the lock screen (`fa6` input) and the editor (StretchMeasure input).
+- Every digit gets the most restrictive free height of the set, capped by `maxRects`. The setting **Relógio > Expansão com Depth** (`clock.depth.expansion`, 0–100 %, default 100) scales it between the min rects and that height.
+- The result is a band of equal rects, so the solver can only return equal heights:
+  - `FULL_STRETCHED` at 100 % with room;
+  - equal partial heights below that;
+  - Samsung's defaults when no digit fits its min.
+- A change of the setting makes Samsung's manager measure again. A missing mask never enables adaptive stretch: the layout is subject-free by construction.
+- Range: 100 % = Samsung's `maxRects`. Going beyond `maxRects` (HEGT/B2) waits for `CLOCK_STRETCH_SOLVE model=FULL_STRETCHED maxHeights=` from the device.
+
+**Mask identity.**
+- The identity is: wallpaper ids, scene token, content revision, display size and rotation.
+- The content revision is bumped by `ACTION_WALLPAPER_CHANGED` (recovered from #223), which also clears the measured-scene policy.
+- Nothing optical is part of it: blur, light, refraction, wake, clock geometry, glass frame revision.
+- The lock-screen mask is segmented from the wallpaper pixels (`ManagerBackdrop.drawNative` / capture), never from the shader texture.
+
+**#223, item by item.**
+
+| #223 | Here |
+| --- | --- |
+| `DepthSdkOwnership` + `DressroomDepthGate` (activity lifecycle, native init/capture/release observation, `MODULE` thread mark) | Replaced by `EngineOwnership` + `DressroomEngineGate`, plus the SDK's own static state. |
+| `ObjectCaptureContract` with `synchronized(instance)` and leases | Replaced. The instance is new per `getInstance()`, so locking it excluded nothing; `CLASS_LOCK` sections are used instead. |
+| `DepthProducer` "editorBusy" while not on the keyguard | Replaced by `busy` from the ownership policy. The producer answers whenever Samsung is not using the engine. |
+| `EditorBackdrop` without depth (`mask()` null) | Replaced: Samsung's own subject, projected (Depth stays WYSIWYG in the editor). |
+| `ClockHooks` `clearDepth` in the editor; `StretchExclusion` off in the editor | Discarded: the editor applies the same uniform layout as the lock screen. |
+| `ACTION_WALLPAPER_CHANGED` → `wallpaperSaved` (policy cleared, depth invalidated) | Kept, as a content revision in the mask identity. |
+| `DepthPolicy.wallpaperSaved` | Kept. |
+| `DepthSource` generation / stale-result checks | Kept in substance: request identity, `publishable`, scene re-check after the reply. |
+| `DepthSource` placement key (glass frame revision + surface offset) and `placedReply` (segmenting the glass frame bitmap) | Discarded: they tie the mask to the optical frame, and the frame can be the processed texture. |
+| `lockscreenActive` gates on refresh / solver / tick | Discarded: they would leave Depth off in the editor and on transitions; ownership covers the save conflict. |
+| Visible-owner policy tick (1 s) | Discarded: scene/config/mask events already drive the policy. |
+| `DepthSdkOwnershipTest` and the 3 failing `ProducerRecoveryTest` | `ProducerRecoveryTest` now injects a simulated owner, and `FakeSdk` mirrors the static engine state. New: `EngineOwnershipTest`. |
+
+**Wake after inactivity (owner's log `OULG_Wake_LongIdle.log`, APK c30b0e0).**
+- Observed: first wake `CLOCK_SCENE token=w34 source=wakeEpoch`, `BACKDROP_STATE verdict=noFrame`, `REJECTED reason=rendering`, five slots on the native body, tier B 83 ms with `epochAdvanced=true`, `firstRefraction ms=996`. Second wake 2.7 s later: tier D 12 ms, `epochAdvanced=false`, same texture (gen 45), verify `diff=0.0 kept`.
+- Cause, in code:
+  - With no scene id, the token is `w<wakeEpoch>`, and it is part of every texture identity (`CaptureBackdrop`, `ManagerBackdrop`, `LiveBackdrop`).
+  - `WallpaperScene` advanced that epoch on a static wallpaper once `STATIC_REFRESH_MS` (3 min) had passed since the last advance. A new identity disqualifies the published frame in `current()`, `recent` and `admission`, so the first wake waited for a fresh capture.
+  - Inferred: the 180 s expiry. The log does not show when the epoch last advanced. The second wake, with a known type and no advance, is consistent with it.
+- Fix:
+  - The expiry is now a revalidation (`WakeAction.REVALIDATE`). The identity is unchanged, so the frame stays eligible and is drawn at once.
+    - Capture route: the wake verify (800 ms, unchanged) compares signatures and replaces the frame only when the content differs.
+    - Engine routes: a refresh counter in the key starts one background re-render, and the old frame is served until it publishes.
+  - A verify that replaces the frame also bumps the mask's content revision.
+  - Unknown or rotating types (`ADVANCE`) and a changed wallpaper (ids) still invalidate, and an old photo is never served for another identity.
+  - Nothing runs while the screen is off: the revalidation is posted at screen-on, and the re-render starts from a draw.
+- Logs: `CLOCK_BACKDROP_REVALIDATE why=staticExpiry how=verify|rerender|noFrame`, and `wake=ADVANCE|REVALIDATE|KEEP` next to `epochAdvanced=`.
+- Physical: leave the phone locked for over 3 min, then wake.
+  - Expected: no `verdict=noFrame` and no native slots, `wake=REVALIDATE`, and a `firstRefraction` close to the second cycle's.
+  - Then change the photo: the new one appears with no old image.
+
+**Not in this round:** adaptive notifications (Samsung / Inferior / Adaptativo) and landscape segmentation (VexFwk). Their P0 discovery (device collector) is unchanged, and no implementation was started.
+
+### Physical test (one session, `collect_r17_height_termux.sh`)
+
+1. **P0 save, Depth on.**
+   - Steps: pick a photo with a person in Wallpaper e estilo, crop it and save; repeat with a second photo.
+   - Expected: both save with no stall or error, and no `init api must be called first` in the log.
+   - In the log, any `CLOCK_DEPTH_PRODUCER failure=busy:*` should overlap the editor session.
+2. **Depth off.**
+   - Expected: Samsung's adaptive stretch, unchanged.
+3. **Depth on, 100 %.**
+   - Expected: every digit has the same height, up to widgets/shortcuts, with the subject in front.
+   - In the log:
+     - `CLOCK_STRETCH_AREA ... layout=`;
+     - `CLOCK_DEPTH_SOLVER layout=depth area expansion=100%`;
+     - equal `heights=`.
+4. **Depth on, 50 %.**
+   - Expected: a lower clock, equal in every digit.
+5. **Editor.**
+   - Steps: tap the clock, then pan and zoom the photo.
+   - Expected:
+     - the preview has the same height as the lock screen;
+     - the subject stays in front while panning and zooming;
+     - `CLOCK_EDITOR_SUBJECT native ...` and `CLOCK_EDITOR_STRETCH_LAYOUT mode=depth ...` appear;
+     - after saving, the lock screen matches.
+6. **2–3 photos with the subject high, low and to the side.**
+   - Expected: the same uniform height, the mask follows each photo, and nothing stale appears.
+
+# Round 17 — clock height with Depth (item 2, phases A/B1/C1) and P0 for the landscape layer (item 3)
+
+Sources: AOD 8.9.67.3 (896703000) and Dressroom 3.0.10.38 (301038000) from the `clock-apks` draft release, decompiled locally with JADX 1.5.7 (owner's permission, outside the repo). Details and what is inferred: `depth-feasibility.md`, round 17.
+
+- Cause (code, not yet a device log): with Depth the solver got the bounding box of `GetClockMovableAreaRegionUseCase.b` (`aod.bt2`) output, i.e. of `background ∩ movable area − shortcuts`. That box still ends where Samsung's subject-avoiding background ends, so every max rect got the same, short free height (R14 `[1.37×5]`, `[2.66×5]`), and the box ignored shortcut holes.
+- Change (B1): with Depth, `bt2.b` receives the whole display as background; the solver gets the movable area minus widgets and shortcuts with no subject, and keeps the region as is (no box). Samsung's own ceiling (`maxRects`) still applies. Off: untouched. Fallback, if `bt2` cannot be bound: the old envelope (`fallback=envelope` in the log).
+- Editor (C1): Dressroom never calls `aod.fa6`; `EditorStretchAreaMediatorImpl` runs its own pipelines. With Depth, the two crop stages (`Stretch__wallpaperCropRectProcess`, `Stretch__BgRegionCropRectProcess`) answer the whole crop as free; the exclusive (widget/shortcut) stage and the same solver follow. Pinned to Dressroom 301038000.
+- Logs (A1/A2/A4): `CLOCK_STRETCH_AREA` (background in, movable area, region out), `CLOCK_STRETCH_SOLVE` (region in/given, min/max/default unions, model type and max heights, solved heights), `CLOCK_EDITOR_STRETCH_AREA`, `CLOCK_EDITOR_STRETCH_SOLVE`. Geometry only. A3 (px per slot) not added: `CLOCK_PRESET_RENDER_APPLIED applied=...HEGT:` already gives the effective axis.
+- Host: `StretchAreaTest` (solver replica, envelope cap reproduced, Depth area fills to the max rects, stops at widgets, keeps shortcut holes, editor crop, log format).
+- Collectors: `tools/clock-diag/collect_r17_height_termux.sh` (4 steps: Depth off, Depth on, editor max expansion + save, 2–3 photos), `tools/clock-diag/find_scene_segmentation_termux.sh` (P0, metadata only).
+
+Pending physical: with Depth on, the clock fills the free height (same area Samsung's stretch used) on the lock screen and in the editor preview, no cut digits, no overlap with widgets/notifications; Depth off returns to Samsung's heights. If the log shows `model=FULL_STRETCHED` with a short `maxHeights`, the ceiling is Samsung's `maxRects` (phase B2/D), not the region.
+
+# Round 16d — wake "popcorn": the same figure at another size reuses its field
+
+Owner: on wake the numbers appear, then their edges and refraction fill in one digit at a time. The geometry cache was keyed by the absolute contour, so a figure that only changed size or place (the wake / AOD transition animates the clock) was a new contour: the slot went flat and got its field when its own raster finished (the R14 log showed `queued=70` at wake). `Contour.shape` is now a scale/translation-invariant hash (flattening tolerance proportional to the height, points normalised to the bounds); `GeometryCache.scaled` maps a cached field of the same shape onto the new size at once (`CLOCK_GEOMETRY scaled ratio=`), and asks for an exact raster in the background only when the size changed by more than 15%. Hit rate on real figures 0–9 rendered at 0.8–1.25× text size: 60/60. Also: `VectorDistance.boundary` emits runs of boundary pieces as one segment (tall-glyph raster 46 → 26 ms host). Not done: holding a whole clock until every slot is exact (a truly new figure, e.g. a new minute, still updates alone).
+
+# Round 16c — a lip and a step down, not a bulge
+
+Owner (round 16b APK): the surface looks good, but it reads as a bubble coming out of the screen; in the reference the thin top edge catches the light and the glass face starts just after it, a little lower. Model change: the narrow edge is a lip and a step down into a flat face. The step's wall leans inward, so the relief shades inverted (the wall on the lit side darker, the far wall brighter) and the refraction samples just outside the figure (a neighbouring shape's colour appears on the edge, as with the reference's green arc) instead of pulling the inside outward. `GlyphGlass.EDGE_FORM` (−1 step, +1 the round-15 convex edge). Defaults: bevel ratio 0.3, max 8 px. Board: `renders/round16/r16c-step-vs-convex.png`. Test `stepReliefShadesTheWallsInverted`.
+
+# Round 16b — composition: buried edges and an unstable rim
+
+Owner's photo with the round-16 APK: lines inside the "4" where its strokes cross; a rim that vanished over dark areas and came back abruptly. Both reproduced on a host board ("47" over a dark column, `renders/round16/r16b-47-column.png`).
+- Lines in the 4 (introduced in round 15c): fonts draw some figures with overlapping contours; the vector distance measured to every segment, including the parts buried inside the fill, so depth fell to ~0 along them and the rim and bevel were drawn there. `VectorDistance.boundary` keeps only pieces (≤ 1 raster px) whose two sides are not both covered. Test: a cross of two overlapping rectangles has depth > 15 px on the buried edges (0.5 px without the fix).
+- Rim and relief: the light direction came from the backdrop gradient 6 px beyond the bevel, which turns within a pixel at a sharp backdrop edge; the rim facing away fell to ~0 and the relief flipped. Now the gradient footprint is 24 px beyond the bevel, the rim has a continuous floor (never disappears), and the relief follows the profile's light with the backdrop bending it by at most 35%.
+
+# Round 16 — flat frosted slab with a narrow edge (after v0.1.132)
+
+Owner's photos after v0.1.132: chrome-like, inflated, grey digits; further from the reference (a flat frosted glass slab) than the round-12 look. Cause: round 15 widened the bevel to 0.95 of the half-stroke with relief over all of it, and the lift mixed the body toward white (grey on dark/saturated backdrops). Kept from round 15: the exact vector distance field and the lens displacement profile.
+
+Defaults now (host board against a reference-like composition, `renders/round16/r16-reference-look.png`): bevel ratio 0.5, min 2, max 14 px (flat body, narrow slab edge); refraction 3 px (with 6 px the fold guard widened every bevel to ~13 px and the stroke read as a tube); relief 2.0 on that narrow edge (light side bright, far side dark: the slab's thickness); rim 1.2 px, key 0.6 / back 0.05, Fresnel 0.02 (no uniform white outline); body lift 0.3 as a **gamma frost** (hue kept, darks lifted most, lights barely, a small milky part) instead of a mix toward white; blur 10 px (range 0–24, the texture blur clamp follows); saturation 1.12. Route B keeps a faint milky body (0.4 × lift).
+
+Not yet (owner's requests, see the PR): reflection of a foreground object (an occluder) on the glass edge; vertical fill with Depth on; multi-layer depth (mountains vs subject).
+
 # Round 15d — bevel profile: a rounded cross-section instead of an edge spike and a mid-bevel band
 
 Owner's photo after `bc90f02` (outline improved): right after the outer contour an abrupt concave band that reads as a reflection, another one against the inner contour, a shadow band on the lower left; lighting abrupt and artificial. Reproduced on a Samsung-like thick "0" (half stroke 35 px): two bands per stroke with a crease in the middle on a light backdrop, narrow swirls of compressed backdrop along the edges on a textured one (`renders/round15/r15d-zero-profile.png`, left).
@@ -568,3 +1089,19 @@ Start with every clock flag off. Collection commands are in the handoff `VALIDAT
 | T03_BOTH | Adaptive and glass on together. | Both chains on the same slots. Glass bevel follows the tall strokes. |
 
 Known limits: the native shadow pass still paints a solid body under the material, so edges can show a faint rim of the text colour. Wide-gamut wallpapers are converted to the sRGB texture. Host tests use Robolectric hwui/Skia, not the device GPU. Animated clocks, the editor, AOD glass and P3/HDR stay native. The PR stays in draft.
+
+## Round 16f — branco a cada wake (wallpaper sem sceneId, Depth off)
+
+Evidência (log do dono, 09:08): wallpaper `LayeredWallpaperService` tipo 7, `sceneId=null`. Tokens
+`w17`→`w18` em 3 s, `epochAdvanced=true` em todo wake, `CLOCK_BACKDROP_REJECTED forView rendering`,
+rota `native/bodyPending` → B → D com `firstRefraction` 804–853 ms. O round 13 só congela o epoch
+para tipos conhecidos não-rotativos, mas o tipo era lido apenas pelo produtor de Depth ou por captura
+"unsettled". Com Depth desligado o tipo ficava desconhecido para sempre.
+
+Correção: `CaptureBackdrop.drawNative` lê o tipo em toda captura (worker) e `ManagerBackdrop`
+registra o tipo que já lê. (Um aumento do cache recente para coleção de 4 fotos foi revertido: o
+dono testou com foto única, sem evidência de rotação.)
+O primeiro wake após reinício do SystemUI ainda captura (tipo desconhecido até a primeira captura).
+
+Reteste: Depth off e on, wallpaper tipo 7; esperar `CLOCK_SCENE` estável entre wakes e
+`CLOCK_WAKE_LATENCY tier=D` no segundo wake em diante.

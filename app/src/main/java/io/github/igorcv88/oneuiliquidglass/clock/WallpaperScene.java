@@ -89,8 +89,30 @@ final class WallpaperScene {
     private static volatile int lockType = TYPE_UNKNOWN;
     private static volatile long epochAt;
 
+    /**
+     * Round 17b (owner's long-idle wake log): the expiry above also advanced the epoch, which is in
+     * every texture identity, so the first wake after 3 min lost a valid texture (noFrame, native
+     * body, firstRefraction ~1 s) while a quick second wake kept it (12 ms). Expiry is now a
+     * revalidation, not an invalidation: the identity is kept, the texture stays on screen, and
+     * its content is checked in the background (capture route: the wake verify; engine routes: a
+     * re-render under the same identity). Only an unknown or rotating type invalidates per wake.
+     */
+    enum WakeAction { ADVANCE, REVALIDATE, KEEP }
+
+    static WakeAction wakeAction(int type, long sinceLast) {
+        if (type == TYPE_UNKNOWN || rotating(type)) return WakeAction.ADVANCE;
+        return sinceLast >= STATIC_REFRESH_MS ? WakeAction.REVALIDATE : WakeAction.KEEP;
+    }
+
+    /** True only when the wake changes the identity (unknown or rotating type). */
     static boolean advanceEpoch(int type, long sinceLastAdvance) {
-        return type == TYPE_UNKNOWN || rotating(type) || sinceLastAdvance >= STATIC_REFRESH_MS;
+        return wakeAction(type, sinceLastAdvance) == WakeAction.ADVANCE;
+    }
+
+    private static volatile WakeAction lastAction = WakeAction.KEEP;
+
+    static WakeAction lastWakeAction() {
+        return lastAction;
     }
 
     /** The lock wallpaper's type, as last read by a backdrop or mask producer. */
@@ -137,17 +159,22 @@ final class WallpaperScene {
             Context app = context.getApplicationContext() != null ? context.getApplicationContext() : context;
             IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_ON);
             filter.addAction(Intent.ACTION_USER_PRESENT);
+            filter.addAction(Intent.ACTION_WALLPAPER_CHANGED);
             app.registerReceiver(new BroadcastReceiver() {
                 @Override public void onReceive(Context c, Intent intent) {
+                    if (Intent.ACTION_WALLPAPER_CHANGED.equals(intent.getAction())) {
+                        ClockHooks.wallpaperSaved();
+                        return;
+                    }
                     if (Intent.ACTION_SCREEN_ON.equals(intent.getAction())) {
                         long now = SystemClock.uptimeMillis();
-                        advanced = advanceEpoch(lockType, now - epochAt);
-                        if (advanced) {
-                            wakeEpoch++;
-                            epochAt = now;
-                        }
+                        WakeAction action = wakeAction(lockType, now - epochAt);
+                        lastAction = action;
+                        advanced = action == WakeAction.ADVANCE;
+                        if (advanced) wakeEpoch++;
+                        if (action != WakeAction.KEEP) epochAt = now;
                         wakeAt = now;
-                        ClockHooks.woke();
+                        ClockHooks.woke(action == WakeAction.REVALIDATE);
                         synchronized (WallpaperScene.class) {
                             stageWake = now;
                             STAGES.clear();

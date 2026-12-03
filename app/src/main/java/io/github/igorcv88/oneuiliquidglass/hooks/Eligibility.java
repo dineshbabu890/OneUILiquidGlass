@@ -29,6 +29,19 @@ public final class Eligibility {
         return !pill && state != null
                 && (state == BAR_SHADE || state == BAR_KEYGUARD || state == BAR_SHADE_LOCKED);
     }
+    /** R18: how long after the display turns on a lock-screen card's fade is the wake fade-in. */
+    public static final long WAKE_FADE_MS = 1200;
+
+    /**
+     * Whether a card in motion loses its compositor refraction tag until it settles. A scaled region
+     * always does (its size and radius reach the compositor fractional, and the tag matched on some
+     * frames only). A fade does, except on the lock screen while it is waking: there the region
+     * keeps its geometry, and dropping the tag showed the blurred body before the edge.
+     */
+    public static boolean untagMotion(boolean scaled, boolean fading, boolean locked, boolean waking) {
+        return scaled || (fading && !(locked && waking));
+    }
+
     public static boolean locked(Integer state) {
         return state != null && (state == BAR_KEYGUARD || state == BAR_SHADE_LOCKED);
     }
