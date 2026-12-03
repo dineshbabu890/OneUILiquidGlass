@@ -355,6 +355,7 @@ final class LockBackdropSource {
     private long exhaustedAt, startedAt;
     private String lastFailure = "none";
     private long published;
+    private long reacquired;
     private long reused;
     /** Test hook: the clock used for backoff and stuck detection. */
     java.util.function.LongSupplier clock = android.os.SystemClock::uptimeMillis;
@@ -373,6 +374,7 @@ final class LockBackdropSource {
         return "engine=" + (e == null ? "none" : e.getClass().getSimpleName()) + " enabled=" + enabled
                 + " working=" + working + " attempts=" + attempts + "/" + MAX_ATTEMPTS + " cycles=" + cycles
                 + " ready=" + epoch.ready() + " rev=" + epoch.revision() + " published=" + published
+                + " reacquired=" + reacquired
                 + " reused=" + reused + " recent=" + recent.size()
                 + " lastFailure=" + lastFailure;
     }
@@ -529,6 +531,7 @@ final class LockBackdropSource {
      */
     void verify(String why) {
         if (!enabled || working || verifying) return;
+        if (reacquire(why)) return;
         Engine e = engine.get();
         Frame f = frame;
         if (e == null || f == null || f.engine != e || f.route == null || !f.route.startsWith("capture")) return;
@@ -554,6 +557,28 @@ final class LockBackdropSource {
         } catch (RuntimeException rejected) {
             verifying = false;
         }
+    }
+
+    /**
+     * R22: back on the lock screen with no texture for the wallpaper shown (a failed or refused
+     * acquisition during an edit or its transition): a fresh, bounded round of attempts now,
+     * instead of waiting out the backoff or a new edit. At most one round per wake; asynchronous.
+     */
+    boolean reacquire(String why) {
+        Engine e = engine.get();
+        if (e == null || !enabled || working) return false;
+        Object key = key(e);
+        if (key == null) return false;
+        Frame f = frame;
+        boolean served = f != null && f.engine == e && Objects.equals(f.identity, identity(e))
+                && Objects.equals(key, epoch.key()) && epoch.ready();
+        if (served) return false;
+        attempts = 0;
+        exhaustedAt = 0;
+        reacquired++;
+        listener.backdropRejected("reacquire", why + " lastFailure=" + lastFailure, epoch.revision(), null);
+        request();
+        return true;
     }
 
     private void verified(Engine e, Object key, long token, Frame f, int[] size, Produced done, float[] before,
@@ -640,10 +665,13 @@ final class LockBackdropSource {
     /** R19 luminance audit: the shown wallpaper against the original photo, once per scene (metadata only). */
     private static void audit(String route, Bitmap shown, float[] signature, Replay replay, Observation seen,
             android.graphics.Point t, String wallpaper) {
+        // R22: what is shown is recorded on every route, with its identity; the original comes
+        // from replay() when there is one, else from the Depth producer (LumaAudit.original).
+        LumaAudit.shown(WallpaperScene.last(), wallpaper, route, signature);
         // R20: no Observation (the engine's draw arguments) no longer skips the audit: the original
         // is then projected with the engine's no-hint centre crop, and the route says so.
         if (replay == null) {
-            LumaAudit.skipped("noReplay", wallpaper);
+            LumaAudit.skipped("noReplay:awaitingDepthOriginal", wallpaper);
             return;
         }
         if (!route.startsWith("capture")) {
@@ -703,16 +731,24 @@ final class LockBackdropSource {
         // a result whose key is not the engine's key now is the previous photo, never published.
         boolean current = Objects.equals(key, epoch.key()) && engine.get() == e && Objects.equals(key, key(e));
         if (!current && produced.bitmap != null && Objects.equals(key, epoch.key())) pending = true;
-        if (!epoch.complete(token, produced.bitmap != null) || !current) {
+        // R22 (G5: the wallpaper saved, then tier B for every later wake until another edit): a
+        // capture refused here (the previous photo still on screen during the save transition)
+        // used to complete the epoch as ready. request() then never asked again for that key, and
+        // the wake check needs a frame. Ready now means a texture was published for the key.
+        String refused = produced.bitmap != null && produced.route != null && produced.route.startsWith("capture")
+                ? admission(produced.signature, identity(e), recentSignatures()) : null;
+        boolean publishes = produced.bitmap != null && refused == null;
+        if (!epoch.complete(token, publishes) || !current) {
             if (produced.bitmap != null) produced.bitmap.recycle();
             reject("publish", "superseded", token, produced.route);
         } else if (produced.bitmap == null) {
             reject("publish", produced.reason, token, null);
-        } else if (produced.route != null && produced.route.startsWith("capture")
-                && admission(produced.signature, identity(e), recentSignatures()) != null) {
-            // Never stored or served under this scene; the scene's earlier texture (if any) stays.
-            String refused = admission(produced.signature, identity(e), recentSignatures());
+        } else if (refused != null) {
+            // Never stored or served under this scene; the scene's earlier texture (if any) stays,
+            // and this key stays unready: the next draw or wake asks again (bounded, backed off).
             produced.bitmap.recycle();
+            lastFailure = refused;
+            if (attempts >= MAX_ATTEMPTS && exhaustedAt == 0) exhaustedAt = clock.getAsLong();
             reject("publish", refused, token, produced.route);
         } else {
             Frame published = new Frame(produced.bitmap, size[0], size[1], token, produced.route, e,

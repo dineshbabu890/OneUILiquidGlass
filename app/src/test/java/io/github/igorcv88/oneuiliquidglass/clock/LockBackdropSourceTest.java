@@ -550,4 +550,45 @@ public class LockBackdropSourceTest {
         assertNull("another photo", LockBackdropSource.admission(sig(.5f), "live:157:37:sB", others));
         assertNull(LockBackdropSource.admission(null, "x", others));
     }
+
+    /**
+     * R22 (G5): after a wallpaper save the first capture still showed the previous photo and was
+     * refused, yet the epoch was completed as ready. No texture for the new photo, and request()
+     * never asked again: tier B at every wake until another edit. Ready now means published.
+     */
+    @Test public void aRefusedCaptureAfterASaveIsAskedAgainAndTheWakeRearmsIt() {
+        FakeEngine engine = new FakeEngine();
+        engine.nativeResult = "capture:belowSystemUi";
+        engine.wallpaper = "6:12:3:sOld";
+        engine.base = Color.rgb(30, 90, 40);
+        Events events = new Events();
+        LockBackdropSource source = new LockBackdropSource(DIRECT, DIRECT, null, events);
+        source.attach(engine);
+        source.setEnabled(true);
+        assertNotNull(source.current());
+        // Saved: new identity, but the capture still shows the old photo (same pixels).
+        engine.wallpaper = "6:13:3:sNew";
+        assertNull(source.current());
+        assertTrue(events.reasons.toString(), events.reasons.contains("publish:foreignScene"));
+        assertFalse("refused is not ready", source.status().contains("ready=true"));
+        // Every attempt of this round refused: exhausted, backing off.
+        assertNull(source.current());
+        assertNull(source.current());
+        int draws = engine.nativeDraws;
+        assertNull(source.current());
+        assertEquals("backoff: no fourth attempt on a draw", draws, engine.nativeDraws);
+        // The new photo is now on screen; back on the lock screen the wake rearms one round.
+        engine.base = Color.rgb(230, 230, 240); // a brighter photo (equal luma would read as the old one)
+        source.verify("wake");
+        assertTrue(events.reasons.stream().anyMatch(r -> r.startsWith("reacquire:wake")));
+        LockBackdropSource.Frame fresh = source.current();
+        assertNotNull("the new photo's texture, without another edit " + events.reasons + " " + source.status(), fresh);
+        assertEquals("6:13:3:sNew", engine.wallpaper);
+        assertTrue(source.status().contains("ready=true"));
+        // A served texture is not reacquired again.
+        int ready = events.ready;
+        source.verify("wake");
+        assertSame(fresh, source.current());
+        assertEquals(ready, events.ready);
+    }
 }

@@ -131,7 +131,8 @@ final class ClockBackdrop {
 
         backdrop = new LockBackdropSource(WORKER, MAIN::post, this::replay, new LockBackdropSource.Listener() {
             @Override public void backdropChanged(LockBackdropSource.Frame frame) {
-                ClockHooks.event("CLOCK_BACKDROP_READY", "route=" + frame.route() + " gen=" + frame.revision()
+                // R22: never rate-limited (event() drops a name repeated within 2 s; G5 lost them).
+                ClockHooks.trace("CLOCK_BACKDROP_READY", "", "route=" + frame.route() + " gen=" + frame.revision()
                         + " surface=" + frame.width() + "x" + frame.height()
                         + " texture=" + frame.bitmap().getWidth() + "x" + frame.bitmap().getHeight()
                         + " config=" + frame.bitmap().getConfig());
@@ -139,7 +140,7 @@ final class ClockBackdrop {
             }
 
             @Override public void backdropRejected(String stage, String reason, long revision, String route) {
-                ClockHooks.event("CLOCK_BACKDROP_REJECTED", "stage=" + stage + " reason=" + reason
+                ClockHooks.trace("CLOCK_BACKDROP_REJECTED", "stage=" + stage, "reason=" + reason
                         + " gen=" + revision + (route == null ? "" : " route=" + route));
             }
 
@@ -357,7 +358,8 @@ final class ClockBackdrop {
         if (now - statusAt > 10_000L) {
             statusAt = now;
             ClockHooks.event("CLOCK_PRODUCER_STATUS", backdrop.status() + " depth{" + DepthSource.status() + "} luma{"
-                    + LumaAudit.last() + "}");
+                    + LumaAudit.last() + "} light{" + LumaAudit.effective() + "} stretch{" + StretchSave.LEDGER.describe()
+                    + "}");
             ClockStatus.failure(view.getContext(), backdrop.lastFailure());
         }
         // A transient rejection must not leave the native display list in place, but a persistent one
