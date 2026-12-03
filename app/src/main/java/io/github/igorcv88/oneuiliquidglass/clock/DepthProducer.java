@@ -203,6 +203,9 @@ public final class DepthProducer {
     private static Bundle segmentImage(Context context, ClassLoader loader, Bitmap image, int[] display, String route) {
         int w = image.getWidth(), h = image.getHeight();
         try {
+            // R22: the landscape mask is made for every photo, people included, and travels beside
+            // ObjectCapture's (independent masks, one segmentation per photo; SystemUI picks by mode).
+            SkySegmentation.Result landscape = landscape(image);
             List<ObjectCaptureContract.Subject> subjects;
             try {
                 subjects = new ObjectCaptureContract(loader).segment(context.getApplicationContext(), image);
@@ -210,7 +213,7 @@ public final class DepthProducer {
                 Log.i(TAG, "CLOCK_DEPTH_PRODUCER failure=" + f.getMessage());
                 // R21 landscape Depth: no subject (a landscape): the sky/ground border, locally.
                 if (f.getMessage().contains("noSubject")) {
-                    Bundle sky = sky(context, loader, image, display, route);
+                    Bundle sky = sky(context, loader, image, display, route, landscape);
                     if (sky != null) return sky;
                 }
                 return error(f.stage + ":" + f.getMessage().substring(f.stage.length() + 1));
@@ -231,6 +234,7 @@ public final class DepthProducer {
             b.putByteArray("mask", SubjectMask.deflate(mask));
             b.putString("route", "objectCapture+" + route);
             b.putFloat("coverage", covered);
+            putLandscape(b, landscape, route);
             SemanticProbe.detect(context, loader, image, b);
             Log.i(TAG, "CLOCK_SEMANTIC " + b.getString(SemanticProbe.STATUS));
             return b;
@@ -239,18 +243,32 @@ public final class DepthProducer {
         }
     }
 
-    /** Landscape: the ground (mountains, buildings, trees) as the subject, the sky behind the clock. */
-    private static Bundle sky(Context context, ClassLoader loader, Bitmap image, int[] display, String route) {
+    /** The sky/horizon segmentation of one photo (null: no confident sky), logged once. */
+    private static SkySegmentation.Result landscape(Bitmap image) {
         int w = image.getWidth(), h = image.getHeight();
         long t0 = android.os.SystemClock.uptimeMillis();
         int[] px = new int[w * h];
         image.getPixels(px, 0, w, 0, 0, w, h);
         SkySegmentation.Result r = SkySegmentation.segment(px, w, h);
         long ms = android.os.SystemClock.uptimeMillis() - t0;
-        if (r == null) {
-            Log.i(TAG, "CLOCK_DEPTH_PRODUCER sky=none ms=" + ms);
-            return null;
-        }
+        Log.i(TAG, "CLOCK_DEPTH_PRODUCER sky " + (r == null ? "none" : r.why() + " confidence=" + r.confidence()) + " ms=" + ms);
+        return r;
+    }
+
+    /** The landscape border beside another mask: per mask column, subpixel rows. */
+    private static void putLandscape(Bundle b, SkySegmentation.Result r, String route) {
+        if (r == null) return;
+        float covered = SubjectMask.coverage(r.mask());
+        if (covered <= 0f || covered > .95f) return;
+        b.putFloatArray("skyBorder", r.border());
+        b.putString("skyRoute", "sky+" + route);
+    }
+
+    /** Landscape: the ground (mountains, buildings, trees) as the subject, the sky behind the clock. */
+    private static Bundle sky(Context context, ClassLoader loader, Bitmap image, int[] display, String route,
+            SkySegmentation.Result r) {
+        int w = image.getWidth(), h = image.getHeight();
+        if (r == null) return null;
         float covered = SubjectMask.coverage(r.mask());
         if (covered <= 0f || covered > .95f) return null;
         Bundle b = new Bundle();
@@ -261,8 +279,8 @@ public final class DepthProducer {
         b.putByteArray("mask", SubjectMask.deflate(r.mask()));
         b.putString("route", "sky+" + route);
         b.putFloat("coverage", covered);
+        putLandscape(b, r, route);
         SemanticProbe.detect(context, loader, image, b);
-        Log.i(TAG, "CLOCK_DEPTH_PRODUCER sky " + r.why() + " confidence=" + r.confidence() + " ms=" + ms);
         return b;
     }
 

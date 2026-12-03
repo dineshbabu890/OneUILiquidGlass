@@ -408,6 +408,7 @@ public final class ClockHooks {
             StretchBounce.configChanged();
             LockLayout.configChanged();
             MAIN.post(ClockDate::refresh);
+            MAIN.post(DepthSource::configChanged);
         }
         if (!installed) return;
         // Material parameters: rebuilt once per configuration change; glyph shaders follow on redraw.
@@ -955,7 +956,8 @@ public final class ClockHooks {
          */
         private boolean ownerOccludes(View owner, DepthSource.Mask mask) throws ReflectiveOperationException {
             List<TextView> slots = ownerSlots(owner);
-            StringBuilder key = new StringBuilder(mask.identity());
+            // R22: one photo has two masks (subject, landscape): the route is part of the key.
+            StringBuilder key = new StringBuilder(mask.identity()).append('|').append(mask.route());
             float[] values = new float[9];
             int[] root = new int[2];
             owner.getRootView().getLocationOnScreen(root);
@@ -971,6 +973,10 @@ public final class ClockHooks {
                 for (float f : values) key.append(',').append(Math.round(f * 4));
             }
             String k = key.toString();
+            android.graphics.Rect clockBox = new android.graphics.Rect();
+            for (int i = 0; i < slots.size(); i++)
+                clockBox.union(DepthMask.displayBox(transforms.get(i), slots.get(i).getWidth(), slots.get(i).getHeight()));
+            if (!editorProcess) DepthSource.clockBand(clockBox);
             Boolean cached = ownerResult.get(owner);
             if (cached != null && k.equals(ownerKey.get(owner))) return cached;
             long hidden = 0, painted = 0;

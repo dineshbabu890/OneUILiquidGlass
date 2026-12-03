@@ -85,6 +85,15 @@ final class ClockSheet extends Sheet {
         anchor.addView(anchorChoices, Ui.match());
         anchorChoices(m, anchorChoices);
         style.addView(anchor, Ui.match());
+        // R22: Depth mode (automatic, subject, landscape).
+        style.addView(Ui.divider(activity, t, 0));
+        LinearLayout depthMode = Ui.column(activity);
+        depthMode.setPadding(t.dp(14), t.dp(10), t.dp(14), t.dp(6));
+        depthMode.addView(Ui.text(activity, t, ClockSettings.param(ClockSettings.DEPTH_MODE).title(), Theme.BODY, t.ink, true));
+        LinearLayout depthChoices = Ui.column(activity);
+        depthMode.addView(depthChoices, Ui.match());
+        choices(m, depthChoices, ClockSettings.DEPTH_MODE, DEPTH_MODES);
+        style.addView(depthMode, Ui.match());
         // R19 layout controls: padlock, clock top, and the date's size, weight, gap and translucency.
         for (String key : new String[] {ClockSettings.LOCK_ICON_HIDDEN, ClockSettings.CLOCK_TOP, ClockSettings.DATE_SIZE,
                 ClockSettings.DATE_WEIGHT, ClockSettings.DATE_GAP, ClockSettings.DATE_GLASS}) {
@@ -234,11 +243,26 @@ final class ClockSheet extends Sheet {
             {"1", "Inferior", "Ancoradas embaixo, acima dos atalhos; o espaço sob o relógio fica livre."},
             {"2", "Adaptativo", "Abaixo do rosto ou da cabeça na foto; se não couberem, menos cartões visíveis e o restante na prateleira."}};
 
+    private static final String[][] DEPTH_MODES = {
+            {"0", "Automático", "Escolhe entre sujeito e paisagem pela parte do relógio que cada um cobre, sem perder a leitura."},
+            {"1", "Sujeito", "Pessoa ou objeto detectado pela Samsung à frente do relógio; paisagem quando não houver."},
+            {"2", "Paisagem", "Relógio atrás de montanhas, prédios e árvores e na frente do céu, também em fotos com pessoas."}};
+
     private void anchorChoices(AppModel m, LinearLayout holder) {
-        String stored = m.clockStored(ClockSettings.NOTIF_ANCHOR);
-        String current = stored == null ? "0" : String.valueOf((int) Math.round(Double.parseDouble(stored)));
+        choices(m, holder, ClockSettings.NOTIF_ANCHOR, ANCHORS);
+    }
+
+    /** One-of choice rows for an integer clock setting. */
+    private void choices(AppModel m, LinearLayout holder, String key, String[][] options) {
+        String stored = m.clockStored(key);
+        String current;
+        try {
+            current = stored == null ? "0" : String.valueOf((int) Math.round(Double.parseDouble(stored)));
+        } catch (NumberFormatException e) {
+            current = "0";
+        }
         holder.removeAllViews();
-        for (String[] o : ANCHORS) {
+        for (String[] o : options) {
             boolean on = o[0].equals(current);
             LinearLayout r = Ui.row(activity);
             r.setMinimumHeight(t.dp(52));
@@ -252,8 +276,8 @@ final class ClockSheet extends Sheet {
             check.setVisibility(on ? android.view.View.VISIBLE : android.view.View.INVISIBLE);
             r.addView(check, new LinearLayout.LayoutParams(t.dp(22), t.dp(22)));
             r.setOnClickListener(v -> {
-                m.clockValue(ClockSettings.NOTIF_ANCHOR, o[0]);
-                anchorChoices(m, holder);
+                m.clockValue(key, o[0]);
+                choices(m, holder, key, options);
             });
             r.setAccessibilityDelegate(new android.view.View.AccessibilityDelegate() {
                 @Override public void onInitializeAccessibilityNodeInfo(android.view.View h,
