@@ -94,4 +94,70 @@ public class SkySegmentationTest {
         assertEquals(W * H, r.mask().length);
         assertTrue(r.skyFraction() > .2f && r.skyFraction() < .6f);
     }
+
+    /**
+     * R22 (photo 157688: a stepped ridge, bits of sky hidden): the border is refined at the image's
+     * resolution. Against the true ridge it is within a pixel everywhere off the steepest flanks,
+     * and the binary R21 estimate's 9 px steps are gone.
+     */
+    @Test public void theBorderFollowsTheRidgeToWithinAPixel() {
+        SkySegmentation.Result r = SkySegmentation.segment(landscape(5), W, H);
+        assertNotNull(r);
+        double sum = 0;
+        int n = 0, worse = 0;
+        for (int x = 4; x < W - 4; x++) {
+            float slope = Math.abs(ridge(x + 1) - ridge(x - 1)) / 2f;
+            if (slope > 3) continue; // a near-vertical flank: the column border is ill-posed there
+            float e = Math.abs(r.border()[x] - ridge(x));
+            sum += e;
+            n++;
+            if (e > 2f) worse++;
+        }
+        assertTrue("mean error " + sum / n, sum / n < 1.0);
+        assertTrue("columns off by > 2 px: " + worse + "/" + n, worse <= n / 50);
+    }
+
+    /** A ridge between pixel rows (anti-aliased in the photo) is found to a fraction of a pixel. */
+    @Test public void aSubpixelRidgeIsLocatedBetweenRows() {
+        int[] px = new int[W * H];
+        for (int y = 0; y < H; y++) {
+            for (int x = 0; x < W; x++) {
+                float edge = 300.4f + x * .05f; // ground starts here (continuous rows)
+                float cover = Math.max(0f, Math.min(1f, (y + 1) - edge));
+                int sky = rgb(90, 140, 220), ground = rgb(80, 70, 60);
+                px[y * W + x] = mix(sky, ground, cover);
+            }
+        }
+        float[] border = SkySegmentation.refine(px, W, H, coarse(px), 160, Math.round(H * 160f / W));
+        for (int x = 20; x < W - 20; x += 17) {
+            float expected = 300.4f + x * .05f;
+            assertEquals("column " + x, expected, border[x], .35f);
+        }
+    }
+
+    @Test public void theMaskCoversTheBorderRowByItsFraction() {
+        byte[] m = SkySegmentation.mask(new float[] {2.25f}, 1, 5);
+        assertEquals(0, m[1] & 0xff);
+        assertEquals(191, m[2] & 0xff);
+        assertEquals(255, m[3] & 0xff);
+    }
+
+    /** The coarse estimate the producer starts from, for a plain two-tone image: the first change. */
+    private static int[] coarse(int[] px) {
+        int sw = 160, sh = Math.round(H * 160f / W);
+        int[] out = new int[sw];
+        for (int c = 0; c < sw; c++) {
+            int x = (int) ((c + .5f) * W / sw);
+            int y = 1;
+            while (y < H && px[y * W + x] == px[x]) y++;
+            out[c] = Math.round(y * sh / (float) H);
+        }
+        return out;
+    }
+
+    private static int mix(int a, int b, float t) {
+        return rgb(Math.round(((a >> 16) & 255) * (1 - t) + ((b >> 16) & 255) * t),
+                Math.round(((a >> 8) & 255) * (1 - t) + ((b >> 8) & 255) * t),
+                Math.round((a & 255) * (1 - t) + (b & 255) * t));
+    }
 }

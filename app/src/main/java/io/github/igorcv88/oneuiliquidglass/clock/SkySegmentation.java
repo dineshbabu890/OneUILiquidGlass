@@ -26,7 +26,12 @@ final class SkySegmentation {
     static final float MIN_CONFIDENCE = .5f;
     private static final int WORK_WIDTH = 160;
 
-    record Result(byte[] mask, int width, int height, float skyFraction, float confidence, String why) {}
+    /**
+     * {@code border[x]}: where the ground starts in column x, in image rows (continuous: row y
+     * covers [y, y+1)), refined to subpixel. {@code mask}: ground 255, sky 0, the border row
+     * partially covered.
+     */
+    record Result(byte[] mask, float[] border, int width, int height, float skyFraction, float confidence, String why) {}
 
     static Result segment(int[] argb, int w, int h) {
         if (argb == null || w < 8 || h < 8 || argb.length < w * h) return null;
@@ -80,13 +85,92 @@ final class SkySegmentation {
         if (fraction < .08f || fraction > .85f || touching < sw * .6f || smoothness > .05f) return null;
         float confidence = Math.min(1f, bestJ / 4f);
         if (confidence < MIN_CONFIDENCE) return null;
+        float[] border = refine(argb, w, h, best, sw, sh);
+        return new Result(mask(border, w, h), border, w, h, fraction, confidence, String.format(java.util.Locale.ROOT,
+                "sky=%.2f energy=%.2f smooth=%.3f refined=%dx%d", fraction, bestJ, smoothness, w, h));
+    }
+
+    /**
+     * R22: the border at the image's own resolution (R21 drew the 160-column estimate, so the
+     * ridge was a staircase of ~9 display px and bits of sky were hidden). The coarse border is
+     * the starting estimate. Per column, only a band around it is searched in the original
+     * photo's luminance:
+     * <ul>
+     *   <li>the first strong vertical edge from the sky side, so texture inside the rock does not
+     *       pull the border down;</li>
+     *   <li>a parabola through the gradient peak gives the subpixel position;</li>
+     *   <li>a 5-column median removes single-column outliers.</li>
+     * </ul>
+     * No blur: the result is a line, not a softened mask.
+     */
+    static float[] refine(int[] argb, int w, int h, int[] coarse, int sw, int sh) {
+        float rowScale = h / (float) sh, colScale = w / (float) sw;
+        int band = (int) Math.ceil(2 * rowScale) + 2;
+        float[] estimate = new float[w], out = new float[w];
+        for (int x = 0; x < w; x++) {
+            // Coarse column centres, linearly interpolated: no 9 px steps in the estimate either.
+            float cx = (x + .5f) / colScale - .5f;
+            int c0 = Math.max(0, Math.min(sw - 1, (int) Math.floor(cx))), c1 = Math.min(sw - 1, c0 + 1);
+            float t = Math.max(0f, Math.min(1f, cx - c0));
+            estimate[x] = ((1 - t) * coarse[c0] + t * coarse[c1]) * rowScale;
+        }
+        float[] g = new float[2 * band + 3];
+        for (int x = 0; x < w; x++) {
+            int y0 = Math.max(1, Math.round(estimate[x]) - band), y1 = Math.min(h - 2, Math.round(estimate[x]) + band);
+            if (y1 <= y0 || estimate[x] >= h) {
+                out[x] = Math.min(h, estimate[x]);
+                continue;
+            }
+            float max = 0;
+            for (int y = y0; y <= y1; y++) {
+                // The column's own vertical gradient: neighbours on a slope would smear the peak.
+                float v = Math.abs(luma(argb[(y + 1) * w + x]) - luma(argb[(y - 1) * w + x]));
+                g[y - y0] = v;
+                max = Math.max(max, v);
+            }
+            if (!(max > .03f)) {
+                out[x] = estimate[x];
+                continue;
+            }
+            int peak = -1;
+            for (int y = y0; y <= y1; y++) {
+                if (g[y - y0] < .5f * max) continue;
+                // The local peak of the first strong run, from the sky side.
+                peak = y;
+                while (peak + 1 <= y1 && g[peak + 1 - y0] >= g[peak - y0]) peak++;
+                break;
+            }
+            float sub = 0;
+            if (peak > y0 && peak < y1) {
+                float a = g[peak - 1 - y0], b = g[peak - y0], c = g[peak + 1 - y0], d = a - 2 * b + c;
+                if (d < 0) sub = Math.max(-.5f, Math.min(.5f, .5f * (a - c) / d));
+            }
+            // Central differences at row centres: the edge between rows y-1 and y peaks at y - .5.
+            out[x] = peak + sub + .5f;
+        }
+        float[] smoothed = new float[w], win = new float[5];
+        for (int x = 0; x < w; x++) {
+            for (int k = -2; k <= 2; k++) win[k + 2] = out[Math.max(0, Math.min(w - 1, x + k))];
+            java.util.Arrays.sort(win);
+            smoothed[x] = Math.max(estimate[x] - band, Math.min(estimate[x] + band, win[2]));
+        }
+        return smoothed;
+    }
+
+    /** Ground 255 below the border, sky 0 above, the border row covered by its fraction. */
+    static byte[] mask(float[] border, int w, int h) {
         byte[] mask = new byte[w * h];
         for (int x = 0; x < w; x++) {
-            int border = Math.round(best[Math.min(sw - 1, x * sw / w)] * h / (float) sh);
-            for (int y = Math.max(0, border); y < h; y++) mask[y * w + x] = (byte) 0xff;
+            float b = Math.max(0f, Math.min(h, border[x]));
+            int row = (int) Math.floor(b);
+            if (row < h) mask[row * w + x] = (byte) Math.round(255 * (1 - (b - row)));
+            for (int y = row + 1; y < h; y++) mask[y * w + x] = (byte) 0xff;
         }
-        return new Result(mask, w, h, fraction, confidence, String.format(java.util.Locale.ROOT,
-                "sky=%.2f energy=%.2f smooth=%.3f", fraction, bestJ, smoothness));
+        return mask;
+    }
+
+    private static float luma(int c) {
+        return (.299f * ((c >> 16) & 0xff) + .587f * ((c >> 8) & 0xff) + .114f * (c & 0xff)) / 255f;
     }
 
     private static float[] sobel(float[] l, int w, int h) {
