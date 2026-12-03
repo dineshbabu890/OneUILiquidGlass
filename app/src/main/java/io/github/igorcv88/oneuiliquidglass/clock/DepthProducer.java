@@ -200,6 +200,11 @@ public final class DepthProducer {
                 subjects = new ObjectCaptureContract(loader).segment(context.getApplicationContext(), image);
             } catch (ObjectCaptureContract.Failure f) {
                 Log.i(TAG, "CLOCK_DEPTH_PRODUCER failure=" + f.getMessage());
+                // R21 landscape Depth: no subject (a landscape): the sky/ground border, locally.
+                if (f.getMessage().contains("noSubject")) {
+                    Bundle sky = sky(context, loader, image, display, route);
+                    if (sky != null) return sky;
+                }
                 return error(f.stage + ":" + f.getMessage().substring(f.stage.length() + 1));
             }
             byte[] mask = new byte[w * h];
@@ -224,6 +229,33 @@ public final class DepthProducer {
         } catch (RuntimeException | LinkageError | OutOfMemoryError e) {
             return error("capture:" + e.getClass().getSimpleName());
         }
+    }
+
+    /** Landscape: the ground (mountains, buildings, trees) as the subject, the sky behind the clock. */
+    private static Bundle sky(Context context, ClassLoader loader, Bitmap image, int[] display, String route) {
+        int w = image.getWidth(), h = image.getHeight();
+        long t0 = android.os.SystemClock.uptimeMillis();
+        int[] px = new int[w * h];
+        image.getPixels(px, 0, w, 0, 0, w, h);
+        SkySegmentation.Result r = SkySegmentation.segment(px, w, h);
+        long ms = android.os.SystemClock.uptimeMillis() - t0;
+        if (r == null) {
+            Log.i(TAG, "CLOCK_DEPTH_PRODUCER sky=none ms=" + ms);
+            return null;
+        }
+        float covered = SubjectMask.coverage(r.mask());
+        if (covered <= 0f || covered > .95f) return null;
+        Bundle b = new Bundle();
+        b.putInt("width", w);
+        b.putInt("height", h);
+        b.putInt("displayWidth", display[0]);
+        b.putInt("displayHeight", display[1]);
+        b.putByteArray("mask", SubjectMask.deflate(r.mask()));
+        b.putString("route", "sky+" + route);
+        b.putFloat("coverage", covered);
+        SemanticProbe.detect(context, loader, image, b);
+        Log.i(TAG, "CLOCK_DEPTH_PRODUCER sky " + r.why() + " confidence=" + r.confidence() + " ms=" + ms);
+        return b;
     }
 
     /** The live engine's frame (fresh render first: no dim) drawn into a display-space image. */
