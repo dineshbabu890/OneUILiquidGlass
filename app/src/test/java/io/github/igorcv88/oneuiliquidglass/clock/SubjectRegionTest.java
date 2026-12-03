@@ -30,6 +30,7 @@ public class SubjectRegionTest {
         assertTrue("neck and collar below the chin: " + r.region().collar(),
                 r.region().collar() >= 1450 + .45f * face && r.region().collar() <= 1450 + .8f * face);
         assertTrue("not the chest", r.region().bottom() < 1450 + 1.1f * face);
+        assertEquals("R21: a small margin below the collar", r.region().collar() + .25f * face, r.region().bottom(), .5f);
     }
 
     @Test public void openShirtKeepsTheExposedChest() {

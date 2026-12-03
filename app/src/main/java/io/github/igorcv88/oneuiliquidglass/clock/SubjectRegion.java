@@ -24,6 +24,8 @@ final class SubjectRegion {
     /** A face shorter than this fraction of the screen height is not a credible head. */
     static final float MIN_FACE = .03f;
     static final float MIN_MARGIN = .006f;
+    /** Clear space below a person's collar, in face heights. */
+    static final float NECK_MARGIN = .25f;
     /** Labels of deepsky's object model (CropLabels). */
     static final int PERSON = 0, BICYCLE = 2, CAR = 3, MOTORCYCLE = 4, BIRD = 15, ANIMAL_FACE = 73, ANIMAL_HEAD = 74,
             ANIMAL = 75;
@@ -66,7 +68,8 @@ final class SubjectRegion {
             face = Math.max(face, h);
         }
         if (used == 0) return null;
-        float margin = Math.max(MIN_MARGIN * height, .1f * face);
+        // R21: a small proportional margin below the neck and collar (owner: face and neck are right).
+        float margin = Math.max(MIN_MARGIN * height, NECK_MARGIN * face);
         boolean chest = !Float.isNaN(s.skin()) && s.skin() > collar;
         float bottom = (chest ? s.skin() : collar) + margin;
         float confidence = confirmedBy(s.objects(), PERSON, top, collar) ? .9f : .8f;
