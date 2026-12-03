@@ -49,6 +49,7 @@ final class StretchExclusion {
             Method solve = ClockContract.method(solver, "a", result, String.class, Region.class, result, data, Rect.class);
             heights = ClockContract.field(result, "g", List.class);
             installArea(aod, result);
+            installPersist(aod);
             XposedBridge.hookMethod(solve, new XC_MethodHook() {
                 @Override protected void beforeHookedMethod(MethodHookParam p) {
                     boolean depth = ClockHooks.enabled(io.github.igorcv88.oneuiliquidglass.config.ProductFlags.CLOCK_DEPTH);
@@ -68,9 +69,9 @@ final class StretchExclusion {
                         List<Rect> min = rectList(p.args[3], "getMinRects"), max = rectList(p.args[3], "getMaxRects");
                         if (min != null && max != null) {
                             Rect movable = p.args[4] instanceof Rect r ? r : null;
-                            // R21: the movable area starts at the freed top (LockLayout.area); the
-                            // solver still measures from Samsung's top, so its frame is lifted by
-                            // the freed height and the result is placed back afterwards.
+                            // The movable area starts at the freed top (LockLayout.area). The min
+                            // and max rects are still measured at Samsung's top, so the free run is
+                            // computed in that frame; the result is placed at the area's top after.
                             int lift = movable == null ? 0 : LockLayout.freed(movable.top);
                             if (lift > 0) p.setObjectExtra("oulg.freed", lift);
                             StretchArea.Expansion e = StretchArea.expand(layout, min.toArray(new Rect[0]),
@@ -94,17 +95,22 @@ final class StretchExclusion {
                 @Override protected void afterHookedMethod(MethodHookParam p) {
                     restoreMax(p);
                     Object out = p.getResult();
-                    if (out != null && !p.hasThrowable() && p.getObjectExtra("oulg.freed") instanceof Integer freed
-                            && p.args[4] instanceof Rect movable) placeResult(out, movable, freed);
+                    Rect movable = p.args[4] instanceof Rect r ? r : null;
+                    if (out != null && !p.hasThrowable() && p.getObjectExtra("oulg.freed") instanceof Integer
+                            && movable != null) placeResult(out, movable);
                     List<?> h = null;
                     try {
                         h = out == null ? null : (List<?>) heights.get(out);
                     } catch (ReflectiveOperationException | RuntimeException ignored) {
                         // Heights unreadable: logged as such.
                     }
-                    // Round 14: a call is not a result. Only heights that were actually solved confirm the
-                    // scene's layout (35f9364f logged heights=null and was taken as measured).
-                    boolean confirmed = !p.hasThrowable() && out != null && h != null && !h.isEmpty();
+                    // Round 14: a call is not a result. R22: heights alone are not either. Only heights
+                    // whose rect Samsung's manager accepts (ws3's rule) confirm the scene's layout; the
+                    // save (yc6) and the drawing are recorded as their own stages.
+                    Rect clock = out == null || p.hasThrowable() ? null : resultRect(out);
+                    StretchSave.Stage stage = p.hasThrowable() || out == null ? null
+                            : StretchSave.LEDGER.solved(String.valueOf(p.args[0]), h, clock, movable);
+                    boolean confirmed = stage == StretchSave.Stage.VALID;
                     if (confirmed)
                         ClockHooks.DEPTH_POLICY.solved(DepthPolicy.token(p.args[0]), (String) p.getObjectExtra("mode"), h);
                     else ClockHooks.depthUnconfirmed(DepthPolicy.token(p.args[0]));
@@ -112,7 +118,7 @@ final class StretchExclusion {
                             ("depth".equals(p.getObjectExtra("mode")) ? "subjectAvoidance=off" : "subjectAvoidance=samsung")
                                     + " scene#" + Integer.toHexString(String.valueOf(p.args[0]).hashCode())
                                     + " heights=" + h + (p.hasThrowable() ? " threw" : "")
-                                    + (confirmed ? " confirmed" : " unconfirmed"));
+                                    + (confirmed ? " valid" : stage == StretchSave.Stage.REJECTED ? " rejected" : " unconfirmed"));
                     solveLog(p, h);
                 }
             });
@@ -257,28 +263,66 @@ final class StretchExclusion {
                 + " mode=" + p.getObjectExtra("mode"), detail);
     }
 
-    /** Swaps the solver's max rects for this call; false when Samsung's list is immutable. */
-    @SuppressWarnings("unchecked")
     /**
-     * R21: ut0 placed the solved rect from Samsung's top; it is moved to the freed top and the bottom
-     * ratio (rt0.h) recomputed against the movable area aod.ws3 checks, so the save is accepted.
+     * ut0's rect (its frame is not Samsung's old one any more, see StretchSave) gets its top at the area's
+     * top, where getTopMargin draws the clock. Its height is kept and rt0.h is recomputed: one
+     * geometry for the solver, ws3's validation, the saved bundle and the drawing.
      */
-    private static void placeResult(Object result, Rect movable, int freed) {
+    private static void placeResult(Object result, Rect movable) {
         try {
             java.lang.reflect.Field k = ClockContract.field(result.getClass(), "k", Rect.class);
             java.lang.reflect.Field h = ClockContract.field(result.getClass(), "h", float.class);
             Rect solved = (Rect) k.get(result);
             if (solved == null) return;
-            StretchSave.Placed placed = StretchSave.place(solved, movable, freed);
-            k.set(result, placed.clock());
-            h.setFloat(result, placed.bottomRatio());
+            StretchSave.Placed placed = StretchSave.place(solved, movable);
+            if (placed.valid()) {
+                k.set(result, placed.clock());
+                h.setFloat(result, placed.bottomRatio());
+            }
             ClockHooks.trace("CLOCK_DEPTH_SOLVER", "placed", "solved=" + solved.toShortString() + " clock="
-                    + placed.clock().toShortString() + " movable=" + movable.toShortString() + " freed=" + freed
-                    + " bottomRatio=" + placed.bottomRatio() + " accepted=" + StretchSave.accepted(placed.clock(), movable));
+                    + placed.clock().toShortString() + " movable=" + movable.toShortString()
+                    + " bottomRatio=" + placed.bottomRatio() + " valid=" + placed.valid());
         } catch (ReflectiveOperationException | RuntimeException e) {
             ClockHooks.trace("CLOCK_DEPTH_SOLVER", "placed", "unavailable " + e.getClass().getSimpleName());
         }
     }
+
+    private static Rect resultRect(Object result) {
+        try {
+            return (Rect) ClockContract.field(result.getClass(), "k", Rect.class).get(result);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    /**
+     * aod.yc6.a(scene, gravity, hMargin, bottomRatio, heights, maxLimit, scale, areaRatio, q49): the
+     * save ws3 makes only after its geometry check. Its call is the persistence stage.
+     */
+    private static void installPersist(ClassLoader aod) {
+        try {
+            Class<?> saver = ClockContract.owned(aod, "aod.yc6");
+            Class<?> q49 = ClockContract.owned(aod, "aod.q49");
+            Method save = ClockContract.method(saver, "a", String.class, String.class, Integer.class, Float.class,
+                    Float.class, List.class, Float.class, Float.class, android.graphics.RectF.class, q49);
+            XposedBridge.hookMethod(save, new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam p) {
+                    if (p.hasThrowable()) return;
+                    StretchSave.Stage stage = StretchSave.LEDGER.persisted(String.valueOf(p.args[0]), (List<?>) p.args[4]);
+                    ClockHooks.event("CLOCK_STRETCH_SAVE", "persisted scene#"
+                            + Integer.toHexString(String.valueOf(p.args[0]).hashCode()) + " heights=" + p.args[4]
+                            + " bottomRatio=" + p.args[3] + " " + StretchSave.LEDGER.describe()
+                            + (stage == StretchSave.Stage.PERSISTED ? "" : " notTheLastValidSolve"));
+                }
+            });
+            ClockHooks.event("CLOCK_STRETCH_SAVE", "installed");
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            ClockHooks.event("CLOCK_STRETCH_SAVE", "unavailable " + e.getClass().getSimpleName() + ":" + e.getMessage());
+        }
+    }
+
+    /** Swaps the solver's max rects for this call; false when Samsung's list is immutable. */
+    @SuppressWarnings("unchecked")
 
     private static boolean swapMax(XC_MethodHook.MethodHookParam p, List<Rect> list, Rect[] taller) {
         Rect[] saved = list.toArray(new Rect[0]);

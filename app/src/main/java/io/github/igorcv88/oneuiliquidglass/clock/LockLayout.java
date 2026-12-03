@@ -99,9 +99,14 @@ public final class LockLayout {
                             moved = top(samsung, bar, icon, iconHidden(), fraction());
                         }
                         if (moved != samsung) p.setResult(moved);
+                        // R22: the persisted stretch counts as applied once the clock is drawn at its top.
+                        StretchSave.Stage before = StretchSave.LEDGER.stage();
+                        StretchSave.Stage stage = StretchSave.LEDGER.drawn(moved);
+                        if (stage == StretchSave.Stage.APPLIED && before != stage)
+                            ClockHooks.event("CLOCK_STRETCH_SAVE", "applied top=" + moved + " " + StretchSave.LEDGER.describe());
                         log("samsung=" + samsung + " statusBar=" + bar + " icon=" + (iconHidden() ? "hidden" : icon)
                                 + " fraction=" + fraction() + " movableTop=" + area + " composition=" + composition
-                                + " top=" + moved);
+                                + " top=" + moved + " stretch{" + StretchSave.LEDGER.describe() + "}");
                     } catch (ReflectiveOperationException | RuntimeException ignored) {
                         // Samsung's top.
                     }

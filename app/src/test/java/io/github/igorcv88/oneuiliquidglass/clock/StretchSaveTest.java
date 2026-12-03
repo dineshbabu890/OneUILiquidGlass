@@ -22,6 +22,7 @@ import org.robolectric.annotation.Config;
 @Config(sdk = 35)
 public class StretchSaveTest {
     private static final Rect SAMSUNG = new Rect(96, 306, 1344, 1164);
+    private static final Rect LIFTED = new Rect(96, 128, 1344, 1164);
 
     @After public void clear() {
         LockLayout.resetArea();
@@ -45,27 +46,71 @@ public class StretchSaveTest {
         assertEquals(0, LockLayout.freed(306));
     }
 
-    /** 100 %: the clock solved 1017 px tall from Samsung's top is placed from the freed top. */
-    @Test public void theFullExpansionIsAcceptedOnceInTheFreedFrame() {
-        Rect area = LockLayout.area(SAMSUNG, 178);
-        StretchSave.Placed placed = StretchSave.place(new Rect(96, 306, 1344, 1323), area, 178);
-        assertEquals(new Rect(96, 128, 1344, 1145), placed.clock());
-        assertTrue("Samsung's manager saves it", StretchSave.accepted(placed.clock(), area));
-        assertEquals((1164 - 1145) / (float) (1164 - 128), placed.bottomRatio(), 1e-6);
-        assertTrue("the numerals grew: 1017 > Samsung's 858", placed.clock().height() > SAMSUNG.height());
+    /**
+     * R21 L5, 50 %: ut0 returned [96,302][1344,1112] in the lifted area; R21 moved it up by the
+     * freed height again (124 < 128, rejected). Its top goes where the clock is drawn, the area's
+     * top, with its height kept.
+     */
+    @Test public void r21HalfExpansionIsPlacedOnceAtTheDrawnTop() {
+        StretchSave.Placed placed = StretchSave.place(new Rect(96, 302, 1344, 1112), LIFTED);
+        assertEquals(new Rect(96, 128, 1344, 938), placed.clock());
+        assertTrue(placed.valid());
+        assertTrue("Samsung's manager saves it", StretchSave.accepted(placed.clock(), LIFTED));
+        assertEquals((1164 - 938) / 1036f, placed.bottomRatio(), 1e-6);
     }
 
-    @Test public void aClockTallerThanTheFreedRunIsStillRejected() {
-        Rect area = LockLayout.area(SAMSUNG, 178);
-        StretchSave.Placed placed = StretchSave.place(new Rect(96, 306, 1344, 1400), area, 178);
-        assertFalse("Samsung's validation stays", StretchSave.accepted(placed.clock(), area));
+    /**
+     * R21 L5, 100 %: ut0 returned [96,144][1344,1164], already inside the lifted area; R21 made it
+     * [96,-34][1344,986] (39 rejections). It stays a 1020 px clock: taller than 50 %'s 810 and than
+     * Samsung's whole 858 px movable run, its bottom within Samsung's bottom limit.
+     */
+    @Test public void r21FullExpansionIsATallerClockNotAMovedOne() {
+        StretchSave.Placed half = StretchSave.place(new Rect(96, 302, 1344, 1112), LIFTED);
+        StretchSave.Placed full = StretchSave.place(new Rect(96, 144, 1344, 1164), LIFTED);
+        assertEquals(new Rect(96, 128, 1344, 1148), full.clock());
+        assertTrue(full.valid());
+        assertTrue(StretchSave.accepted(full.clock(), LIFTED));
+        assertEquals("height kept", 1020, full.clock().height());
+        assertTrue("100 % is taller than 50 %", full.clock().height() > half.clock().height());
+        assertEquals("same top: the extra height goes down to the limit", half.clock().top, full.clock().top);
+        assertTrue("bottom limit kept", full.clock().bottom <= LIFTED.bottom);
+        assertTrue("uses the freed band", full.clock().height() > SAMSUNG.height());
+    }
+
+    @Test public void aRectAlreadyAtTheDrawnTopIsNeverMovedAgain() {
+        Rect k = new Rect(96, 128, 1344, 1148);
+        StretchSave.Placed once = StretchSave.place(k, LIFTED);
+        assertEquals(k, StretchSave.place(once.clock(), LIFTED).clock());
+        assertNotSame(k, once.clock());
+    }
+
+    @Test public void aClockAsTallAsTheAreaFillsItExactly() {
+        StretchSave.Placed placed = StretchSave.place(new Rect(96, 302, 1344, 1338), LIFTED);
+        assertEquals(LIFTED, placed.clock());
+        assertTrue(placed.valid());
         assertEquals(0f, placed.bottomRatio(), 0f);
     }
 
-    @Test public void nothingFreedLeavesTheResultAsSamsungsSolverGaveIt() {
-        Rect k = new Rect(96, 306, 1344, 1100);
-        StretchSave.Placed placed = StretchSave.place(k, SAMSUNG, 0);
+    @Test public void aClockTallerThanTheWholeAreaStaysSamsungsAndIsRejected() {
+        Rect k = new Rect(96, 100, 1344, 1200);
+        StretchSave.Placed placed = StretchSave.place(k, LIFTED);
+        assertFalse(placed.valid());
         assertEquals(k, placed.clock());
-        assertTrue(StretchSave.accepted(placed.clock(), SAMSUNG));
+        assertFalse("Samsung's validation stays", StretchSave.accepted(placed.clock(), LIFTED));
+    }
+
+    /** computed, valid, persisted and applied are separate stages; a rejected rect never confirms. */
+    @Test public void theStagesAreKeptApart() {
+        StretchSave.Ledger l = new StretchSave.Ledger();
+        java.util.List<Float> h = java.util.List.of(2.13f);
+        assertEquals(StretchSave.Stage.REJECTED, l.solved("s", h, new Rect(96, -34, 1344, 986), LIFTED));
+        assertEquals("a rejected solve is never persisted", StretchSave.Stage.REJECTED, l.persisted("s", h));
+        assertEquals(null, l.solved("s", java.util.List.of(), new Rect(96, 128, 1344, 1148), LIFTED));
+        assertEquals(StretchSave.Stage.VALID, l.solved("s", h, new Rect(96, 128, 1344, 1148), LIFTED));
+        assertEquals("not drawn before it is saved", StretchSave.Stage.VALID, l.drawn(128));
+        assertEquals("another scene's save", StretchSave.Stage.VALID, l.persisted("t", h));
+        assertEquals(StretchSave.Stage.PERSISTED, l.persisted("s", h));
+        assertEquals("drawn elsewhere", StretchSave.Stage.PERSISTED, l.drawn(302));
+        assertEquals(StretchSave.Stage.APPLIED, l.drawn(128));
     }
 }
