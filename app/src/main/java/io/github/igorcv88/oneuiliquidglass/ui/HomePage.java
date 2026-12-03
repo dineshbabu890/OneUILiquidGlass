@@ -7,6 +7,7 @@ import android.widget.*;
 import io.github.igorcv88.oneuiliquidglass.Config;
 import io.github.igorcv88.oneuiliquidglass.R;
 import io.github.igorcv88.oneuiliquidglass.config.*;
+import io.github.igorcv88.oneuiliquidglass.hooks.DialogHooks;
 import io.github.igorcv88.oneuiliquidglass.hooks.VolumeHooks;
 import io.github.igorcv88.oneuiliquidglass.live.CompositorValues;
 import io.github.igorcv88.oneuiliquidglass.live.MaterialStatus;
@@ -173,6 +174,16 @@ public final class HomePage implements Page {
         volumeRow.setOnClickListener(v -> volumeToggle.toggleByUser());
         surfaces.addView(Ui.divider(a, t, t.dp(72)));
         surfaces.addView(volumeRow);
+
+        Toggle dialogToggle = new Toggle(a, t);
+        dialogToggle.set(volPrefs.getBoolean(DialogHooks.KEY_ENABLED, true), false);
+        dialogToggle.listener((tg, on) -> volPrefs.edit()
+                .putBoolean(DialogHooks.KEY_ENABLED, on).apply());
+        LinearLayout dialogRow = Ui.listRow(a, t, Icon.LAYERS, "SystemUI dialogs",
+                "Mimics Quick Settings dark glass on SystemUI pop-ups", dialogToggle);
+        dialogRow.setOnClickListener(v -> dialogToggle.toggleByUser());
+        surfaces.addView(Ui.divider(a, t, t.dp(72)));
+        surfaces.addView(dialogRow);
 
         content.addView(surfaces, Ui.match());
 
