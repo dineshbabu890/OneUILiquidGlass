@@ -1,3 +1,41 @@
+# Round 21 — expansion saved by Samsung's manager, centred date, luminance audit and contour, landscape Depth, wake descent
+
+Tested base: 361da839 (R20 collection, five stages, 41,111 lines). Host tests are not physical validation. Collector: `tools/clock-diag/collect_r21_termux.sh`.
+
+**1. Expansion saved (e8a9826f).**
+- Confirmed (L4 at 100%): the solver returned FULL_STRETCHED, but the save was skipped 4 times with "skip invalid stretch save clockRect=Rect(96, 306 - 1344, 1323), movableArea=Rect(96, 306 - 1344, 1164)", so the bundle kept the 50% heights.
+- The contract, from the decompile with names checked in the dex:
+  - aod.gs0.b gives the movable area, which becomes J.e;
+  - aod.ut0.a places rt0.k from Samsung's top, growing down, and saves rt0.h;
+  - aod.ws3 saves only when rt0.k lies inside J.e.
+- Fix:
+  - gs0's area starts at the freed top. It is a new Rect, never lifted twice, lock screen only.
+  - The solved rect is placed at that top, with rt0.h recomputed.
+  - Samsung's validation stays.
+- Tests: StretchSaveTest reproduces ws3's rule on the L4 case.
+
+**2. Date centred (cbc601bd).** The scale pivot was the TextView's gravity edge. It is now the visual centre of the laid-out text. The vertical pivot, gap and restore are unchanged, and the editor keeps Samsung's date.
+
+**3. Luminance and contour (a51b7cbe).**
+- R20 had 3 CLOCK_BACKDROP_READY lines and no audit line: the once-per-wallpaper audit ran before logcat -c.
+- Every early return now logs its reason, the last result is repeated in CLOCK_PRODUCER_STATUS luma{…}, and the line carries the shader gains.
+- Contour:
+  - rim 1.0 px with a softer falloff;
+  - key highlight 0.45;
+  - inner line 0.35, set apart from the rim.
+- Bevel and refraction are unchanged. The new defaults apply where the owner has not saved explicit values.
+
+**4. Landscape Depth (6361fb16).**
+- When ObjectCapture finds no subject, a local sky segmentation runs: per-column sky/ground border with the Shen & Wang 2013 energy criterion. Own code, no model, a few ms.
+- The ground becomes the subject, so the clock goes behind mountains and in front of the sky.
+- Explicit confidence; otherwise Samsung's behaviour. The VexFwk probe is retired.
+
+**5. Wake (fbacf71f).**
+- O4: the cards are hidden at display ON, and the material resumes in the frame of their first visible draw. The 132–248 ms are Samsung's card reveal.
+- The adaptive descent is eased (smoothstep) on Samsung's doze animation. There is no new animator, and the drags stay linear.
+
+**6. Neck margin (84b250d5).** 0.25 face heights below the collar for a person detected with confidence. Capacity first.
+
 # Round 20 — date stability, expansion into the freed top, editor resize, notification capacity, semantic region
 
 Tested base: e1514405 (R19 collection, five stages, 31,190 lines). Approved, not reopened: saving with Depth, the lock-screen expansion slider, a single static photo's optics, wake. "Confirmed" = read in the dex/decompile or in the R19 log; "inferred" = not yet on the device. Host tests are not physical validation. Collector: `tools/clock-diag/collect_r20_termux.sh`.
