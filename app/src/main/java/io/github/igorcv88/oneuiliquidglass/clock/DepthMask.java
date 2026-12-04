@@ -127,5 +127,73 @@ final class DepthMask {
         return out;
     }
 
+    /** A landscape cut is a vector path, but a hardware clip can quantize its coverage.
+     * Isolate only the intersecting slot and remove the ground with an antialiased DST_OUT
+     * paint. Subject depth keeps the original clip route. The restore erases the entire
+     * slot transaction (native shadow, body and rim) before it is composited over wallpaper. */
+    record Cut(int save, int contentSave, Path erase, LandscapeMatte matte, Matrix displayToLocal,
+            LandscapeExperiment experiment) {
+        String blend() {
+            if (experiment != null && experiment.optical() && matte.hasForeground())
+                return "foregroundSrcAtop+refinedDstOut";
+            if (experiment != null && experiment.refined())
+                return experiment.optical() ? "refinedDstOut(noForegroundColors)" : "refinedDstOut";
+            return contact() ? "contactSrcAtop+matteDstOut" : "matteDstOut";
+        }
+        boolean contact() { return experiment == null || experiment.contact(); }
+    }
+
+    static Cut beginCut(android.graphics.Canvas canvas, Path local, boolean landscape) {
+        return beginCut(canvas, local, landscape, null, null);
+    }
+
+    static Cut beginCut(android.graphics.Canvas canvas, Path local, boolean landscape,
+            LandscapeMatte matte, Matrix localToDisplay) {
+        return beginCut(canvas, local, landscape, matte, localToDisplay,
+                landscape ? LandscapeExperiment.B_REFERENCE : null);
+    }
+
+    static Cut beginCut(android.graphics.Canvas canvas, Path local, boolean landscape,
+            LandscapeMatte matte, Matrix localToDisplay, LandscapeExperiment experiment) {
+        if (!landscape || (experiment != null && experiment.nativeClip())) {
+            int save = canvas.save();
+            try {
+                canvas.clipOutPath(local);
+                return new Cut(save, -1, null, null, null, landscape ? experiment : null);
+            } catch (RuntimeException e) {
+                canvas.restoreToCount(save);
+                throw e;
+            }
+        }
+        Matrix inverse = new Matrix();
+        boolean useMatte = matte != null && localToDisplay.invert(inverse);
+        int save = canvas.saveLayer(null, null);
+        try {
+            return new Cut(save, canvas.save(), local, useMatte ? matte : null, inverse, experiment);
+        } catch (RuntimeException e) {
+            canvas.restoreToCount(save);
+            throw e;
+        }
+    }
+
+    static void endCut(android.graphics.Canvas canvas, Cut cut, boolean drawn) {
+        try {
+            if (cut.erase() != null && drawn) {
+                canvas.restoreToCount(cut.contentSave());
+                if (cut.matte() != null) {
+                    cut.matte().composite(canvas, cut.displayToLocal(), cut.contact(), cut.experiment() != null && cut.experiment().refined(),
+                            cut.experiment() != null && cut.experiment().optical());
+                } else {
+                    android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+                    paint.setColor(android.graphics.Color.BLACK);
+                    paint.setBlendMode(android.graphics.BlendMode.DST_OUT);
+                    canvas.drawPath(cut.erase(), paint);
+                }
+            }
+        } finally {
+            canvas.restoreToCount(cut.save());
+        }
+    }
+
     private DepthMask() {}
 }

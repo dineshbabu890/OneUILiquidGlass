@@ -59,6 +59,42 @@ public final class NotificationAnchor {
     private static String lastPlanLog;
     /** Scene whose region is held for the rest of this wake (main thread). */
     private static String frozenScene;
+    private static DepthSource.Mask frozenMask, headMask;
+    private static float headHeight = -1;
+    private static boolean refreshPosted;
+
+    private static Handler mainHandler() {
+        return new Handler(Looper.getMainLooper());
+    }
+
+    static boolean needsHead(String frozen, String scene, DepthSource.Mask previous, DepthSource.Mask current) {
+        return frozen == null || !frozen.equals(scene) || previous != current;
+    }
+
+    /** A late current-scene subject is a real layout change, not a new optical preference. */
+    static void subjectChanged() {
+        if (!installed || mode() != ADAPTIVE) return;
+        mainHandler().post(() -> {
+            if (refreshPosted) return;
+            refreshPosted = true;
+            mainHandler().post(() -> {
+                refreshPosted = false;
+                View stack = lastStack.get();
+                if (stack == null || !stack.isAttachedToWindow()) return;
+                try {
+                    Object ambient = ambientOf.get(stack);
+                    if (ambient != null && Boolean.TRUE.equals(onKeyguard.invoke(ambient))
+                            && doze.getFloat(ambient) == 0 && toShade.getFloat(ambient) == 0
+                            && qs.getFloat(ambient) == 0) {
+                        updatePosition.invoke(stack, false);
+                        requestChildren.invoke(stack);
+                    }
+                } catch (ReflectiveOperationException | RuntimeException ignored) {
+                    // Native next layout still observes the new mask.
+                }
+            });
+        });
+    }
 
     /** Ambient state → its stack (one per SystemUI, weak both ways). */
     private static final Map<Object, WeakReference<View>> STACKS = Collections.synchronizedMap(new WeakHashMap<>());
@@ -207,10 +243,13 @@ public final class NotificationAnchor {
         if (d > 0) frozenScene = null;
         String scene = WallpaperScene.token(stack.getContext());
         boolean resting = d == 0 && s == 0 && q == 0;
-        if (frozenScene == null || !frozenScene.equals(scene)) {
+        DepthSource.Mask subject = DepthSource.currentSubject();
+        if (subject != null && !scene.equals(subject.scene())) subject = null;
+        if (needsHead(frozenScene, scene, frozenMask, subject)) {
             head(height, scene);
             if (resting) {
                 frozenScene = scene;
+                frozenMask = subject;
                 ClockHooks.trace("CLOCK_NOTIF_ANCHOR", "frozen", "scene=" + scene + " clear=" + Math.round(headBottom)
                         + " mask=" + (Float.isNaN(headBottom) ? "none" : "scene"));
             }
@@ -230,6 +269,7 @@ public final class NotificationAnchor {
             if (!line.equals(lastPlanLog)) {
                 lastPlanLog = line;
                 ClockHooks.trace("CLOCK_NOTIF_ANCHOR", "rest", line);
+                auditRest(stack, scene, subject);
             }
         }
         return out;
@@ -278,8 +318,10 @@ public final class NotificationAnchor {
         DepthSource.Mask mask = DepthSource.currentSubject();
         if (mask != null && !java.util.Objects.equals(scene, mask.scene())) mask = null;
         String key = mask == null ? null : mask.identity() + "|" + mask.bounds().toShortString();
-        if (java.util.Objects.equals(key, headKey)) return;
+        if (java.util.Objects.equals(key, headKey) && mask == headMask && height == headHeight) return;
         headKey = key;
+        headMask = mask;
+        headHeight = height;
         if (mask == null || mask.subject() == null || mask.bounds().isEmpty()) {
             headTop = Float.NaN;
             headBottom = Float.NaN;
@@ -296,6 +338,32 @@ public final class NotificationAnchor {
                 + " used=" + used + " why=" + result.why() + " subject=" + b.toShortString() + " top="
                 + Math.round(region.top()) + " chin=" + Math.round(region.chin()) + " collar="
                 + Math.round(region.collar()) + " clear=" + Math.round(region.bottom()) + " scene=" + mask.scene());
+    }
+
+    private static void auditRest(View stack, String scene, DepthSource.Mask subject) {
+        mainHandler().postDelayed(() -> {
+            if (subject == null || subject != DepthSource.currentSubject()
+                    || !scene.equals(WallpaperScene.last()) || !(stack instanceof android.view.ViewGroup group)) return;
+            try {
+                Object ambient = ambientOf.get(stack);
+                if (ambient == null || !Boolean.TRUE.equals(onKeyguard.invoke(ambient))
+                        || doze.getFloat(ambient) != 0 || toShade.getFloat(ambient) != 0 || qs.getFloat(ambient) != 0) return;
+                float first = Float.POSITIVE_INFINITY;
+                int[] at = new int[2];
+                for (int i = 0; i < group.getChildCount(); i++) {
+                    View child = group.getChildAt(i);
+                    if (!child.isShown() || child.getAlpha() <= 0 || child.getHeight() <= 0
+                            || !child.getClass().getName().endsWith("ExpandableNotificationRow")) continue;
+                    child.getLocationOnScreen(at);
+                    first = Math.min(first, at[1]);
+                }
+                if (Float.isFinite(first))
+                    ClockHooks.trace("CLOCK_NOTIF_ANCHOR", "actual", "scene=" + scene + " firstTop=" + Math.round(first)
+                            + " clear=" + Math.round(headBottom) + " overlap=" + Math.max(0, Math.round(headBottom - first)));
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+                // Read-only diagnostic.
+            }
+        }, 400L);
     }
 
     /**

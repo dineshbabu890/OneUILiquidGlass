@@ -45,7 +45,8 @@ public class DepthModeTest {
     @Test public void automaticSelectsTheMeaningfulAndLegibleLayer() {
         assertSame(GROUND, DepthSource.select(BOTH, DepthSource.MODE_AUTO, 0, 30, 100));
         assertSame(PERSON, DepthSource.select(BOTH, DepthSource.MODE_AUTO, 10, 30, 100));
-        assertSame(GROUND, DepthSource.select(BOTH, DepthSource.MODE_AUTO, 60, 30, 100));
+        assertNull("foreground exceeds legibility: do not switch to the background",
+                DepthSource.select(BOTH, DepthSource.MODE_AUTO, 60, 30, 100));
         assertNull(DepthSource.select(BOTH, DepthSource.MODE_AUTO, 0, 80, 100));
         assertNull(DepthSource.select(BOTH, DepthSource.MODE_AUTO, 0, 1, 100));
     }
@@ -90,7 +91,11 @@ public class DepthModeTest {
     @Test public void theLandscapeMaskIsASmoothPathThroughTheBorder() {
         float[] border = new float[200];
         for (int x = 0; x < border.length; x++) border[x] = 120.3f + x * .25f;
-        DepthSource.Mask m = DepthSource.landscape(border, 200, 400, "id", "s", W, H, "sky+n");
+        Bundle reply = new Bundle();
+        reply.putFloatArray("skyBorder", border);
+        reply.putInt("skyWidth", 200);
+        reply.putInt("skyHeight", 400);
+        DepthSource.Mask m = DepthSource.decodeLandscape(reply, "id", "s", W, H);
         assertNotNull(m);
         assertTrue("ground below the ridge", m.subject().contains(200, 600));
         assertTrue("sky above it", !m.subject().contains(200, 200));
@@ -134,5 +139,108 @@ public class DepthModeTest {
         assertNotNull(subjectOnly);
         assertNotNull(subjectOnly.subject());
         assertNull(subjectOnly.landscape());
+    }
+
+    @Test public void negativeSkyIsRecheckedWithoutExpiringTheSubjectOrPositiveSky() {
+        DepthSource.Frame provisional = new DepthSource.Frame("id", "s", W, H, 0, 7,
+                new DepthSource.Choices(PERSON, null), "live:next", "noSky", "ready", 1000L, "producer");
+        assertTrue(!DepthSource.negativeDue(provisional, 2999L, false));
+        assertTrue(DepthSource.negativeDue(provisional, 3000L, false));
+        DepthSource.Frame confirmed = new DepthSource.Frame("id", "s", W, H, 0, 7,
+                provisional.choices(), "live:next", "noSky", "ready", 3000L, "shown");
+        assertTrue(!DepthSource.negativeDue(confirmed, 5000L, false));
+        assertTrue(DepthSource.negativeDue(confirmed, 5000L, true));
+        assertTrue(DepthSource.negativeDue(confirmed, 183000L, false));
+        assertSame(PERSON, confirmed.choices().subject());
+        DepthSource.Frame positive = new DepthSource.Frame("id", "s", W, H, 0, 7,
+                BOTH, "native", "ready", "ready", 0L, "producer");
+        assertTrue(!DepthSource.negativeDue(positive, Long.MAX_VALUE, true));
+    }
+
+    @Test public void independentFullResolutionLandscapeAndHalfResolutionSubjectDecode() {
+        Bundle b = new Bundle();
+        int w = W / 2, h = H / 2;
+        b.putInt("width", w);
+        b.putInt("height", h);
+        b.putInt("displayWidth", W);
+        b.putInt("displayHeight", H);
+        byte[] subject = new byte[w * h];
+        for (int y = 150; y < h; y++) for (int x = 60; x < 140; x++) subject[y * w + x] = (byte) 255;
+        b.putByteArray("mask", SubjectMask.deflate(subject));
+        b.putString("route", "objectCapture+native");
+        b.putInt("skyWidth", W);
+        b.putInt("skyHeight", H);
+        float[] border = new float[W];
+        java.util.Arrays.fill(border, 250.25f);
+        b.putFloatArray("skyBorder", border);
+        b.putString("skyRoute", "sky+native");
+        DepthSource.Choices c = DepthSource.choices(b, "id", "s", W, H);
+        assertNotNull(c);
+        assertNotNull(c.subject());
+        assertNotNull(c.landscape());
+        assertTrue(c.landscape().subject().contains(200, 252));
+        assertTrue(!c.landscape().subject().contains(200, 248));
+    }
+
+    @Test public void savedModeValuesMatchTheThreeUiChoices() {
+        assertEquals(DepthSource.MODE_AUTO, DepthSource.parseMode(null));
+        assertEquals(DepthSource.MODE_AUTO, DepthSource.parseMode("0"));
+        assertEquals(DepthSource.MODE_SUBJECT, DepthSource.parseMode("1"));
+        assertEquals(DepthSource.MODE_LANDSCAPE, DepthSource.parseMode("2"));
+        assertEquals(DepthSource.MODE_AUTO, DepthSource.parseMode("garbage"));
+    }
+
+    @Test public void lateSkyCannotDisplaceMeaningfulForeground() {
+        assertSame(PERSON, DepthSource.select(new DepthSource.Choices(PERSON, null),
+                DepthSource.MODE_AUTO, 20, 0, 100));
+        assertSame(PERSON, DepthSource.select(BOTH, DepthSource.MODE_AUTO, 20, 40, 100));
+        assertNull(DepthSource.select(BOTH, DepthSource.MODE_AUTO, 80, 20, 100));
+        assertSame(GROUND, DepthSource.select(BOTH, DepthSource.MODE_LANDSCAPE, 20, 40, 100));
+    }
+
+    @Test public void rotatingNegativeSubjectGetsAnIndependentPairedRecheck() {
+        DepthSource.Frame early = new DepthSource.Frame("id", "s", W, H, 0, 7,
+                new DepthSource.Choices(null, GROUND), "capture", "ready", "noSubject",
+                1000, "shown", 1000, "producer", null);
+        assertTrue(!DepthSource.subjectDue(early, true, 2999));
+        assertTrue(DepthSource.subjectDue(early, true, 3000));
+        assertTrue(!DepthSource.subjectDue(early, false, 3000));
+        DepthSource.Frame confirmed = new DepthSource.Frame("id", "s", W, H, 0, 7,
+                early.choices(), "capture", "ready", "noSubject",
+                3000, "producer", 3000, "paired", null);
+        assertTrue(!DepthSource.subjectDue(confirmed, true, 5000));
+        assertTrue(DepthSource.subjectDue(confirmed, true, 183000));
+        DepthSource.Frame person = new DepthSource.Frame("id", "s", W, H, 0, 7,
+                BOTH, "capture", "ready", "ready");
+        assertTrue(!DepthSource.subjectDue(person, true, Long.MAX_VALUE));
+    }
+
+    @Test public void captureCompatibilityAndLateSubjectProtection() {
+        float[] a = new float[24 * 52], b = new float[24 * 52];
+        java.util.Arrays.fill(a, 50f);
+        java.util.Arrays.fill(b, 51f);
+        assertTrue(DepthSource.compatibleCapture(a, b));
+        java.util.Arrays.fill(b, 150f);
+        assertTrue(!DepthSource.compatibleCapture(a, b));
+        assertTrue(!DepthSource.compatibleCapture(a, null));
+        assertTrue(NotificationAnchor.needsHead("s", "s", null, PERSON));
+        assertTrue(!NotificationAnchor.needsHead("s", "s", PERSON, PERSON));
+        assertTrue(NotificationAnchor.needsHead("s", "other", PERSON, null));
+        assertTrue(!NotificationAnchor.needsHead("s", "s", null, null));
+    }
+
+    @Test public void autoWaitsForProvisionalForegroundButAcceptsConfirmedLandscape() {
+        float[] probe = new float[24 * 52];
+        DepthSource.Frame first = new DepthSource.Frame("id", "s", W, H, 0, 7,
+                new DepthSource.Choices(null, GROUND), "capture:scene", "ready", "noSubject",
+                1000, "producer", 1000, "producer", probe);
+        assertTrue(DepthSource.pendingForeground(first));
+        DepthSource.Frame checked = new DepthSource.Frame("id", "s", W, H, 0, 7,
+                first.choices(), "capture:scene", "ready", "noSubject",
+                3000, "producer", 3000, "paired", probe);
+        assertTrue(!DepthSource.pendingForeground(checked));
+        DepthSource.Frame staticPhoto = new DepthSource.Frame("id", "s", W, H, 0, 7,
+                first.choices(), "native", "ready", "noSubject");
+        assertTrue(!DepthSource.pendingForeground(staticPhoto));
     }
 }

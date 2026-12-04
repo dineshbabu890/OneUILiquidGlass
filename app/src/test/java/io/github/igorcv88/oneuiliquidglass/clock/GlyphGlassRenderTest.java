@@ -164,6 +164,39 @@ public class GlyphGlassRenderTest {
         assertEquals(100, Color.green(c), 2);
     }
 
+    @Test public void zeroLightAppliesTheWallpaperScrimExactlyOnce() {
+        Bitmap wall = wallpaper((x, y) -> Color.rgb(64, 128, 192));
+        Bitmap neutral = glass(wall, 0f, 0f, 0f);
+        Bitmap dimmed = glass(wall, 0f, 0f, 0f, GlyphGlass.CLOCK, Color.rgb(32, 64, 96), .5f);
+        int px = (int) (CX + 30), py = (int) CY;
+        assertEquals(Color.rgb(64, 128, 192), neutral.getPixel(px, py));
+        int c = dimmed.getPixel(px, py);
+        assertEquals(255, Color.alpha(c));
+        assertEquals(48, Color.red(c), 2);
+        assertEquals(96, Color.green(c), 2);
+        assertEquals(144, Color.blue(c), 2);
+    }
+
+    @Test public void positiveReliefAndRimDoNotSaturateAnOpaqueMidGreyContour() {
+        GlyphGlass.Profile profile = GlyphGlass.Profile.of(java.util.Map.of(
+                "clock.body.shade", 2.0, "clock.rim.key", .45, "clock.rim.back", .05,
+                "clock.rim.fresnel", .02, "clock.body.lift", 0.0,
+                "clock.body.saturation", 1.0, "clock.body.sheen", 0.0));
+        Bitmap wall = wallpaper((x, y) -> Color.rgb(160, 160, 160));
+        Bitmap out = glass(wall, 0f, 3f, 1f, profile, Color.BLACK, 0f);
+        int body = Color.red(out.getPixel((int) (CX + 30), (int) CY));
+        int max = 0, opaque = 0;
+        for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
+            int c = out.getPixel(x, y);
+            if (Color.alpha(c) != 255) continue;
+            opaque++;
+            max = Math.max(max, Color.red(c));
+        }
+        assertTrue("the ring was rendered", opaque > 1000);
+        assertTrue("the bright contour still reads above the transmitted body", max > body + 12);
+        assertTrue("the combined light retains headroom rather than clipping: " + max, max < 254);
+    }
+
     interface Pattern { int at(int x, int y); }
 
     private static Bitmap wallpaper(Pattern p) {
@@ -174,9 +207,15 @@ public class GlyphGlassRenderTest {
 
     /** The ring is drawn in local space centred at the origin, translated to (CX + dx, CY). */
     private static Bitmap glass(Bitmap wallpaper, float dx, float gain, float lit) {
+        return glass(wallpaper, dx, gain, lit, GlyphGlass.CLOCK, Color.BLACK, 0f);
+    }
+
+    private static Bitmap glass(Bitmap wallpaper, float dx, float gain, float lit,
+            GlyphGlass.Profile profile, int dimColor, float dimAlpha) {
         Path local = ring(-1);
         GlyphGlass.Geometry geometry = GlyphGlass.rasterize(local);
-        RuntimeShader shader = GlyphGlass.create(geometry, wallpaper, W, H, gain, lit);
+        RuntimeShader shader = GlyphGlass.create(profile, geometry, wallpaper, W, H, gain, lit);
+        GlyphGlass.dim(shader, dimColor, dimAlpha);
         Matrix toScreen = new Matrix();
         toScreen.setTranslate(CX + dx, CY);
         assertTrue(GlyphGlass.position(shader, toScreen, new float[9]));

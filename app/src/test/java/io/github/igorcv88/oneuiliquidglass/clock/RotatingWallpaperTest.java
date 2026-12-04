@@ -72,6 +72,28 @@ public class RotatingWallpaperTest {
         assertEquals("settled on the new scene's photo", C, color);
     }
 
+    @Test public void boundDepthCaptureAbortsOnSceneChangeBeforeOrDuringShot() {
+        Bitmap target = Bitmap.createBitmap(36, 78, Bitmap.Config.ARGB_8888);
+        Photos before = new Photos(A, B);
+        assertEquals("!capture:sceneChanged",
+                capture(before, true, "s1", "s2").drawNative(target, "s1"));
+        assertEquals(0, before.calls);
+        Photos during = new Photos(A, B);
+        assertEquals("!capture:sceneChanged",
+                capture(during, true, "s1", "s1", "s2").drawNative(target, "s1"));
+        assertEquals(1, during.calls);
+        assertEquals(0, target.getPixel(18, 39));
+        target.recycle();
+    }
+
+    @Test public void boundDepthCaptureAcceptsOnlySettledExpectedScene() {
+        Bitmap target = Bitmap.createBitmap(36, 78, Bitmap.Config.ARGB_8888);
+        assertEquals("capture:belowSystemUi",
+                capture(new Photos(A, B, B), true, "s1").drawNative(target, "s1"));
+        assertEquals(B, target.getPixel(18, 39));
+        target.recycle();
+    }
+
     @Test public void aRotatingCollectionNeverAcceptsAnUnsettledFrame() {
         String[] route = new String[1];
         drawn(capture(new Photos(A, B, C, A, B), true, "s1"), route);

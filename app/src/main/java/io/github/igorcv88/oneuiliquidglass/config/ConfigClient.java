@@ -37,6 +37,18 @@ public final class ConfigClient {
         return revision;
     }
 
+    /** A diagnostic composition change is not a material, scene or layout change. */
+    static boolean landscapeOnly(Map<String, String> before, Map<String, String> after) {
+        String key = ClockSettings.LANDSCAPE_EXPERIMENT;
+        if (Objects.equals(before.get(key), after.get(key))) return false;
+        Set<String> keys = new HashSet<>(before.keySet());
+        keys.addAll(after.keySet());
+        keys.remove(key);
+        keys.remove("generation");
+        for (String k : keys) if (!Objects.equals(before.get(k), after.get(k))) return false;
+        return true;
+    }
+
     private static boolean readOnly;
 
     /**
@@ -92,10 +104,13 @@ public final class ConfigClient {
                                     throw new IllegalArgumentException("schema");
                                 boolean changed = !next.equals(current);
                                 if (changed) {
+                                    boolean onlyLandscape = landscapeOnly(current, next);
+                                    int oldEnergyMask = energyMask;
                                     current = Collections.unmodifiableMap(next);
                                     // The policy may follow this change (mode, limit, master switch):
                                     // evaluate before the dispatch so one refresh sees the new mask.
                                     governor.reevaluate();
+                                    final boolean compositionOnly = onlyLandscape && oldEnergyMask == energyMask;
                                     revision++;
                                     final long published = revision;
                                     final boolean on = "1".equals(next.get("enabled"));
@@ -105,8 +120,12 @@ public final class ConfigClient {
                                     main.post(
                                             () -> {
                                                 try {
-                                                    onEnabled.accept(on);
-                                                    ClockHooks.onConfigChanged();
+                                                    if (compositionOnly && revision == published) {
+                                                        ClockHooks.landscapeExperimentChanged();
+                                                    } else {
+                                                        onEnabled.accept(on);
+                                                        ClockHooks.onConfigChanged();
+                                                    }
                                                     // Callback completed; not proof that a visible
                                                     // Compose/notification node has been repainted.
                                                     Probe.log("CONFIG_DISPATCH", "revision=" + published

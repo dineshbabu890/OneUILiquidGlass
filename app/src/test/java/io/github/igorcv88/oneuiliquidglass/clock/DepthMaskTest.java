@@ -233,4 +233,165 @@ public class DepthMaskTest {
         original.setPath(blur, new Region(0, 0, 300, 200));
         assertTrue("native path object untouched", original.contains(290, 190));
     }
+
+    @Test public void landscapeCutHasAntialiasedCoverageAndErasesAllPasses() {
+        Path ground = new Path();
+        ground.moveTo(0, 18.25f);
+        ground.lineTo(64, 30.75f);
+        ground.lineTo(64, 64);
+        ground.lineTo(0, 64);
+        ground.close();
+        Bitmap out = HardwareRender.render(64, 64, c -> {
+            DepthMask.Cut cut = DepthMask.beginCut(c, ground, true);
+            Paint shadow = new Paint(Paint.ANTI_ALIAS_FLAG);
+            shadow.setColor(Color.GRAY);
+            c.drawRect(1, 1, 63, 63, shadow);
+            Paint body = new Paint(Paint.ANTI_ALIAS_FLAG);
+            body.setColor(Color.WHITE);
+            c.drawRect(2, 2, 62, 62, body);
+            DepthMask.endCut(c, cut, true);
+        });
+        assertEquals(255, Color.alpha(out.getPixel(20, 5)));
+        assertEquals(0, Color.alpha(out.getPixel(20, 50)));
+        assertEquals(0, Color.alpha(out.getPixel(1, 50)));
+        int partial = 0;
+        for (int y = 15; y < 35; y++) for (int x = 4; x < 60; x++) {
+            int alpha = Color.alpha(out.getPixel(x, y));
+            if (alpha > 0 && alpha < 255) partial++;
+        }
+        assertTrue("subpixel edge has partial coverage: " + partial, partial > 10);
+    }
+    @Test public void landscapeMatteUsesPhotoCoverageInDisplaySpace() {
+        int width = 64, height = 64, ridge = 24;
+        int[] photo = new int[width * height];
+        for (int y = 0; y < height; y++) for (int x = 0; x < width; x++)
+            photo[y * width + x] = y < ridge ? Color.WHITE : y == ridge ? 0xffbcbcbc : Color.BLACK;
+        float[] border = new float[width];
+        java.util.Arrays.fill(border, ridge);
+        byte[] strip = SkyCoverage.estimate(photo, width, height, border);
+        LandscapeMatte matte = LandscapeMatte.create(border, strip, width, height, width, height);
+        assertNotNull(matte);
+        Matrix localToDisplay = new Matrix();
+        localToDisplay.setTranslate(0, 8);
+        Path fallback = new Path();
+        fallback.addRect(0, ridge - 8, width, height, Path.Direction.CW);
+        Bitmap out = HardwareRender.render(width, height - 8, c -> {
+            DepthMask.Cut cut = DepthMask.beginCut(c, fallback, true, matte, localToDisplay);
+            Paint body = new Paint();
+            body.setColor(Color.WHITE);
+            c.drawRect(8, 0, width - 8, height, body);
+            DepthMask.endCut(c, cut, true);
+        });
+        int contact = out.getPixel(32, ridge - 9);
+        assertEquals(255, Color.alpha(contact));
+        assertTrue("contact shade is visible on the glass", Color.red(contact) < 240);
+        assertEquals("clock outside the contact band is unchanged", Color.WHITE, out.getPixel(32, 4));
+        assertEquals("contact shade cannot paint outside the clock", 0, Color.alpha(out.getPixel(2, ridge - 9)));
+        assertEquals(128, Color.alpha(out.getPixel(32, ridge - 8)), 3);
+        assertEquals(0, Color.alpha(out.getPixel(32, ridge - 7)));
+        assertEquals(0, Color.alpha(out.getPixel(32, height - 9)));
+    }
+    @Test public void matteRetainsPhotographicTransitionBeyondTheOldFourRowBand() {
+        int width = 48, height = 64, ridge = 32;
+        int[] pixels = new int[width * height];
+        for (int y = 0; y < height; y++) {
+            float light = Math.max(0f, Math.min(1f, (42f - y) / 20f));
+            int encoded = Math.round(255f * (float) Math.pow(light, 1f / 2.2f));
+            java.util.Arrays.fill(pixels, y * width, (y + 1) * width, Color.rgb(encoded, encoded, encoded));
+        }
+        float[] border = new float[width];
+        java.util.Arrays.fill(border, ridge);
+        byte[] alpha = SkyCoverage.estimate(pixels, width, height, border);
+        int start = SkyCoverage.firstRow(ridge);
+        int upper = alpha[24 * SkyCoverage.ROWS + ridge - 6 - start] & 255;
+        int lower = alpha[24 * SkyCoverage.ROWS + ridge + 6 - start] & 255;
+        assertTrue("partially covered above the ridge", upper > 10 && upper < 100);
+        assertTrue("partially covered below the ridge", lower > 155 && lower < 245);
+    }
+
+    @Test public void r30ContactChangesRgbNotCoverageAndCUsesTheSameMatte() {
+        int width = 64, height = 64, ridge = 24;
+        int[] photo = new int[width * height];
+        for (int y = 0; y < height; y++)
+            java.util.Arrays.fill(photo, y * width, (y + 1) * width,
+                    y < ridge ? Color.WHITE : y == ridge ? 0xffbcbcbc : Color.BLACK);
+        float[] border = new float[width];
+        java.util.Arrays.fill(border, ridge);
+        LandscapeMatte matte = LandscapeMatte.create(border,
+                SkyCoverage.estimate(photo, width, height, border), width, height, width, height);
+        assertNotNull(matte);
+        Path ground = new Path();
+        ground.addRect(0, ridge, width, height, Path.Direction.CW);
+        Bitmap[] result = new Bitmap[LandscapeExperiment.values().length];
+        for (LandscapeExperiment mode : LandscapeExperiment.values()) {
+            result[mode.code] = HardwareRender.render(width, height, c -> {
+                DepthMask.Cut cut = DepthMask.beginCut(c, ground, true, matte, new Matrix(), mode);
+                assertEquals(mode, cut.experiment());
+                assertEquals(mode.nativeClip(), cut.erase() == null);
+                Paint p = new Paint();
+                p.setColor(Color.WHITE);
+                c.drawRect(8, 0, 56, height, p);
+                DepthMask.endCut(c, cut, true);
+            });
+        }
+        Bitmap b = result[0], a = result[1], c = result[2], d = result[3];
+        assertTrue(Color.red(b.getPixel(32, ridge - 1)) < Color.red(a.getPixel(32, ridge - 1)));
+        for (int y = 0; y < height; y++) for (int x = 0; x < width; x++) {
+            assertEquals(Color.alpha(a.getPixel(x, y)), Color.alpha(b.getPixel(x, y)));
+            assertEquals(a.getPixel(x, y), c.getPixel(x, y));
+        }
+        assertEquals(Color.WHITE, a.getPixel(32, 4));
+        assertEquals(Color.WHITE, d.getPixel(32, 4));
+        assertEquals(0, Color.alpha(d.getPixel(32, ridge + 2)));
+        assertEquals(0, Color.alpha(a.getPixel(32, ridge + 2)));
+        assertEquals(128, Color.alpha(a.getPixel(32, ridge)), 3);
+        assertEquals(0, Color.alpha(d.getPixel(32, ridge)));
+        assertEquals(LandscapeExperiment.B_REFERENCE, LandscapeExperiment.parse(null));
+        assertEquals(LandscapeExperiment.B_REFERENCE, LandscapeExperiment.parse("invalid"));
+        assertEquals(LandscapeExperiment.A_MATTE, LandscapeExperiment.parse("1"));
+        assertTrue(LandscapeExperiment.C_UNCUT_BLUR_PATH.uncutBlur());
+    }
+    @Test public void refinedMatteRejectsAnIsolatedSpikeAndRetainsADefocusedSlope() {
+        int w = 32, h = 40;
+        byte[] alpha = new byte[w * h];
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            float edge = 14f + x * .25f;
+            if (x == 15) edge -= 9f;
+            alpha[y * w + x] = (byte) Math.round(Math.max(0f, Math.min(1f, (y - edge + 3f) / 6f)) * 255f);
+        }
+        alpha[11 * w + 12] = (byte) 160;
+        var model = LandscapeCoverage.refine(alpha, w, h, w);
+        assertEquals(18f, model.edge()[15], 1f);
+        assertEquals("slope remains aligned", 20.5f, model.edge()[24], 1f);
+        assertTrue("partial photographic coverage retained", (model.alpha()[16 * w + 15] & 255) > 0);
+        for (int x = 0; x < w; x++) for (int y = 1; y < h; y++)
+            assertTrue((model.alpha()[y * w + x] & 255) >= (model.alpha()[(y - 1) * w + x] & 255));
+    }
+
+    @Test public void foregroundColourReachesOnlyVisibleGlassNearTheMatte() {
+        for (int foreground : new int[]{Color.RED, Color.GREEN}) {
+            float[] ridge = new float[64];
+            int[] photo = new int[64 * 64], colors = new int[64];
+            java.util.Arrays.fill(ridge, 30f);
+            java.util.Arrays.fill(photo, Color.BLUE);
+            java.util.Arrays.fill(photo, 30 * 64, photo.length, foreground);
+            java.util.Arrays.fill(colors, foreground);
+            var matte = LandscapeMatte.create(ridge, SkyCoverage.estimate(photo, 64, 64, ridge),
+                    64, 64, 64, 64, colors);
+            Path path = new Path();
+            path.addRect(0, 30, 64, 64, Path.Direction.CW);
+            Bitmap frame = HardwareRender.render(64, 64, canvas -> {
+                var cut = DepthMask.beginCut(canvas, path, true, matte, new Matrix(), LandscapeExperiment.F_FOREGROUND);
+                Paint glass = new Paint();
+                glass.setColor(Color.GRAY);
+                canvas.drawRect(16, 0, 48, 64, glass);
+                DepthMask.endCut(canvas, cut, true);
+            });
+            int near = frame.getPixel(32, 27);
+            assertTrue(foreground == Color.RED ? Color.red(near) > Color.green(near) : Color.green(near) > Color.red(near));
+            assertEquals(Color.GRAY, frame.getPixel(32, 6));
+            assertEquals(0, Color.alpha(frame.getPixel(6, 27)));
+            assertEquals(0, Color.alpha(frame.getPixel(32, 43)));
+        }
+    }
 }
