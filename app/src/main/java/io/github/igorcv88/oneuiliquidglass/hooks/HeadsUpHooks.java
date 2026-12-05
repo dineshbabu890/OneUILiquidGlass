@@ -56,6 +56,7 @@ public final class HeadsUpHooks {
     private static final String BACKGROUND = "com.android.systemui.statusbar.notification.row.NotificationBackgroundView";
     private final ClassLoader loader;
     private volatile boolean enabled;
+    private final LockShortcutBlur shortcutBlur = new LockShortcutBlur();
     private boolean configPending;
     // A background View owns its State through its attach listener. This is just an index:
     // a strong value could retain the weak key through tracked child Views or the row entry.
@@ -578,7 +579,9 @@ public final class HeadsUpHooks {
     private void resolveConfig(android.content.Context context) {
         installWakeDisplay(context);
         io.github.igorcv88.oneuiliquidglass.config.ConfigClient.start(context, value -> {
+            boolean shortcutPolicyChanged = enabled != value;
             enabled = value;
+            if (shortcutPolicyChanged) shortcutBlur.refresh(value);
             if (quickSettings != null) quickSettings.refresh();
             if (ongoing != null) ongoing.refresh();
             if (!shadeConfigEnabled()) { panelDim(false); restoreHeader(); orphanTone(); }
@@ -901,6 +904,10 @@ public final class HeadsUpHooks {
                     }
                     try {
                         View v = (View) p.thisObject;
+                        if (p.args.length == 1 && LockShortcutBlur.target(v)) {
+                            p.args[0] = shortcutBlur.filter(v, p.args[0], enabled);
+                            return;
+                        }
                         // Remember SystemUI's own blur on notification views so a released material
                         // hands it back instead of clearing it.
                         if (registeredState(v) != null || (rowClass != null && rowClass.isInstance(v))
