@@ -64,4 +64,56 @@ public final class SfTagTest {
     @Test public void smallRadiiStayUntagged() {
         assertEquals(30f, SemBlurBridge.sfTag(30f, 0.45f), 0f);
     }
+    @org.junit.Test public void nowBarMotionSignalSurvivesRecordedUniformScales() {
+        float aspect = 848f / 224f;
+        float key = aspect * 1.7f;
+        float base = .978f + .004f * (key - (float) Math.floor(key));
+        for (float scale : new float[]{.874f, .95f, .9972782f, 1.0115451f}) {
+            float radius = BackgroundBlurBridge.nowBarProfileRadius(848, 224, 112f, .4f);
+            float normalized = radius * scale / (112f * scale);
+            assertEquals(.4f, .1f + 1.1f * (normalized - base) / .006f, .0001f);
+        }
+        assertTrue(BackgroundBlurBridge.nowBarProfileRadius(848, 224, 112f, .4f) > 0f);
+        assertEquals(0f, BackgroundBlurBridge.nowBarProfileRadius(848, 224, 81f, .4f), 0f);
+    }
+    @Test public void nowBarMotionKeepsTheStaticFieldAtBothRailsAndCaps() {
+        final float k = .40f;
+        final float staticRadius = SemBlurBridge.sfTag(112f, k, 1);
+        for (float scale : new float[]{.95f, .99916905f, .99934685f, 1.0053182f}) {
+            float carrier = BackgroundBlurBridge.nowBarProfileRadius(848, 224, 112f, k) * scale;
+            final float halfW = 424f * scale, halfH = 112f * scale;
+            for (boolean fp16Clip : new boolean[]{false, true}) {
+                float sent = fp16Clip ? Math.round((carrier + .5f) * 16f) / 16f - .5f : carrier;
+                float gpuHalfW = halfW + sent - carrier;
+                float gpuHalfH = halfH + sent - carrier;
+                float aspectKey = gpuHalfW / gpuHalfH * 1.7f;
+                float code = sent / gpuHalfH
+                        - (.978f + .004f * (aspectKey - (float) Math.floor(aspectKey)));
+                assertTrue(code >= -.0008f && code <= .0068f);
+                float fraction = Math.max(0f, Math.min(1f, code / .006f));
+                assertEquals(k, .1f + 1.1f * fraction, .06f);
+                float fieldRadius = gpuHalfH - (.70f - .15f * fraction);
+                assertEquals(staticRadius * scale, fieldRadius, .08f);
+                assertEquals((112f - staticRadius) * scale, gpuHalfH - fieldRadius, .05f);
+                assertEquals((424f - staticRadius) * scale, gpuHalfW - fieldRadius, .05f);
+            }
+        }
+    }
+    @Test public void fixedNowBarTagRoundTripsTheConfiguredStrengthAcrossLayoutSizes() {
+        for (int height : new int[]{84, 127, 223, 224, 340}) {
+            int width = height * 4;
+            for (float strength : new float[]{.1f, .4f, .55f, .8f, 1.2f}) {
+                float tag = BackgroundBlurBridge.nowBarFixedProfileRadius(
+                        width, height, height / 2f, strength);
+                float phase = tag - (float) Math.floor(tag);
+                assertEquals(strength, .1f + (phase - .22f) * 1.1f / .06f, .0003f);
+                assertTrue(tag < height / 2f);
+                assertEquals(0f, decodeProfile(tag), 0f);
+            }
+        }
+        assertEquals(0f, BackgroundBlurBridge.nowBarFixedProfileRadius(159, 159, 79.5f, .4f), 0f);
+        assertEquals(0f, BackgroundBlurBridge.nowBarFixedProfileRadius(1340, 216, 108f, .4f), 0f);
+        assertEquals(0f, BackgroundBlurBridge.nowBarFixedProfileRadius(848, 224, 81f, .4f), 0f);
+    }
+
 }

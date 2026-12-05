@@ -199,6 +199,46 @@ public final class LiquidGlassShader {
         }
         """;
 
+    /** Gain steps avoid rebuilding every notification on each frame of a display HDR ramp. */
+    static float hdrEdgeGain(float ratio) {
+        if (!Float.isFinite(ratio) || ratio <= 1.01f) return 0f;
+        float gain = (float) Math.sqrt(ratio);
+        return Math.max(1.125f, Math.min(2.25f, Math.round(gain * 8f) / 8f));
+    }
+
+    /** HDR notification edge in the SDR UI layer. Keep it color managed and premultiplied. */
+    static final String HDR_EDGE_SOURCE = COMMON + """
+        uniform float hdrLightGain;
+        half4 main(float2 coord) {
+            float2 hs = size * 0.5;
+            float2 p = coord - origin - hs;
+            float d = field(p, hs);
+            float cover = clamp(0.5 - d / 1.5, 0.0, 1.0);
+            if (cover <= 0.004) return half4(0.0);
+
+            float2 n = outward(p, hs);
+            half4 optics = edge(p, hs, d, n);
+            // Boost the original contours and glints in linear light. This shoulder keeps
+            // highlight differences within the drawable's SDR range instead of clipping them.
+            float3 linear = max(float3(0.0), toLinearSrgb(float3(optics.rgb)));
+            float3 exposed = linear * hdrLightGain;
+            float3 mapped = exposed / (1.0 + max(hdrLightGain - 1.0, 0.0) * linear);
+            float3 lit = clamp(fromLinearSrgb(mapped), 0.0, 1.0);
+            float lightCoverage = max(max(lit.r, lit.g), lit.b);
+
+            // Hairline contrast on the far side of the bevel, derived from the same light
+            // direction as the specular edge. Do not draw a uniform black stroke.
+            float facing = dot(n, -normalize(light + float2(0.0001, 0.0)));
+            float sigma = max(hair * 0.75, 1.1);
+            float depth = max(-d, 0.0);
+            float offset = (depth - 2.5 * sigma) / (1.4 * sigma);
+            float shoulder = exp(-offset * offset) * mix(0.12, 0.03, smoothstep(-0.5, 0.8, facing));
+            float absorption = clamp(max(float(optics.a), shoulder * hairGain * decor), 0.0, 1.0);
+            float alpha = lightCoverage + (1.0 - lightCoverage) * absorption;
+            return half4(half3(lit * cover), half(alpha * cover));
+        }
+        """;
+
     /**
      * Opaque material over a sampled backdrop, run as a RenderEffect whose input {@code backdrop} is
      * the captured image, already Gaussian-blurred, in the effect node's own pixels (origin is the

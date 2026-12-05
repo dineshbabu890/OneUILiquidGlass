@@ -203,6 +203,25 @@ public class LiveGlassDrawableTest {
         assertEquals(0, invalidations[0]);
     }
 
+    @Test public void nowBarRegionInvalidatesItsOwnerAndUnbindsWhenReplaced() throws Exception {
+        LiveGlassDrawable d = new LiveGlassDrawable(new ColorDrawable(), NativeShape.uniform(4f),
+                null, LiveSurface.NOWBAR.spec, 1f);
+        d.setRenderProbe("NOWBAR");
+        FakeBlurDrawable first = new FakeBlurDrawable();
+        FakeBlurDrawable next = new FakeBlurDrawable();
+        d.setBlur(BackgroundBlurBridge.of(first));
+        int[] invalidations = countInvalidations(d);
+        first.invalidateSelf();
+        assertEquals(1, invalidations[0]);
+
+        d.setBlur(BackgroundBlurBridge.of(next));
+        int before = invalidations[0];
+        first.invalidateSelf();
+        assertEquals(before, invalidations[0]);
+        next.invalidateSelf();
+        assertEquals(before + 1, invalidations[0]);
+    }
+
     @Test public void regionFollowsAncestorAlpha() throws Exception {
         LiveGlassDrawable d = new LiveGlassDrawable(new ColorDrawable(), NativeShape.uniform(4f), null, LiveSurface.CHIP.spec, 1f);
         FakeBlurDrawable region = new FakeBlurDrawable();

@@ -25,6 +25,22 @@ LINE="$("$OUT/rc" "$DUMP" "$OUT")"
 echo "$LINE"
 set -- $EXPECT
 [ "$LINE" = "${LINE%vertex=$1 fragment=$2}vertex=$1 fragment=$2" ] || { echo "FAIL: expected vertex=$1 fragment=$2"; exit 1; }
+# Check the production-only Now Bar tag branch on both shader families.
+cc -DOULG_NOWBAR_MOTION=1 -std=c99 -Wall -Wextra -Werror -Wno-unused-parameter -I.. -o "$OUT/nowbar" refract_check.c
+mkdir -p "$OUT/nb" "$OUT/nb-dzif"
+"$OUT/nowbar" "$DUMP" "$OUT/nb" >/dev/null
+for source in "$OUT"/nb/mod_*.vert "$OUT"/nb/mod_*.frag; do
+  glslangValidator -S "${source##*.}" "$source"
+done
+for source in "$OUT"/nb/mod_*.frag; do
+  if grep -q voulg_tag "$source"; then
+    for vertex in "$OUT"/nb/mod_*.vert; do
+      glslangValidator -l "$vertex" "$source"
+    done
+  fi
+done
+"$OUT/nowbar" testdata/dzif_dump.txt "$OUT/nb-dzif" 0 >/dev/null
+python3 nowbar_render_check.py "$OUT/nb" "$OUT/nb-dzif"
 fail=0
 for f in "$OUT"/orig_* "$OUT"/mod_* "$OUT"/min_*; do
   [ -e "$f" ] || continue

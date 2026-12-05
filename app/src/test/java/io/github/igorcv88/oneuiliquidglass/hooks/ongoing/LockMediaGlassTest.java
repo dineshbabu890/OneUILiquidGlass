@@ -152,7 +152,7 @@ public class LockMediaGlassTest {
         assertEquals("no new layer, no new offer", regions, env.regions.size());
     }
 
-    @Test public void collapseHidesOpaqueFillWithoutDrawingAnOversizedGlassBubble() {
+    @Test public void collapseBridgesWithTranslucentNativeShellUntilGlassFits() {
         build();
         lens.watch(card);
         show();
@@ -163,14 +163,16 @@ public class LockMediaGlassTest {
         GlassLayer layer = layerOf(capsule);
         assertEquals("no huge blur region at collapse start", View.INVISIBLE, layer.getVisibility());
         frame();
-        assertEquals("opaque native fill hidden during collapse", View.INVISIBLE, fill.getVisibility());
-        assertEquals(View.INVISIBLE, stroke.getVisibility());
+        assertEquals(View.VISIBLE, fill.getVisibility());
+        assertEquals(.35f, fill.getAlpha(), .001f);
+        assertEquals(View.VISIBLE, stroke.getVisibility());
         card.layout(0, 0, 848, 520); // transitional width, still much taller than capsule
         frame();
         assertEquals(View.INVISIBLE, layer.getVisibility());
         card.layout(0, 0, 848, 242); // approaches the previously measured 224px capsule
         frame();
         assertEquals("lens restored only near compact bounds", View.VISIBLE, layer.getVisibility());
+        assertEquals(1f, fill.getAlpha(), .001f);
         assertEquals(View.INVISIBLE, fill.getVisibility());
         assertEquals(View.INVISIBLE, stroke.getVisibility());
     }
@@ -239,6 +241,50 @@ public class LockMediaGlassTest {
         frame();
         assertSame(material, layer.getBackground());
         assertEquals(View.VISIBLE, layer.getVisibility());
+    }
+
+    @Test public void mediaSyncPublishesFadeBeforeHidingTheNativeShell() {
+        build();
+        lens.watch(card);
+        show();
+        GlassLayer layer = layerOf(capsule);
+        FakeBlurDrawable region = (FakeBlurDrawable) glass.glassOf(layer).blur().drawable;
+        card.setAlpha(0f);
+        lens.cardForTest(card).sync();
+        assertEquals(0, region.alpha);
+        assertEquals(View.VISIBLE, fill.getVisibility());
+
+        card.setAlpha(.6f);
+        lens.cardForTest(card).sync();
+        assertEquals(153, region.alpha);
+        assertEquals(View.INVISIBLE, fill.getVisibility());
+    }
+
+    @Test public void parkedLensRefreshesNativeRadiusOnCompactReturn() throws Exception {
+        build();
+        lens.watch(card);
+        show();
+        GlassLayer layer = layerOf(capsule);
+        LiveGlassDrawable material = (LiveGlassDrawable) layer.getBackground();
+        lens.expandedState(stack, true);
+        card.layout(0, 0, 1280, 1942);
+        frame();
+        capsule.setRadius(81f);
+        frame();
+        capsule.setRadius(112f);
+        lens.expandedState(stack, false);
+        card.layout(0, 0, 848, 224);
+        frame();
+
+        assertSame(material, layer.getBackground());
+        assertEquals(View.VISIBLE, layer.getVisibility());
+        java.lang.reflect.Field field = LiveGlassDrawable.class.getDeclaredField("radii");
+        field.setAccessible(true);
+        assertArrayEquals(NativeShape.uniform(112f), (float[]) field.get(material), 0f);
+
+        capsule.setRadius(106f);
+        frame();
+        assertArrayEquals(NativeShape.uniform(106f), (float[]) field.get(material), 0f);
     }
 
     @Test public void gateOffAndDetachRestoreEverything() {

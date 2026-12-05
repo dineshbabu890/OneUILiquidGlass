@@ -279,7 +279,7 @@ public final class GlassDrawable extends Drawable {
                         + " nativeAlpha=" + alpha);
             }
             drawPressed(canvas);
-            if (shader != null && !compositorLit) {
+            if (!drawHdrEdge(canvas, bounds) && shader != null && !compositorLit) {
                 edgeUniforms(shader, bounds);
                 canvas.drawRect(rect, paint);
                 if (!reportedEdgeDraw && Probe.trace) {
@@ -300,6 +300,46 @@ public final class GlassDrawable extends Drawable {
             nativeDrawable.setBounds(getBounds()); nativeDrawable.draw(canvas);
         }
     }
+    private float hdrLightGain;
+    private RuntimeShader hdrShader;
+    private boolean hdrShaderFailed, hdrEdgeReported;
+
+    public boolean setHdrEdgeRatio(float ratio) {
+        float gain = backdrop instanceof BackgroundBlurBridge ? LiquidGlassShader.hdrEdgeGain(ratio) : 0f;
+        if (hdrLightGain == gain) return false;
+        if (hdrLightGain == 0f || gain == 0f) {
+            hdrEdgeReported = false;
+            reportedEdgeDraw = false;
+        }
+        hdrLightGain = gain;
+        invalidateSelf();
+        return true;
+    }
+
+    private boolean drawHdrEdge(Canvas canvas, Rect bounds) {
+        if (hdrLightGain == 0f || !edgeEnabled || hdrShaderFailed) return false;
+        try {
+            if (hdrShader == null) hdrShader = new RuntimeShader(LiquidGlassShader.HDR_EDGE_SOURCE);
+            edgeUniforms(hdrShader, bounds);
+            hdrShader.setFloatUniform("hdrLightGain", hdrLightGain);
+            paint.setShader(hdrShader);
+            paint.setBlendMode(android.graphics.BlendMode.SRC_OVER);
+            canvas.drawRect(rect, paint);
+            if (Probe.trace && !hdrEdgeReported) {
+                hdrEdgeReported = true;
+                Probe.log("HDR_EDGE_DRAWN", "source=" + backdrop.name() + " path=linearLighting gain="
+                        + hdrLightGain + " hardware=" + canvas.isHardwareAccelerated());
+            }
+            return true;
+        } catch (RuntimeException | LinkageError e) {
+            hdrShaderFailed = true;
+            Probe.error("HDR_EDGE_SHADER_FAILED", e);
+            return false;
+        } finally {
+            paint.setShader(shader);
+        }
+    }
+
     private void reportP3Draw(Canvas canvas, String path) {
         if (p3DrawStateReported) return;
         p3DrawStateReported = true;
