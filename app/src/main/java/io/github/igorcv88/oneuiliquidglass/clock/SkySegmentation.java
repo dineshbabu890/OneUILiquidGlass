@@ -30,6 +30,11 @@ final class SkySegmentation {
     }
 
     static Detection detect(int[] argb, int w, int h) {
+        return detect(argb, w, h, true);
+    }
+
+    /** Landscape IPC and direct capture only need the subpixel border, not a full-size byte mask. */
+    static Detection detect(int[] argb, int w, int h, boolean buildMask) {
         if (argb == null || w < 8 || h < 8 || argb.length < (long) w * h) return new Detection(null, "badInput");
         int sw = Math.min(w, WORK_WIDTH), sh = Math.max(8, Math.round(h * sw / (float) w));
         float[] r = new float[sw * sh], g = new float[sw * sh], b = new float[sw * sh], l = new float[sw * sh];
@@ -70,7 +75,7 @@ final class SkySegmentation {
         if (best == null) return new Detection(null, rejected.rejection() + " " + rejected.metrics());
         float[] border = refine(argb, w, h, best.edge(), sw, sh);
         String detail = best.metrics() + " refined=" + w + "x" + h;
-        Result result = new Result(mask(border, w, h), border, w, h, best.fraction(),
+        Result result = new Result(buildMask ? mask(border, w, h) : null, border, w, h, best.fraction(),
                 Math.min(1f, best.score() / 2f), detail);
         return new Detection(result, detail);
     }

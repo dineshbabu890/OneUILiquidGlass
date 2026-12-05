@@ -94,6 +94,14 @@ final class ClockSheet extends Sheet {
         depthMode.addView(depthChoices, Ui.match());
         choices(m, depthChoices, ClockSettings.DEPTH_MODE, DEPTH_MODES);
         style.addView(depthMode, Ui.match());
+        style.addView(Ui.divider(activity, t, 0));
+        LinearLayout experiment = Ui.column(activity);
+        experiment.setPadding(t.dp(14), t.dp(10), t.dp(14), t.dp(6));
+        experiment.addView(Ui.text(activity, t, "Diagnóstico de paisagem (R31)", Theme.BODY, t.ink, true));
+        LinearLayout experimentChoices = Ui.column(activity);
+        experiment.addView(experimentChoices, Ui.match());
+        choices(m, experimentChoices, ClockSettings.LANDSCAPE_EXPERIMENT, LANDSCAPE_EXPERIMENTS);
+        style.addView(experiment, Ui.match());
         // R19 layout controls: padlock, clock top, and the date's size, weight, gap and translucency.
         for (String key : new String[] {ClockSettings.LOCK_ICON_HIDDEN, ClockSettings.CLOCK_TOP, ClockSettings.DATE_SIZE,
                 ClockSettings.DATE_WEIGHT, ClockSettings.DATE_GAP, ClockSettings.DATE_GLASS}) {
@@ -247,6 +255,14 @@ final class ClockSheet extends Sheet {
             {"0", "Automático", "Escolhe entre sujeito e paisagem pela parte do relógio que cada um cobre, sem perder a leitura."},
             {"1", "Sujeito", "Pessoa ou objeto detectado pela Samsung à frente do relógio; paisagem quando não houver."},
             {"2", "Paisagem", "Relógio atrás de montanhas, prédios e árvores e na frente do céu, também em fotos com pessoas."}};
+
+    private static final String[][] LANDSCAPE_EXPERIMENTS = {
+            {"1", "A — Matte sem sombra", "Cobertura fotográfica; sem a sombra R29."},
+            {"0", "B — R29 (referência)", "Mesmo matte com a sombra atual. Padrão."},
+            {"2", "C — Sem recorte binário do blur", "Igual a A; deixa o caminho de blur original, para isolar a subtração binária."},
+            {"3", "D — Recorte como sujeito", "Contorno de paisagem pelo mesmo clipOutPath do sujeito; sem matte ou sombra."},
+            {"4", "E — Matte regularizado", "Nova cobertura de paisagem, sem integração óptica."},
+            {"5", "F — Matte e óptica do foreground", "Nova cobertura com influência localizada da cor real da paisagem."}};
 
     private void anchorChoices(AppModel m, LinearLayout holder) {
         choices(m, holder, ClockSettings.NOTIF_ANCHOR, ANCHORS);

@@ -106,10 +106,16 @@ final class CaptureBackdrop implements LockBackdropSource.Engine {
     }
 
     @Override public String drawNative(Bitmap target) {
+        return drawNative(target, null);
+    }
+
+    /** Depth requests are bound to a specific scene; do not restart into a different one. */
+    String drawNative(Bitmap target, String expectedScene) {
         if (!ready.getAsBoolean()) return "!capture:notOnLockScreen";
         int[] size = surfaceSize();
         if (size == null) return "!capture:noDisplay";
         String sceneBefore = scene.get();
+        if (expectedScene != null && !expectedScene.equals(sceneBefore)) return "!capture:sceneChanged";
         // Round 16f: read the wallpaper type on every capture (worker thread). It was read only on an
         // unsettled capture or by the depth producer, so with Depth off a static wallpaper without a
         // scene id (type 7 layered) stayed "unknown" and the wake epoch advanced on every screen-on:
@@ -129,11 +135,19 @@ final class CaptureBackdrop implements LockBackdropSource.Engine {
                     }
                     if (!ready.getAsBoolean()) return "!capture:notOnLockScreen";
                 }
+                // The generic backdrop follows scene changes; only bound Depth requests
+                // need an extra uncached fence immediately before each capture.
+                String beforeShot = expectedScene != null ? scene.get() : sceneBefore;
+                if (expectedScene != null && !expectedScene.equals(beforeShot)) return "!capture:sceneChanged";
                 Bitmap soft = shoot(size, target.getWidth() / (float) size[0]);
                 if (soft == null) return "!capture:" + lastError;
                 float[] probe = probe(soft);
                 String sceneNow = scene.get();
-                if (!sceneNow.equals(sceneBefore)) {
+                if (expectedScene != null && (!expectedScene.equals(sceneNow) || !ready.getAsBoolean())) {
+                    soft.recycle();
+                    return "!capture:sceneChanged";
+                }
+                if (!sceneNow.equals(sceneBefore) || !sceneNow.equals(beforeShot)) {
                     // The scene changed during acquisition: start over from this capture.
                     sceneBefore = sceneNow;
                     if (previous != null) previous.recycle();

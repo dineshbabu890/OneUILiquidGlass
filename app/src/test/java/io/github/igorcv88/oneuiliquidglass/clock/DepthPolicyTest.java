@@ -162,4 +162,13 @@ public class DepthPolicyTest {
         assertFalse("changed between the spring and the check", DepthPolicy.sameScene("sA", "sB"));
         assertFalse(DepthPolicy.sameScene(null, "sA"));
     }
+
+    @Test public void nativeSaveInvalidatesPreviousHeightEvidence() {
+        DepthPolicy p = new DepthPolicy();
+        java.util.List<Float> h = java.util.List.of(2f, 2f, 2f, 2f, 2f);
+        p.solved("sA", DepthPolicy.DEPTH, h);
+        p.wallpaperSaved();
+        assertEquals(DepthPolicy.Applied.UNKNOWN, p.applied("sA", h));
+        assertTrue(p.needsMeasure("sA", true));
+    }
 }

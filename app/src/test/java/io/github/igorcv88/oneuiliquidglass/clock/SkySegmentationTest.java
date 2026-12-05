@@ -203,4 +203,14 @@ public class SkySegmentationTest {
                 Math.round(((a >> 8) & 255) * (1 - t) + ((b >> 8) & 255) * t),
                 Math.round((a & 255) * (1 - t) + (b & 255) * t));
     }
+
+    @Test public void borderOnlyMatchesTheFullMaskWithoutItsAllocation() {
+        int[] px = landscape(5);
+        SkySegmentation.Detection border = SkySegmentation.detect(px, W, H, false);
+        SkySegmentation.Result full = SkySegmentation.segment(px, W, H);
+        assertNotNull(border.result());
+        assertNotNull(full);
+        assertNull(border.result().mask());
+        org.junit.Assert.assertArrayEquals(full.border(), border.result().border(), 0f);
+    }
 }

@@ -183,6 +183,7 @@ final class DepthPolicy {
     /** A native save can rewrite a scene's stored heights while keeping its scene id (from #223). */
     synchronized void wallpaperSaved() {
         measured.clear();
+        solvedHeights.clear();
         ownerChanged();
     }
 

@@ -156,7 +156,8 @@ final class ClockDate {
      * Hooks Samsung's configuration points: the TextView setters (filtered to tracked date views,
      * main thread) and the clock's inflation. Unhooked as a whole if any part fails.
      */
-    static synchronized void install(Class<?> abs, java.util.function.BooleanSupplier on) {
+    static synchronized void install(Class<?> abs, java.util.function.BooleanSupplier on,
+            java.util.function.Consumer<View> ownerInflated) {
         on(on);
         if (!intercepting) installSetters();
         if (INFLATE_HOOKED.containsKey(abs)) return;
@@ -166,7 +167,9 @@ final class ClockDate {
                 @Override protected void afterHookedMethod(MethodHookParam p) {
                     if (p.hasThrowable() || !mainThread()) return;
                     try {
-                        inflated((View) p.thisObject, enabled.getAsBoolean());
+                        View owner = (View) p.thisObject;
+                        inflated(owner, enabled.getAsBoolean());
+                        ownerInflated.accept(owner);
                     } catch (RuntimeException e) {
                         ClockHooks.trace("CLOCK_DATE", "inflate", "fallback=" + e.getClass().getSimpleName());
                     }
@@ -296,6 +299,7 @@ final class ClockDate {
             if (v == null) continue;
             if (on) style(v, style, owner);
             else restore(v);
+            LockLayout.auditDate(v, owner);
         }
     }
 
