@@ -98,6 +98,8 @@ O interruptor `sfrefract` **não comprova** que o binário nativo foi carregado:
 | `kgglint` | 0.10 | 0–1 | Reflexo interno da lockscreen |
 | `shadelinegain` | 1.30 | 0.5–1.5 | Central de notificações: ganho exclusivo da luz da linha externa Java, sem mudar seu preenchimento |
 | `shadelinebase` | 0 | 0–0.40 | Central de notificações: brilho basal da linha externa Java, uniforme e independente da direção da luz |
+| `shadediffuse` | 0 | 0–0.30 | Central de notificações sem lente na central: difusão da luz da borda Java para dentro do vidro, mais forte no lado iluminado |
+| `shadediffreach` | 16 | 4–48 px | Central de notificações sem lente na central: alcance (px) da difusão da borda Java |
 | `textswap` | 1 | booleano | Troca cor do texto em material claro/escuro oposto ao tema |
 | `headertone` | 0 | booleano | Ajusta relógio/data/operadora da central ao fundo |
 | `icontone` | 1 | booleano | Ajusta ícone monocromático da notificação ao texto |
@@ -178,9 +180,14 @@ Observar que as propriedades `lightglass` e `shadelightglass` se aplicam a super
 | `sf.shadecap` | 0.55 | Perfil 2 shade: teto da luminância para texto claro |
 | `sf.shadelift` | 0.45 | Perfil 2 shade: piso da luminância para texto escuro |
 | `sf.hulight` | 0.40 | Heads-up: luz que entra pelo contorno conforme o fundo ali (0 restaura v0.26) |
+| `sf.hudiffuse` | 0 | Heads-up: difusão da luz da borda para dentro do vidro, em fração da luz que entra (0–1; 0 = optics 21) |
+| `sf.hudiffreach` | 16 | Heads-up: alcance (px) da difusão da borda, limitado a 0,9 do raio do canto |
 | `sf.kglight` | 0.50 | Lockscreen: luz que entra pelo contorno conforme o fundo ali (0 restaura v0.26) |
 | `sf.kgdepth` | 16 | Lockscreen: alcance máximo (px) do véu fraco que entra no cartão. O brilho da borda é local, dinâmico e independente desse alcance; requer reinício do userspace. |
+| `sf.kgdiffuse` | 0.18 | Lockscreen: intensidade do véu que entra no cartão, em fração da luz que entra pelo contorno (0–1; 0.18 = aprovado) |
 | `sf.shadelight` | 0.30 | Perfil 2 shade: luz que entra pelo contorno conforme o fundo ali (0 restaura v0.26) |
+| `sf.shadediffuse` | 0 | Perfil 2 shade: difusão da luz da borda para dentro do vidro, em fração da luz que entra (0–1; 0 = optics 21) |
+| `sf.shadediffreach` | 16 | Perfil 2 shade: alcance (px) da difusão da borda, limitado a 0,9 do raio do canto |
 | `sf.qslens` | 0.30 | Quick Settings: refração do fundo junto ao contorno (0 desliga a refração e o fundo refratado) |
 | `sf.qsbody` | 0.35 | Quick Settings: opacidade do fundo refratado no contorno |
 | `sf.qsdepth` | 18 | Quick Settings: profundidade (px) da luz vinda de um contorno branco |

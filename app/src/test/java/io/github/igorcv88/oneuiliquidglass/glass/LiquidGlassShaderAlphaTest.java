@@ -69,6 +69,16 @@ public final class LiquidGlassShaderAlphaTest {
         assertTrue(source.contains("float3 basal = cool * contour * notificationLineBase * hairGain * decor;"));
     }
 
+    @Test public void edgeDiffusionIsGatedSoZeroLeavesBothPathsUntouched() {
+        String source = LiquidGlassShader.SOURCE;
+        assertTrue(source.contains("uniform float diffuseGain;"));
+        assertTrue(source.contains("uniform float diffuseReach;"));
+        assertTrue(source.contains("return diffuseGain * (0.55 + 0.45 * smoothstep(-0.35, 1.0, facing)) * (1.0 - x) * (1.0 - x);"));
+        assertTrue(source.contains("0.9 * min(min(hs.x, hs.y), max(rmax, 1.0))"));
+        int gated = source.split("if \\(diffuseGain > 0.0\\) \\{", -1).length - 1;
+        assertEquals("edge() and liveEdge()", 2, gated);
+    }
+
     @Test public void alphaEnvelopeAdmitsBrightZeroShadowPixels() {
         // Mirrors the shader's optional alpha envelope after applying coverage.
         float[][] cases = {

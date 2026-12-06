@@ -36,5 +36,6 @@
   "Só funciona com o menisco desligado": "Only used when Meniscus is off",
   "Exige saturação, escurecimento ou clareamento": "Needs saturation, darkening or brightening to be changed",
   "Só funciona com o véu acima de 0": "Only used when the veil is above 0",
-  "Ative a Óptica da Now Bar (comparação)": "Turn on Now Bar optics (comparison)"
+  "Ative a Óptica da Now Bar (comparação)": "Turn on Now Bar optics (comparison)",
+  "Com o mapa de tons da lente, vale a difusão da lente": "With the lens tone map, the lens diffusion applies instead"
 }

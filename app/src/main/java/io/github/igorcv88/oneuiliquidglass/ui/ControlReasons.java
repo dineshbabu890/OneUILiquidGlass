@@ -20,6 +20,7 @@ final class ControlReasons {
             case "Ative o desfoque próprio por cartão": return context.getString(R.string.control_reason_f9fe4db0d83c);
             case "Ative o texto adaptativo": return context.getString(R.string.control_reason_d39cd5584b3f);
             case "Ative o vidro no resumo de ícones": return context.getString(R.string.control_reason_4feba1d07807);
+            case "Com o mapa de tons da lente, vale a difusão da lente": return context.getString(R.string.control_reason_67873130400c);
             case "Com o material do pop-up, vale a refração do pop-up": return context.getString(R.string.control_reason_72a5beb4b605);
             case "Desative Discos desligados sem fundo": return context.getString(R.string.control_reason_37d1bfc3168b);
             case "Estado lido do aparelho": return context.getString(R.string.control_reason_e061dd5d8ae0);

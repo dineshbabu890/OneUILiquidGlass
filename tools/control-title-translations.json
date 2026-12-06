@@ -182,5 +182,9 @@
   "Manter o vidro carregando": "Keep the glass while charging",
   "Superfícies afetadas": "Affected surfaces",
   "Seguir a Economia de bateria": "Follow Battery saver",
-  "Brilho basal da linha": "Basal line brightness"
+  "Brilho basal da linha": "Basal line brightness",
+  "Difusão da borda": "Edge diffusion",
+  "Alcance da difusão": "Diffusion reach",
+  "Difusão da borda (lente)": "Edge diffusion (lens)",
+  "Alcance da difusão (lente)": "Diffusion reach (lens)"
 }

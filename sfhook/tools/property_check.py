@@ -129,6 +129,63 @@ int main(void) {
                    for d in range(55)), "light must decrease strictly inward"
     print("lockscreen: independent dynamic rim, literal 4/16/24px veil reach, other-profile isolation passed")
 
+    # Edge diffusion (optics 22). Defaults and explicit defaults are the optics-21 text; a profile
+    # off its default switches only its own light case to oulg_glowd; invalid values fall back.
+    def gen(name, overrides):
+        out = temp / ("diffuse_" + name)
+        out.mkdir()
+        subprocess.run([str(exe), str(root / "tools/testdata/synthetic_dump.txt"), str(out), "0", overrides],
+                       check=True, stdout=subprocess.DEVNULL)
+        return (out / "mod_002.frag").read_text()
+    base = gen("default", "none=0")
+    assert base == rim["default"] and "oulg_glowd" not in base
+    for name, kv in (("explicit", "hudiffuse=0,hudiffreach=16,kgdiffuse=0.18,shadediffuse=0,shadediffreach=16"),
+                     ("hu_bad", "hudiffuse=1.5"), ("hu_nan", "hudiffuse=NaN"), ("sh_bad", "shadediffuse=-1"),
+                     ("kg_bad", "kgdiffuse=2"), ("reach_only", "hudiffreach=30,shadediffreach=8"),
+                     ("hu_light_off", "hulight=0,hudiffuse=0.5")):
+        got = gen(name, kv)
+        if name == "hu_light_off":
+            assert "oulg_glowd" not in got, "no light case, no diffusion code"
+            continue
+        assert got == base, name + " must reproduce the default text"
+    hu = gen("hu", "hudiffuse=0.5,hudiffreach=24")
+    kg = gen("kg", "kgdiffuse=0.5")
+    sh = gen("sh", "shadediffuse=0.25,shadediffreach=8")
+    glowd = "mediump vec4 oulg_glowd(sampler2D s, highp vec2 uv,"
+    assert hu.count(glowd) == kg.count(glowd) == sh.count(glowd) == 1
+    assert "if (oulg_pf > -0.5 && oulg_pf < 0.5) return oulg_over(c, oulg_glowd(s, uv, 0.400, 12.000, 0.100, 0.280, 0.500, 24.000));" in hu
+    assert "if (oulg_pf > 0.5 && oulg_pf < 1.5) return oulg_over(c, oulg_glowd(s, uv, 0.500, 16.000, 0.100, 0.280, 0.500, 16.000));" in kg
+    assert "if (oulg_pf > 1.5 && oulg_pf < 2.5) return oulg_over(c, oulg_glowd(s, uv, 0.300, 12.000, 0.100, 0.280, 0.250, 8.000));" in sh
+    # Only the diffused profile's case changes; the function text is added, nothing else moves.
+    strip = lambda t: re.sub(r"mediump vec4 oulg_glowd\(.*?\n\}\n", "", t, flags=re.S)
+    for t, old, new in ((hu, "oulg_glow(s, uv, 0.400, 12.000, 0.100, 0.280)", "oulg_glowd(s, uv, 0.400, 12.000, 0.100, 0.280, 0.500, 24.000)"),
+                        (kg, "oulg_glow(s, uv, 0.500, 16.000, 0.100, 0.280)", "oulg_glowd(s, uv, 0.500, 16.000, 0.100, 0.280, 0.500, 16.000)"),
+                        (sh, "oulg_glow(s, uv, 0.300, 12.000, 0.100, 0.280)", "oulg_glowd(s, uv, 0.300, 12.000, 0.100, 0.280, 0.250, 8.000)")):
+        assert strip(t).replace(new, old) == base, old
+    assert "oulg_pf > 2.5" not in sh.split("mediump vec4 oulg_light(")[1].split("}")[0], "Quick Settings never takes the shade diffusion"
+
+    # The model (mirror of OULG_FS_GLOWD): a share of the entering light, so black adds nothing;
+    # monotonic in intensity and reach; k = 0 (0/2) and k = 0.18 (1) are the optics-21 light.
+    def glowd(luma, d, k, reach, kg=False, radius=90.0, gain=0.40, lmax=12.0):
+        u = max(0., min(1., (luma - 0.10) / 0.90))
+        enter = min(gain * u, 0.28)
+        x = max(0., min(1., d / min(reach, max(1.5, 0.90 * radius))))
+        if kg:
+            return min(1.10 * gain * u * exp(-0.5 * (d / 1.8) ** 2) + k * enter * (1. - x), 0.60)
+        lam = max(min(1.5 + (lmax - 1.5) * u * u, 0.25 * radius), 0.5)
+        t = max(0., min(1., (d - 2.5 * lam) / (1.5 * lam)))
+        lit = enter * exp(-d / lam) * (1. - t * t * (3. - 2. * t))
+        return lit + min(k * enter * (1. - x) ** 2, max(0.60 - lit, 0.))
+    for d in (0., 2., 6., 12.):
+        assert glowd(0.0, d, 1.0, 24.) == 0.0
+        assert glowd(0.75, d, 0.0, 16.) == glowd(0.75, d, 0.0, 48.)
+        assert glowd(0.75, d, 0.25, 16.) < glowd(0.75, d, 0.5, 16.) < glowd(0.75, d, 1.0, 16.)
+        assert abs(glowd(0.75, d, 0.18, 16., kg=True, gain=0.5) - light_at(0.75, d, radius=90., kg=True)) < 1e-12
+    assert glowd(0.75, 6., 1., 8.) < glowd(0.75, 6., 1., 16.) < glowd(0.75, 6., 1., 24.)
+    assert all(glowd(0.75, d + .5, 1., 24.) <= glowd(0.75, d, 1., 24.) for d in [i * .5 for i in range(100)])
+    assert glowd(0.75, 16.5, 1., 16.) == glowd(0.75, 16.5, 0., 16.), "nothing past the reach"
+    print("edge diffusion: default text kept, per-profile isolation, QS excluded, invalid fallback, model monotonic and black-safe passed")
+
     # A dedicated source-luminance probe separates missing backdrop samples from a failed light
     # blend on device. Mode 2 uses the same outline-coordinate texture read as oulg_glow. No probe
     # source or extra sample is present in production (0) or tag-only (1) shader programs.

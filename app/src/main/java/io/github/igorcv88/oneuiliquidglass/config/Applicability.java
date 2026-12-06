@@ -255,8 +255,16 @@ public final class Applicability {
                 return "2".equals(v("shadetone")) || lens && "1".equals(v("shadetone"))
                         ? ACTIVE
                         : inactive("Use o véu fixo ou o mapa de tons da lente");
+            case "shadediffuse":
+            case "shadediffreach":
+                // Tagged shade cards (lens + tone map) diffuse in the compositor (profile 2).
+                return lens && "1".equals(v("shadetone"))
+                        ? inactive("Com o mapa de tons da lente, vale a difusão da lente")
+                        : ACTIVE;
             case "sf.shadecap":
             case "sf.shadelift":
+            case "sf.shadediffuse":
+            case "sf.shadediffreach":
                 if (!lens) return inactive(NEEDS_LENS);
                 return "1".equals(v("shadetone"))
                         ? new Result(Kind.NEEDS_RESTART, restartReason())

@@ -407,6 +407,14 @@ public final class Controls {
                 .feature("edge").hint("Piso uniforme da linha dos cartões da central")
                 .help("Soma um brilho igual em todo o contorno dos cartões da central, inclusive nas partes sem luz direcional. 0 mantém a aparência aprovada.")
                 .show(DEVICE, Channel.NONE));
+        put(c("shadediffuse", "Difusão da borda").fmt(Format.PERCENT_1).in(EDGES, ADV).on(SH)
+                .feature("edge").hint("Luz da borda que entra no vidro")
+                .help("Espalha a luz da borda para dentro do cartão da central, mais forte junto ao contorno e no lado iluminado, sumindo no alcance. Vale quando o compositor não marca a central; com o mapa de tons da lente, use a difusão da lente. 0 mantém a aparência aprovada.")
+                .show(DEVICE, Channel.NONE));
+        put(c("shadediffreach", "Alcance da difusão").fmt(Format.PX).in(EDGES, ADV).on(SH)
+                .feature("edge").hint("Até onde a difusão entra no vidro")
+                .help("Profundidade, em pixels, em que a difusão da borda some. Fica abaixo de 0,9 do raio do canto, para os cantos continuarem contínuos. Padrão: 16 px.")
+                .show(DEVICE, Channel.NONE));
         put(c("liveglint", "Reflexo").fmt(Format.PERCENT_1).in(EDGES, STD).on(HU)
                 .feature("glint")
                 .hint("Brilho curto no canto iluminado")
@@ -756,6 +764,14 @@ public final class Controls {
         put(c("sf.hulight", "Luz pela borda").fmt(Format.PERCENT_1).in(LENS, ADV).on(HU)
                 .help("Luz que entra pelo contorno do pop-up." + light)
                 .show(DEVICE, Channel.NONE));
+        String diffuse = " Vem da mesma luz que entra pelo contorno: fundo escuro não acende nada."
+                + " Cai suavemente até sumir no alcance, sem formar faixa.";
+        put(c("sf.hudiffuse", "Difusão da borda").fmt(Format.PERCENT_1).in(LENS, ADV).on(HU)
+                .help("Parte da luz da borda do pop-up que se espalha para dentro do vidro. 0 mantém a aparência aprovada." + diffuse + restart)
+                .show(DEVICE, Channel.NONE));
+        put(c("sf.hudiffreach", "Alcance da difusão").fmt(Format.PX).in(LENS, ADV).on(HU)
+                .help("Até onde, em pixels, a difusão da borda do pop-up entra no vidro; limitado a 0,9 do raio do canto. Padrão: 16 px." + restart)
+                .show(DEVICE, Channel.NONE));
         put(c("sf.kglight", "Luz pela borda").fmt(Format.PERCENT_1).in(LENS, ADV).on(KG)
                 .help("Luz que entra pelo contorno dos cartões do bloqueio." + light)
                 .show(DEVICE, Channel.NONE));
@@ -765,8 +781,20 @@ public final class Controls {
                         + " dinâmica independentemente deste alcance. Em cada trecho, o brilho vem"
                         + " do fundo: áreas escuras continuam apagadas. Padrão: 16 px." + restart)
                 .show(DEVICE, Channel.NONE));
+        put(c("sf.kgdiffuse", "Difusão da borda").fmt(Format.PERCENT_1).in(LENS, ADV).on(KG)
+                .help("Intensidade do véu que entra nos cartões do bloqueio, em fração da luz que entra pelo"
+                        + " contorno. 18 % é a aparência aprovada; o alcance é o Alcance da luz dinâmica." + diffuse + restart)
+                .show(DEVICE, Channel.NONE));
         put(c("sf.shadelight", "Luz pela borda (lente)").fmt(Format.PERCENT_1).in(LENS, ADV).on(SH)
                 .help("Luz que entra pelo contorno dos cartões da central." + light)
+                .show(DEVICE, Channel.NONE));
+        put(c("sf.shadediffuse", "Difusão da borda (lente)").fmt(Format.PERCENT_1).in(LENS, ADV).on(SH)
+                .help("Parte da luz da borda que se espalha para dentro dos cartões da central marcados pelo"
+                        + " compositor (mapa de tons da lente). 0 mantém a aparência aprovada." + diffuse + restart)
+                .show(DEVICE, Channel.NONE));
+        put(c("sf.shadediffreach", "Alcance da difusão (lente)").fmt(Format.PX).in(LENS, ADV).on(SH)
+                .help("Até onde, em pixels, a difusão do compositor entra nos cartões da central; limitado a 0,9"
+                        + " do raio do canto. Padrão: 16 px." + restart)
                 .show(DEVICE, Channel.NONE));
         // Central de controle: opt-in próprio e grupos por cena em SurfacesPage.
         // As chaves qs.* valem na hora; as sf.qs* ao reiniciar o userspace, como a lente dinâmica.

@@ -307,7 +307,9 @@ static float prop_float(const char *name, float fallback) {
 // white edge), the rest OULG_QS_* in refract.h. The edge
 // light of profiles 0-2: debug.oulg.sf.hulight, .kglight and .shadelight (gain; 0 restores v0.26
 // exactly). KG additionally controls only the faint inward light veil's maximum reach with
-// .kgdepth (px), leaving the bright, local backdrop-reactive rim independent. Which
+// .kgdepth (px), leaving the bright, local backdrop-reactive rim independent; .kgdiffuse is that
+// veil's opacity as a share of the entering light (0.18 = approved). Edge diffusion of profiles 0 and 2 (0 = none): .hudiffuse/.hudiffreach
+// and .shadediffuse/.shadediffreach (share of the entering light, reach in px). Which
 // profile a card gets travels in its tag, set live by the module.
 // .kggradient (0..1, default 1) enables the continuous glass/body transition;
 // .kggradient=0 with .kgcorecap=62 restores the v0.21 lockscreen reference.
@@ -325,6 +327,8 @@ static void layered_blur(struct oulg_profile p[OULG_PROFILES]) {
     p[0].blur = prop_float("debug.oulg.sf.hublur", OULG_GLOBAL_BLUR_DEFAULT);
     p[0].refract = prop_float("debug.oulg.sf.hurefract", OULG_GLOBAL_REFRACT_DEFAULT);
     p[0].light = prop_float("debug.oulg.sf.hulight", OULG_HU_LIGHT_DEFAULT);
+    p[0].diffuse = prop_float("debug.oulg.sf.hudiffuse", OULG_EDGE_DIFFUSE_DEFAULT);
+    p[0].dreach = prop_float("debug.oulg.sf.hudiffreach", OULG_EDGE_DREACH_DEFAULT);
     // Every field first: those without a property (the edge light's depth, floor and cap) must not be
     // left to the stack.
     p[1] = OULG_PROFILES_DEFAULT[1];
@@ -353,6 +357,7 @@ static void layered_blur(struct oulg_profile p[OULG_PROFILES]) {
     p[1].refract = prop_float("debug.oulg.sf.kgrefract", OULG_GLOBAL_REFRACT_DEFAULT);
     p[1].light = prop_float("debug.oulg.sf.kglight", OULG_KG_LIGHT_DEFAULT);
     p[1].lwidth = prop_float("debug.oulg.sf.kgdepth", OULG_KG_LDEPTH_DEFAULT);
+    p[1].diffuse = prop_float("debug.oulg.sf.kgdiffuse", OULG_KG_DIFFUSE_DEFAULT);
     // The Fresnel/contour/specular are also the lens's depth cues. Removing all three on device
     // flattened the keyguard card; preserve them by default, with 0 as an isolated A/B probe.
     oulg_kg_fixed_rim(&p[1], prop_float("debug.oulg.sf.kgfixedrim", 1.0f));
@@ -360,6 +365,8 @@ static void layered_blur(struct oulg_profile p[OULG_PROFILES]) {
     p[2].cap = prop_float("debug.oulg.sf.shadecap", OULG_SHADE_CAP_DEFAULT);
     p[2].lift = prop_float("debug.oulg.sf.shadelift", OULG_SHADE_LIFT_DEFAULT);
     p[2].light = prop_float("debug.oulg.sf.shadelight", OULG_SHADE_LIGHT_DEFAULT);
+    p[2].diffuse = prop_float("debug.oulg.sf.shadediffuse", OULG_EDGE_DIFFUSE_DEFAULT);
+    p[2].dreach = prop_float("debug.oulg.sf.shadediffreach", OULG_EDGE_DREACH_DEFAULT);
     p[3] = OULG_PROFILES_DEFAULT[3];
     p[3].lens = prop_float("debug.oulg.sf.qslens", OULG_QS_LENS_DEFAULT);
     p[3].lwidth = prop_float("debug.oulg.sf.qsdepth", OULG_QS_LWIDTH_DEFAULT);

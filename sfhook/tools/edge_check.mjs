@@ -54,10 +54,12 @@ function build(name, overrides, srcDir = null) {
 const sets = {
   cur: build('cur'),
   light: build('light', 'qslens=0'),
-  // Same locked-card material, separate compiled values of the actual inward-veil reach.
-  kg4: build('kg4', 'kgfixedrim=0,kgdepth=4'),
-  kg16: build('kg16', 'kgfixedrim=0,kgdepth=16'),
-  kg24: build('kg24', 'kgfixedrim=0,kgdepth=24'),
+  // Same locked-card material, separate compiled values of the actual inward-veil reach. At the
+  // approved veil (sf.kgdiffuse 0.18) the reach moves the output by less than one 8-bit step at
+  // 8 px (0.7412 / 0.7490 / 0.7490 over grey 75); it is measured at kgdiffuse 0.6 (optics 22).
+  kg4: build('kg4', 'kgfixedrim=0,kgdepth=4,kgdiffuse=0.6'),
+  kg16: build('kg16', 'kgfixedrim=0,kgdepth=16,kgdiffuse=0.6'),
+  kg24: build('kg24', 'kgfixedrim=0,kgdepth=24,kgdiffuse=0.6'),
   kgdark: build('kgdark', 'kgfixedrim=0,kglight=0'),
   // Opacity 1 at the outline: the source row is read from rgb / alpha, 8-bit premultiplied.
   lens: build('lens', 'qslight=0,qsbody=1'),

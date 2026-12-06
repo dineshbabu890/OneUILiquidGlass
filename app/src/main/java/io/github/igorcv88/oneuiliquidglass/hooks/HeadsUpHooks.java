@@ -3453,6 +3453,9 @@ public final class HeadsUpHooks {
                     tn.popupLineGain, tn.lockscreenLineGain, tn.shadeLineGain));
             glass.setNotificationLineBase(NotificationEdgeLineGain.selectBase(!pill, popup, lock,
                     tn.popupLineBase, tn.lockscreenLineBase, tn.shadeLineBase));
+            // Shade cards tagged for profile 2 (sfrefract + shadetone 1) diffuse in the compositor.
+            glass.setEdgeDiffusion(NotificationEdgeLineGain.selectDiffusion(!pill, popup, lock,
+                    tn.sfRefract && tn.shadeTone, tn.shadeDiffuse), tn.shadeDiffReach);
             if (live && dark) fill = popup && !lightStyle ? tn.liveDarkFill << 24 : lock ? tn.kgDarkFill << 24 : 0;
             int tone = live && dark ? (popup ? (tn.liveDarkAlpha << 24 | 0xffffff) : lock ? (tn.kgDarkAlpha << 24 | 0xffffff)
                     : io.github.igorcv88.oneuiliquidglass.glass.MaterialMath.shadeDarkOpacity(spec.liveShadeDarkColor, tn.shadeDarkGlass))

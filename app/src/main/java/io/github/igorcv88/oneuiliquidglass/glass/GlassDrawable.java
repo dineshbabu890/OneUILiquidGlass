@@ -136,6 +136,12 @@ public final class GlassDrawable extends Drawable {
         if (notificationLineBase != base) { notificationLineBase = base; invalidateSelf(); }
     }
     float notificationLineBaseForTest() { return notificationLineBase; }
+    /** Edge diffusion of the Java edge (gain 0: none): only untagged shade cards use it. */
+    private float diffuseGain, diffuseReach = 16f;
+    public void setEdgeDiffusion(float gain, float reach) {
+        if (diffuseGain != gain || diffuseReach != reach) { diffuseGain = gain; diffuseReach = reach; invalidateSelf(); }
+    }
+    float diffuseGainForTest() { return diffuseGain; }
     /** Cached once on card creation / shade-state change. No SurfaceFlinger query in draw(). */
     private boolean p3EdgeCompatibility;
     /** True until the selection changes: one draw-state line per change, none per frame. */
@@ -296,6 +302,7 @@ public final class GlassDrawable extends Drawable {
                             + " p3Compat=" + p3EdgeCompatibility
                             + " notificationLineGain=" + notificationLineGain
                             + " notificationLineBase=" + notificationLineBase
+                            + " diffuseGain=" + diffuseGain + " diffuseReach=" + diffuseReach
                             + " blend=" + (edgeMode >= 2 ? "PLUS" : "SRC_OVER")
                             + " source=" + backdrop.name() + " hardware=" + canvas.isHardwareAccelerated());
                 }
@@ -432,6 +439,8 @@ public final class GlassDrawable extends Drawable {
         s.setFloatUniform("hairGain", edgeEnabled ? 1f : 0f);
         s.setFloatUniform("notificationLineGain", notificationLineGain);
         s.setFloatUniform("notificationLineBase", notificationLineBase);
+        s.setFloatUniform("diffuseGain", diffuseGain);
+        s.setFloatUniform("diffuseReach", diffuseReach);
         s.setFloatUniform("decor", edgeEnabled ? (live ? t.liveOptics : 1f) : 0f);
         s.setFloatUniform("live", edgeModelUniform(live, directionalCornerWrap));
         s.setFloatUniform("sheen", edgeEnabled && live ? t.liveSheen : 0f);

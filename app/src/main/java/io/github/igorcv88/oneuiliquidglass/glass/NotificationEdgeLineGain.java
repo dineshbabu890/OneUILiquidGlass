@@ -16,4 +16,14 @@ public final class NotificationEdgeLineGain {
         if (!notification) return 0f;
         return popup ? popupBase : lockscreen ? lockscreenBase : shadeBase;
     }
+
+    /**
+     * The Java edge's diffusion gain: only shade notification cards that the compositor does not
+     * tag (profile 2 carries its own, backdrop-driven diffusion); 0 everywhere else.
+     */
+    public static float selectDiffusion(boolean notification, boolean popup, boolean lockscreen,
+                                        boolean compositorShade, float shadeDiffuse) {
+        if (!notification || popup || lockscreen || compositorShade) return 0f;
+        return shadeDiffuse;
+    }
 }

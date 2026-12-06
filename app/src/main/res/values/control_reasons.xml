@@ -11,6 +11,7 @@
     <string name="control_reason_f9fe4db0d83c">Enable per-card blur</string>
     <string name="control_reason_d39cd5584b3f">Enable adaptive text</string>
     <string name="control_reason_4feba1d07807">Enable glass on the icon summary</string>
+    <string name="control_reason_67873130400c">With the lens tone map, the lens diffusion applies instead</string>
     <string name="control_reason_72a5beb4b605">The pop-up refraction applies when using the pop-up material</string>
     <string name="control_reason_37d1bfc3168b">Disable transparent off tile discs</string>
     <string name="control_reason_e061dd5d8ae0">State read from the device</string>

@@ -274,6 +274,12 @@ public final class Tuning {
      */
     public final float popupLineBase, lockscreenLineBase, shadeLineBase;
     /**
+     * Edge diffusion of shade cards drawn by the Java edge alone (debug.oulg.shadediffuse, 0-0.30,
+     * default 0; shadediffreach, 4-48 px, default 16). Live. Cards the compositor tags (sfrefract
+     * with shadetone 1) take sf.shadediffuse instead.
+     */
+    public final float shadeDiffuse, shadeDiffReach;
+    /**
      * Lockscreen cards, dark theme, LSPosed-only mode: region white alpha (debug.oulg.kgdarkalpha,
      * 0-255, default 20), black fill alpha (kgdarkfill, default 5), outer-line gain (kgrim, default
      * 2) and corner glint (kgglint, default 0.10). 28 / 0 / 1 / 1 is the look before 25/10 evening.
@@ -475,6 +481,8 @@ public final class Tuning {
         popupLineBase = lineBase(number("popuplinebase", 0f));
         lockscreenLineBase = lineBase(number("kglinebase", 0f));
         shadeLineBase = lineBase(number("shadelinebase", 0f));
+        shadeDiffuse = finiteClamp(number("shadediffuse", 0f), 0f, 0.30f, 0f);
+        shadeDiffReach = finiteClamp(number("shadediffreach", 16f), 4f, 48f, 16f);
         kgDarkAlpha = Math.round(clamp(number("kgdarkalpha", 20f), 0f, 255f));
         kgDarkFill = Math.round(clamp(number("kgdarkfill", 5f), 0f, 255f));
         kgRim = clamp(number("kgrim", 2f), 0f, 4f);
@@ -528,6 +536,11 @@ public final class Tuning {
         edgePremulMode = Math.max(0, Math.min(4, Math.round(number("edgepremul", 0f))));
         edgePremulSafe = edgePremulMode > 0;
         semShape = shape.equals("single") || shape.equals("path") || shape.equals("four") || shape.equals("none") ? shape : "auto";
+    }
+
+    /** clamp(value, lo, hi), or the fallback when the value is not finite. */
+    static float finiteClamp(float value, float lo, float hi, float fallback) {
+        return Float.isFinite(value) ? clamp(value, lo, hi) : fallback;
     }
 
     /** Basal outer-line light: 0-0.40, anything not finite is the default 0. */
@@ -629,6 +642,7 @@ public final class Tuning {
                 + " kgsharedoptics=" + kgSharedOptics + " popuplinegain=" + popupLineGain
                 + " kglinegain=" + lockscreenLineGain + " shadelinegain=" + shadeLineGain
                 + " popuplinebase=" + popupLineBase + " kglinebase=" + lockscreenLineBase + " shadelinebase=" + shadeLineBase
+                + " shadediffuse=" + shadeDiffuse + " shadediffreach=" + shadeDiffReach
                 + " energymode=" + energyMode + " energythreshold=" + energyThreshold + " energyhysteresis=" + energyHysteresis
                 + " energysurfaces=" + energySurfaces + " energycharging=" + energyCharging + " energysaver=" + energySaver;
     }

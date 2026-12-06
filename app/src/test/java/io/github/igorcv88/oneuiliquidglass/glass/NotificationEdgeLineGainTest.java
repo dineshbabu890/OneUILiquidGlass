@@ -61,4 +61,44 @@ public final class NotificationEdgeLineGainTest {
         }
         assertEquals(base, 0f + line * base, 0f);
     }
+
+    @Test public void diffusionOnlyOnShadeCardsTheCompositorDoesNotTag() {
+        assertEquals(0.12f, NotificationEdgeLineGain.selectDiffusion(true, false, false, false, 0.12f), 0f);
+        assertEquals(0f, NotificationEdgeLineGain.selectDiffusion(true, false, false, true, 0.12f), 0f);
+        assertEquals(0f, NotificationEdgeLineGain.selectDiffusion(true, true, false, false, 0.12f), 0f);
+        assertEquals(0f, NotificationEdgeLineGain.selectDiffusion(true, false, true, false, 0.12f), 0f);
+        assertEquals(0f, NotificationEdgeLineGain.selectDiffusion(false, false, false, false, 0.12f), 0f);
+        for (String key : new String[] {"shadediffuse"})
+            assertEquals("0", io.github.igorcv88.oneuiliquidglass.config.SettingsRegistry.get(key).defaultValue);
+    }
+
+    /**
+     * Mirrors LiquidGlassShader.diffusion(): (1 - depth / reach)^2 times the facing weight. It
+     * is gain at the outline, decreases strictly inward, ends at the reach with slope 0, grows
+     * with gain and reach, and never vanishes on the side opposite the light.
+     */
+    @Test public void diffusionProfileIsSmoothMonotonicAndBounded() {
+        float reach = 16f;
+        float previous = Float.MAX_VALUE;
+        for (float depth = 0f; depth <= 20f; depth += 0.5f) {
+            float v = diffusion(0.2f, reach, depth, 1f);
+            org.junit.Assert.assertTrue(v <= previous);
+            previous = v;
+            if (depth >= reach) assertEquals(0f, v, 0f);
+        }
+        assertEquals(0.2f, diffusion(0.2f, reach, 0f, 1f), 1e-6f);
+        // Slope at the reach: one step before it the drop is second order.
+        org.junit.Assert.assertTrue(diffusion(0.2f, reach, reach - 0.1f, 1f) < 0.2f * 0.0001f);
+        org.junit.Assert.assertTrue(diffusion(0.2f, 24f, 8f, 1f) > diffusion(0.2f, 16f, 8f, 1f));
+        org.junit.Assert.assertTrue(diffusion(0.2f, 16f, 8f, 1f) > diffusion(0.1f, 16f, 8f, 1f));
+        org.junit.Assert.assertTrue(diffusion(0.2f, 16f, 4f, -1f) > 0.5f * diffusion(0.2f, 16f, 4f, 1f));
+        assertEquals(0f, diffusion(0f, 16f, 4f, 1f), 0f);
+    }
+
+    private static float diffusion(float gain, float reach, float depth, float facing) {
+        float x = Math.max(0f, Math.min(1f, depth / reach));
+        float t = Math.max(0f, Math.min(1f, (facing + 0.35f) / 1.35f));
+        float lit = t * t * (3f - 2f * t);
+        return gain * (0.55f + 0.45f * lit) * (1f - x) * (1f - x);
+    }
 }

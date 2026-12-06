@@ -3,6 +3,8 @@
     <string name="control_title_bc1a08456f6f">Abaulamento do centro</string>
     <string name="control_title_4d394670dffa">Ajustar relógio e data</string>
     <string name="control_title_5e2c27528f46">Ajustar ícone pequeno</string>
+    <string name="control_title_8ad6fe1bee91">Alcance da difusão</string>
+    <string name="control_title_518f3cab69b3">Alcance da difusão (lente)</string>
     <string name="control_title_46d2388cabed">Alcance da luz</string>
     <string name="control_title_1a9d1f6ff979">Alcance da luz dinâmica</string>
     <string name="control_title_9cbee42ce9d4">Amostras do bloqueio</string>
@@ -60,6 +62,8 @@
     <string name="control_title_4e2ba476431f">Desfoque no contorno</string>
     <string name="control_title_9282a755a691">Desfoque próprio por cartão</string>
     <string name="control_title_e5517b83cfa7">Desfoque sob a lente</string>
+    <string name="control_title_5bca8258941f">Difusão da borda</string>
+    <string name="control_title_5bd5be28b271">Difusão da borda (lente)</string>
     <string name="control_title_92dd3029d906">Direção da luz</string>
     <string name="control_title_9b27ff6cf3af">Disco desligado (descontinuado)</string>
     <string name="control_title_fefc59fff2e9">Disco desligado · fundo claro</string>

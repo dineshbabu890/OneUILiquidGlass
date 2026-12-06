@@ -135,6 +135,8 @@
     <string name="control_description_sf_hublur">Multiplica o desfoque do compositor no pop-up sem alterar o desfoque básico. As mudanças são aplicadas após reiniciar o userspace.</string>
     <string name="control_description_sf_hubodylens">Ajusta a refração difusa em todo o pop-up, independentemente da borda. As mudanças são aplicadas após reiniciar o userspace.</string>
     <string name="control_description_sf_huclear">Material do vidro nos pop-ups. Escolha na tela Início; pop-ups e tela de bloqueio mudam juntos. As mudanças são aplicadas após reiniciar o userspace.</string>
+    <string name="control_description_sf_hudiffreach">Até onde (px) a difusão da borda do pop-up alcança, mantida abaixo de 0,9 do raio do canto. Padrão: 16 px. Aplicado depois de reiniciar o compositor. As mudanças são aplicadas após reiniciar o userspace.</string>
+    <string name="control_description_sf_hudiffuse">Parte da luz que entra pelo contorno do pop-up que se espalha para dentro como um véu suave (0–1). Acompanha o fundo junto à borda, então áreas escuras continuam apagadas. 0 mantém a aparência aprovada. Aplicado depois de reiniciar o compositor. As mudanças são aplicadas após reiniciar o userspace.</string>
     <string name="control_description_sf_hulight">Ajusta a luz do fundo que entra pela borda do pop-up. As mudanças são aplicadas após reiniciar o userspace.</string>
     <string name="control_description_sf_hurefract">Multiplica a refração no centro e nas bordas do pop-up. As mudanças são aplicadas após reiniciar o userspace.</string>
     <string name="control_description_sf_kcamp">Curvatura da borda dos cartões da tela de bloqueio com o menisco desligado. Só funciona com o menisco desligado. As mudanças são aplicadas após reiniciar o userspace.</string>
@@ -162,6 +164,7 @@
     <string name="control_description_sf_kgcorecap">Limita o raio efetivo do desfoque interno da tela de bloqueio. As mudanças são aplicadas após reiniciar o userspace.</string>
     <string name="control_description_sf_kgcoredim">Escurece o centro dos cartões da tela de bloqueio. As mudanças são aplicadas após reiniciar o userspace.</string>
     <string name="control_description_sf_kgdepth">Define o alcance máximo (px) do véu fraco que entra nos cartões do bloqueio. A borda luminosa reage ao fundo e continua estreita, sem depender deste ajuste. As mudanças são aplicadas após reiniciar o userspace.</string>
+    <string name="control_description_sf_kgdiffuse">Intensidade do véu que entra nos cartões do bloqueio, em fração da luz que entra pelo contorno (0–1). 0,18 é a aparência aprovada; o alcance é o Alcance da luz dinâmica. Aplicado depois de reiniciar o compositor. As mudanças são aplicadas após reiniciar o userspace.</string>
     <string name="control_description_sf_kgedgeblur">Ajusta o desfoque nas bordas dos cartões da tela de bloqueio. As mudanças são aplicadas após reiniciar o userspace.</string>
     <string name="control_description_sf_kgfixedrim">Ligado (padrão): preserva o contorno e os reflexos que dão relevo à lente. Desligado: apenas diagnóstico; remover os três deixa o cartão visualmente plano. Não altera os raios de desfoque. As mudanças são aplicadas após reiniciar o userspace.</string>
     <string name="control_description_sf_kgflat">Ajusta a intensidade da uniformização do brilho do fundo na tela de bloqueio. As mudanças são aplicadas após reiniciar o userspace.</string>
@@ -187,6 +190,8 @@
     <string name="control_description_sf_qslight">Ganho de luz das bordas dos controles rápidos; 0,90 é o padrão ligado em Frosted e Clear. Somente leitura aqui; ajuste pelo Termux com root.</string>
     <string name="control_description_sf_ramp">Define a profundidade em que o desfoque interno do pop-up atinge a força máxima. As mudanças são aplicadas após reiniciar o userspace.</string>
     <string name="control_description_sf_shadecap">Define o brilho máximo sob texto claro no mapa de tons da lente na central. As mudanças são aplicadas após reiniciar o userspace.</string>
+    <string name="control_description_sf_shadediffreach">Até onde (px) a difusão de borda do compositor nos cartões da central alcança, mantida abaixo de 0,9 do raio do canto. Padrão: 16 px. Aplicado depois de reiniciar o compositor. As mudanças são aplicadas após reiniciar o userspace.</string>
+    <string name="control_description_sf_shadediffuse">Parte da luz que entra pelo contorno dos cartões da central que se espalha para dentro (0–1), para cartões marcados pelo compositor (mapa de tons da lente). 0 mantém a aparência aprovada. Aplicado depois de reiniciar o compositor. As mudanças são aplicadas após reiniciar o userspace.</string>
     <string name="control_description_sf_shadelift">Define o brilho mínimo sob texto escuro no mapa de tons da lente na central. As mudanças são aplicadas após reiniciar o userspace.</string>
     <string name="control_description_sf_shadelight">Ajusta a luz do fundo que entra pelas bordas dos cartões da central. As mudanças são aplicadas após reiniciar o userspace.</string>
     <string name="control_description_sf_taps">Define as amostras por pixel do desfoque interno do pop-up; valores maiores custam mais GPU. As mudanças são aplicadas após reiniciar o userspace.</string>
@@ -196,6 +201,8 @@
     <string name="control_description_shadeblurpath">Seleciona onde o desfoque dos cartões da central é desenhado.</string>
     <string name="control_description_shadecap">Define o limite de luminância para escurecer o fundo sob texto claro.</string>
     <string name="control_description_shadedarkglass">Ajusta a opacidade do vidro escuro dos cartões da central de notificações.</string>
+    <string name="control_description_shadediffreach">Até onde (px) a difusão da borda dos cartões da central entra no vidro, mantida abaixo de 0,9 do raio do canto para os cantos continuarem contínuos. Padrão: 16 px.</string>
+    <string name="control_description_shadediffuse">Espalha a luz da borda dos cartões da central para dentro do vidro, como a luz que entra pelo contorno de uma placa: mais forte junto ao contorno e no lado voltado para a luz, sumindo no alcance. Usada quando o compositor não marca os cartões da central (sem o mapa de tons da lente); independente do ganho e do brilho basal da linha. 0 mantém a aparência aprovada.</string>
     <string name="control_description_shadefadecut">Define a opacidade abaixo da qual o desfoque do cartão é removido ao fechar a central.</string>
     <string name="control_description_shadeglint">Ajusta o reflexo no canto dos cartões da central de notificações.</string>
     <string name="control_description_shadelift">Define o limite de luminância para clarear o fundo sob texto escuro.</string>

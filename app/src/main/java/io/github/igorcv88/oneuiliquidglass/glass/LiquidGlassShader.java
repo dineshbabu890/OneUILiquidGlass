@@ -32,6 +32,15 @@ package io.github.igorcv88.oneuiliquidglass.glass;
  * direction and the reflections keep their values. 0 (the default) leaves the output unchanged
  * to the bit. It works over black: nothing here samples the backdrop.</p>
  *
+ * <p>diffuseGain / diffuseReach spread the edge light inward, as a thin slab carries light entering
+ * at its outline: an added cool light that is diffuseGain at the outline and falls as
+ * (1 - depth / reach)^2 to 0 at the reach (slope 0 there, so no step), stronger where the outline
+ * faces the light but never gone opposite. The reach is held under 0.9 of the corner radius and of
+ * the half size, where the outward normal (and so the facing) is continuous. It is screened like
+ * the basal light, independent of it and of the line gain, and scaled by the edge intensity
+ * (specular, decor). Only shade cards the compositor does not tag use it (their compositor light
+ * is absent); 0, the default and every other surface, leaves the output unchanged to the bit.</p>
+ *
  * <p>The legacy edge output uses additive RGB with independent shadow alpha, so light can be
  * nonzero where alpha is zero. That violates AGSL's premultiplied-alpha contract, and is under
  * investigation for wide-gamut hardware-composition losses. In DISPLAY_P3 notifications only,
@@ -59,6 +68,8 @@ public final class LiquidGlassShader {
         uniform float hairGain;
         uniform float notificationLineGain;
         uniform float notificationLineBase;
+        uniform float diffuseGain;
+        uniform float diffuseReach;
         uniform float decor;
         uniform float live;
         uniform float sheen;
@@ -82,6 +93,13 @@ public final class LiquidGlassShader {
                               field(p + float2(0.0, 1.0), hs) - field(p - float2(0.0, 1.0), hs));
             float nl = length(n);
             return nl > 0.0001 ? n / nl : float2(0.0, -1.0);
+        }
+        // Edge diffusion: light entering at the outline spread inward (see the class comment).
+        float diffusion(float depth, float2 hs, float facing) {
+            float rmax = max(max(corners.x, corners.y), max(corners.z, corners.w));
+            float reach = max(min(diffuseReach, 0.9 * min(min(hs.x, hs.y), max(rmax, 1.0))), 1.5);
+            float x = clamp(depth / reach, 0.0, 1.0);
+            return diffuseGain * (0.55 + 0.45 * smoothstep(-0.35, 1.0, facing)) * (1.0 - x) * (1.0 - x);
         }
         // LSPosed-only cards: the compositor gives a live blur and no lens, so the glass has to read
         // from light alone. No term is uniform round the contour: a thin outline that is bright on
@@ -142,6 +160,10 @@ public final class LiquidGlassShader {
             // Basal line light: the same contour profile, no direction, combined as a screen.
             float3 basal = cool * contour * notificationLineBase * hairGain * decor;
             added = added + basal * (1.0 - clamp(added, 0.0, 1.0));
+            if (diffuseGain > 0.0) {
+                float3 spread = cool * diffusion(depth, hs, facing) * specular / 0.60 * decor;
+                added = added + spread * (1.0 - clamp(added, 0.0, 1.0));
+            }
             return half4(half3(clamp(added, 0.0, 1.0)), half(clamp(absorb * shadow / 0.26 * decor, 0.0, 1.0)));
         }
         half4 edge(float2 p, float2 hs, float d, float2 n) {
@@ -180,6 +202,11 @@ public final class LiquidGlassShader {
             float3 added = directional + basal * (1.0 - clamp(directional, 0.0, 1.0))
                     + float3(1.0, 0.995, 0.98) * lit * 0.26 * specular * decor
                     + float3(0.95, 0.975, 1.0) * back * 0.10 * specular * decor;
+
+            if (diffuseGain > 0.0) {
+                float3 spread = float3(0.95, 0.975, 1.0) * diffusion(depth, hs, facing) * specular / 0.60 * decor;
+                added = added + spread * (1.0 - clamp(added, 0.0, 1.0));
+            }
 
             float t = clamp(depth / max(bevel, 1.0), 0.0, 1.0);
             float sw = clamp(bevel * 0.9, 4.0, 40.0);
