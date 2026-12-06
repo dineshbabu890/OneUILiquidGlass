@@ -3,5 +3,6 @@
         <item>com.android.systemui</item>
         <item>com.samsung.android.app.dressroom</item>
         <item>com.samsung.android.honeyboard</item>
+        <item>com.samsung.android.sidegesturepad</item>
     </string-array>
 </resources>

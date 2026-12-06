@@ -80,6 +80,7 @@ public final class ClockHooks {
         return p;
     }
     private static boolean depthWasOff = true;
+    private static String lastDepthModeConfig;
     /** Expansion the last Depth measurement used (StretchExclusion.expansion). */
     private static float depthExpansion = Float.NaN;
     /** R20: padlock and clock-top settings the Depth heights were measured for (the lift). */
@@ -87,6 +88,20 @@ public final class ClockHooks {
     private static final int VISIBLE_GLYPH_LIMIT = 16;
     private static volatile ClockBackdrop backdrop;
     private static volatile Binding binding;
+    private static volatile boolean unlockedShade;
+
+    /** The same SystemUI status transition already observed by notification hooks. */
+    public static void onStatusBarStateChanged(boolean unlocked) {
+        if (editorProcess) return;
+        unlockedShade = unlocked;
+        if (!unlocked) return;
+        Runnable release = () -> {
+            Binding current = binding;
+            if (current != null && unlockedShade) current.pathBlur.clear();
+        };
+        if (Looper.myLooper() == Looper.getMainLooper()) release.run();
+        else MAIN.post(release);
+    }
     private static boolean installed;
     /** Dressroom process: the lock-screen editor's clock (same AOD plugin code, editor scene backdrop). */
     static volatile boolean editorProcess;
@@ -224,6 +239,7 @@ public final class ClockHooks {
                     if (current != null && current.loader == pluginLoader(p.args[0], wrapper, unwrap)) {
                         current.active = false;
                         MAIN.post(() -> {
+                            current.pathBlur.clear();
                             current.prime();
                             GLYPHS.values().forEach(Glyph::clearOptics);
                             invalidateGlyphs();
@@ -315,6 +331,7 @@ public final class ClockHooks {
         if (editorProcess || !installed) return;
         MAIN.post(() -> {
             DEPTH_POLICY.wallpaperSaved();
+            WakeGeometry.clear();
             DepthSource.contentChanged();
             event("CLOCK_WALLPAPER_SAVED", "contentRevision+1");
             invalidateGlyphs();
@@ -392,6 +409,17 @@ public final class ClockHooks {
         return "1".equals(ConfigClient.override("enabled")) && ConfigClient.flag(flag);
     }
 
+    /** R30: a composition-only switch must not request a new backdrop or native solve. */
+    public static void landscapeExperimentChanged() {
+        if (editorProcess || !installed) return;
+        trace("CLOCK_LANDSCAPE_EXPERIMENT", "config", "mode=" + LandscapeExperiment.current()
+                + " revision=" + ConfigClient.revision() + " scene=" + WallpaperScene.last());
+        GLYPHS.forEach((view, glyph) -> {
+            if (glyph.depthMask != null && glyph.depthMask.route().startsWith("sky")) view.invalidate();
+        });
+        SEEN.keySet().forEach(View::invalidate);
+    }
+
     public static void onConfigChanged() {
         if (editorProcess) {
             // Round 13: proof that the editor reads the user's flags (it ran on defaults before).
@@ -408,9 +436,14 @@ public final class ClockHooks {
             StretchBounce.configChanged();
             LockLayout.configChanged();
             MAIN.post(ClockDate::refresh);
-            MAIN.post(DepthSource::configChanged);
         }
         if (!installed) return;
+        String modeConfig = "revision=" + ConfigClient.revision() + " raw="
+                + ConfigClient.override(ClockSettings.DEPTH_MODE) + " requested=" + DepthSource.modeName(DepthSource.mode());
+        if (!modeConfig.equals(lastDepthModeConfig)) {
+            lastDepthModeConfig = modeConfig;
+            trace("CLOCK_DEPTH_CONFIG", "consumer=" + (editorProcess ? "editor" : "systemui"), modeConfig);
+        }
         // Material parameters: rebuilt once per configuration change; glyph shaders follow on redraw.
         java.util.Map<String, Double> values = ClockSettings.values(ConfigClient::override);
         GlyphGlass.Profile next = GlyphGlass.Profile.of(values);
@@ -445,23 +478,25 @@ public final class ClockHooks {
         boolean clearGlass = !enabled(ProductFlags.CLOCK_GLASS);
         Binding bound = binding;
         // Glass off: the module's body goes too, Samsung's clock is back to its own state.
-        if (clearGlass && bound != null && bound.pathBlur.installed()) bound.pathBlur.clear();
+        if (clearGlass && bound != null && (bound.pathBlur.installed() || bound.installPosted)) bound.pathBlur.clear();
         boolean clearDepth = !enabled(ProductFlags.CLOCK_DEPTH);
+        boolean geometryChanged = !editorProcess && WakeGeometry.layoutChanged();
         if (clearDepth != depthWasOff) {
             depthWasOff = clearDepth;
             depthExpansion = StretchExclusion.expansion();
+            depthComposition = LockLayout.compositionKey();
             // The stretch solver measures again now, with (or without) the subject obstacle.
             StretchExclusion.remeasure(clearDepth ? "depthOff" : "depthOn");
             // Switched on again: the mask producer starts over (failures and backoff forgotten).
             if (!clearDepth) DepthSource.wallpaperChanged();
-        } else if (!clearDepth && !editorProcess && StretchExclusion.expansion() != depthExpansion) {
-            // Same Depth, another uniform expansion: Samsung's solver measures the scene again.
+        } else if (!clearDepth && !editorProcess && (geometryChanged
+                || StretchExclusion.expansion() != depthExpansion || !LockLayout.compositionKey().equals(depthComposition))) {
+            // A new layout preference must invalidate other scenes too, not only today's photo.
             depthExpansion = StretchExclusion.expansion();
-            StretchExclusion.remeasure("expansion=" + Math.round(depthExpansion * 100));
-        } else if (!clearDepth && !editorProcess && !LockLayout.compositionKey().equals(depthComposition)) {
-            // R20: another lift (padlock hidden/shown, clock top): the freed height changes the heights.
             depthComposition = LockLayout.compositionKey();
-            StretchExclusion.remeasure("composition=" + depthComposition);
+            DEPTH_POLICY.wallpaperSaved();
+            StretchExclusion.remeasure("geometry expansion=" + Math.round(depthExpansion * 100)
+                    + " composition=" + depthComposition);
         } else if (!editorProcess) {
             // Same preference: the scene on screen still follows it (first snapshot after a start).
             String scene = WallpaperScene.last();
@@ -544,11 +579,12 @@ public final class ClockHooks {
             List<XC_MethodHook.Unhook> hooks = new ArrayList<>();
             StretchExclusion.install(loader);
             StretchBounce.install(loader);
+            WakeGeometry.install(loader, abs, horizontal, category);
             // R20 editor P0: the clock position (padlock, top) and the date style are the lock
             // screen's. In the editor they made manual resize unstable; it keeps Samsung's own.
             if (ClockDate.installable(editorProcess)) {
                 LockLayout.installPosition(loader);
-                ClockDate.install(abs, () -> active && enabled(ProductFlags.CLOCK_DATE));
+                ClockDate.install(abs, () -> active && enabled(ProductFlags.CLOCK_DATE), this::trackVisualOwner);
             }
             try {
                 hooks.add(XposedBridge.hookMethod(parentDraw, new XC_MethodHook() {
@@ -582,15 +618,45 @@ public final class ClockHooks {
                         if (!active || Looper.myLooper() != Looper.getMainLooper()
                                 || !enabled(ProductFlags.CLOCK_DEPTH)) return;
                         try {
-                            Integer save = depthBegin((TextView) p.thisObject, (Canvas) p.args[0]);
-                            if (save != null) p.setObjectExtra(DEPTH, save);
+                            DepthMask.Cut cut = depthBegin((TextView) p.thisObject, (Canvas) p.args[0]);
+                            if (cut != null) p.setObjectExtra(DEPTH, cut);
                         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
                             event("CLOCK_DEPTH_FALLBACK_NATIVE", "reason=" + e.getClass().getSimpleName());
                         }
                     }
 
                     @Override protected void afterHookedMethod(MethodHookParam p) {
-                        if (p.getObjectExtra(DEPTH) instanceof Integer save) ((Canvas) p.args[0]).restoreToCount(save);
+                        if (p.getObjectExtra(DEPTH) instanceof DepthMask.Cut cut) {
+                            try {
+                                Canvas canvas = (Canvas) p.args[0];
+                                DepthMask.endCut(canvas, cut, !p.hasThrowable());
+                                if (!p.hasThrowable() && p.thisObject instanceof TextView slot) {
+                                    Glyph glyph = GLYPHS.get(slot);
+                                    DepthReport report = glyph == null || glyph.depthMask == null ? null
+                                            : new DepthReport(glyph.depthMask, cut.experiment(), cut.matte() != null,
+                                                    cut.erase() != null);
+                                    if (report != null && !report.equals(reportedDepth.put(slot, report))) {
+                                        String route = cut.matte() != null ? "photoCoverage"
+                                                : cut.erase() != null ? "antialiasedLayer" : "nativeClip";
+                                        trace("CLOCK_DEPTH_COMPOSE", "scene=" + glyph.depthMask.scene(),
+                                                "source=" + glyph.depthMask.route() + " route=" + route
+                                                        + " experiment=" + (cut.experiment() == null ? "subject" : cut.experiment())
+                                                        + " maskKey=" + DepthSource.hash(glyph.depthMask.identity())
+                                                        + " maskInstance=" + Integer.toHexString(System.identityHashCode(glyph.depthMask))
+                                                        + " slot=" + glyph.slotTag()
+                                                        + " blend=" + (cut.matte() != null
+                                                                ? cut.blend()
+                                                                : cut.erase() != null ? "pathDstOut" : "clipOutPath")
+                                                        + " hw=" + canvas.isHardwareAccelerated()
+                                                        + " nativeBlur=" + glyph.nativeBlur + " moduleBlur=" + pathBlur.installed()
+                                                        + (cut.matte() == null ? "" : " " + cut.matte().diagnostics)
+                                                        + (cut.displayToLocal() == null ? "" : " inverse=" + cut.displayToLocal().toShortString()));
+                                    }
+                                }
+                            } catch (RuntimeException e) {
+                                event("CLOCK_DEPTH_FALLBACK_NATIVE", "reason=cutFinish:" + e.getClass().getSimpleName());
+                            }
+                        }
                     }
                 }));
                 hooks.add(XposedBridge.hookMethod(noPaddingPath, new XC_MethodHook() {
@@ -600,9 +666,19 @@ public final class ClockHooks {
                         if (!active || p.hasThrowable() || !(p.getResult() instanceof Path path)
                                 || !enabled(ProductFlags.CLOCK_DEPTH) || Looper.myLooper() != Looper.getMainLooper()) return;
                         Glyph glyph = GLYPHS.get((View) p.thisObject);
-                        if (glyph == null || glyph.depthLocal == null || !currentMask(glyph.depthMask)) return;
+                        if (measuringDepth || glyph == null || glyph.depthLocal == null || !currentDepth((View) p.thisObject, glyph)) return;
+                        LandscapeExperiment experiment = glyph.depthExperiment;
+                        if (experiment != null && experiment.uncutBlur()) {
+                            event("CLOCK_DEPTH_BLUR_PROBE", "mode=" + experiment + " policy=originalPath nativeBlur="
+                                    + glyph.nativeBlur + " moduleBlur=" + pathBlur.installed());
+                            return;
+                        }
                         Path out = new Path(path);
-                        if (out.op(glyph.depthLocal, Path.Op.DIFFERENCE)) p.setResult(out);
+                        if (out.op(glyph.depthLocal, Path.Op.DIFFERENCE)) {
+                            p.setResult(out);
+                            if (experiment != null) event("CLOCK_DEPTH_BLUR_PROBE", "mode=" + experiment
+                                    + " policy=subtract nativeBlur=" + glyph.nativeBlur + " moduleBlur=" + pathBlur.installed());
+                        }
                     }
                 }));
                 hooks.add(XposedBridge.hookMethod(plainDraw, new XC_MethodHook() {
@@ -892,6 +968,7 @@ public final class ClockHooks {
                 return null;
             }
             state.nativeBlur = Boolean.TRUE.equals(blur.get(owner));
+            if (!editorProcess) trackVisualOwner(owner);
             state.phase = ownerPhase;
             return state;
         }
@@ -922,10 +999,13 @@ public final class ClockHooks {
             return thumb;
         }
 
-        /** Per clock owner: the decision key (mask, every slot's text, transform and face) and result. */
-        private final Map<View, String> ownerKey = new WeakHashMap<>();
-        private final Map<View, Boolean> ownerResult = new WeakHashMap<>();
-        private final Map<View, String> ownerMaskLogged = new WeakHashMap<>();
+        private record Occlusion(String geometry, DepthSource.Choices masks, int mode, DepthSource.Mask clip,
+                String status) {}
+        private final Map<View, Occlusion> ownerDepth = new WeakHashMap<>();
+        private record DepthReport(DepthSource.Mask mask, LandscapeExperiment experiment, boolean matte, boolean layer) {}
+        private final Map<View, DepthReport> reportedDepth = new WeakHashMap<>();
+        private final Map<View, DepthSource.Mask> appliedDepth = new WeakHashMap<>();
+        private boolean measuringDepth;
 
         /** Every visible digit/colon slot of an owner, in layout order. */
         private List<TextView> ownerSlots(View owner) {
@@ -946,18 +1026,11 @@ public final class ClockHooks {
             if (v instanceof android.view.ViewGroup g) for (int i = 0; i < g.getChildCount(); i++) collectSlots(g.getChildAt(i), out);
         }
 
-        /**
-         * Whole-clock occlusion, atomic (round 12). Round 11 summed only the slots already measured
-         * (six decisions with slots=1 in the physical log). Here every visible slot of the owner is
-         * measured now, with its current outline, face and view-to-display transform, before one
-         * decision is published for all of them; it is recomputed only when the mask, a slot's text,
-         * transform or face, or the slot set changes. The subject may hide up to MAX_HIDDEN of the
-         * clock's painted area; otherwise the whole clock is drawn in front.
-         */
-        private boolean ownerOccludes(View owner, DepthSource.Mask mask) throws ReflectiveOperationException {
+        /** One decision for all slots, based on their current outlines in display pixels. */
+        private DepthSource.Mask ownerClip(View owner, DepthSource.Choices masks, int mode,
+                DepthSource.Frame frame) throws ReflectiveOperationException {
             List<TextView> slots = ownerSlots(owner);
-            // R22: one photo has two masks (subject, landscape): the route is part of the key.
-            StringBuilder key = new StringBuilder(mask.identity()).append('|').append(mask.route());
+            StringBuilder key = new StringBuilder();
             float[] values = new float[9];
             int[] root = new int[2];
             owner.getRootView().getLocationOnScreen(root);
@@ -969,49 +1042,97 @@ public final class ClockHooks {
                 t.getValues(values);
                 transforms.add(t);
                 key.append('|').append(v.getId()).append(':').append(v.getText()).append(':')
-                        .append(System.identityHashCode(v.getPaint().getTypeface())).append(':').append(v.getTextSize());
+                        .append(System.identityHashCode(v.getPaint().getTypeface())).append(':').append(v.getTextSize())
+                        .append(':').append(v.getWidth()).append('x').append(v.getHeight());
                 for (float f : values) key.append(',').append(Math.round(f * 4));
             }
-            String k = key.toString();
-            android.graphics.Rect clockBox = new android.graphics.Rect();
-            for (int i = 0; i < slots.size(); i++)
-                clockBox.union(DepthMask.displayBox(transforms.get(i), slots.get(i).getWidth(), slots.get(i).getHeight()));
-            if (!editorProcess) DepthSource.clockBand(clockBox);
-            Boolean cached = ownerResult.get(owner);
-            if (cached != null && k.equals(ownerKey.get(owner))) return cached;
-            long hidden = 0, painted = 0;
-            for (int i = 0; i < slots.size(); i++) {
-                TextView v = slots.get(i);
-                Path outline = (Path) noPaddingPath.invoke(v);
-                long[] areas;
-                if (outline == null || outline.isEmpty()) {
-                    android.graphics.Rect box = DepthMask.displayBox(transforms.get(i), v.getWidth(), v.getHeight());
-                    long total = (long) box.width() * box.height();
-                    areas = new long[] {Math.round(DepthMask.hiddenFraction(mask.subject(), box) * total), total};
-                } else {
-                    Path onDisplay = new Path();
-                    outline.transform(transforms.get(i), onDisplay);
-                    areas = DepthMask.glyphAreas(mask.subject(), onDisplay);
+            boolean pendingForeground = mode == DepthSource.MODE_AUTO && DepthSource.pendingForeground(frame);
+            String geometry = key.append("|foregroundPending=").append(pendingForeground).toString();
+            Occlusion last = ownerDepth.get(owner);
+            if (last != null && last.mode() == mode && last.masks().equals(masks)
+                    && last.geometry().equals(geometry)) return last.clip();
+
+            // Record both candidates regardless of the requested mode. Manual selection is
+            // still enforced below; a zero diagnostic no longer means "not measured".
+            DepthSource.Mask subject = masks.subject();
+            DepthSource.Mask landscape = masks.landscape();
+            long[] areas = new long[3];
+            if (subject != null || landscape != null) {
+                // The path hook can itself subtract a previous cut. Measure the original glyphs.
+                measuringDepth = true;
+                try {
+                    for (int i = 0; i < slots.size(); i++) {
+                        TextView v = slots.get(i);
+                        Matrix transform = transforms.get(i);
+                        android.graphics.Rect box = DepthMask.displayBox(transform, v.getWidth(), v.getHeight());
+                        Path outline = (Path) noPaddingPath.invoke(v);
+                        if (outline == null || outline.isEmpty()) {
+                            DepthMask.addCoverage(new android.graphics.Region(box), subject, landscape, areas);
+                        } else {
+                            Path onDisplay = new Path();
+                            outline.transform(transform, onDisplay);
+                            DepthMask.addCoverage(onDisplay, subject, landscape, areas);
+                        }
+                    }
+                } finally {
+                    measuringDepth = false;
                 }
-                hidden += areas[0];
-                painted += areas[1];
             }
-            boolean occlude = DepthMask.groupOccludes(hidden, painted);
-            Boolean before = ownerResult.put(owner, occlude);
-            ownerKey.put(owner, k);
-            // Logged on a new decision and once per mask (scene), so every scene of a rotating
-            // collection shows its own decision even when it equals the previous scene's.
-            boolean newMask = !mask.identity().equals(ownerMaskLogged.put(owner, mask.identity()));
-            if (before == null || before != occlude || newMask) {
-                float fraction = painted == 0 ? 0f : hidden / (float) painted;
-                trace("CLOCK_DEPTH_LEGIBILITY", "owner=" + Integer.toHexString(System.identityHashCode(owner)),
-                        "clock hidden=" + Math.round(fraction * 100) + "% slots=" + slots.size() + "/" + slots.size()
-                                + (occlude ? " occluded" : " drawnWhole") + " scene=" + mask.scene()
-                                + " layout=" + DEPTH_POLICY.measured(mask.scene()));
-                // Every slot follows the same decision in the same frame.
-                for (TextView v : slots) v.invalidate();
+            DepthSource.Mask selected = pendingForeground ? null
+                    : DepthSource.select(masks, mode, areas[0], areas[1], areas[2]);
+            long hidden = selected == subject ? areas[0] : areas[1];
+            DepthSource.Mask clip = selected != null && (frame == null || hidden > 0)
+                    && DepthMask.groupOccludes(hidden, areas[2]) ? selected : null;
+            String reason;
+            if (selected != null) reason = clip != null ? "eligible" : hidden == 0 ? "noOverlap" : "legibility";
+            else if (pendingForeground) reason = "foregroundPending";
+            else if (mode == DepthSource.MODE_LANDSCAPE) reason = "landscapeUnavailable";
+            else if (subject == null && landscape == null) reason = "noMask";
+            else if (mode == DepthSource.MODE_AUTO && subject != null && areas[2] > 0
+                    && areas[0] > areas[2] * .01 && !DepthMask.groupOccludes(areas[0], areas[2]))
+                reason = "foregroundLegibility";
+            else reason = "noLegibleOverlap";
+            String status = "requested=" + DepthSource.modeName(mode)
+                    + " effective=" + (clip == null ? "none" : clip.route()) + " reason=" + reason;
+            ownerDepth.put(owner, new Occlusion(geometry, masks, mode, clip, status));
+            if (last == null || !last.masks().equals(masks) || !last.status().equals(status)) {
+                String coverage = " subjectHidden=" + percent(areas[0], areas[2])
+                        + "% landscapeHidden=" + percent(areas[1], areas[2]) + "% slots=" + slots.size();
+                if (frame != null) {
+                    trace("CLOCK_DEPTH_MODE", "key=" + DepthSource.hash(frame.identity()),
+                            "scene=" + frame.scene() + " " + status + " sky=" + frame.skyStatus()
+                                    + " subject=" + frame.subjectStatus() + " revision=" + ConfigClient.revision() + coverage);
+                } else if (selected != null) {
+                    trace("CLOCK_DEPTH_LEGIBILITY", "owner=" + Integer.toHexString(System.identityHashCode(owner)),
+                            "clock hidden=" + percent(hidden, areas[2]) + "% slots=" + slots.size() + "/" + slots.size()
+                                    + (clip == null ? " drawnWhole" : " occluded") + " scene=" + selected.scene()
+                                    + " layout=" + DEPTH_POLICY.measured(selected.scene()));
+                }
+                if (last == null || last.clip() != clip) {
+                    appliedDepth.remove(owner);
+                    for (TextView v : slots) v.invalidate();
+                }
             }
-            return occlude;
+            return clip;
+        }
+
+        private int percent(long part, long total) {
+            return total == 0 ? 0 : Math.round(100f * part / total);
+        }
+
+        private boolean currentDepth(View view, Glyph glyph) {
+            DepthSource.Mask mask = glyph.depthMask;
+            if (mask == null) return false;
+            if (editorProcess) {
+                EditorBackdrop scene = editor;
+                DepthSource.Mask nativeMask = scene == null ? null : scene.mask();
+                return nativeMask != null && mask.identity().equals(nativeMask.identity());
+            }
+            DepthSource.Frame frame = DepthSource.current();
+            View owner = glyph.owner.get();
+            Occlusion decision = ownerDepth.get(owner == null ? view : owner);
+            return frame != null && decision != null && decision.mode() == DepthSource.mode()
+                    && decision.masks() == frame.choices() && decision.clip() == mask;
         }
 
         private final Matrix depthMatrix = new Matrix();
@@ -1024,30 +1145,30 @@ public final class ClockHooks {
          * translation and scale, window position), the transform the glass backdrop uses. Returns the
          * canvas save count, or null when the slot is drawn natively.
          */
-        private Integer depthBegin(TextView view, Canvas canvas) throws ReflectiveOperationException {
+        private DepthMask.Cut depthBegin(TextView view, Canvas canvas) throws ReflectiveOperationException {
             Glyph glyph = glyph(view);
             if (glyph == null) return null;
             // Round 14: the subject outline is also subtracted from Samsung's blur path; it must
             // never outlive the draw that decided it (AOD, another scene, another transform).
             glyph.depthLocal = null;
             glyph.depthMask = null;
+            glyph.depthExperiment = null;
             // AOD: the wallpaper (and its subject) is not what the AOD shows; nothing to occlude.
             if (ClockGate.AOD.equals(glyph.phase)) return null;
             android.view.Display display = view.getDisplay();
             display.getRealSize(depthDisplay);
-            DepthSource.Mask mask;
+            DepthSource.Frame frame = null;
+            DepthSource.Mask mask = null;
             if (editorProcess) {
                 EditorBackdrop scene = editor;
                 mask = scene == null ? null : scene.mask();
+                if (mask == null || mask.width() != depthDisplay.x || mask.height() != depthDisplay.y) return null;
             } else {
                 DepthSource.refresh(view.getContext(), depthDisplay.x, depthDisplay.y, display.getRotation());
-                mask = DepthSource.current();
+                WallpaperScene.token(view.getContext());
+                frame = DepthSource.current();
+                if (frame == null) return null;
             }
-            glyph.depthLocal = null;
-            if (mask == null || mask.width() != depthDisplay.x || mask.height() != depthDisplay.y) return null;
-            // Texture and mask change as one unit: a mask of another scene (rotating wallpaper) is
-            // never clipped, even before the producer has replaced it.
-            if (!editorProcess && !mask.scene().equals(WallpaperScene.token(view.getContext()))) return null;
             view.getRootView().getLocationOnScreen(depthRoot);
             depthMatrix.reset();
             view.transformMatrixToGlobal(depthMatrix);
@@ -1056,23 +1177,33 @@ public final class ClockHooks {
             glyph.depthTracked = true;
             observe(view);
             android.graphics.Rect box = DepthMask.displayBox(depthMatrix, view.getWidth(), view.getHeight());
-            if (!android.graphics.Rect.intersects(box, mask.bounds())) return null;
-            // Legibility is decided for the whole clock, from every slot's painted area, and applied
-            // to every slot alike: never some numerals behind the subject and others in front.
             View owner = glyph.owner.get();
-            if (owner != null && !ownerOccludes(owner, mask)) return null;
-            Path local = DepthMask.local(mask.path(), depthMatrix);
-            if (local == null) return null;
-            int save = canvas.save();
-            try {
-                canvas.clipOutPath(local);
-            } catch (RuntimeException e) {
-                canvas.restoreToCount(save);
-                throw e;
+            if (editorProcess) {
+                if (!android.graphics.Rect.intersects(box, mask.bounds())) return null;
+                if (owner != null) mask = ownerClip(owner, new DepthSource.Choices(mask, null), DepthSource.MODE_SUBJECT, null);
+            } else {
+                if (owner == null) owner = view;
+                mask = ownerClip(owner, frame.choices(), DepthSource.mode(), frame);
             }
+            if (mask == null || !android.graphics.Rect.intersects(box, mask.bounds())) return null;
+            boolean landscape = !editorProcess && mask.route().startsWith("sky");
+            LandscapeExperiment experiment = landscape ? LandscapeExperiment.current() : null;
+            // D uses the original selection contour, not the expanded matte support path.
+            Path local = DepthMask.local(experiment != null && experiment.nativeClip() ? mask.path() : mask.blurPath(),
+                    depthMatrix);
+            if (local == null) return null;
+            DepthMask.Cut cut = DepthMask.beginCut(canvas, local, landscape, mask.matte(), depthMatrix, experiment);
             glyph.depthLocal = local;
-            glyph.depthMask = mask.identity();
-            return save;
+            glyph.depthMask = mask;
+            glyph.depthExperiment = experiment;
+            if (experiment != null && experiment != LandscapeExperiment.B_REFERENCE && mask.matte() != null)
+                mask.matte().requestDiagnostic(view.getContext(), mask.identity(), mask.scene());
+            if (frame != null && appliedDepth.put(owner, mask) != mask) {
+                trace("CLOCK_DEPTH_CLIP", "key=" + DepthSource.hash(mask.identity()),
+                        "scene=" + mask.scene() + " applied=" + mask.route()
+                                + " edge=" + (cut.matte() != null ? "photoCoverage" : landscape ? "antialiasedLayer" : "nativeClip"));
+            }
+            return cut;
         }
 
         /**
@@ -1102,8 +1233,90 @@ public final class ClockHooks {
          * on an ancestor, which does not call onDraw) is re-recorded here; the wallpaper is not
          * touched. An unchanged slot costs one matrix comparison.
          */
+        private final Map<View, KeyguardManager> visualOwners = new WeakHashMap<>();
+
+        private void trackVisualOwner(View owner) {
+            if (editorProcess || owner.getClass() != horizontal) return;
+            if (!visualOwners.containsKey(owner)) {
+                KeyguardManager lock = owner.getContext().getSystemService(KeyguardManager.class);
+                if (lock == null) return;
+                visualOwners.put(owner, lock);
+                owner.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                    @Override public void onViewAttachedToWindow(View v) { observe(v); }
+                    @Override public void onViewDetachedFromWindow(View v) { LockLayout.restoreVisual(v); }
+                });
+                if (owner.isAttachedToWindow()) observe(owner);
+            }
+        }
+
+        /** Resolve the clock's live layout before the display list is recorded. */
+        private void alignVisualOwners() throws ReflectiveOperationException {
+            java.util.Set<View> kept = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+            if (active && enabled(ProductFlags.CLOCK_DEPTH)) {
+                boolean align = LockLayout.iconHidden() && LockLayout.fraction() > 0f;
+                for (Map.Entry<View, KeyguardManager> entry : visualOwners.entrySet()) {
+                    View owner = entry.getKey();
+                    if (owner == null || !owner.isAttachedToWindow() || !owner.isShown()
+                            || !entry.getValue().isKeyguardLocked() || owner.getDisplay() == null
+                            || owner.getDisplay().getState() != android.view.Display.STATE_ON
+                            || mediaExpanded.getBoolean(owner)) continue;
+                    Object role = category.invoke(owner);
+                    if (!(role instanceof Enum<?> e) || !"LOCK_SCREEN".equals(e.name())) continue;
+                    String phase = ClockGate.phase(dozing.getBoolean(owner), dozeAmount.getFloat(owner),
+                            android.view.Display.STATE_ON);
+                    if (ClockGate.AWAKE.equals(phase)) WakeGeometry.observe(owner);
+                    else if (!ClockGate.TRANSITION.equals(phase) || !WallpaperScene.wakeGeometryWindow()) continue;
+                    if (!align) continue;
+                    kept.add(owner);
+                    android.graphics.RectF bounds = new android.graphics.RectF();
+                    int[] root = new int[2];
+                    owner.getRootView().getLocationOnScreen(root);
+                    // The depth hook must not return an already clipped outline here.
+                    measuringDepth = true;
+                    try {
+                        for (TextView slot : ownerSlots(owner)) {
+                            Path raw = (Path) noPaddingPath.invoke(slot);
+                            if (raw == null || raw.isEmpty()) continue;
+                            Matrix m = new Matrix();
+                            slot.transformMatrixToGlobal(m);
+                            m.postTranslate(root[0], root[1]);
+                            android.graphics.RectF rect = new android.graphics.RectF();
+                            raw.computeBounds(rect, true);
+                            m.mapRect(rect);
+                            if (!rect.isEmpty()) bounds.union(rect);
+                        }
+                    } finally {
+                        measuringDepth = false;
+                    }
+                    boolean dateFound = false;
+                    for (String name : ClockDate.IDS) {
+                        int id = owner.getResources().getIdentifier(name, "id", ClockContract.AOD);
+                        View child = id == 0 ? null : owner.findViewById(id);
+                        if (!(child instanceof TextView date) || !date.isShown()) continue;
+                        android.graphics.RectF rect = LockLayout.dateLineBox(date);
+                        if (rect == null || rect.isEmpty()) continue;
+                        Matrix m = new Matrix();
+                        date.transformMatrixToGlobal(m);
+                        m.postTranslate(root[0], root[1]);
+                        m.mapRect(rect);
+                        bounds.union(rect);
+                        dateFound = true;
+                    }
+                    // A transient missing date should not jump the clock during inflation.
+                    if (dateFound) LockLayout.alignVisual(owner, bounds);
+                    long first = WallpaperScene.wakeStage("nativeLayout");
+                    if (first >= 0) trace("CLOCK_WAKE_GEOMETRY", "preDraw",
+                            "afterScreenOnMs=" + first + " size=" + owner.getWidth() + "x" + owner.getHeight()
+                                    + " layout=" + bounds.toShortString() + " translationY=" + owner.getTranslationY());
+                }
+            }
+            LockLayout.restoreVisualExcept(kept);
+        }
+
         final android.view.ViewTreeObserver.OnPreDrawListener reposition = () -> {
             try {
+                reconcilePathBody();
+                if (!editorProcess) alignVisualOwners();
                 for (Map.Entry<View, Glyph> entry : GLYPHS.entrySet()) {
                     Glyph glyph = entry.getValue();
                     boolean lit = glyph.shader != null || glyph.rimShader != null;
@@ -1213,7 +1426,7 @@ public final class ClockHooks {
                 return ClockGate.TRANSITION.equals(glyph.phase) ? discreet(draw, glyph, profile, "transition")
                         : continuity(draw, glyph, profile);
             }
-            if (pathBlur.installed()) MAIN.post(pathBlur::clear);
+            scheduleBodyClear();
             float gain = profile.amplitude();
             float lit = profile.intensity();
             // R18: the clock's slots switch to refraction together (ClockCoherence).
@@ -1289,6 +1502,52 @@ public final class ClockHooks {
         private String route;
         private boolean installPosted;
 
+        private boolean bodyAllowed(View owner) {
+            if (!active || !enabled(ProductFlags.CLOCK_GLASS) || owner == null
+                    || ClockGate.view(owner) != null || (!editorProcess && unlockedShade)) return false;
+            try {
+                if (!editorProcess) {
+                    KeyguardManager lock = owner.getContext().getSystemService(KeyguardManager.class);
+                    if (lock == null || !lock.isKeyguardLocked()) return false;
+                }
+                Object role = category.invoke(owner);
+                return ClockGate.owner(dozing.getBoolean(owner), dozeAmount.getFloat(owner),
+                        mediaExpanded.getBoolean(owner), role instanceof Enum<?> e ? e.name() : null) == null
+                        && ClockGate.AWAKE.equals(ClockGate.phase(dozing.getBoolean(owner),
+                                dozeAmount.getFloat(owner), owner.getDisplay().getState()))
+                        && !Boolean.TRUE.equals(blur.get(owner));
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+                return false;
+            }
+        }
+
+        /** Only while a module body is owned, and on the existing window pre-draw. */
+        private void reconcilePathBody() {
+            if (!pathBlur.installed()) return;
+            View owner = pathBlur.owner();
+            if (!pathBlur.owns(owner) || !bodyAllowed(owner)) { pathBlur.clear(); return; }
+            for (Map.Entry<View, Glyph> entry : GLYPHS.entrySet()) {
+                if (entry.getValue().owner.get() == owner && ClockGate.view(entry.getKey()) == null) return;
+            }
+            pathBlur.clear();
+        }
+
+        private void scheduleBodyClear() {
+            if (!pathBlur.installed() && !installPosted) return;
+            long epoch = pathBlur.generation();
+            MAIN.post(() -> { if (pathBlur.generation() == epoch) pathBlur.clear(); });
+        }
+
+        private void scheduleBodyInstall(View owner, GlyphGlass.Profile profile) {
+            if (owner == null || installPosted) return;
+            installPosted = true;
+            long epoch = pathBlur.generation();
+            MAIN.post(() -> {
+                installPosted = false;
+                if (pathBlur.generation() == epoch) installBody(owner, profile);
+            });
+        }
+
         /** Logs the route actually used, once per change: A/D refract, B does not, native is Samsung's. */
         private void route(String tier, String detail, boolean refraction) {
             // Wake latency proxy (round 13): screen-on to the first draw recorded with a glass route.
@@ -1326,6 +1585,7 @@ public final class ClockHooks {
                 throws ReflectiveOperationException {
             TextView view = draw.view;
             glyph.frame = null;
+            scheduleBodyClear();
             if (glyph.rimShader == null || glyph.rimGeometry != glyph.geometry || glyph.rimProfile != profile) {
                 glyph.rimShader = GlyphGlass.rimOnly(profile, glyph.geometry);
                 glyph.rimGeometry = glyph.geometry;
@@ -1349,27 +1609,18 @@ public final class ClockHooks {
             glyph.frame = null;
             View owner = glyph.owner.get();
             boolean samsungBody = glyph.nativeBlur;
-            if (!samsungBody && (owner == null || !pathBlur.installed())) {
-                if (owner != null && !installPosted) {
-                    installPosted = true;
-                    MAIN.post(() -> {
-                        installPosted = false;
-                        installBody(owner, profile);
-                    });
-                }
+            if (samsungBody) scheduleBodyClear();
+            if (!samsungBody && !pathBlur.owns(owner)) {
+                scheduleBodyInstall(owner, profile);
                 glyph.shader = null;
                 route("native", samsungBody ? "samsungBlurPending" : "bodyPending", false);
                 draw.outcome("wallpaper");
                 draw.log("CLOCK_DRAW_REJECTED", "reason=wallpaper continuity=native");
                 return null;
             }
-            if (!samsungBody && !installPosted) {
+            if (!samsungBody) {
                 // Follow minute changes and stretch: refresh the body's outline after this draw.
-                installPosted = true;
-                MAIN.post(() -> {
-                    installPosted = false;
-                    installBody(owner, profile);
-                });
+                scheduleBodyInstall(owner, profile);
             }
             if (glyph.rimShader == null || glyph.rimGeometry != glyph.geometry || glyph.rimProfile != profile) {
                 glyph.rimShader = GlyphGlass.rimOnly(profile, glyph.geometry);
@@ -1393,8 +1644,8 @@ public final class ClockHooks {
 
         /** Main thread, outside a draw: the module's glyph-path blur body for one clock owner. */
         private void installBody(View owner, GlyphGlass.Profile profile) {
-            if (!enabled(ProductFlags.CLOCK_GLASS)) {
-                pathBlur.clear();
+            if (!bodyAllowed(owner)) {
+                if (pathBlur.owner() == owner) pathBlur.clear();
                 return;
             }
             java.util.List<Path> outlines = new ArrayList<>();
@@ -1415,9 +1666,13 @@ public final class ClockHooks {
                 }
             } catch (ReflectiveOperationException | RuntimeException e) {
                 event("CLOCK_ROUTE", "tier=native reason=outline " + e.getClass().getSimpleName());
+                if (pathBlur.owner() == owner) pathBlur.clear();
                 return;
             }
-            if (outlines.isEmpty()) return;
+            if (outlines.isEmpty()) {
+                if (pathBlur.owner() == owner) pathBlur.clear();
+                return;
+            }
             View host = owner.getRootView().findViewWithTag(ClockPathBlur.CONTAINER_TAG);
             int[] at = new int[2];
             if (host != null) host.getLocationOnScreen(at);
@@ -1478,19 +1733,6 @@ public final class ClockHooks {
         float amp = Math.min(profile.amplitude(), GlyphGlass.FOLD_LIMIT * bevel);
         return " bevelPx=" + Math.round(bevel * 10) / 10f + " ampPx=" + Math.round(amp * 10) / 10f + "/"
                 + profile.amplitude() + (amp < profile.amplitude() - .05f ? "(foldCap)" : "");
-    }
-
-    /** The mask a slot's subject cut was made from is still the one in force (scene included). */
-    static boolean currentMask(String identity) {
-        if (identity == null) return false;
-        DepthSource.Mask mask;
-        if (editorProcess) {
-            EditorBackdrop scene = editor;
-            mask = scene == null ? null : scene.mask();
-        } else {
-            mask = DepthSource.current();
-        }
-        return mask != null && identity.equals(mask.identity());
     }
 
     /** Glyph-local box the shader samples for: the field's box, else the outline's, else the view. */
@@ -1830,7 +2072,7 @@ public final class ClockHooks {
         Contour contour;
         RectF outlineBounds;
         /** Identity of the mask {@link #depthLocal} was cut from. */
-        String depthMask;
+        DepthSource.Mask depthMask;
         long flatSince;
         GlyphGlass.Geometry geometry;
         RuntimeShader shader;
@@ -1854,6 +2096,7 @@ public final class ClockHooks {
         final float[] viewValues = new float[9];
         boolean depthTracked;
         Path depthLocal;
+        LandscapeExperiment depthExperiment;
         String hiddenKey;
         float hidden;
         long hiddenArea, paintedArea;
@@ -1908,6 +2151,8 @@ public final class ClockHooks {
 
         @Override public void onViewDetachedFromWindow(View v) {
             GLYPHS.remove(v);
+            Binding current = binding;
+            if (current != null) current.reconcilePathBody();
             v.removeOnAttachStateChangeListener(this);
             event("CLOCK_OWNER_RELEASED", "detached");
         }

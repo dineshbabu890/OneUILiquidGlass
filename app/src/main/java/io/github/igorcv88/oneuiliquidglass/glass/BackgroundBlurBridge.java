@@ -107,6 +107,38 @@ public final class BackgroundBlurBridge implements Backdrop {
     public static int lensPx(int kgBlurRadius, int semRadiusLens, boolean headsUpRoute) {
         return !headsUpRoute && kgBlurRadius >= 0 ? kgBlurRadius : semRadiusLens;
     }
+    private boolean nowBar, nowBarProfileEncoded;
+    private int nowBarWidth, nowBarHeight;
+
+    public void useNowBarProfileTag() { nowBar = true; }
+
+    /** Profile identity depends on layout, independent of the RenderThread transform. */
+    public boolean setNowBarProfileBounds(int width, int height) {
+        if (!nowBar || (width == nowBarWidth && height == nowBarHeight)) return false;
+        nowBarWidth = width;
+        nowBarHeight = height;
+        return true;
+    }
+
+    static float nowBarProfileRadius(int width, int height, float radius, float strength) {
+        if (height <= 0) return 0f;
+        float aspect = width / (float) height;
+        float half = height * .5f;
+        if (aspect <= 2.7f || aspect >= 5f || half < 42f || half > 170f
+                || radius < .98f * half || radius > half) return 0f;
+        float key = 1.7f * aspect;
+        float k = Math.max(0f, Math.min(1f, (strength - .1f) / 1.1f));
+        return half * (.978f + .004f * (key - (float) Math.floor(key)) + .006f * k);
+    }
+
+    // Optics 17: RenderThread can change the rectangle without scaling the corner
+    // radius. Use a reserved absolute phase between the existing profile bands.
+    static float nowBarFixedProfileRadius(int width, int height, float radius, float strength) {
+        if (nowBarProfileRadius(width, height, radius, strength) <= 0f) return 0f;
+        float strengthFraction = Math.max(0f, Math.min(1f, (strength - .1f) / 1.1f));
+        return (float) Math.floor(height * .5f - 2.5f) + .22f + .06f * strengthFraction;
+    }
+
     @Override public void update(int px, int tint, float[] radii) throws ReflectiveOperationException {
         lastPx = px; lastTint = tint; System.arraycopy(radii, 0, lastRadii, 0, 8); built = true;
         if (wakeParked) return; // setters may run while the display is off; never reactivate the region
@@ -127,6 +159,24 @@ public final class BackgroundBlurBridge implements Backdrop {
             if (veil != 0) tint = veil;
             tl = SemBlurBridge.cornerTag(tl, profile); tr = SemBlurBridge.cornerTag(tr, profile);
             bl = SemBlurBridge.cornerTag(bl, profile); br = SemBlurBridge.cornerTag(br, profile);
+            boolean profileEncoded = false;
+            if (nowBar && profile == 1 && t.sfOptics >= 15
+                    && radii[0] == radii[2] && radii[0] == radii[4] && radii[0] == radii[6]) {
+                float strength = SemBlurBridge.strength(1);
+                float encoded = t.sfOptics >= 17
+                        ? nowBarFixedProfileRadius(nowBarWidth, nowBarHeight, radii[0], strength)
+                        : nowBarProfileRadius(nowBarWidth, nowBarHeight, radii[0], strength);
+                if (encoded > 0f) {
+                    tl = tr = bl = br = encoded;
+                    profileEncoded = true;
+                }
+            }
+            if (profileEncoded != nowBarProfileEncoded) {
+                nowBarProfileEncoded = profileEncoded;
+                if (Probe.trace) Probe.log("NOWBAR_PROFILE_ENCODING", "stable=" + profileEncoded
+                        + " region=" + Integer.toHexString(System.identityHashCode(drawable))
+                        + " radius=" + tl);
+            }
             // A whole-pixel radius cannot fall in a tag band by accident.
             if (pill) { tl = (float) Math.floor(tl); tr = (float) Math.floor(tr); bl = (float) Math.floor(bl); br = (float) Math.floor(br); }
         }

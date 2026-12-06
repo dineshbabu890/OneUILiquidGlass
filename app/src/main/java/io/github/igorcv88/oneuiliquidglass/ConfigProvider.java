@@ -49,6 +49,20 @@ public final class ConfigProvider extends ContentProvider {
                 || ClockSettings.known(key);
     }
 
+    private boolean quickToolsCaller() {
+        int uid = Binder.getCallingUid();
+        try {
+            android.content.pm.PackageManager pm = getContext().getPackageManager();
+            String[] packages = pm.getPackagesForUid(uid);
+            return Config.QUICK_TOOLS_PACKAGE.equals(getCallingPackage())
+                    && packages != null && packages.length == 1
+                    && Config.QUICK_TOOLS_PACKAGE.equals(packages[0])
+                    && pm.getPackageUid(Config.QUICK_TOOLS_PACKAGE, 0) == uid;
+        } catch (android.content.pm.PackageManager.NameNotFoundException | RuntimeException e) {
+            return false;
+        }
+    }
+
     private void authorize() {
         int uid = Binder.getCallingUid();
         if (uid == android.os.Process.myUid()) return;
@@ -90,6 +104,16 @@ public final class ConfigProvider extends ContentProvider {
     @Override
     public Cursor query(
             Uri uri, String[] projection, String selection, String[] args, String sort) {
+        if (Config.QUICK_TOOLS_CONFIG.equals(uri)) {
+            if (!quickToolsCaller()) throw new SecurityException("Quick Tools config is restricted");
+            if (projection != null || selection != null || args != null || sort != null)
+                throw new IllegalArgumentException("Unsupported Quick Tools query");
+            MatrixCursor cursor = new MatrixCursor(new String[] {Config.KEY_ENABLED});
+            cursor.addRow(new Object[] {
+                    Config.open(getContext()).getBoolean(Config.KEY_ENABLED, false) ? 1 : 0
+            });
+            return cursor;
+        }
         boolean editor = false;
         try {
             authorize();

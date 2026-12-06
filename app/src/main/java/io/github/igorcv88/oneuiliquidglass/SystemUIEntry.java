@@ -7,6 +7,7 @@ import io.github.igorcv88.oneuiliquidglass.clock.ClockHooks;
 import io.github.igorcv88.oneuiliquidglass.diagnostics.Probe;
 import io.github.igorcv88.oneuiliquidglass.hooks.HeadsUpHooks;
 import io.github.igorcv88.oneuiliquidglass.hooks.KeyboardHooks;
+import io.github.igorcv88.oneuiliquidglass.hooks.QuickToolsHooks;
 import io.github.igorcv88.oneuiliquidglass.hooks.VolumeHooks;
 
 public final class SystemUIEntry implements IXposedHookLoadPackage {
@@ -15,6 +16,10 @@ public final class SystemUIEntry implements IXposedHookLoadPackage {
         if (KeyboardHooks.PACKAGE.equals(p.packageName)
                 && p.packageName.equals(p.processName)) {
             KeyboardHooks.install(p.classLoader);
+            return;
+        }
+        if (QuickToolsHooks.admits(p.packageName, p.processName)) {
+            QuickToolsHooks.install(p.classLoader);
             return;
         }
         if (io.github.igorcv88.oneuiliquidglass.clock.DepthProducer.PACKAGE.equals(p.packageName)

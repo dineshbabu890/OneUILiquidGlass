@@ -23,8 +23,17 @@
 
 #define OULG_VS_DECL_AT "noperspective out highp vec2 varccoord_S0;\n"
 #define OULG_FS_DECL_AT "noperspective in highp vec2 varccoord_S0;\n"
-#define OULG_VS_DECL "flat out highp vec4 voulg_tag;\nnoperspective out highp vec2 voulg_vp;\n"
-#define OULG_FS_DECL "flat in highp vec4 voulg_tag;\nnoperspective in highp vec2 voulg_vp;\n"
+#ifdef OULG_NOWBAR_MOTION
+#define OULG_NB_VS "flat out highp float voulg_nb_stretch;\n"
+#define OULG_NB_FS "flat in highp float voulg_nb_stretch;\n"
+#define OULG_NB_INIT "voulg_nb_stretch = 1.0;\n"
+#else
+#define OULG_NB_VS ""
+#define OULG_NB_FS ""
+#define OULG_NB_INIT ""
+#endif
+#define OULG_VS_DECL "flat out highp vec4 voulg_tag;\nnoperspective out highp vec2 voulg_vp;\n" OULG_NB_VS
+#define OULG_FS_DECL "flat in highp vec4 voulg_tag;\nnoperspective in highp vec2 voulg_vp;\n" OULG_NB_FS
 // Shared GLSL library, the same text in both rewritten program families (FillRRect and rounded-rect
 // clip), so a tagged card is filtered, refracted and lit identically whichever program draws it.
 // Each program only maps its own geometry into the card's pixel frame (Skia device axes, y down)
@@ -529,7 +538,7 @@ struct oulg_profile { float core; int taps; float ramp; float sat; float tone; f
 // The optics this library implements, announced to the module (debug.oulg.sf.optics). 10: profile 3.
 // 11: profile 3 refraction and the edge light on every profile. 12: the library knows Clear Glass
 // (below); it does not mean Clear Glass is compiled: see debug.oulg.sf.clear.
-#define OULG_OPTICS_VERSION "12"
+#define OULG_OPTICS_VERSION "21"
 static const struct oulg_profile OULG_PROFILES_DEFAULT[OULG_PROFILES] = {
     {OULG_CORE_DEFAULT, OULG_HU_TAPS_DEFAULT, OULG_HU_RAMP_DEFAULT, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 400.0f, 1.0f, 0.0f, 1.0f,
      OULG_HU_BLOOM_DEFAULT, 0.0f, 0.0f, OULG_HU_BODYLENS_DEFAULT, 1.0f, OULG_HU_EDGE_DEFAULT,
@@ -578,6 +587,34 @@ static void oulg_kg_fixed_rim(struct oulg_profile *kg, float enabled) {
     " : " f " > " lo1 " && " f " < " hi1 " ? 2.0 + " OULG_STRENGTH(f, base1) \
     " : " f " > " lo2 " && " f " < " hi2 " ? 4.0 + " OULG_STRENGTH(f, base2) \
     " : " f " > " lo3 " && " f " < " hi3 " ? 6.0 + " OULG_STRENGTH(f, base3) " : 0.0)"
+
+// Now Bar capsule tag, independent of animation state. Keep the shape carrier and material radius separate: the
+// former must survive half-precision and device-space rounding, while the latter
+// places the normal and bevel at the same near-capsule outline as the static path.
+#ifdef OULG_NOWBAR_MOTION
+#define OULG_NOWBAR_CODE(w, h, ratio) "(" ratio " - (0.978 + 0.004 * fract((" w " / max(" h ", 1.0)) * 1.7)))"
+#define OULG_NOWBAR_MATCH(w, h, r, code) \
+    "(" h " >= 42.0 && " h " <= 170.0 && " w " > 2.7 * " h " && " w " < 5.0 * " h \
+    " && " r " > 40.0 && " code " >= -0.0008 && " code " <= 0.0068)"
+// Optics 17 absolute carrier. Geometry only gates candidate capsules and defines
+// the field. In particular, no width, height or pixel rounding enters the strength.
+#define OULG_NOWBAR_FIXED_CODE(r) "((fract(" r ") - 0.22) * 0.1)"
+#define OULG_NOWBAR_FIXED_MATCH(w, h, r, code) \
+    "(" h " >= 41.0 && " h " <= 185.0 && " w " > 2.7 * " h " && " w " < 5.0 * " h \
+    " && " r " > 39.0 && " r " >= 0.90 * " h " && " r " < " h \
+    " && " code " >= -0.0002 && " code " <= 0.0062)"
+// Quick Tools scales local corners and panel bounds together. The native radius is
+// about 19% of the half-width; the builder applies a 9/8 carrier multiplier.
+#define OULG_QUICK_TOOLS_MATCH(w, h, r) \
+    "(" h " > 100.0 && " w " > 0.58 * " h " && " w " < 0.86 * " h \
+    " && " r " > 0.205 * " w " && " r " < 0.224 * " w ")"
+#define OULG_QUICK_TOOLS_RADIUS(r) "(" r " * (8.0 / 9.0))"
+#define OULG_QUICK_TOOLS_K "3.25"
+#define OULG_NOWBAR_K(code) "(2.1 + 1.1 * clamp(" code " / 0.006, 0.0, 1.0))"
+// Recover the static profile-1 offset for near-capsules. At 848x224 and k=0.40
+// the field radius is 111.3409 rather than the carrier's 109.9145 pixels.
+#define OULG_NOWBAR_FIELD_RADIUS(h, code) "(" h " - (0.70 - 0.15 * clamp(" code " / 0.006, 0.0, 1.0)))"
+#endif
 
 static int oulg_count(const char *src, const char *needle) {
     int n = 0;
@@ -639,10 +676,37 @@ static char *oulg_rewrite_vertex(const char *src, int full) {
             "highp vec2 oulg_d = abs(fract(oulg_hs * 2.0 + 0.5) - 0.5);\n"
             "bool oulg_ok = oulg_rpx > 40.0 && oulg_d.x < 0.02 && oulg_d.y < 0.02;\n"
             "voulg_tag = vec4(oulg_ok ? " OULG_DECODE("oulg_f", "0.54", "0.71", "0.55", "0.29", "0.46", "0.30", "0.04", "0.21", "0.05", "0.79", "0.96", "0.80") " : 0.0, oulg_rpx, oulg_hs);\n"
+#ifdef OULG_NOWBAR_MOTION
+            // The selector is per vertex. The tag is uniform across the whole capsule,
+            // including rail triangles, so read the unselected instance radii instead.
+            OULG_NB_INIT
+            "highp float oulg_nb_y = radii_y.x;\n"
+            "highp float oulg_nb_r = oulg_nb_y * oulg_hs.y;\n"
+            "highp float oulg_nb_w = oulg_hs.y * oulg_nb_y / max(radii_x.x, 0.0001);\n"
+            "highp float oulg_nb = " OULG_NOWBAR_CODE("oulg_nb_w", "oulg_hs.y", "oulg_nb_y") ";\n"
+            "bool oulg_nb_uniform = all(lessThan(abs(radii_y - vec4(oulg_nb_y)), vec4(0.0001))) "
+            "&& all(lessThan(abs(radii_x - vec4(radii_x.x)), vec4(0.0001)));\n"
+            "highp float oulg_nb_stretch = oulg_hs.x / max(oulg_nb_w, 1.0);\n"
+            "highp float oulg_fixed = " OULG_NOWBAR_FIXED_CODE("oulg_nb_r") ";\n"
+            "bool oulg_fixed_ok = " OULG_NOWBAR_FIXED_MATCH("oulg_nb_w", "oulg_hs.y", "oulg_nb_r", "oulg_fixed") ";\n"
+            "if (oulg_fixed_ok) oulg_nb = oulg_fixed;\n"
+            "if (oulg_nb_uniform && oulg_nb_stretch > 0.8 && oulg_nb_stretch < 1.25 && (oulg_fixed_ok || "
+                         OULG_NOWBAR_MATCH("oulg_nb_w", "oulg_hs.y", "oulg_nb_r", "oulg_nb") ")) {\n"
+            "  voulg_tag.x = " OULG_NOWBAR_K("oulg_nb") ";\n"
+            // Negative radius denotes the Now Bar capsule. The field uses that
+            // same radius and recovers the x stretch from the extra varying.
+            "  voulg_tag.y = -" OULG_NOWBAR_FIELD_RADIUS("oulg_hs.y", "oulg_nb") ";\n"
+            "  voulg_nb_stretch = oulg_nb_stretch;\n"
+            "} else if (oulg_nb_uniform && oulg_nb_stretch > 0.8 && oulg_nb_stretch < 1.25 && "
+                OULG_QUICK_TOOLS_MATCH("oulg_nb_w", "oulg_hs.y", "oulg_nb_r") ") {\n"
+            "  voulg_tag = vec4(" OULG_QUICK_TOOLS_K ", -" OULG_QUICK_TOOLS_RADIUS("oulg_nb_r") ", oulg_hs);\n"
+            "  voulg_nb_stretch = oulg_nb_stretch;\n"
+            "}\n"
+#endif
             "voulg_vp = vertexpos;\n"
             "}\n");
     } else {
-        s = oulg_insert_before(s, 1, OULG_VS_POS_AT, "voulg_tag = vec4(0.0);\nvoulg_vp = vec2(0.0);\n");
+        s = oulg_insert_before(s, 1, OULG_VS_POS_AT, "voulg_tag = vec4(0.0);\nvoulg_vp = vec2(0.0);\n" OULG_NB_INIT);
     }
     return s;
 }
@@ -1189,6 +1253,32 @@ static int oulg_lib_into(char *out, size_t cap, int external, int debug, const s
                   && oulg_replace_once(tmp, OULG_TEXT_CAP, "  highp vec2 s = oulg_shift(q, hs, r, kp);\n", "  highp vec2 s = oulg_shift_base(q, hs, r, kp);\n"))) return 0;
     if (!oulg_append(out, cap, &at, "%s", tmp)) return 0;
     if (wrap && !oulg_clear_field(out, cap, &at, debug, p, cl)) return 0;
+#ifdef OULG_NOWBAR_MOTION
+    // Quick Tools retains the profile-1 bevel/light, but its deep body needs
+    // its own optical power and blur ramp. The carrier also rounds the actual
+    // compositor clip more than the decoded physical lens. Straight rails
+    // coincide; arcs do not. Keep the transmitted image on the physical field
+    // and place the thin light/reflectance on the visible carrier contour.
+    // Compiled out of the other routes.
+    if (!oulg_append(out, cap, &at, "%s",
+        "highp vec2 oulg_qt_field(highp vec2 q, highp vec2 hs, highp float r) {\n"
+        "  highp vec2 shift = oulg_field(q, hs, r, 2.50);\n"
+        "  highp vec2 dome = -0.07 * q * (min(hs.x, hs.y) / max(hs, vec2(1.0)));\n"
+        "  oulg_br = mix(4.0, 27.0, oulg_smootherstep(0.08 * r, 0.95 * r, oulg_dp));\n"
+        "  highp float clipR = r * (9.0 / 8.0);\n"
+        "  highp vec2 w = abs(q) - (hs - vec2(clipR));\n"
+        "  highp vec2 v = max(w, vec2(0.0));\n"
+        "  highp float l = length(v);\n"
+        "  highp vec2 n = l > 0.0 ? (v / l) * sign(q) : (w.x > w.y ? vec2(sign(q.x), 0.0) : vec2(0.0, sign(q.y)));\n"
+        "  oulg_dp = clipR - l - min(max(w.x, w.y), 0.0);\n"
+        "  oulg_e = n * max(oulg_dp - 2.0, 0.0) - shift - dome;\n"
+        "  highp float bevel = clamp(r * 0.42, 16.0, 56.0);\n"
+        "  oulg_bv = bevel;\n"
+        "  oulg_t = oulg_dp > 0.0 && oulg_dp < bevel ? 1.0 - oulg_dp / bevel : 0.0;\n"
+        "  oulg_n = n;\n"
+        "  return shift + dome;\n"
+        "}\n")) return 0;
+#endif
     if (!external && !oulg_append(out, cap, &at, OULG_FS_TONE_FMT, (double) p[2].cap, (double) p[2].lift)) return 0;
     if (!external) {
         if (!oulg_append(out, cap, &at, "%s", OULG_FS_GLOW)) return 0;
@@ -1355,12 +1445,24 @@ static char *oulg_rewrite_fragment_cl(const char *src, int debug, const struct o
         // The rect's own pixel axes: q = vp * hs. A shift there is a shift of vp by s / hs, which
         // the inverse Jacobian of vp takes to screen pixels and the texture Jacobian to the texture.
         "  highp vec2 oulg_hs = voulg_tag.zw;\n"
+#ifdef OULG_NOWBAR_MOTION
+        "  highp vec2 oulg_axes = vec2(voulg_nb_stretch, 1.0);\n"
+        "  highp vec2 oulg_q = voulg_vp * oulg_hs / oulg_axes;\n"
+        "  highp vec2 oulg_s = (voulg_tag.x == " OULG_QUICK_TOOLS_K " ? "
+        "oulg_qt_field(oulg_q, oulg_hs / oulg_axes, abs(voulg_tag.y)) : "
+        "oulg_field(oulg_q, oulg_hs / oulg_axes, abs(voulg_tag.y), voulg_tag.x)) * oulg_axes;\n"
+#else
         "  highp vec2 oulg_s = oulg_field(voulg_vp * oulg_hs, oulg_hs, voulg_tag.y, voulg_tag.x);\n"
+#endif
         "  highp mat2 oulg_ij = inverse(oulg_j);\n"
         "  highp vec2 oulg_ds = oulg_ij * (oulg_s / oulg_hs);\n"
         "  oulg_tc += oulg_tx * oulg_ds.x + oulg_ty * oulg_ds.y;\n"
         // The edge light's offset, from the shifted sample to the outline, the same way.
+#ifdef OULG_NOWBAR_MOTION
+        "  highp vec2 oulg_de = oulg_ij * (oulg_e * oulg_axes / oulg_hs);\n"
+#else
         "  highp vec2 oulg_de = oulg_ij * (oulg_e / oulg_hs);\n"
+#endif
         "  oulg_eo = oulg_tx * oulg_de.x + oulg_ty * oulg_de.y;\n"
         "}\n",
         coords, coords, coords, debug == 1 ? "1.0" : "0.0");
@@ -1387,6 +1489,37 @@ static char *oulg_rewrite_fragment_cl(const char *src, int debug, const struct o
     return out;
 }
 
+#ifdef OULG_NOWBAR_MOTION
+// Decode from the uploaded float without changing the precision of Skia's own
+// coverage expression. Only the injected block reads the promoted uniform.
+static char *oulg_promote_clip_tag(char *src, const char *coverage, const char *name) {
+    char uniform[96], alias[144], prefix[96];
+    snprintf(uniform, sizeof uniform, "uniform mediump vec2 %s;", name);
+    snprintf(alias, sizeof alias, "mediump vec2 oulg_native_coverage = %s;\n", name);
+    snprintf(prefix, sizeof prefix, "uniform highp vec2 %s;", name);
+    const char *decl = strstr(src, uniform);
+    if (!decl) return src;
+    size_t start = (size_t)(coverage - src);
+    char *p;
+    while ((p = strstr(src + start, name))) {
+        size_t at = (size_t)(p - src);
+        char *next = oulg_splice(src, at, strlen(name), "oulg_native_coverage");
+        free(src);
+        if (!next) return NULL;
+        src = next;
+        start = at + strlen("oulg_native_coverage");
+    }
+    const char *main = strstr(src, "void main() {\n");
+    char *with_alias = oulg_splice(src, (size_t)(main - src) + strlen("void main() {\n"), 0, alias);
+    free(src);
+    if (!with_alias) return NULL;
+    decl = strstr(with_alias, uniform);
+    char *out = oulg_splice(with_alias, (size_t)(decl - with_alias), strlen(uniform), prefix);
+    free(with_alias);
+    return out;
+}
+#endif
+
 // Rounded-rect clip programs (CircularRRectEffect): the radius arrives as uradiusPlusHalf (r + 0.5)
 // and the rect inset by it as uinnerRect, in device pixels. The tag bands on r, [0.55, 0.70],
 // [0.30, 0.45], [0.05, 0.20] and [0.80, 0.95], are [0.05, 0.20], [0.80, 0.95], [0.55, 0.70] and [0.30, 0.45]
@@ -1395,13 +1528,23 @@ static char *oulg_rewrite_fragment_cl(const char *src, int debug, const struct o
 // (the clip is axis-aligned there). Before, this path only shifted the sample, so a card drawn by it
 // lost the B-spline and the body blur. Debug mode paints these cyan.
 static char *oulg_rewrite_clip_cl(const char *src, int debug, const struct oulg_profile *profiles, const struct oulg_clear *clear) {
-    if (!strstr(src, "sk_FragColor") || !strstr(src, "uradiusPlusHalf_S") || !strstr(src, "uinnerRect_S")) return NULL;
-    if (strstr(src, "uinvRadiiXY") || strstr(src, "oulg_")) return NULL;
+    if (!strstr(src, "sk_FragColor") || !strstr(src, "uinnerRect_S") || strstr(src, "oulg_")) return NULL;
     char rect[64], rph[64], coords[64];
     const char *d = strstr(src, "vec4 uinnerRect_S"), *e = strstr(src, "vec2 uradiusPlusHalf_S");
-    if (!d || !e) return NULL;
+    int ellipse = strstr(src, "uinvRadiiXY") != NULL;
+#ifdef OULG_NOWBAR_MOTION
+    char inv[64], scale[64];
+    if (ellipse) {
+        const char *i = strstr(src, "vec2 uinvRadiiXY_S"), *v = strstr(src, "vec2 uscale_S");
+        if (!i || !v || !oulg_ident_after(i + 5, "uinvRadiiXY_S", inv, sizeof inv)
+                || !oulg_ident_after(v + 5, "uscale_S", scale, sizeof scale)) return NULL;
+    }
+#else
+    if (ellipse) return NULL;
+#endif
+    if (!d || (!e && !ellipse)) return NULL;
     if (!oulg_ident_after(d + 5, "uinnerRect_S", rect, sizeof rect)) return NULL;
-    if (!oulg_ident_after(e + 5, "uradiusPlusHalf_S", rph, sizeof rph)) return NULL;
+    if (!ellipse && !oulg_ident_after(e + 5, "uradiusPlusHalf_S", rph, sizeof rph)) return NULL;
     if (oulg_count(src, OULG_FS_SAMPLE) != 1 || oulg_count(src, "texture(") != 1) return NULL;
     const char *call = strstr(src, OULG_FS_SAMPLE), *mainAt = strstr(src, "void main() {\n");
     if (!oulg_ident_after(call + strlen("texture(uTextureSampler_0_S1, "), "vTransformedCoords_", coords, sizeof coords)) return NULL;
@@ -1414,8 +1557,45 @@ static char *oulg_rewrite_clip_cl(const char *src, int debug, const struct oulg_
     struct oulg_clear cl = clear ? *clear : OULG_CLEAR_DEFAULT;
     oulg_fix_clear(&cl);
     int flip = strstr(src, "u_skRTFlip") != NULL;
-    char block[2048];
-    int n = snprintf(block, sizeof block,
+    char block[3584];
+    int n;
+#ifdef OULG_NOWBAR_MOTION
+    if (ellipse) n = snprintf(block, sizeof block,
+        "highp vec2 oulg_tc = %s;\n"
+        "highp vec2 oulg_dx = dFdx(%s), oulg_dy = dFdy(%s);\n"
+        "mediump float oulg_dbg = 0.0;\n"
+        "oulg_on = 0.0; oulg_br = 0.0; oulg_jx = oulg_dx; oulg_jy = oulg_dy; oulg_eo = vec2(0.0);\n"
+        // This inverts the exact DZIF coverage equation dxy*uscale.y, dot(z*dxy)=1.
+        "highp vec2 oulg_r = inversesqrt(max(%s, vec2(1e-12))) / max(float(%s.y), 1e-5);\n"
+        "highp vec2 oulg_hs = 0.5 * (%s.zw - %s.xy) + oulg_r;\n"
+        "highp float oulg_xstretch = oulg_r.x / max(oulg_r.y, 1e-5);\n"
+        "highp float oulg_w = oulg_hs.x / max(oulg_xstretch, 1e-5);\n"
+        "highp float oulg_ratio = oulg_r.y / max(oulg_hs.y, 1.0);\n"
+        "highp float oulg_nb = " OULG_NOWBAR_CODE("oulg_w", "oulg_hs.y", "oulg_ratio") ";\n"
+        "highp float oulg_fixed = " OULG_NOWBAR_FIXED_CODE("oulg_r.y") ";\n"
+        "bool oulg_fixed_ok = " OULG_NOWBAR_FIXED_MATCH("oulg_w", "oulg_hs.y", "oulg_r.y", "oulg_fixed") ";\n"
+        "if (oulg_fixed_ok) oulg_nb = oulg_fixed;\n"
+        "bool oulg_qt = " OULG_QUICK_TOOLS_MATCH("oulg_w", "oulg_hs.y", "oulg_r.y") ";\n"
+        "if (oulg_xstretch > 0.8 && oulg_xstretch < 1.25 && (oulg_qt || oulg_fixed_ok || "
+            OULG_NOWBAR_MATCH("oulg_w", "oulg_hs.y", "oulg_r.y", "oulg_nb") ")) {\n"
+        "  oulg_on = 1.0; oulg_dbg = %s;\n"
+        "  highp vec2 axes = vec2(oulg_xstretch, 1.0);\n"
+        "  highp vec2 c = 0.5 * (%s.xy + %s.zw);\n"
+        "  highp vec2 oulg_q = (sk_FragCoord.xy - c) / axes;\n"
+        "  highp vec2 oulg_off = (oulg_qt ? "
+             "oulg_qt_field(oulg_q, oulg_hs / axes, " OULG_QUICK_TOOLS_RADIUS("oulg_r.y") ") : "
+             "oulg_field(oulg_q, oulg_hs / axes, " OULG_NOWBAR_FIELD_RADIUS("oulg_hs.y", "oulg_nb")
+                ", " OULG_NOWBAR_K("oulg_nb") ")) * axes;\n"
+        "  oulg_e *= axes;\n"
+        "%s"
+        "  oulg_tc += oulg_dx * oulg_off.x + oulg_dy * oulg_off.y;\n"
+        "  oulg_eo = oulg_dx * oulg_e.x + oulg_dy * oulg_e.y;\n"
+        "}\n",
+        coords, coords, coords, inv, scale, rect, rect, debug == 1 ? "(oulg_qt ? 2.0 : 1.0)" : "0.0",
+        rect, rect, flip ? "  oulg_off.y *= u_skRTFlip.y;\n  oulg_e.y *= u_skRTFlip.y;\n" : "");
+    else
+#endif
+    n = snprintf(block, sizeof block,
         "highp vec2 oulg_tc = %s;\n"
         "highp vec2 oulg_dx = dFdx(%s);\n"
         "highp vec2 oulg_dy = dFdy(%s);\n"
@@ -1425,27 +1605,64 @@ static char *oulg_rewrite_clip_cl(const char *src, int debug, const struct oulg_
         "oulg_jx = oulg_dx;\n"
         "oulg_jy = oulg_dy;\n"
         "oulg_eo = vec2(0.0);\n"
+#ifdef OULG_NOWBAR_MOTION
+        // Keep the established profile decoder at the original coverage precision.
+        "mediump float oulg_legacy_rph = %s.x;\n"
+        "highp float oulg_rph = float(oulg_legacy_rph);\n"
+#else
         "highp float oulg_rph = float(%s.x);\n"
+#endif
         "highp float oulg_f = fract(oulg_rph);\n"
         "highp vec2 oulg_full = (%s.zw - %s.xy) + vec2(2.0 * (oulg_rph - 0.5));\n"
         "highp vec2 oulg_d = abs(fract(oulg_full + 0.5) - 0.5);\n"
         "highp float oulg_kp = " OULG_DECODE("oulg_f", "0.04", "0.21", "0.05", "0.79", "0.96", "0.80", "0.54", "0.71", "0.55", "0.29", "0.46", "0.30") ";\n"
+#ifdef OULG_NOWBAR_MOTION
+        "highp vec2 oulg_hs = 0.5 * oulg_full;\n"
+        "highp float oulg_nb_r = oulg_rph - 0.5;\n"
+        "highp float oulg_nb_ratio = oulg_nb_r / max(oulg_hs.y, 1.0);\n"
+        "highp float oulg_nb = " OULG_NOWBAR_CODE("oulg_hs.x", "oulg_hs.y", "oulg_nb_ratio") ";\n"
+        "bool oulg_nb_ok = " OULG_NOWBAR_MATCH("oulg_hs.x", "oulg_hs.y", "oulg_nb_r", "oulg_nb") ";\n"
+        "highp float oulg_raw_r = float(%s.x) - 0.5;\n"
+        "highp vec2 oulg_fixed_hs = oulg_hs + vec2(oulg_raw_r - oulg_nb_r);\n"
+        "highp float oulg_fixed = " OULG_NOWBAR_FIXED_CODE("oulg_raw_r") ";\n"
+        "if (" OULG_NOWBAR_FIXED_MATCH("oulg_fixed_hs.x", "oulg_fixed_hs.y", "oulg_raw_r", "oulg_fixed") ") {\n"
+        "  oulg_nb_ok = true; oulg_nb = oulg_fixed; oulg_hs = oulg_fixed_hs;\n"
+        "}\n"
+        "bool oulg_qt = " OULG_QUICK_TOOLS_MATCH("oulg_fixed_hs.x", "oulg_fixed_hs.y", "oulg_raw_r") ";\n"
+        "if (oulg_nb_ok) oulg_kp = " OULG_NOWBAR_K("oulg_nb") ";\n"
+        "if (oulg_qt) { oulg_kp = " OULG_QUICK_TOOLS_K "; oulg_hs = oulg_fixed_hs; }\n"
+        "if (oulg_qt || (oulg_rph > 40.5 && oulg_kp > 0.0 && (oulg_nb_ok || (oulg_d.x < 0.02 && oulg_d.y < 0.02)))) {\n"
+#else
         "if (oulg_rph > 40.5 && oulg_kp > 0.0 && oulg_d.x < 0.02 && oulg_d.y < 0.02) {\n"
+#endif
         "  oulg_on = 1.0;\n"
         "  oulg_dbg = %s;\n"
         "  highp vec2 oulg_c = 0.5 * (%s.xy + %s.zw);\n"
+#ifdef OULG_NOWBAR_MOTION
+        "  highp float oulg_field_r = oulg_qt ? " OULG_QUICK_TOOLS_RADIUS("oulg_raw_r") " : oulg_nb_ok ? " OULG_NOWBAR_FIELD_RADIUS("oulg_hs.y", "oulg_nb") " : oulg_rph - 0.5;\n"
+        "  highp vec2 oulg_q = sk_FragCoord.xy - oulg_c;\n"
+        "  highp vec2 oulg_off = oulg_qt ? oulg_qt_field(oulg_q, oulg_hs, oulg_field_r) : "
+             "oulg_field(oulg_q, oulg_hs, oulg_field_r, oulg_kp);\n"
+#else
         "  highp vec2 oulg_off = oulg_field(sk_FragCoord.xy - oulg_c, 0.5 * oulg_full, oulg_rph - 0.5, oulg_kp);\n"
+#endif
         // sk_FragCoord.y = a + flip * gl_FragCoord.y, and dFdy is taken along gl_FragCoord.y.
         "%s"
         "  oulg_tc += oulg_dx * oulg_off.x + oulg_dy * oulg_off.y;\n"
         "  oulg_eo = oulg_dx * oulg_e.x + oulg_dy * oulg_e.y;\n"
         "}\n",
-        coords, coords, coords, rph, rect, rect, debug == 1 ? "1.0" : "0.0", rect, rect,
+        coords, coords, coords, rph, rect, rect,
+#ifdef OULG_NOWBAR_MOTION
+        rph,
+#endif
+        debug == 1 ? "1.0" : "0.0", rect, rect,
         flip ? "  oulg_off.y *= u_skRTFlip.y;\n  oulg_e.y *= u_skRTFlip.y;\n" : "");
     if (n <= 0 || (size_t) n >= sizeof block) return NULL;
     char probe[640];
     if (debug == OULG_DEBUG_PROBE && !oulg_probe_line(probe, sizeof probe, src)) return NULL;
     char *s = oulg_splice(src, (size_t) (final - src), 0, debug == OULG_DEBUG_PROBE ? probe
+         : ellipse && debug == 1
+        ? "output_S1.rgb = mix(output_S1.rgb, oulg_dbg > 1.0 ? vec3(output_S1.a, output_S1.a, 0.0) : vec3(0.0, output_S1.a, output_S1.a), min(oulg_dbg, 1.0) * 0.6);\n"
         : "output_S1.rgb = mix(output_S1.rgb, vec3(0.0, output_S1.a, output_S1.a), oulg_dbg * 0.6);\n");
     if (!s) return NULL;
     int external = strstr(src, "samplerExternalOES uTextureSampler_0_S1") != NULL;
@@ -1455,8 +1672,15 @@ static char *oulg_rewrite_clip_cl(const char *src, int debug, const struct oulg_
     const char *fc2 = strstr(t, "sk_FragCoord = vec4(");
     const char *fe2 = fc2 ? strchr(fc2, '\n') : NULL;
     char *u = fe2 ? oulg_splice(t, (size_t) (fe2 - t) + 1, 0, block) : NULL;
+    size_t coverage_offset = fe2 ? (size_t)(fe2 - t) + 1 + strlen(block) : 0;
     free(t);
     if (!u) return NULL;
+#ifdef OULG_NOWBAR_MOTION
+    u = oulg_promote_clip_tag(u, u + coverage_offset, ellipse ? scale : rph);
+    if (!u) return NULL;
+#else
+    (void)coverage_offset;
+#endif
     int libDebug = debug == OULG_DEBUG_PROBE ? 0 : debug;
     size_t libCap = oulg_lib_cap(libDebug, &cl);
     char *lib = malloc(libCap);

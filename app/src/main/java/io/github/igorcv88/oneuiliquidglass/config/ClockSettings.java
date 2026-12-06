@@ -62,6 +62,8 @@ public final class ClockSettings {
     public static final String NOTIF_ANCHOR = "clock.notif.anchor";
     /** R22: which mask Depth uses: 0 automatic, 1 subject (ObjectCapture), 2 landscape (sky/horizon). */
     public static final String DEPTH_MODE = "clock.depth.mode";
+    /** Temporary R30 landscape composition A/B; no geometry or material parameter. */
+    public static final String LANDSCAPE_EXPERIMENT = "clock.depth.landscape.experiment";
     /** R19 layout controls. */
     public static final String LOCK_ICON_HIDDEN = "clock.lock.icon.hidden", CLOCK_TOP = "clock.position.top",
             DATE_SIZE = "clock.date.size", DATE_WEIGHT = "clock.date.weight", DATE_GAP = "clock.date.gap",
@@ -97,7 +99,8 @@ public final class ClockSettings {
         p(SATURATION, GROUP_BODY, "Saturação transmitida", "Saturação do fundo visto através do número.", "×", .5, 2, .01, 1.12);
         p(SHEEN, GROUP_BODY, "Brilho do corpo", "Reflexo suave distribuído pelo corpo do número, mais forte do lado voltado para a luz (gradiente, não só a borda). Zero deixa o corpo só com a transmissão.", "", 0, .4, .01, 0);
         p(DEPTH_EXPANSION, GROUP_LAYOUT, "Expansão com Depth", "Com Depth ativo, todos os números crescem igualmente na vertical: 0% = altura mínima da Samsung, 100% = a maior altura realmente livre para todos (até widgets, atalhos e o fim da área do relógio), também além do máximo padrão da Samsung. Vale para o editor e para a tela de bloqueio.", "%", 0, 100, 5, 100);
-        p(DEPTH_MODE, GROUP_LAYOUT, "Modo do Depth", "0 = automático: a máscara que o relógio realmente cruza, com legibilidade; 1 = sujeito: pessoa ou objeto da Samsung (paisagem se não houver); 2 = paisagem: o relógio atrás de montanhas, prédios e árvores e na frente do céu, também em fotos com pessoas.", "", 0, 2, 1, 0);
+        p(DEPTH_MODE, GROUP_LAYOUT, "Modo do Depth", "0 = automático: a máscara que o relógio realmente cruza, com legibilidade; 1 = sujeito: pessoa ou objeto da Samsung (paisagem se não houver); 2 = paisagem: o relógio atrás de montanhas, prédios e árvores e na frente do céu, também em fotos com pessoas. Sem horizonte confiável, o relógio fica inteiro.", "", 0, 2, 1, 0);
+        p(LANDSCAPE_EXPERIMENT, GROUP_LAYOUT, "Diagnóstico de paisagem (R31)", "Comparação temporária: A = R30 sem sombra, E = matte regularizado, F = matte com influência óptica do primeiro plano. Os modos B, C e D continuam disponíveis para diagnóstico.", "", 0, 5, 1, 0);
         p(NOTIF_ANCHOR, GROUP_LAYOUT, "Posição das notificações", "Na tela de bloqueio: 0 = posição da Samsung, logo abaixo do relógio; 1 = ancoradas embaixo, acima dos atalhos, liberando o espaço sob o relógio (a quantidade exibida não muda); 2 = adaptativo: abaixo do rosto ou da cabeça do sujeito da foto; se não couberem, menos cartões visíveis e o restante na prateleira de excedentes da Samsung.", "", 0, 2, 1, 0);
         p(LOCK_ICON_HIDDEN, GROUP_LAYOUT, "Ocultar o cadeado", "1 = esconde o cadeado da Samsung acima do relógio e libera o espaço que ele reserva (o toque de acessibilidade, a descrição e a animação de reconhecimento facial continuam). 0 = cadeado visível.", "", 0, 1, 1, 0);
         p(CLOCK_TOP, GROUP_LAYOUT, "Posição vertical do relógio", "Sobe o relógio a partir da posição da Samsung: 0% = posição da Samsung, 100% = o mais alto possível (logo abaixo da barra de status e do recorte da câmera com o cadeado oculto; logo abaixo do cadeado com ele visível).", "%", 0, 100, 5, 0);

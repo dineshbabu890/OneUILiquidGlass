@@ -49,6 +49,7 @@ public final class DepthProducer {
     private static final android.os.Handler CLOSER = new android.os.Handler(android.os.Looper.getMainLooper());
     private static String cachedIdentity;
     private static Bundle cached;
+    private static long cachedAt;
     private static boolean installed;
 
     public static synchronized void install(ClassLoader dressroom) {
@@ -65,7 +66,7 @@ public final class DepthProducer {
                             Context context = ((ContentProvider) p.thisObject).getContext();
                             if (METHOD.equals(p.args[1])) p.setResult(answer(context, dressroom, (String) p.args[2]));
                             else if (METHOD_FRAME.equals(p.args[1])) p.setResult(frame(context, (Bundle) p.args[3]));
-                            else if (METHOD_IMAGE.equals(p.args[1])) p.setResult(ofImage(context, dressroom, (Bundle) p.args[3]));
+                            else if (METHOD_IMAGE.equals(p.args[1])) p.setResult(ofImage(context, dressroom, (String) p.args[2], (Bundle) p.args[3]));
                         }
                     });
             // DressRoomProvider overrides the 3-argument call(); hook it too in case a caller path
@@ -76,7 +77,7 @@ public final class DepthProducer {
                             Context context = ((ContentProvider) p.thisObject).getContext();
                             if (METHOD.equals(p.args[0])) p.setResult(answer(context, dressroom, (String) p.args[1]));
                             else if (METHOD_FRAME.equals(p.args[0])) p.setResult(frame(context, (Bundle) p.args[2]));
-                            else if (METHOD_IMAGE.equals(p.args[0])) p.setResult(ofImage(context, dressroom, (Bundle) p.args[2]));
+                            else if (METHOD_IMAGE.equals(p.args[0])) p.setResult(ofImage(context, dressroom, (String) p.args[1], (Bundle) p.args[2]));
                         }
                     });
             Log.i(TAG, "CLOCK_DEPTH_PRODUCER installed");
@@ -131,13 +132,22 @@ public final class DepthProducer {
     private static synchronized Bundle answer(Context context, ClassLoader loader, String identity) {
         if (context == null) return error("noContext");
         if (!fromSystemUi(context)) return error("caller");
-        if (identity != null && identity.equals(cachedIdentity) && cached != null) return cached;
+        long now = android.os.SystemClock.uptimeMillis();
+        if (identity != null && identity.equals(cachedIdentity) && cached != null
+                && (!"noSky".equals(cached.getString("skyStatus")) || now - cachedAt < 15_000L)) {
+            Log.i(TAG, "CLOCK_DEPTH_CACHE producer hit key=" + Integer.toHexString(identity.hashCode())
+                    + " sky=" + cached.getString("skyStatus") + " ageMs=" + (now - cachedAt));
+            return cached;
+        }
+        Log.i(TAG, "CLOCK_DEPTH_CACHE producer miss key=" + Integer.toHexString(java.util.Objects.hashCode(identity)));
         long token = Binder.clearCallingIdentity();
         try {
-            Bundle result = segment(context, loader);
-            if (!result.containsKey("error")) {
+            Bundle result = segment(context, loader, identity);
+            if (!result.containsKey("error") && !"error".equals(result.getString("skyStatus"))
+                    && !"error".equals(result.getString("subjectStatus"))) {
                 cachedIdentity = identity;
                 cached = result;
+                cachedAt = android.os.SystemClock.uptimeMillis();
             }
             return result;
         } finally {
@@ -145,7 +155,7 @@ public final class DepthProducer {
         }
     }
 
-    private static synchronized Bundle ofImage(Context context, ClassLoader loader, Bundle extras) {
+    private static synchronized Bundle ofImage(Context context, ClassLoader loader, String identity, Bundle extras) {
         if (context == null) return error("noContext");
         if (!fromSystemUi(context)) return error("caller");
         if (extras == null) return error("noExtras");
@@ -159,7 +169,7 @@ public final class DepthProducer {
             Bitmap image = decoded.copy(Bitmap.Config.ARGB_8888, false);
             decoded.recycle();
             try {
-                return segmentImage(context, loader, image, new int[] {dw, dh}, "capture:scene");
+                return segmentImage(context, loader, image, new int[] {dw, dh}, "capture:scene", identity);
             } finally {
                 image.recycle();
             }
@@ -168,120 +178,151 @@ public final class DepthProducer {
         }
     }
 
-    private static Bundle segment(Context context, ClassLoader loader) {
+    private static Bundle segment(Context context, ClassLoader loader, String identity) {
         ManagerBackdrop source = new ManagerBackdrop(context);
         int[] display = source.surfaceSize();
         if (display == null) return error("noDisplay");
         int w = Math.max(1, Math.round(display[0] * SCALE)), h = Math.max(1, Math.round(display[1] * SCALE));
-        Bitmap image = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        // Capture once in display projection. Subject segmentation keeps its previous half-size
+        // input; only the landscape border is refined on the higher-resolution projected frame.
+        float skyScale = skyScale(display[0], display[1]);
+        Bitmap projected = null, image = null;
         try {
-            String route = source.drawNative(image);
+            try {
+                projected = Bitmap.createBitmap(Math.max(w, Math.round(display[0] * skyScale)),
+                        Math.max(h, Math.round(display[1] * skyScale)), Bitmap.Config.ARGB_8888);
+            } catch (OutOfMemoryError highResolutionUnavailable) {
+                projected = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            }
+            String route = source.drawNative(projected);
             if (route == null || route.startsWith("!")) {
                 // Samsung Wallpaper Live (e.g. layered, type 7): its engine's frame, placed on the
                 // display like the glass backdrop places it (centred surface).
-                String live = liveFrame(context, image, display);
+                String live = liveFrame(context, projected, display);
                 if (live == null) return error("wallpaper:" + route);
                 route = live;
             }
+            image = Bitmap.createScaledBitmap(projected, w, h, true);
             // R22 luminance audit: aggregates of the photo as drawn here (native = the original;
             // live = the engine's frame), returned with the mask or its failure. Metadata only.
             int[] px = new int[w * h];
             image.getPixels(px, 0, w, 0, 0, w, h);
             float[] luma = LockBackdropSource.signature(px, w, h);
-            Bundle reply = segmentImage(context, loader, image, display, route);
+            Bundle reply = segmentImage(context, loader, image, projected, display, route, identity);
             reply.putFloatArray("luma", luma);
             reply.putString("lumaRoute", route);
             return reply;
         } catch (RuntimeException | LinkageError | OutOfMemoryError e) {
             return error("capture:" + e.getClass().getSimpleName());
         } finally {
-            image.recycle();
+            if (image != null && image != projected) image.recycle();
+            if (projected != null) projected.recycle();
         }
     }
 
-    /** Segments one display-space image (mask resolution) into the reply bundle. */
-    private static Bundle segmentImage(Context context, ClassLoader loader, Bitmap image, int[] display, String route) {
-        int w = image.getWidth(), h = image.getHeight();
-        try {
-            // R22: the landscape mask is made for every photo, people included, and travels beside
-            // ObjectCapture's (independent masks, one segmentation per photo; SystemUI picks by mode).
-            SkySegmentation.Result landscape = landscape(image);
-            List<ObjectCaptureContract.Subject> subjects;
-            try {
-                subjects = new ObjectCaptureContract(loader).segment(context.getApplicationContext(), image);
-            } catch (ObjectCaptureContract.Failure f) {
-                Log.i(TAG, "CLOCK_DEPTH_PRODUCER failure=" + f.getMessage());
-                // R21 landscape Depth: no subject (a landscape): the sky/ground border, locally.
-                if (f.getMessage().contains("noSubject")) {
-                    Bundle sky = sky(context, loader, image, display, route, landscape);
-                    if (sky != null) return sky;
-                }
-                return error(f.stage + ":" + f.getMessage().substring(f.stage.length() + 1));
-            }
-            byte[] mask = new byte[w * h];
-            for (ObjectCaptureContract.Subject subject : subjects) {
-                byte[] part = SubjectMask.fromCutout(subject.cutout(), subject.bounds(), w, h);
-                for (int i = 0; i < mask.length; i++) if ((part[i] & 0xff) > (mask[i] & 0xff)) mask[i] = part[i];
-            }
-            float covered = SubjectMask.coverage(mask);
-            if (covered <= 0f) return error("invalidMask:empty");
-            if (covered > .95f) return error("invalidMask:fullFrame");
-            Bundle b = new Bundle();
-            b.putInt("width", w);
-            b.putInt("height", h);
-            b.putInt("displayWidth", display[0]);
-            b.putInt("displayHeight", display[1]);
-            b.putByteArray("mask", SubjectMask.deflate(mask));
-            b.putString("route", "objectCapture+" + route);
-            b.putFloat("coverage", covered);
-            putLandscape(b, landscape, route);
-            SemanticProbe.detect(context, loader, image, b);
-            Log.i(TAG, "CLOCK_SEMANTIC " + b.getString(SemanticProbe.STATUS));
-            return b;
-        } catch (RuntimeException | LinkageError | OutOfMemoryError e) {
-            return error("capture:" + e.getClass().getSimpleName());
-        }
+    // Bound the projected sky image to one 1440x3120 frame (about 18 MB ARGB).
+    static float skyScale(int width, int height) {
+        return (float) Math.min(1.0, Math.sqrt(4_500_000.0 / Math.max(1.0, (double) width * height)));
     }
 
-    /** The sky/horizon segmentation of one photo (null: no confident sky), logged once. */
-    private static SkySegmentation.Result landscape(Bitmap image) {
-        int w = image.getWidth(), h = image.getHeight();
-        long t0 = android.os.SystemClock.uptimeMillis();
-        int[] px = new int[w * h];
-        image.getPixels(px, 0, w, 0, 0, w, h);
-        SkySegmentation.Result r = SkySegmentation.segment(px, w, h);
-        long ms = android.os.SystemClock.uptimeMillis() - t0;
-        Log.i(TAG, "CLOCK_DEPTH_PRODUCER sky " + (r == null ? "none" : r.why() + " confidence=" + r.confidence()) + " ms=" + ms);
-        return r;
+    /** Both layers refer to this display-space image. A missing layer is reported independently. */
+    private static Bundle segmentImage(Context context, ClassLoader loader, Bitmap image, int[] display, String route,
+            String identity) {
+        return segmentImage(context, loader, image, image, display, route, identity);
     }
 
-    /** The landscape border beside another mask: per mask column, subpixel rows. */
-    private static void putLandscape(Bundle b, SkySegmentation.Result r, String route) {
-        if (r == null) return;
-        float covered = SubjectMask.coverage(r.mask());
-        if (covered <= 0f || covered > .95f) return;
-        b.putFloatArray("skyBorder", r.border());
-        b.putString("skyRoute", "sky+" + route);
-    }
-
-    /** Landscape: the ground (mountains, buildings, trees) as the subject, the sky behind the clock. */
-    private static Bundle sky(Context context, ClassLoader loader, Bitmap image, int[] display, String route,
-            SkySegmentation.Result r) {
+    private static Bundle segmentImage(Context context, ClassLoader loader, Bitmap image, Bitmap skyImage,
+            int[] display, String route, String identity) {
         int w = image.getWidth(), h = image.getHeight();
-        if (r == null) return null;
-        float covered = SubjectMask.coverage(r.mask());
-        if (covered <= 0f || covered > .95f) return null;
         Bundle b = new Bundle();
         b.putInt("width", w);
         b.putInt("height", h);
         b.putInt("displayWidth", display[0]);
         b.putInt("displayHeight", display[1]);
-        b.putByteArray("mask", SubjectMask.deflate(r.mask()));
-        b.putString("route", "sky+" + route);
-        b.putFloat("coverage", covered);
-        putLandscape(b, r, route);
-        SemanticProbe.detect(context, loader, image, b);
+        b.putString("wallpaperRoute", route);
+        try {
+            putSubject(b, context, loader, image, route);
+        } catch (ObjectCaptureContract.Failure f) {
+            Log.i(TAG, "CLOCK_DEPTH_PRODUCER failure=" + f.getMessage());
+            if ("busy".equals(f.stage)) return error(f.getMessage());
+            b.putString("subjectStatus", switch (f.stage) {
+                case "noSubject", "invalidMask" -> f.stage;
+                default -> "error";
+            });
+        } catch (RuntimeException | LinkageError | OutOfMemoryError e) {
+            Log.i(TAG, "CLOCK_DEPTH_PRODUCER subject error=" + e.getClass().getSimpleName());
+            if (!b.containsKey("mask")) b.putString("subjectStatus", "error");
+        }
+        String key = Integer.toHexString(java.util.Objects.hashCode(identity));
+        putLandscape(b, skyImage, route, key);
+        // Higher-resolution detection can disagree with a previously accepted coarse candidate.
+        // Preserve the previous half-resolution route as a fallback rather than lose a mask.
+        if (skyImage != image && !b.containsKey("skyBorder")) {
+            Bundle fallback = new Bundle();
+            putLandscape(fallback, image, route + ":halfFallback", key);
+            if (fallback.containsKey("skyBorder")) b.putAll(fallback);
+        }
+        if (!b.containsKey("mask") && !b.containsKey("skyBorder")) {
+            if ("error".equals(b.getString("subjectStatus"))) return error("subjectFailed");
+            if ("error".equals(b.getString("skyStatus"))) return error("skyFailed");
+            b.putBoolean("noLayers", true);
+        }
         return b;
+    }
+
+    private static void putSubject(Bundle reply, Context context, ClassLoader loader, Bitmap image, String route)
+            throws ObjectCaptureContract.Failure {
+        int w = image.getWidth(), h = image.getHeight();
+        List<ObjectCaptureContract.Subject> subjects =
+                new ObjectCaptureContract(loader).segment(context.getApplicationContext(), image);
+        byte[] mask = new byte[w * h];
+        for (ObjectCaptureContract.Subject subject : subjects) {
+            byte[] part = SubjectMask.fromCutout(subject.cutout(), subject.bounds(), w, h);
+            for (int i = 0; i < mask.length; i++) if ((part[i] & 0xff) > (mask[i] & 0xff)) mask[i] = part[i];
+        }
+        float covered = SubjectMask.coverage(mask);
+        if (covered <= 0f || covered > .95f) {
+            reply.putString("subjectStatus", covered == 0f ? "empty" : "fullFrame");
+            return;
+        }
+        reply.putByteArray("mask", SubjectMask.deflate(mask));
+        reply.putString("route", "objectCapture+" + route);
+        reply.putFloat("coverage", covered);
+        reply.putString("subjectStatus", "ready");
+        SemanticProbe.detect(context, loader, image, reply);
+        Log.i(TAG, "CLOCK_SEMANTIC " + reply.getString(SemanticProbe.STATUS));
+    }
+
+    /** Transport the ridge for overlap and a narrow alpha strip for drawing. */
+    static void putLandscape(Bundle reply, Bitmap image, String route, String key) {
+        int w = image.getWidth(), h = image.getHeight();
+        long t0 = android.os.SystemClock.uptimeMillis();
+        try {
+            int[] px = new int[w * h];
+            image.getPixels(px, 0, w, 0, 0, w, h);
+            SkySegmentation.Detection detection = SkySegmentation.detect(px, w, h, false);
+            SkySegmentation.Result result = detection.result();
+            reply.putString("skyStatus", result == null ? "noSky" : "ready");
+            reply.putString("skyDetail", detection.detail());
+            reply.putInt("skyWidth", w);
+            reply.putInt("skyHeight", h);
+            reply.remove("skyBorder");
+            reply.remove("skyRoute");
+            reply.remove("skyCoverage");
+            reply.remove("skyForegroundColors");
+            if (result != null) {
+                reply.putFloatArray("skyBorder", result.border());
+                reply.putString("skyRoute", "sky+" + route);
+                reply.putByteArray("skyCoverage", SkyCoverage.estimate(px, w, h, result.border()));
+                reply.putIntArray("skyForegroundColors", SkyCoverage.foregroundColors(px, w, h, result.border()));
+            }
+            Log.i(TAG, "CLOCK_DEPTH_PRODUCER sky key=" + key + " route=" + route + " input=" + w + "x" + h
+                    + (result == null ? " rejected=" : " accepted=") + detection.detail()
+                    + " ms=" + (android.os.SystemClock.uptimeMillis() - t0));
+        } catch (RuntimeException | OutOfMemoryError e) {
+            reply.putString("skyStatus", "error");
+            Log.i(TAG, "CLOCK_DEPTH_PRODUCER sky key=" + key + " error=" + e.getClass().getSimpleName());
+        }
     }
 
     /** The live engine's frame (fresh render first: no dim) drawn into a display-space image. */

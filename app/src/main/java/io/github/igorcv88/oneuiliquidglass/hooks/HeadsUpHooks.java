@@ -56,6 +56,7 @@ public final class HeadsUpHooks {
     private static final String BACKGROUND = "com.android.systemui.statusbar.notification.row.NotificationBackgroundView";
     private final ClassLoader loader;
     private volatile boolean enabled;
+    private final LockShortcutBlur shortcutBlur = new LockShortcutBlur();
     private boolean configPending;
     // A background View owns its State through its attach listener. This is just an index:
     // a strong value could retain the weak key through tracked child Views or the row entry.
@@ -209,8 +210,39 @@ public final class HeadsUpHooks {
                 }
             }, main);
             wakeDisplayManager = dm;
+            if (android.os.Build.VERSION.SDK_INT >= 34 && d != null) installHdrEdgeListener(d);
         } catch (RuntimeException | LinkageError e) { Probe.error("KG_WAKE_LISTENER_FAILED", e); }
     }
+    private boolean hdrEdgeDisplayActive;
+
+    @android.annotation.TargetApi(34)
+    private void installHdrEdgeListener(android.view.Display display) {
+        try {
+            if (!display.isHdrSdrRatioAvailable()) return;
+            display.registerHdrSdrRatioChangedListener(main::post, changed -> {
+                float ratio = currentHdrRatio(changed);
+                boolean active = ratio > 1.01f;
+                if (active != hdrEdgeDisplayActive) {
+                    hdrEdgeDisplayActive = active;
+                    if (Probe.trace) Probe.log("HDR_EDGE_DISPLAY", "ratio=" + ratio);
+                }
+                for (State state : stateSnapshot()) {
+                    View host = state.background.get();
+                    android.view.Display current = host == null ? null : host.getDisplay();
+                    if (current != null && current.getDisplayId() == changed.getDisplayId())
+                        state.applyHdrEdge(ratio);
+                }
+            });
+        } catch (RuntimeException | LinkageError e) { Probe.error("HDR_EDGE_LISTENER_FAILED", e); }
+    }
+
+    private static float currentHdrRatio(android.view.Display display) {
+        if (android.os.Build.VERSION.SDK_INT < 34 || display == null) return 1f;
+        try {
+            return display.isHdrSdrRatioAvailable() ? display.getHdrSdrRatio() : 1f;
+        } catch (RuntimeException | LinkageError e) { return 1f; }
+    }
+
     private void resetLockedP3() {
         lockedP3Generation++;
         lockedP3Mode = -1;
@@ -547,7 +579,9 @@ public final class HeadsUpHooks {
     private void resolveConfig(android.content.Context context) {
         installWakeDisplay(context);
         io.github.igorcv88.oneuiliquidglass.config.ConfigClient.start(context, value -> {
+            boolean shortcutPolicyChanged = enabled != value;
             enabled = value;
+            if (shortcutPolicyChanged) shortcutBlur.refresh(value);
             if (quickSettings != null) quickSettings.refresh();
             if (ongoing != null) ongoing.refresh();
             if (!shadeConfigEnabled()) { panelDim(false); restoreHeader(); orphanTone(); }
@@ -870,6 +904,10 @@ public final class HeadsUpHooks {
                     }
                     try {
                         View v = (View) p.thisObject;
+                        if (p.args.length == 1 && LockShortcutBlur.target(v)) {
+                            p.args[0] = shortcutBlur.filter(v, p.args[0], enabled);
+                            return;
+                        }
                         // Remember SystemUI's own blur on notification views so a released material
                         // hands it back instead of clearing it.
                         if (registeredState(v) != null || (rowClass != null && rowClass.isInstance(v))
@@ -1560,6 +1598,7 @@ public final class HeadsUpHooks {
                 boolean stayedLocked = Eligibility.locked(barState) && Eligibility.locked((Integer) state);
                 int previousLockedMode = lockedP3Mode;
                 barState = (Integer) state;
+                io.github.igorcv88.oneuiliquidglass.clock.ClockHooks.onStatusBarStateChanged(barState == Eligibility.BAR_SHADE);
                 resetLockedP3();
                 if (stayedLocked) lockedP3Mode = previousLockedMode;
                 shadeActiveColorMode = -1;
@@ -2840,6 +2879,11 @@ public final class HeadsUpHooks {
             if (p3Enabled && Eligibility.locked(barState) && mode < 0) refreshLockedP3(phase, false);
             applyP3Mode(mode, phase, p3Enabled);
         }
+        void applyHdrEdge(float ratio) {
+            boolean enabled = !pill && Integer.valueOf(Eligibility.BAR_SHADE).equals(barState)
+                    && Float.isFinite(ratio) && ratio > 1.01f;
+            if (glass != null && glass.setHdrEdgeRatio(enabled ? ratio : 1f)) invalidate();
+        }
         void applyP3Mode(int mode, String phase, boolean p3Enabled) {
             if (glass == null) return;
             boolean surface = Eligibility.p3Notification(barState, pill);
@@ -2849,6 +2893,8 @@ public final class HeadsUpHooks {
             // (R5 6.1: the edge of a visible pop-up never followed a 7 -> 9 switch).
             boolean changed = glass.setP3EdgeCompatibility(compat);
             if (changed) invalidate();
+            View hdrHost = background.get();
+            applyHdrEdge(currentHdrRatio(hdrHost == null ? null : hdrHost.getDisplay()));
             if ("headsUpSettled".equals(phase) || p3LastMode != mode
                     || p3LastCompat == null || p3LastCompat != compat) {
                 View v = background.get();

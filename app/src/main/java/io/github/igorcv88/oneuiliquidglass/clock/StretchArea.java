@@ -124,8 +124,27 @@ final class StretchArea {
      * same height being moved. {@code lift <= 0}: R19's result.
      */
     static Expansion expand(Region layout, Rect[] min, Rect[] max, float fraction, int lift) {
+        return expand(layout, min, max, fraction, lift, Integer.MAX_VALUE);
+    }
+
+    /** Limit the usable digit height BEFORE interpolating the slider and running Samsung's solver. */
+    static Expansion expand(Region layout, Rect[] min, Rect[] max, float fraction, int lift, int usableLimit) {
         if (layout != null && lift > 0) layout = lifted(layout, lift);
-        return expandIn(layout, min, max, fraction);
+        return expandIn(layout, min, max, fraction, usableLimit);
+    }
+
+    /**
+     * R25: Samsung may already measure its digit rects at the freed top. The first native solve
+     * supplies the actual non-digit overhead in that coordinate frame, including the date and
+     * inter-slot padding. Budget that overhead and the native bottom exclusion once, against the
+     * real movable height; never make a too-tall result fit by trimming its saved rectangle.
+     */
+    static int usableLimit(Rect movable, Region nativeLayout, Rect solved, int target) {
+        if (movable == null || nativeLayout == null || nativeLayout.isEmpty() || solved == null
+                || target <= 0 || solved.height() < target) return Integer.MAX_VALUE;
+        int overhead = solved.height() - target;
+        int bottomInset = Math.max(0, movable.bottom - nativeLayout.getBounds().bottom);
+        return Math.max(0, movable.height() - overhead - bottomInset);
     }
 
     /** {@code layout} in the frame of a clock {@code lift} px higher: limits lower, the band above free. */
@@ -138,7 +157,7 @@ final class StretchArea {
         return out;
     }
 
-    private static Expansion expandIn(Region layout, Rect[] min, Rect[] max, float fraction) {
+    private static Expansion expandIn(Region layout, Rect[] min, Rect[] max, float fraction, int usableLimit) {
         if (layout == null || min == null || max == null || max.length == 0 || min.length != max.length)
             return new Expansion(layout, max, -1, false);
         float f = Math.max(0f, Math.min(1f, Float.isNaN(fraction) ? 1f : fraction));
@@ -149,6 +168,7 @@ final class StretchArea {
             lo = Math.max(lo, min[i].height());
             cap = Math.min(cap, max[i].height());
         }
+        usable = Math.min(usable, usableLimit);
         int target = usable <= lo ? Math.max(0, usable) : lo + Math.round(f * (usable - lo));
         boolean beyond = target > cap;
         Rect[] rects = beyond ? new Rect[max.length] : max;

@@ -22,6 +22,7 @@
 #include <sys/system_properties.h>
 #include <EGL/egl.h>
 #include <GLES2/gl2.h>
+#define OULG_NOWBAR_MOTION 1
 #include "refract.h"
 #include "relocs.h"
 #include "health.h"
@@ -515,7 +516,10 @@ void glShaderSource(GLuint shader, GLsizei count, const GLchar *const *strings, 
         if (!frag) frag = oulg_rewrite_clip_cl(joined, dbg, profiles, &clear);
         if (frag) {
             int ok = compiles(shader, frag);
-            __android_log_print(ANDROID_LOG_INFO, TAG, "REWRITE fragment shader=%u compiled=%d", shader, ok);
+            const char *family = strstr(joined, "uinvRadiiXY") ? "EllipticalRRectClip"
+                    : strstr(joined, "uradiusPlusHalf_S") ? "CircularRRectClip" : "FillRRect";
+            __android_log_print(ANDROID_LOG_INFO, TAG, "REWRITE fragment shader=%u compiled=%d family=%s",
+                                shader, ok, family);
             // A second image read (RenderEngine's small-radius crossfade) passes the unblurred
             // backdrop around the lens. Compile time only, at most 8 lines per process.
             int images = oulg_extra_images(joined);

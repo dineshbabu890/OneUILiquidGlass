@@ -228,4 +228,28 @@ public class StretchAreaTest {
         assertEquals("no lift: R19's result", native_.target(), StretchArea.expand(layout, MIN, MAX, 1f).target());
         assertEquals("negative lift ignored", native_.target(), StretchArea.expand(layout, MIN, MAX, 1f, -50).target());
     }
+
+    @Test public void r24AlreadyLiftedFrameBudgetsTheDateAndBottomOnce() {
+        Rect movable = new Rect(96, 128, 1344, 1164);
+        Rect solved = new Rect(96, 128, 1344, 1322);
+        Region raw = new Region(96, 325, 1344, 1144);
+        assertEquals(819, StretchArea.usableLimit(movable, raw, solved, 997));
+        Rect[] min = {new Rect(96, 325, 1344, 724)};
+        Rect[] max = {new Rect(96, 325, 1344, 1025)};
+        int last = 0;
+        for (int pct : new int[] {25, 60, 85, 95, 100}) {
+            StretchArea.Expansion e = StretchArea.expand(raw, min, max, pct / 100f, 178, 819);
+            assertTrue(e.target() > last);
+            assertTrue(e.target() + 197 + 20 <= movable.height());
+            last = e.target();
+        }
+        assertEquals(819, last);
+    }
+
+    @Test public void r24NativeFrameRetainsApprovedFullHeight() {
+        Rect movable = new Rect(96, 128, 1344, 1164);
+        Region raw = new Region(96, 499, 1344, 1148);
+        assertEquals(823, StretchArea.usableLimit(movable, raw, new Rect(96,144,1344,1164), 823));
+        assertEquals(Integer.MAX_VALUE, StretchArea.usableLimit(movable, raw, null, 823));
+    }
 }
