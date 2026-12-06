@@ -31,6 +31,7 @@
     <string name="control_description_kgdarkfill">Adjusts the black fill inside dark lock screen cards.</string>
     <string name="control_description_kgglint">Adjusts the corner highlight on lock screen cards.</string>
     <string name="control_description_kglens">Adjusts edge refraction on lock screen cards when the dynamic lens is active.</string>
+    <string name="control_description_kglinebase">Adds a uniform floor of brightness to the Java outer hairline of lock screen notifications, independent of light direction and of the line light gain. Drawn only while that Java line is active (compositor shared optics on). 0 keeps the approved appearance.</string>
     <string name="control_description_kglinegain">Fine-tunes only the Java outer hairline of lock screen notifications; default 0.80x. The SurfaceFlinger structural rim and Now Bar are unchanged; the final perceived thickness also depends on that native rim.</string>
     <string name="control_description_kgoptics">Selects the dynamic lens material used on lock screen cards.</string>
     <string name="control_description_kgrim">Adjusts the outline of lock screen cards.</string>
@@ -64,6 +65,7 @@
     <string name="control_description_perf">Logs hook timing for diagnostics; measuring has a performance cost.</string>
     <string name="control_description_pillblur">Controls blur in the lock screen notification icon summary.</string>
     <string name="control_description_pillglass">Applies glass to the lock screen notification icon summary.</string>
+    <string name="control_description_popuplinebase">Adds a uniform floor of brightness to the Java outer hairline of heads-up notifications, the same on every side and corner, so the outline stays readable over black. Independent of light direction, the line light gain and the backdrop. 0 keeps the approved appearance.</string>
     <string name="control_description_popuplinegain">Fine-tunes only the Java outer hairline light of heads-up notifications; default 1.30x. Does not alter the line\'s width, inner reflections, Fresnel, blur, or Now Bar. The native compositor\'s light is not changed.</string>
     <string name="control_description_popuplock">Stabilizes pop-up contrast by confirming background changes before switching tone.</string>
     <string name="control_description_popuptone">Measures the background to adjust contrast on pop-ups.</string>
@@ -198,6 +200,7 @@
     <string name="control_description_shadeglint">Adjusts the corner highlight on notification shade cards.</string>
     <string name="control_description_shadelift">Sets the background luminance threshold for lightening behind dark text.</string>
     <string name="control_description_shadelightglass">Adjusts light glass opacity on notification shade cards.</string>
+    <string name="control_description_shadelinebase">Adds a uniform floor of brightness to the outer hairline of notification shade cards, the same on every side, so dark parts of the outline do not disappear. Independent of light direction and of the line light gain. 0 keeps the approved appearance.</string>
     <string name="control_description_shadelinegain">Fine-tunes only the outer hairline light on notification shade cards; default 1.30x. Does not change the fill, internal highlights, blur, or Now Bar.</string>
     <string name="control_description_shadelocal">Measures the background behind each card instead of the whole screen.</string>
     <string name="control_description_shadescaleveil">Adjusts the fallback contrast veil while a shade card is resized.</string>

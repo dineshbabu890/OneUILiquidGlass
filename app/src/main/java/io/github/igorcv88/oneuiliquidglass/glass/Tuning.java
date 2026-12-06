@@ -268,6 +268,12 @@ public final class Tuning {
     /** Notification-only outer line: preserves the geometry and independent Fresnel/specular light. */
     public final float popupLineGain, lockscreenLineGain, shadeLineGain;
     /**
+     * Basal light of the same notification outer line (debug.oulg.popuplinebase, kglinebase,
+     * shadelinebase; 0-0.40, default 0): a level that ignores the light direction, the lit runs and
+     * the backdrop, screened over the directional line in LiquidGlassShader. Live.
+     */
+    public final float popupLineBase, lockscreenLineBase, shadeLineBase;
+    /**
      * Lockscreen cards, dark theme, LSPosed-only mode: region white alpha (debug.oulg.kgdarkalpha,
      * 0-255, default 20), black fill alpha (kgdarkfill, default 5), outer-line gain (kgrim, default
      * 2) and corner glint (kgglint, default 0.10). 28 / 0 / 1 / 1 is the look before 25/10 evening.
@@ -466,6 +472,9 @@ public final class Tuning {
         popupLineGain = clamp(number("popuplinegain", 1.30f), 0.50f, 1.50f);
         lockscreenLineGain = clamp(number("kglinegain", 0.80f), 0.50f, 1.50f);
         shadeLineGain = clamp(number("shadelinegain", 1.30f), 0.50f, 1.50f);
+        popupLineBase = lineBase(number("popuplinebase", 0f));
+        lockscreenLineBase = lineBase(number("kglinebase", 0f));
+        shadeLineBase = lineBase(number("shadelinebase", 0f));
         kgDarkAlpha = Math.round(clamp(number("kgdarkalpha", 20f), 0f, 255f));
         kgDarkFill = Math.round(clamp(number("kgdarkfill", 5f), 0f, 255f));
         kgRim = clamp(number("kgrim", 2f), 0f, 4f);
@@ -519,6 +528,11 @@ public final class Tuning {
         edgePremulMode = Math.max(0, Math.min(4, Math.round(number("edgepremul", 0f))));
         edgePremulSafe = edgePremulMode > 0;
         semShape = shape.equals("single") || shape.equals("path") || shape.equals("four") || shape.equals("none") ? shape : "auto";
+    }
+
+    /** Basal outer-line light: 0-0.40, anything not finite is the default 0. */
+    static float lineBase(float value) {
+        return Float.isFinite(value) ? clamp(value, 0f, 0.40f) : 0f;
     }
 
     /** See {@link #live}. */
@@ -614,6 +628,7 @@ public final class Tuning {
                 + " statusdarkink=" + Integer.toHexString(statusIconDarkInk)
                 + " kgsharedoptics=" + kgSharedOptics + " popuplinegain=" + popupLineGain
                 + " kglinegain=" + lockscreenLineGain + " shadelinegain=" + shadeLineGain
+                + " popuplinebase=" + popupLineBase + " kglinebase=" + lockscreenLineBase + " shadelinebase=" + shadeLineBase
                 + " energymode=" + energyMode + " energythreshold=" + energyThreshold + " energyhysteresis=" + energyHysteresis
                 + " energysurfaces=" + energySurfaces + " energycharging=" + energyCharging + " energysaver=" + energySaver;
     }

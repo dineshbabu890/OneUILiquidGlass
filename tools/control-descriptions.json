@@ -94,13 +94,25 @@
     "Fine-tunes only the Java outer hairline light of heads-up notifications; default 1.30x. Does not alter the line's width, inner reflections, Fresnel, blur, or Now Bar. The native compositor's light is not changed.",
     "Ajusta somente a luz da linha externa Java dos pop-ups; padrão 1,30x. Não altera largura, reflexos internos, Fresnel, blur ou Now Bar. A luz nativa do compositor permanece intacta."
   ],
+  "popuplinebase": [
+    "Adds a uniform floor of brightness to the Java outer hairline of heads-up notifications, the same on every side and corner, so the outline stays readable over black. Independent of light direction, the line light gain and the backdrop. 0 keeps the approved appearance.",
+    "Soma um piso uniforme de brilho à linha externa Java dos pop-ups, igual em todos os lados e cantos, para o contorno continuar legível sobre preto. Independente da direção da luz, do ganho da linha e do fundo. 0 mantém a aparência aprovada."
+  ],
   "kglinegain": [
     "Fine-tunes only the Java outer hairline of lock screen notifications; default 0.80x. The SurfaceFlinger structural rim and Now Bar are unchanged; the final perceived thickness also depends on that native rim.",
     "Ajusta somente a linha externa Java das notificações da tela de bloqueio; padrão 0,80x. O aro estrutural nativo do SurfaceFlinger e a Now Bar ficam inalterados; a espessura percebida também depende desse aro."
   ],
+  "kglinebase": [
+    "Adds a uniform floor of brightness to the Java outer hairline of lock screen notifications, independent of light direction and of the line light gain. Drawn only while that Java line is active (compositor shared optics on). 0 keeps the approved appearance.",
+    "Soma um piso uniforme de brilho à linha externa Java das notificações do bloqueio, independente da direção da luz e do ganho da linha. Só é desenhado enquanto essa linha Java está ativa (óptica compartilhada do compositor ligada). 0 mantém a aparência aprovada."
+  ],
   "shadelinegain": [
     "Fine-tunes only the outer hairline light on notification shade cards; default 1.30x. Does not change the fill, internal highlights, blur, or Now Bar.",
     "Ajusta somente a luz da linha externa dos cartões da central; padrão 1,30x. Não altera preenchimento, reflexos internos, blur ou Now Bar."
+  ],
+  "shadelinebase": [
+    "Adds a uniform floor of brightness to the outer hairline of notification shade cards, the same on every side, so dark parts of the outline do not disappear. Independent of light direction and of the line light gain. 0 keeps the approved appearance.",
+    "Soma um piso uniforme de brilho à linha externa dos cartões da central, igual em todos os lados, para as partes escuras do contorno não sumirem. Independente da direção da luz e do ganho da linha. 0 mantém a aparência aprovada."
   ],
   "liveglint": [
     "Adjusts the highlight in the upper-left corner of pop-ups.",

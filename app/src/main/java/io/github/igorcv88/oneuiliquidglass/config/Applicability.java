@@ -207,6 +207,12 @@ public final class Applicability {
             case "kgblurpath":
             case "hublurpath":
                 return lens ? ACTIVE : inactive(NEEDS_LENS);
+            case "kglinebase":
+                // With the dynamic lens and shared optics off, the compositor owns the KG contour
+                // and the Java edge pass that carries the basal term is not drawn at all.
+                return lens && !on("kgsharedoptics")
+                        ? inactive("Ative a Óptica da Now Bar (comparação)")
+                        : ACTIVE;
             case "kglens":
                 if (!lens) return inactive(NEEDS_LENS);
                 return on("kgoptics")

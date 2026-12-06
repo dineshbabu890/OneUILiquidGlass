@@ -387,13 +387,25 @@ public final class Controls {
                 .feature("edge").hint("Ajuste fino da linha, sem aumentar a largura")
                 .help("Multiplica somente a luz da linha externa Java do pop-up. Não muda Fresnel, reflexos internos, blur ou Now Bar.")
                 .show(DEVICE, Channel.NONE));
+        put(c("popuplinebase", "Brilho basal da linha").fmt(Format.PERCENT_1).in(EDGES, ADV).on(HU)
+                .feature("edge").hint("Piso uniforme da linha, sem depender da luz")
+                .help("Soma um brilho igual em todo o contorno Java do pop-up, também sobre fundo preto. Não muda a direção da luz, os picos nem o ganho da linha. 0 mantém a aparência aprovada.")
+                .show(DEVICE, Channel.NONE));
         put(c("kglinegain", "Luz da linha externa").fmt(Format.GAIN).in(EDGES, ADV).on(KG)
                 .feature("edge").hint("Ajuste fino da linha no bloqueio")
                 .help("Multiplica somente a linha externa Java das notificações; a linha nativa da lente e a Now Bar continuam intactas.")
                 .show(DEVICE, Channel.NONE));
+        put(c("kglinebase", "Brilho basal da linha").fmt(Format.PERCENT_1).in(EDGES, ADV).on(KG)
+                .feature("edge").hint("Piso uniforme da linha no bloqueio")
+                .help("Soma um brilho igual em todo o contorno Java das notificações do bloqueio. Só atua com a óptica compartilhada do compositor ligada. 0 mantém a aparência aprovada.")
+                .show(DEVICE, Channel.NONE));
         put(c("shadelinegain", "Luz da linha externa").fmt(Format.GAIN).in(EDGES, ADV).on(SH)
                 .feature("edge").hint("Ajuste fino da linha dos cartões da central")
                 .help("Multiplica somente a linha externa Java da central. Não muda brilho interno, preenchimento ou Now Bar.")
+                .show(DEVICE, Channel.NONE));
+        put(c("shadelinebase", "Brilho basal da linha").fmt(Format.PERCENT_1).in(EDGES, ADV).on(SH)
+                .feature("edge").hint("Piso uniforme da linha dos cartões da central")
+                .help("Soma um brilho igual em todo o contorno dos cartões da central, inclusive nas partes sem luz direcional. 0 mantém a aparência aprovada.")
                 .show(DEVICE, Channel.NONE));
         put(c("liveglint", "Reflexo").fmt(Format.PERCENT_1).in(EDGES, STD).on(HU)
                 .feature("glint")

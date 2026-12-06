@@ -3451,6 +3451,8 @@ public final class HeadsUpHooks {
             Tuning tn = Tuning.get();
             glass.setNotificationLineGain(NotificationEdgeLineGain.select(!pill, popup, lock,
                     tn.popupLineGain, tn.lockscreenLineGain, tn.shadeLineGain));
+            glass.setNotificationLineBase(NotificationEdgeLineGain.selectBase(!pill, popup, lock,
+                    tn.popupLineBase, tn.lockscreenLineBase, tn.shadeLineBase));
             if (live && dark) fill = popup && !lightStyle ? tn.liveDarkFill << 24 : lock ? tn.kgDarkFill << 24 : 0;
             int tone = live && dark ? (popup ? (tn.liveDarkAlpha << 24 | 0xffffff) : lock ? (tn.kgDarkAlpha << 24 | 0xffffff)
                     : io.github.igorcv88.oneuiliquidglass.glass.MaterialMath.shadeDarkOpacity(spec.liveShadeDarkColor, tn.shadeDarkGlass))

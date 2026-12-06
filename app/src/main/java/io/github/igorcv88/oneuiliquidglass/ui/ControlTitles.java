@@ -19,6 +19,7 @@ final class ControlTitles {
             case "Barra de status sobre fundo claro": return R.string.control_title_2c9365fef254;
             case "Barra de status sobre fundo colorido": return R.string.control_title_de327df14533;
             case "Borda aditiva (compatibilidade P3)": return R.string.control_title_fe0c016c9945;
+            case "Brilho basal da linha": return R.string.control_title_591efde78abf;
             case "Brilho do vidro escuro": return R.string.control_title_bf8389203ea5;
             case "Brilho especular": return R.string.control_title_f40464148fea;
             case "Brilho no topo": return R.string.control_title_6953361f458b;

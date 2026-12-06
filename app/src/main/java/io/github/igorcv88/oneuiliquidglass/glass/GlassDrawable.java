@@ -130,6 +130,12 @@ public final class GlassDrawable extends Drawable {
     public void setNotificationLineGain(float gain) {
         if (notificationLineGain != gain) { notificationLineGain = gain; invalidateSelf(); }
     }
+    /** Basal light of that outer line, independent of direction and backdrop (0: none; notifications only). */
+    private float notificationLineBase;
+    public void setNotificationLineBase(float base) {
+        if (notificationLineBase != base) { notificationLineBase = base; invalidateSelf(); }
+    }
+    float notificationLineBaseForTest() { return notificationLineBase; }
     /** Cached once on card creation / shade-state change. No SurfaceFlinger query in draw(). */
     private boolean p3EdgeCompatibility;
     /** True until the selection changes: one draw-state line per change, none per frame. */
@@ -289,6 +295,7 @@ public final class GlassDrawable extends Drawable {
                     Probe.log("GLASS_EDGE_DRAWN", "mode=" + edgeMode
                             + " p3Compat=" + p3EdgeCompatibility
                             + " notificationLineGain=" + notificationLineGain
+                            + " notificationLineBase=" + notificationLineBase
                             + " blend=" + (edgeMode >= 2 ? "PLUS" : "SRC_OVER")
                             + " source=" + backdrop.name() + " hardware=" + canvas.isHardwareAccelerated());
                 }
@@ -424,6 +431,7 @@ public final class GlassDrawable extends Drawable {
         boolean live = t.live && backdrop instanceof BackgroundBlurBridge;
         s.setFloatUniform("hairGain", edgeEnabled ? 1f : 0f);
         s.setFloatUniform("notificationLineGain", notificationLineGain);
+        s.setFloatUniform("notificationLineBase", notificationLineBase);
         s.setFloatUniform("decor", edgeEnabled ? (live ? t.liveOptics : 1f) : 0f);
         s.setFloatUniform("live", edgeModelUniform(live, directionalCornerWrap));
         s.setFloatUniform("sheen", edgeEnabled && live ? t.liveSheen : 0f);

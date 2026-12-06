@@ -24,6 +24,14 @@ package io.github.igorcv88.oneuiliquidglass.glass;
  * per-notification surface gain. Fresnel, glints, internal reflections, geometry and blur stay as
  * before. The compositor's native structural rim is independent.</p>
  *
+ * <p>notificationLineBase is the outer line's basal light, separate from that gain: a level that
+ * does not depend on the light direction, the uneven lit runs, the damped lower edge or the
+ * backdrop, added to the same narrow line profile. It is combined with the directional line as
+ * a screen (b + d (1 - b)), so where the directional light is already near its peak it adds
+ * almost nothing: the dark stretches of the contour gain definition while the lit runs, their
+ * direction and the reflections keep their values. 0 (the default) leaves the output unchanged
+ * to the bit. It works over black: nothing here samples the backdrop.</p>
+ *
  * <p>The legacy edge output uses additive RGB with independent shadow alpha, so light can be
  * nonzero where alpha is zero. That violates AGSL's premultiplied-alpha contract, and is under
  * investigation for wide-gamut hardware-composition losses. In DISPLAY_P3 notifications only,
@@ -50,6 +58,7 @@ public final class LiquidGlassShader {
         uniform float shadow;
         uniform float hairGain;
         uniform float notificationLineGain;
+        uniform float notificationLineBase;
         uniform float decor;
         uniform float live;
         uniform float sheen;
@@ -130,6 +139,9 @@ public final class LiquidGlassShader {
             // A slight QS-only reduction reserves visible contrast for the independent,
             // backdrop-sampled SurfaceFlinger edge light; all other surfaces are unchanged.
             added *= specular / 0.60 * decor * (qsDirectionalWrap > 0.5 ? 0.97 : 1.0);
+            // Basal line light: the same contour profile, no direction, combined as a screen.
+            float3 basal = cool * contour * notificationLineBase * hairGain * decor;
+            added = added + basal * (1.0 - clamp(added, 0.0, 1.0));
             return half4(half3(clamp(added, 0.0, 1.0)), half(clamp(absorb * shadow / 0.26 * decor, 0.0, 1.0)));
         }
         half4 edge(float2 p, float2 hs, float d, float2 n) {
@@ -162,7 +174,10 @@ public final class LiquidGlassShader {
             float band = clamp(1.0 - depth / bandW, 0.0, 1.0);
             float lit = pow(max(facing, 0.0), 3.0) * band * runs;
             float back = pow(max(-facing, 0.0), 1.4) * band * runs * (1.0 - 0.82 * under * under);
-            float3 added = line * lineGain * specular * hairGain * notificationLineGain
+            float3 directional = line * lineGain * specular * hairGain * notificationLineGain;
+            // Basal line light: the same line profile without facing, runs or the lower-edge damping.
+            float3 basal = line * notificationLineBase * hairGain;
+            float3 added = directional + basal * (1.0 - clamp(directional, 0.0, 1.0))
                     + float3(1.0, 0.995, 0.98) * lit * 0.26 * specular * decor
                     + float3(0.95, 0.975, 1.0) * back * 0.10 * specular * decor;
 

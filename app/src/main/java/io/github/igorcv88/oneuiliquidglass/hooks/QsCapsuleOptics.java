@@ -149,6 +149,7 @@ final class QsCapsuleOptics {
         s.setFloatUniform("hairGain", 1f);
         // This shader is shared with notifications; QS/Media must keep the neutral outer-line gain.
         s.setFloatUniform("notificationLineGain", 1f);
+        s.setFloatUniform("notificationLineBase", 0f);
         s.setFloatUniform("decor", t.liveOptics);
         s.setFloatUniform("live", 1f);
         s.setFloatUniform("sheen", media ? 0f : t.liveSheen);

@@ -59,6 +59,16 @@ public final class LiquidGlassShaderAlphaTest {
         assertEquals("1.30", io.github.igorcv88.oneuiliquidglass.config.SettingsRegistry.get("shadelinegain").defaultValue);
     }
 
+    @Test public void basalLineTermIsIndependentOfDirectionalGainInBothJavaPaths() {
+        String source = LiquidGlassShader.SOURCE;
+        assertTrue(source.contains("uniform float notificationLineBase;"));
+        // edge(): the basal term uses the bare contour, not lineGain/specular/notificationLineGain.
+        assertTrue(source.contains("float3 basal = line * notificationLineBase * hairGain;"));
+        assertTrue(source.contains("float3 added = directional + basal * (1.0 - clamp(directional, 0.0, 1.0))"));
+        // liveEdge(): same floor over the cool contour, outside the directional chain.
+        assertTrue(source.contains("float3 basal = cool * contour * notificationLineBase * hairGain * decor;"));
+    }
+
     @Test public void alphaEnvelopeAdmitsBrightZeroShadowPixels() {
         // Mirrors the shader's optional alpha envelope after applying coverage.
         float[][] cases = {

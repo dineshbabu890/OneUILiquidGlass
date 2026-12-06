@@ -6,6 +6,7 @@
     <string name="control_reason_c7b014969049">Enable adaptive tile discs on light backgrounds</string>
     <string name="control_reason_1a7887363bcf">Enable custom discs on colored backgrounds</string>
     <string name="control_reason_68b4e7a148ca">Enable the pop-up lens strip</string>
+    <string name="control_reason_96b4d656fe37">Turn on Now Bar optics (comparison)</string>
     <string name="control_reason_0bb90a8a05fd">Enable measured pop-up contrast</string>
     <string name="control_reason_f9fe4db0d83c">Enable per-card blur</string>
     <string name="control_reason_d39cd5584b3f">Enable adaptive text</string>
