@@ -99,6 +99,8 @@ public final class QuickSettingsHooks {
      * composed on one thread can never pick up, or clear, another thread's state.
      */
     private final ThreadLocal<Pending> pending = new ThreadLocal<>();
+    private final ThreadLocal<Object> detailComposer = new ThreadLocal<>();
+    private boolean detailFillLogged;
 
     private static final class Pending {
         final Object composer;
@@ -252,6 +254,7 @@ public final class QuickSettingsHooks {
                 @Override protected void beforeHookedMethod(MethodHookParam p) {
                     QsDetailProbe.Snapshot detail = edge.detailProbe.capture(p.args);
                     if (detail != null) p.setObjectExtra("qsDetailProbe", detail);
+                    if (clearDuplicateDetailFill(p.args)) return;
                     Pending q = pending.get();
                     if(q!=null && q.discKind!=null && !q.discRegistered && p.args[0] instanceof Long
                             && ((Long)p.args[0]).longValue()==q.discPacked)
@@ -291,6 +294,7 @@ public final class QuickSettingsHooks {
             });
             edge.install(background);
             discBackground.install(background);
+            installDetailFill();
             // ART may have inlined the small element constructors into these callers (AOT/JIT), which
             // would bypass the constructor hooks; run them interpreted instead.
             deoptimize(boxMethod, named(resolve("androidx.compose.foundation.BorderKt"), "border-xT4_qwU"),
@@ -326,6 +330,80 @@ public final class QuickSettingsHooks {
         catch (ClassNotFoundException | RuntimeException | LinkageError e) {
             Probe.log("QS_CLASS_MISSING", "class=" + name);
             return null;
+        }
+    }
+
+    /** Only the verified Samsung DetailBG composable can authorize duplicate-fill removal.
+     * Keep the composer for live invalidation, and restore nested thread state on every exit.
+     */
+    private void installDetailFill() {
+        try {
+            Class<?> owner = Class.forName(QsDetailFillPolicy.OWNER, false, loader);
+            Method target = null;
+            int composerIndex = -1;
+            for (Method m : owner.getDeclaredMethods()) {
+                if (!m.getName().equals(QsDetailFillPolicy.METHOD)
+                        || !java.lang.reflect.Modifier.isStatic(m.getModifiers())) continue;
+                Class<?>[] types = m.getParameterTypes();
+                int index = -1;
+                for (int i = 0; i < types.length; i++) {
+                    if (!types[i].getName().equals("androidx.compose.runtime.Composer")) continue;
+                    if (index >= 0) { index = -2; break; }
+                    index = i;
+                }
+                if (index < 0) continue;
+                if (target != null) {
+                    Probe.log("QS_DETAIL_FILL_ABI", "ready=false reason=ambiguous");
+                    return;
+                }
+                target = m; composerIndex = index;
+            }
+            if (target == null) {
+                Probe.log("QS_DETAIL_FILL_ABI", "ready=false reason=missing");
+                return;
+            }
+            final int ci = composerIndex;
+            XposedBridge.hookMethod(target, new XC_MethodHook() {
+                @Override protected void beforeHookedMethod(MethodHookParam p) {
+                    p.setObjectExtra("qsDetailPreviousComposer", detailComposer.get());
+                    detailComposer.set(p.args[ci]);
+                }
+                @Override protected void afterHookedMethod(MethodHookParam p) {
+                    Object old = p.getObjectExtra("qsDetailPreviousComposer");
+                    if (old == null) detailComposer.remove(); else detailComposer.set(old);
+                }
+            });
+            deoptimize(target);
+            Probe.log("QS_DETAIL_FILL_ABI", "ready=true method=" + target.toGenericString());
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            Probe.error("QS_DETAIL_FILL_ABI", e);
+        }
+    }
+
+    private boolean clearDuplicateDetailFill(Object[] a) {
+        Object composer = detailComposer.get();
+        if (composer == null || a.length < 4 || !(a[0] instanceof Long)
+                || !(a[2] instanceof Float) || a[3] == null) return false;
+        try {
+            long original = (Long)a[0];
+            if (!QsDetailFillPolicy.candidate(original, a[1], (Float)a[2], a[3].getClass().getName())
+                    || !QsDetailFillPolicy.directOwner(Thread.currentThread().getStackTrace())) return false;
+            // Never consume a pending BoxWithOutline fill, tile, or media background.
+            Pending q = pending.get();
+            if (q != null && !q.fillDone && q.background == original) return false;
+            if (content.current() != null && content.current().media) return false;
+            // Capture even when disabled; restore/reapply via the existing live QS refresh.
+            if (capture(composer) == null || !enabled() || !QsCapsuleOptics.available()) return false;
+            a[0] = QsDetailFillPolicy.clearFill();
+            if (Probe.trace || !detailFillLogged) {
+                detailFillLogged = true;
+                Probe.log("QS_DETAIL_FILL", "state=applied native=" + hex(original)
+                        + " effective=" + hex((Long)a[0]) + " owner=" + QsDetailFillPolicy.METHOD);
+            }
+            return true;
+        } catch (RuntimeException | LinkageError e) {
+            Probe.error("QS_DETAIL_FILL_FAILED", e);
+            return false;
         }
     }
 
@@ -796,7 +874,7 @@ public final class QuickSettingsHooks {
         Float own = enabled() ? backdrop.ink(h) : null;
         if (!h || (own != null && backdrop.open())) return own;
         float shade = shadeHeaderInk;
-        return Float.isNaN(shade) ? own : shade;
+        return QsDetailFillPolicy.headerInk(own, shade);
     }
 
     /** The notification shade's header decision (true: light backdrop, dark ink); null when it closes. */
