@@ -777,7 +777,7 @@ public final class Controls {
         String diffuse = " Acompanha a luminosidade do fundo junto à borda: fundo preto não acende nada."
                 + " Cai suavemente até sumir no alcance, sem formar faixa.";
         put(c("sf.hudiffuse", "Difusão da borda").fmt(Format.PERCENT_1).in(LENS, ADV).on(HU)
-                .help("Luz da borda do pop-up que se espalha para dentro do vidro, na mesma escala da difusão da central (cerca de 20% equivale aos 10% aprovados nela), mais forte sobre fundos claros. Vale para o pop-up fora do bloqueio; sobre o bloqueio ele usa a difusão do bloqueio. 0 mantém a aparência aprovada." + diffuse + restart)
+                .help("Luz da borda do pop-up que se espalha para dentro do vidro, na mesma escala da difusão da central (cerca de 20% equivale ao padrão aprovado nela, de 10%), mais forte sobre fundos claros. Vale para o pop-up fora do bloqueio; sobre o bloqueio ele usa a difusão do bloqueio. 0 mantém a aparência aprovada." + diffuse + restart)
                 .show(DEVICE, Channel.NONE));
         put(c("sf.hudiffreach", "Alcance da difusão").fmt(Format.PX).in(LENS, ADV).on(HU)
                 .help("Até onde, em pixels, a difusão da borda do pop-up entra no vidro; limitado a 0,9 do raio do canto. Padrão: 48 px." + restart)
