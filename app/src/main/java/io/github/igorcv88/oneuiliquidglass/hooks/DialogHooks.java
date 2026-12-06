@@ -20,7 +20,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.view.Window;
-import java.lang.reflect.Method;
 import java.util.Collections;
 import java.util.Set;
 import java.util.WeakHashMap;
@@ -31,11 +30,11 @@ import de.robv.android.xposed.XposedHelpers;
 import io.github.igorcv88.oneuiliquidglass.Config;
 import io.github.igorcv88.oneuiliquidglass.config.ConfigClient;
 import io.github.igorcv88.oneuiliquidglass.diagnostics.Probe;
+import io.github.igorcv88.oneuiliquidglass.glass.ShadeTone;
 
 /**
- * Applies Liquid Glass (ViewRootImpl.createBackgroundBlurDrawable + Quick Settings dark glass
- * tint, rim, and glint) to SystemUIDialog windows (Media output, QS detail dialogs, etc.),
- * while skipping Power Menu and Volume dialogs.
+ * Applies Apple HIG-style Liquid Glass (ViewRootImpl.createBackgroundBlurDrawable + Quick Settings
+ * dark tint + adaptive 35% bright-backdrop dimming + Fresnel rim) to SystemUIDialog windows.
  */
 public final class DialogHooks {
     public static final String KEY_ENABLED = "dialog.enabled";
@@ -47,6 +46,7 @@ public final class DialogHooks {
     private static final Set<View> trackedDecors = Collections.newSetFromMap(new WeakHashMap<>());
     private static final WeakHashMap<View, Drawable> blurDrawables = new WeakHashMap<>();
     private static final WeakHashMap<View, Object> blurVris = new WeakHashMap<>();
+    private static final WeakHashMap<View, Float> decorLuma = new WeakHashMap<>();
 
     private DialogHooks() {}
 
@@ -85,7 +85,6 @@ public final class DialogHooks {
     private static void onDialogStart(Dialog dialog) {
         if (dialog == null || !isEnabled()) return;
         String cls = dialog.getClass().getName().toLowerCase();
-        // Skip Power Menu and Volume dialogs (handled separately or excluded).
         if (cls.contains("globalactions") || cls.contains("volume")) return;
 
         Window w = dialog.getWindow();
@@ -98,8 +97,22 @@ public final class DialogHooks {
         w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         View decor = w.getDecorView();
         if (decor != null) {
-            decor.post(() -> track(decor));
+            decor.post(() -> {
+                track(decor);
+                sampleOnce(decor);
+            });
         }
+    }
+
+    private static void sampleOnce(View decor) {
+        try {
+            ShadeTone.measureTransient(decor, luma -> {
+                if (Double.isFinite(luma) && decor.isAttachedToWindow()) {
+                    decorLuma.put(decor, (float) luma);
+                    scan(decor);
+                }
+            });
+        } catch (Throwable ignored) {}
     }
 
     private static void track(View decor) {
@@ -119,14 +132,34 @@ public final class DialogHooks {
                 & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
         float rimStrength = readFloat("qs.darkrim", 0.18f);
         float glintStrength = readFloat("qs.glint", 0f);
-        int darkTint = readRgba("qs.tiledarkon", 0x7514161A);
-        int tintColor = dark ? darkTint : 0x45FFFFFF;
+        int baseTint = dark ? readRgba("qs.tiledarkon", 0x7514161A) : 0x45FFFFFF;
 
-        walkAndApply(decor, tintColor, rimStrength, glintStrength, dark, false, 0);
+        float luma = decorLuma.containsKey(decor) ? decorLuma.get(decor) : (dark ? 0.25f : 0.75f);
+        float brightFactor = smoothstep(0.38f, 0.72f, luma);
+        int dimAlpha = Math.round(brightFactor * 89f);
+        int tintColor = compositeOver(Color.argb(dimAlpha, 10, 14, 20), baseTint);
+
+        walkAndApply(decor, tintColor, rimStrength, glintStrength, brightFactor, dark, false, 0);
+    }
+
+    private static float smoothstep(float edge0, float edge1, float x) {
+        float t = Math.max(0f, Math.min(1f, (x - edge0) / (edge1 - edge0)));
+        return t * t * (3f - 2f * t);
+    }
+
+    private static int compositeOver(int top, int bottom) {
+        float aT = Color.alpha(top) / 255f;
+        float aB = Color.alpha(bottom) / 255f;
+        float outA = aT + aB * (1f - aT);
+        if (outA <= 0.001f) return 0;
+        int r = Math.round((Color.red(top) * aT + Color.red(bottom) * aB * (1f - aT)) / outA);
+        int g = Math.round((Color.green(top) * aT + Color.green(bottom) * aB * (1f - aT)) / outA);
+        int b = Math.round((Color.blue(top) * aT + Color.blue(bottom) * aB * (1f - aT)) / outA);
+        return Color.argb(Math.round(outA * 255f), r, g, b);
     }
 
     private static void walkAndApply(View v, int tintColor, float rimStrength, float glintStrength,
-                                     boolean dark, boolean hasGlassAncestor, int depth) {
+                                     float brightFactor, boolean dark, boolean hasGlassAncestor, int depth) {
         if (v == null || depth > 8) return;
         Drawable bg = v.getBackground();
         boolean isGlass = bg instanceof DialogGlassDrawable;
@@ -140,16 +173,15 @@ public final class DialogHooks {
             if (candidate && !isGlass) {
                 float radiusPx = extractRadius(bg, 28f * v.getResources().getDisplayMetrics().density);
                 Drawable blur = blurOf(v, BLUR_PX, radiusPx);
-                v.setBackground(new DialogGlassDrawable(blur, tintColor, radiusPx, dark, rimStrength, glintStrength));
+                v.setBackground(new DialogGlassDrawable(blur, tintColor, radiusPx, dark, rimStrength, glintStrength, brightFactor));
                 hasGlassAncestor = true;
             } else if (isGlass) {
                 float radiusPx = ((DialogGlassDrawable) bg).radius;
                 Drawable blur = blurOf(v, BLUR_PX, radiusPx);
-                ((DialogGlassDrawable) bg).update(blur, tintColor, dark, rimStrength, glintStrength);
+                ((DialogGlassDrawable) bg).update(blur, tintColor, dark, rimStrength, glintStrength, brightFactor);
                 hasGlassAncestor = true;
             }
         } else if (hasGlassAncestor && v instanceof ViewGroup && v.getWidth() > 0 && v.getHeight() > 0) {
-            // Clear opaque full-width wrappers inside the blurred dialog so the blur shows through.
             if (bg instanceof ColorDrawable && ((ColorDrawable) bg).getAlpha() > 0
                     && v.getParent() instanceof View && v.getWidth() >= ((View) v.getParent()).getWidth() * 0.85f) {
                 v.setBackground(new ColorDrawable(Color.TRANSPARENT));
@@ -159,7 +191,7 @@ public final class DialogHooks {
         if (v instanceof ViewGroup) {
             ViewGroup vg = (ViewGroup) v;
             for (int i = 0; i < vg.getChildCount(); i++) {
-                walkAndApply(vg.getChildAt(i), tintColor, rimStrength, glintStrength, dark, hasGlassAncestor, depth + 1);
+                walkAndApply(vg.getChildAt(i), tintColor, rimStrength, glintStrength, brightFactor, dark, hasGlassAncestor, depth + 1);
             }
         }
     }
@@ -224,6 +256,7 @@ public final class DialogHooks {
         private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint sheenPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint sepPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path clipPath = new Path();
         private final RectF rect = new RectF();
         private Drawable blur;
@@ -232,28 +265,34 @@ public final class DialogHooks {
         private boolean dark;
         private float rimStrength;
         private float glintStrength;
+        private float brightFactor;
 
         DialogGlassDrawable(Drawable blur, int tintColor, float radius, boolean dark,
-                            float rimStrength, float glintStrength) {
+                            float rimStrength, float glintStrength, float brightFactor) {
             this.blur = blur;
             this.tintColor = tintColor;
             this.radius = radius;
             this.dark = dark;
             this.rimStrength = rimStrength;
             this.glintStrength = glintStrength;
+            this.brightFactor = brightFactor;
             fillPaint.setStyle(Paint.Style.FILL);
             sheenPaint.setStyle(Paint.Style.FILL);
             rimPaint.setStyle(Paint.Style.STROKE);
+            sepPaint.setStyle(Paint.Style.STROKE);
         }
 
-        void update(Drawable blur, int tintColor, boolean dark, float rimStrength, float glintStrength) {
+        void update(Drawable blur, int tintColor, boolean dark, float rimStrength,
+                    float glintStrength, float brightFactor) {
             if (this.blur == blur && this.tintColor == tintColor && this.dark == dark
-                    && this.rimStrength == rimStrength && this.glintStrength == glintStrength) return;
+                    && this.rimStrength == rimStrength && this.glintStrength == glintStrength
+                    && Math.abs(this.brightFactor - brightFactor) < 0.02f) return;
             this.blur = blur;
             this.tintColor = tintColor;
             this.dark = dark;
             this.rimStrength = rimStrength;
             this.glintStrength = glintStrength;
+            this.brightFactor = brightFactor;
             rebuild(getBounds());
             invalidateSelf();
         }
@@ -275,12 +314,16 @@ public final class DialogHooks {
                     new int[]{Color.argb(sheenA, 255, 255, 255), 0x00FFFFFF},
                     new float[]{0f, 0.45f}, Shader.TileMode.CLAMP));
 
-            rimPaint.setStrokeWidth(2.2f);
+            rimPaint.setStrokeWidth(2.0f);
             float rScale = Math.max(0f, Math.min(1f, rimStrength * 1.4f));
             int rimTop = Color.argb(Math.round((dark ? 165 : 220) * rScale), 255, 255, 255);
-            int rimBot = Color.argb(Math.round((dark ? 55 : 90) * rScale), 255, 255, 255);
+            int rimMid = Color.argb(Math.round((dark ? 36 : 55) * rScale), 255, 255, 255);
+            int rimBot = Color.argb(Math.round((dark ? 70 : 105) * rScale), 255, 255, 255);
             rimPaint.setShader(new LinearGradient(0, b.top, 0, b.bottom,
-                    new int[]{rimTop, rimBot}, new float[]{0f, 1f}, Shader.TileMode.CLAMP));
+                    new int[]{rimTop, rimMid, rimBot}, new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+
+            sepPaint.setStrokeWidth(1.5f);
+            sepPaint.setColor(Color.argb(Math.round(brightFactor * 44f), 0, 0, 0));
         }
 
         @Override public void draw(Canvas canvas) {
@@ -291,6 +334,7 @@ public final class DialogHooks {
             }
             canvas.drawPath(clipPath, fillPaint);
             if (glintStrength > 0.01f) canvas.drawPath(clipPath, sheenPaint);
+            if (brightFactor > 0.05f) canvas.drawPath(clipPath, sepPaint);
             if (rimStrength > 0.01f) canvas.drawPath(clipPath, rimPaint);
         }
 
