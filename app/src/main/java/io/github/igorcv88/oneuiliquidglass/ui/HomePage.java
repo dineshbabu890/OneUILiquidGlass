@@ -8,6 +8,7 @@ import io.github.igorcv88.oneuiliquidglass.Config;
 import io.github.igorcv88.oneuiliquidglass.R;
 import io.github.igorcv88.oneuiliquidglass.config.*;
 import io.github.igorcv88.oneuiliquidglass.hooks.DialogHooks;
+import io.github.igorcv88.oneuiliquidglass.hooks.OhoHooks;
 import io.github.igorcv88.oneuiliquidglass.hooks.VolumeHooks;
 import io.github.igorcv88.oneuiliquidglass.live.CompositorValues;
 import io.github.igorcv88.oneuiliquidglass.live.MaterialStatus;
@@ -164,10 +165,11 @@ public final class HomePage implements Page {
         surfaces.addView(Ui.divider(a, t, t.dp(72)));
         surfaces.addView(keyboardRow);
 
+        SharedPreferences hookPrefs = Config.open(a);
+
         Toggle volumeToggle = new Toggle(a, t);
-        SharedPreferences volPrefs = Config.open(a);
-        volumeToggle.set(volPrefs.getBoolean(VolumeHooks.KEY_ENABLED, true), false);
-        volumeToggle.listener((tg, on) -> volPrefs.edit()
+        volumeToggle.set(hookPrefs.getBoolean(VolumeHooks.KEY_ENABLED, true), false);
+        volumeToggle.listener((tg, on) -> hookPrefs.edit()
                 .putBoolean(VolumeHooks.KEY_ENABLED, on).apply());
         LinearLayout volumeRow = Ui.listRow(a, t, Icon.PULSE, "Volume panel",
                 "Mimics Quick Settings volume slider glass", volumeToggle);
@@ -176,14 +178,24 @@ public final class HomePage implements Page {
         surfaces.addView(volumeRow);
 
         Toggle dialogToggle = new Toggle(a, t);
-        dialogToggle.set(volPrefs.getBoolean(DialogHooks.KEY_ENABLED, true), false);
-        dialogToggle.listener((tg, on) -> volPrefs.edit()
+        dialogToggle.set(hookPrefs.getBoolean(DialogHooks.KEY_ENABLED, true), false);
+        dialogToggle.listener((tg, on) -> hookPrefs.edit()
                 .putBoolean(DialogHooks.KEY_ENABLED, on).apply());
-        LinearLayout dialogRow = Ui.listRow(a, t, Icon.LAYERS, "SystemUI dialogs",
-                "Mimics Quick Settings dark glass on SystemUI pop-ups", dialogToggle);
+        LinearLayout dialogRow = Ui.listRow(a, t, Icon.POPUP, "SystemUI dialogs",
+                "Glass SystemUI alerts and dialogs", dialogToggle);
         dialogRow.setOnClickListener(v -> dialogToggle.toggleByUser());
         surfaces.addView(Ui.divider(a, t, t.dp(72)));
         surfaces.addView(dialogRow);
+
+        Toggle ohoToggle = new Toggle(a, t);
+        ohoToggle.set(hookPrefs.getBoolean(OhoHooks.KEY_ENABLED, true), false);
+        ohoToggle.listener((tg, on) -> hookPrefs.edit()
+                .putBoolean(OhoHooks.KEY_ENABLED, on).apply());
+        LinearLayout ohoRow = Ui.listRow(a, t, Icon.LAYERS, "One Hand Operation +",
+                "Liquid glass Curve animation and panels", ohoToggle);
+        ohoRow.setOnClickListener(v -> ohoToggle.toggleByUser());
+        surfaces.addView(Ui.divider(a, t, t.dp(72)));
+        surfaces.addView(ohoRow);
 
         content.addView(surfaces, Ui.match());
 
