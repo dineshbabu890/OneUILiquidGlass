@@ -13,7 +13,7 @@ for line in text.splitlines():
  if key=='sf.clear': default=''; domain='readonly'; desc='Modos Clear Glass do último programa compilado (hu:<modo>,kg:<modo>); ausente = desconhecido, não confirma ativação.'
  rows[key]=(default,domain,desc or domain)
 READONLY=('sf.optics','sf.clear','sf.qslight')
-assert len(rows)==225,len(rows)
+assert len(rows)==226,len(rows)
 # Literal bounds follow Tuning; native limits are deliberately conservative UI limits, not C clamps.
 bools=set('lockedshadetone livelens shadeblur sfrefract liveblur kgwinblur kgsharedoptics pillglass textswap headertone icontone popuptone popuplock orphandraw shadelocal panelnativegray perf trace sf.norewrite sf.kgfixedrim qs.tilelight qs.tiledark qs.hideoffdiscs'.split())
 ints=set('qs.edgeblur rimhz hz hzkg tint lensmaxage lenssettle lenstransition liveradius liveshaderadius semradius semradiuslens semalpha kgblurpath shadeblurpath hublurpath kgblurradius pillblur kgoptics huoptics livedarkalpha livedarkfill kgdarkalpha kgdarkfill shadescaleveil panelblurcap sf.taps sf.kgtaps edgepremul'.split())
@@ -53,6 +53,7 @@ titles.update({'shadediffuse':'Difusão da borda','shadediffreach':'Alcance da d
                'sf.shadediffuse':'Difusão da borda (lente)','sf.hudiffreach':'Alcance da difusão','sf.shadediffreach':'Alcance da difusão (lente)'})
 titles['qs.hideoffdiscs']='Discos desligados sem fundo'
 titles['lockedshadetone']='Tom adaptativo sobre o bloqueio'
+titles['shadebodylift']='Brilho do corpo'
 titles['mediaart']='Opacidade da capa de mídia'
 titles['kgsharedoptics']='Óptica da Now Bar (comparação)'
 titles.update({'panelblurcap':'Limite de desfoque do fundo','panelnativegray':'Véu cinza da Samsung','panelcolor':'Cor do fundo da central',
@@ -109,7 +110,7 @@ for key,(default,domain,desc) in rows.items():
  if key=='shadedarkglass': strategy='MATERIAL'
  if key=='sf.qslight': dependency='sfrefract=1'; advanced=True
  if key=='sf.qslight': lo,hi=0,2  # Developer-only range; READONLY has no editable slider.
- lines.append('        add(new SettingSpec('+','.join([q(key),q(group),q(scope),q(title),q(desc), 'SettingSpec.Type.'+typ,q(default),str(lo),str(hi),'1' if typ=='INT' else '.05' if key=='mediaart' else '.01',q(unit),q(enums.get(key,'')),q(dependency),'true' if advanced else 'false',q(strategy)])+'));')
+ lines.append('        add(new SettingSpec('+','.join([q(key),q(group),q(scope),q(title),q(desc), 'SettingSpec.Type.'+typ,q(default),str(lo),str(hi),'1' if typ=='INT' else '.05' if key in ('mediaart','shadebodylift') else '.01',q(unit),q(enums.get(key,'')),q(dependency),'true' if advanced else 'false',q(strategy)])+'));')
 (out/'SettingsRegistry.java').write_text('''package io.github.igorcv88.oneuiliquidglass.config;
 import java.util.*;
 /** Generated from the audited catalogue by tools/generate-settings.py. */

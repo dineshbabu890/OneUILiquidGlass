@@ -234,6 +234,10 @@
     "With the shade open over the lock screen, cards measure the wallpaper behind them and take the same tone as the unlocked shade (veil, light glass, outline, text). The clock, the header and Quick Settings are unchanged. Off restores the native locked shade.",
     "Com a central aberta sobre a tela de bloqueio, os cartões medem o papel de parede e usam o mesmo tom da central desbloqueada (véu, vidro claro, contorno e texto). O relógio, o cabeçalho e a Central de controle não mudam. Desligado, volta ao material nativo."
   ],
+  "shadebodylift": [
+    "Brightens the body of shade cards, locked and unlocked, with the same curve as sf.kclift on lock screen notifications: mid tones rise while black and white stay. The glass opacity is unchanged and the background keeps its variations. Under light text the body stays below the luminance cap. Uses the background measured by adaptive contrast protection. 0 keeps the approved material.",
+    "Clareia o corpo dos cartões da central, bloqueada e desbloqueada, com a mesma curva do sf.kclift das notificações do bloqueio: os tons médios sobem, preto e branco ficam. A opacidade do vidro não muda e o fundo mantém suas variações. Sob texto claro, o corpo não passa do teto de luminância. Usa o fundo medido pela proteção Adaptativa. 0 mantém o material aprovado."
+  ],
   "popuplock": [
     "Stabilizes pop-up contrast by confirming background changes before switching tone.",
     "Estabiliza o contraste do pop-up ao confirmar mudanças do fundo antes de trocar o tom."

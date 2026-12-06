@@ -142,6 +142,60 @@ public final class GlassDrawable extends Drawable {
         if (diffuseGain != gain || diffuseReach != reach) { diffuseGain = gain; diffuseReach = reach; invalidateSelf(); }
     }
     float diffuseGainForTest() { return diffuseGain; }
+    /**
+     * Body brightness (BodyLift; lift 0: none). backdrop is the measured mean colour behind the
+     * card (null: unknown, nothing is added); lightText holds the lifted body under cap.
+     */
+    private float bodyLift, bodyCap = 1f;
+    private final float[] bodyBackdrop = new float[3];
+    private boolean bodyKnown, bodyLightText;
+    /** The light added this draw, and the value it eases from after a change on a shown card. */
+    private final float[] bodyTarget = new float[3], bodyLight = new float[3], bodyFrom = new float[3];
+    private long bodyChangedAt, bodyDrawnAt;
+    private static final float BODY_RAMP_MS = 180f;
+    private static final float[] NO_LIGHT = new float[3];
+    /** drawOptics (live surfaces, Quick Tools): their caller owns the body; no body light. */
+    private boolean opticsOnly;
+    public void setBodyLift(float lift, float[] backdrop, boolean lightText, float cap) {
+        boolean known = backdrop != null && lift > 0f;
+        if (bodyLift == lift && bodyKnown == known && bodyLightText == lightText && bodyCap == cap
+                && (!known || java.util.Arrays.equals(bodyBackdrop, backdrop))) return;
+        bodyLift = lift; bodyKnown = known; bodyLightText = lightText; bodyCap = cap;
+        if (known) System.arraycopy(backdrop, 0, bodyBackdrop, 0, 3);
+        invalidateSelf();
+    }
+    float[] bodyLightForTest() { return bodyLight.clone(); }
+    private final float[] bodyMean = new float[3];
+    private final int[] bodyLayers = new int[2];
+    private final float[] bodyNext = new float[3];
+    /**
+     * This draw's body light from the colours actually drawn over the blur (the region's veil,
+     * then the fill). A change while the card is being drawn eases over BODY_RAMP_MS from the
+     * value on screen, so a new measurement or a veil ramp never steps; on a card that was not
+     * drawn in the last 100 ms it applies at once.
+     */
+    private void updateBodyLight(int bodyFill) {
+        float[] next = bodyNext;
+        next[0] = next[1] = next[2] = 0f;
+        if (bodyKnown) {
+            bodyLayers[0] = backdrop instanceof BackgroundBlurBridge ? ((BackgroundBlurBridge) backdrop).requestedTint()
+                    : backdrop instanceof SemBlurBridge ? ((SemBlurBridge) backdrop).requestedTint() : 0;
+            bodyLayers[1] = bodyFill;
+            BodyLift.body(bodyBackdrop, bodyLayers, bodyMean);
+            BodyLift.delta(bodyMean, bodyLift, bodyLightText, bodyCap, next);
+        }
+        long now = android.os.SystemClock.uptimeMillis();
+        if (!java.util.Arrays.equals(next, bodyTarget)) {
+            System.arraycopy(bodyLight, 0, bodyFrom, 0, 3);
+            System.arraycopy(next, 0, bodyTarget, 0, 3);
+            bodyChangedAt = now;
+        }
+        boolean shown = bodyDrawnAt != 0 && now - bodyDrawnAt < 100;
+        bodyDrawnAt = now;
+        float t = shown ? Math.min(1f, (now - bodyChangedAt) / BODY_RAMP_MS) : 1f;
+        for (int i = 0; i < 3; i++) bodyLight[i] = t >= 1f ? bodyTarget[i] : bodyFrom[i] + (bodyTarget[i] - bodyFrom[i]) * t;
+        if (t < 1f) invalidateSelf();
+    }
     /** Cached once on card creation / shade-state change. No SurfaceFlinger query in draw(). */
     private boolean p3EdgeCompatibility;
     /** True until the selection changes: one draw-state line per change, none per frame. */
@@ -284,6 +338,7 @@ public final class GlassDrawable extends Drawable {
             fill.setColor(body);
             fill.setAlpha(android.graphics.Color.alpha(body) * alpha / 255);
             canvas.drawRect(rect, fill);
+            updateBodyLight(body);
             if (backdrop instanceof SharedBackdrop && lightStyle && sharedReportedGeneration != Tuning.generation) {
                 sharedReportedGeneration = Tuning.generation;
                 Probe.log("SHADE_SHARED_DRAW", "generation=" + sharedReportedGeneration
@@ -384,7 +439,9 @@ public final class GlassDrawable extends Drawable {
             clip.reset();
             clip.addRoundRect(rect, radii, Path.Direction.CW);
             canvas.clipPath(clip);
-            edgeUniforms(shader, bounds, directionalCornerWrap);
+            opticsOnly = true;
+            try { edgeUniforms(shader, bounds, directionalCornerWrap); }
+            finally { opticsOnly = false; }
             canvas.drawRect(rect, paint);
             return true;
         } catch (RuntimeException e) {
@@ -450,6 +507,11 @@ public final class GlassDrawable extends Drawable {
         s.setFloatUniform("qsDirectionalWrap", directionalWrapUniform(directionalCornerWrap));
         s.setFloatUniform("rimGain", live ? rimGain : 1f);
         s.setFloatUniform("outline", edgeEnabled && live ? outline : 0f);
+        // Only SOURCE and HDR_EDGE_SOURCE declare it; REFRACT_SOURCE (captured backdrop) does not.
+        if (s == shader || s == hdrShader) {
+            float[] body = opticsOnly ? NO_LIGHT : bodyLight;
+            s.setFloatUniform("bodyLight", body[0], body[1], body[2]);
+        }
     }
     /**
      * False until the first frame arrives; the caller then draws veil and edge alone.

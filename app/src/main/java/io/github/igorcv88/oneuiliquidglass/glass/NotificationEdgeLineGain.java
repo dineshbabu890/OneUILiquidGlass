@@ -26,4 +26,15 @@ public final class NotificationEdgeLineGain {
         if (!notification || popup || lockscreen || compositorShade) return 0f;
         return shadeDiffuse;
     }
+
+    /**
+     * Body brightness (BodyLift): shade notification cards only, locked or unlocked, and only once
+     * this opening's backdrop was measured (shadetone 3, and lockedshadetone over the lock screen);
+     * 0 everywhere else, and on shade routes that measure nothing (shadetone 0, 1, 2).
+     */
+    public static float selectBodyLift(boolean notification, boolean popup, boolean lockscreen,
+                                       boolean measured, float lift) {
+        if (!notification || popup || lockscreen || !measured || !(lift > 0f)) return 0f;
+        return Math.min(lift, BodyLift.MAX);
+    }
 }

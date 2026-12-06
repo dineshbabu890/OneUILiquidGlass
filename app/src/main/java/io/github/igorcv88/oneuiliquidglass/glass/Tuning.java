@@ -280,6 +280,13 @@ public final class Tuning {
      */
     public final float shadeDiffuse, shadeDiffReach;
     /**
+     * Body brightness of shade cards, locked and unlocked (debug.oulg.shadebodylift, 0-2 in 0.05,
+     * default 0: the approved material): sf.kclift's curve 1 - (1 - c)^(1 + lift) applied to the
+     * card's measured mean body and added as light without alpha (BodyLift). Live. Needs the
+     * measured backdrop of shadetone 3 (and lockedshadetone over the lock screen).
+     */
+    public final float shadeBodyLift;
+    /**
      * The expanded shade over the lock screen takes the unlocked shade's measured tone (veil, light
      * glass, outline, text) from its own capture of the wallpaper (debug.oulg.lockedshadetone,
      * default on). Off restores the native locked shade. Live.
@@ -490,6 +497,7 @@ public final class Tuning {
         lockedShadeTone = number("lockedshadetone", 1f) >= 1f;
         shadeDiffuse = finiteClamp(number("shadediffuse", 0.10f), 0f, 0.30f, 0.10f);
         shadeDiffReach = finiteClamp(number("shadediffreach", 48f), 4f, 48f, 48f);
+        shadeBodyLift = finiteClamp(number("shadebodylift", 0f), 0f, 2f, 0f);
         kgDarkAlpha = Math.round(clamp(number("kgdarkalpha", 20f), 0f, 255f));
         kgDarkFill = Math.round(clamp(number("kgdarkfill", 5f), 0f, 255f));
         kgRim = clamp(number("kgrim", 2f), 0f, 4f);
@@ -649,7 +657,7 @@ public final class Tuning {
                 + " kgsharedoptics=" + kgSharedOptics + " popuplinegain=" + popupLineGain
                 + " kglinegain=" + lockscreenLineGain + " shadelinegain=" + shadeLineGain
                 + " popuplinebase=" + popupLineBase + " kglinebase=" + lockscreenLineBase + " shadelinebase=" + shadeLineBase
-                + " lockedshadetone=" + lockedShadeTone + " shadediffuse=" + shadeDiffuse + " shadediffreach=" + shadeDiffReach
+                + " lockedshadetone=" + lockedShadeTone + " shadediffuse=" + shadeDiffuse + " shadediffreach=" + shadeDiffReach + " shadebodylift=" + shadeBodyLift
                 + " energymode=" + energyMode + " energythreshold=" + energyThreshold + " energyhysteresis=" + energyHysteresis
                 + " energysurfaces=" + energySurfaces + " energycharging=" + energyCharging + " energysaver=" + energySaver;
     }

@@ -208,6 +208,7 @@ final class ControlDescriptions {
             case "sfrefract": return R.string.control_description_sfrefract;
             case "shadeblur": return R.string.control_description_shadeblur;
             case "shadeblurpath": return R.string.control_description_shadeblurpath;
+            case "shadebodylift": return R.string.control_description_shadebodylift;
             case "shadecap": return R.string.control_description_shadecap;
             case "shadedarkglass": return R.string.control_description_shadedarkglass;
             case "shadediffreach": return R.string.control_description_shadediffreach;

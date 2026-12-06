@@ -2264,14 +2264,17 @@ public final class HeadsUpHooks {
                 luma = Tuning.get().shadeLocal ? grid.luma(toneXy[1], toneXy[1] + v.getHeight()) : grid.whole();
                 if (luma < 0f) return;
                 source = "grid";
+                measureBody(grid, luma, toneXy[1], toneXy[1] + v.getHeight());
             } else if (first && shadePalette != null && shadePalette.generation == shadeOpens) {
                 // A single provisional palette covers a temporarily secure/unavailable
                 // capture, shared with the shelf and the regular notification icons.
                 luma = shadePalette.luma;
                 source = "heldPalette";
+                measureBody(null, luma, 0, 0);
             } else if (first) {
                 luma = Float.NaN;
                 source = "native";
+                bodyMeasured = false;
             } else {
                 if (v.isShown() && shownAlpha(v) > 0.01f) shadeEarlyDraws++;
                 firstVisible(v);
@@ -2286,6 +2289,7 @@ public final class HeadsUpHooks {
             if (changedSurface) pushToneVeil();
             if (source.equals("native")) setNative(); else if (!Float.isNaN(luma)) setTone(luma, changedSource);
             else setForeground(swapped);
+            pushBodyLift();
             if (changedSource && grid != null && source.equals("grid")) v.getLocationOnScreen(toneXy);
             if (changedSource) logTone("SHADE_TONE_APPLY", v, source, luma, grid != null && source.equals("grid") ? grid.bright(toneXy[1], toneXy[1] + v.getHeight()) : -1f,
                     " generation=" + shadeOpens + " tFromOpen=" + (android.os.SystemClock.uptimeMillis() - shadeOpenAt)
@@ -2593,6 +2597,34 @@ public final class HeadsUpHooks {
             lightStyle = on;
             if (glass != null) { glass.setLightStyle(on, Tuning.get().lightEdge); glass.setOutline(outline()); }
             if (liveCardGlass != null) liveCardGlass.setContrastEdge(on, Tuning.get().lightEdge, outline());
+            pushBodyLift();
+        }
+        /**
+         * Measured mean colour behind this card at the current shade opening (BodyLift), from the
+         * same source as its luma; bodyMeasured false while the card is native (no measurement).
+         */
+        final float[] bodyBackdrop = new float[3];
+        boolean bodyMeasured;
+        void measureBody(ToneGrid grid, float luma, int y0, int y1) {
+            boolean color = grid != null && (Tuning.get().shadeLocal ? grid.color(y0, y1, bodyBackdrop) : grid.wholeColor(bodyBackdrop));
+            if (!color) bodyBackdrop[0] = bodyBackdrop[1] = bodyBackdrop[2] = luma;
+            bodyMeasured = luma >= 0f && !Float.isNaN(luma);
+        }
+        /**
+         * Body brightness of a shade card (debug.oulg.shadebodylift): the measured backdrop, the
+         * text tone (light text holds the body under shadecap) and the lift; 0 on every other
+         * surface and on a card without a measurement.
+         */
+        void pushBodyLift() {
+            if (glass == null) return;
+            Tuning tn = Tuning.get();
+            boolean shade = SURFACE_SHADE.equals(toneSurface);
+            boolean popup = popupSurface();
+            boolean lock = !popup && !pill && lensSurface();
+            float lift = io.github.igorcv88.oneuiliquidglass.glass.NotificationEdgeLineGain.selectBodyLift(
+                    !pill, popup, lock, shade && bodyMeasured, tn.shadeBodyLift);
+            boolean lightGlass = lightStyle || (!swapped && !ShadeTone.lightText());
+            glass.setBodyLift(lift, lift > 0f ? bodyBackdrop : null, !lightGlass, tn.shadeCap);
         }
         /**
          * A shade or pop-up card whose glass is light (the light theme's own card, or light glass
@@ -3498,6 +3530,7 @@ public final class HeadsUpHooks {
             // Shade cards tagged for profile 2 (sfrefract + shadetone 1) diffuse in the compositor.
             glass.setEdgeDiffusion(NotificationEdgeLineGain.selectDiffusion(!pill, popup, lock,
                     tn.sfRefract && tn.shadeTone, tn.shadeDiffuse), tn.shadeDiffReach);
+            pushBodyLift();
             if (live && dark) fill = popup && !lightStyle ? tn.liveDarkFill << 24 : lock ? tn.kgDarkFill << 24 : 0;
             int tone = live && dark ? (popup ? (tn.liveDarkAlpha << 24 | 0xffffff) : lock ? (tn.kgDarkAlpha << 24 | 0xffffff)
                     : io.github.igorcv88.oneuiliquidglass.glass.MaterialMath.shadeDarkOpacity(spec.liveShadeDarkColor, tn.shadeDarkGlass))

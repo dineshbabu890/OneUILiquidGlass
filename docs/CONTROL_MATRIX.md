@@ -56,7 +56,7 @@ Gerada por `ControlMatrixTest` a partir de `SettingsRegistry`, `Controls`, `Appl
 | `huoptics` | Material da lente no pop-up | Pop-up | Bordas e reflexos · advanced | int · 0–1 · 0 | glass/SemBlurBridge | ao vivo | inativo: Usado com a lente dinâmica | ativo | inativo: Usado com a lente dinâmica |  | on_device | CM, SC |
 | `kglens` | Refração da borda | Bloqueio | Bordas e reflexos · standard | float · -1–1.2 · 0.40 | glass/SemBlurBridge | ao vivo | inativo: Usado com a lente dinâmica | ativo | inativo: Usado com a lente dinâmica | lens | faithful · lens | CM, SC, PT |
 | `shadetone` | Proteção de legibilidade | Central | Cor e contraste · standard | enum · 0/1/2/3 · 3 | glass/SemBlurBridge, hooks/HeadsUpHooks | ao vivo | ativo | ativo | ativo | tonemap | didactic · veil | CM, PT |
-| `shadecap` | Limite para texto claro | Pop-up, Central | Cor e contraste · advanced | float · 0.2–1 · 0.55 | glass/ShadeTone | ao vivo | ativo | ativo | ativo |  | didactic · veil | CM, SC, PT |
+| `shadecap` | Limite para texto claro | Pop-up, Central | Cor e contraste · advanced | float · 0.2–1 · 0.55 | glass/ShadeTone, hooks/HeadsUpHooks | ao vivo | ativo | ativo | ativo |  | didactic · veil | CM, SC, PT |
 | `shadelift` | Limite para texto escuro | Pop-up, Central | Cor e contraste · advanced | float · 0–0.8 · 0.45 | glass/ShadeTone | ao vivo | ativo | ativo | ativo |  | didactic · veil | CM, SC, PT |
 | `veilmax` | Proteção de contraste | Pop-up, Central | Cor e contraste · standard | float · 0–0.75 · 0.25 | glass/ShadeTone | ao vivo | ativo | ativo | ativo | tonemap | faithful · veil | CM, SC, PT |
 | `stylelo` | Voltar ao vidro escuro abaixo de | Pop-up, Bloqueio, Central | Cor e contraste · advanced | float · 0.2–1 · 0.48 | glass/ShadeTone, hooks/HeaderToneController | ao vivo | ativo | ativo | ativo |  | didactic · text_swap | CM, SC, PT |
@@ -82,6 +82,7 @@ Gerada por `ControlMatrixTest` a partir de `SettingsRegistry`, `Controls`, `Appl
 | `shadelinebase` | Brilho basal da linha | Central | Bordas e reflexos · advanced | float · 0–0.4 · 0 | hooks/HeadsUpHooks | ao vivo | ativo | ativo | ativo | edge | on_device | CM, SC |
 | `shadediffuse` | Difusão da borda | Central | Bordas e reflexos · advanced | float · 0–0.3 · 0.10 | hooks/HeadsUpHooks | ao vivo | ativo | ativo | ativo | edge | on_device | CM, SC |
 | `shadediffreach` | Alcance da difusão | Central | Bordas e reflexos · advanced | float · 4–48 · 48 | hooks/HeadsUpHooks | ao vivo | ativo | ativo | ativo | edge | on_device | CM, SC |
+| `shadebodylift` | Brilho do corpo | Central | Vidro e desfoque · standard | float · 0–2 · 0 | hooks/HeadsUpHooks | ao vivo | ativo | ativo | ativo |  | on_device | CM, SC |
 | `textswap` | Texto adaptativo | Pop-up, Bloqueio, Central | Cor e contraste · standard | boolean · 1 | glass/ShadeTone, hooks/HeadsUpHooks | ao vivo | ativo | ativo | ativo |  | faithful · text_swap | CM, PT |
 | `headertone` | Ajustar relógio e data | Central | Cor e contraste · advanced | boolean · 0 | hooks/HeadsUpHooks | ao vivo | ativo | ativo | ativo |  | behavior | CM |
 | `icontone` | Ajustar ícone pequeno | Pop-up, Bloqueio, Central | Cor e contraste · advanced | boolean · 1 | hooks/Foreground | ao vivo | ativo | ativo | ativo |  | behavior | CM |

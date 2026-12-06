@@ -200,6 +200,7 @@
     <string name="control_description_sfrefract">Indicates whether the injector enabled the dynamic lens.</string>
     <string name="control_description_shadeblur">Gives each expanded shade card its own blur instead of relying only on the panel blur.</string>
     <string name="control_description_shadeblurpath">Selects where shade card blur is drawn.</string>
+    <string name="control_description_shadebodylift">Brightens the body of shade cards, locked and unlocked, with the same curve as sf.kclift on lock screen notifications: mid tones rise while black and white stay. The glass opacity is unchanged and the background keeps its variations. Under light text the body stays below the luminance cap. Uses the background measured by adaptive contrast protection. 0 keeps the approved material.</string>
     <string name="control_description_shadecap">Sets the background luminance threshold for darkening behind light text.</string>
     <string name="control_description_shadedarkglass">Adjusts dark glass opacity on notification shade cards.</string>
     <string name="control_description_shadediffreach">How far (px) the edge diffusion of shade cards reaches into the glass, kept under 0.9 of the corner radius so corners stay continuous. Approved default 48 px.</string>

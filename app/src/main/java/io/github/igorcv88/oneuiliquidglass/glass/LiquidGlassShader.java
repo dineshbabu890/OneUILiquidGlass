@@ -41,6 +41,10 @@ package io.github.igorcv88.oneuiliquidglass.glass;
  * (specular, decor). Only shade cards the compositor does not tag use it (their compositor light
  * is absent); 0, the default and every other surface, leaves the output unchanged to the bit.</p>
  *
+ * <p>bodyLight is the body brightness of shade cards ({@link BodyLift}): one colour of light added
+ * to the whole body, never to alpha, so the backdrop's structure keeps its amplitude and the
+ * card's opacity is unchanged. (0, 0, 0) outside a lifted shade card.</p>
+ *
  * <p>The legacy edge output uses additive RGB with independent shadow alpha, so light can be
  * nonzero where alpha is zero. That violates AGSL's premultiplied-alpha contract, and is under
  * investigation for wide-gamut hardware-composition losses. In DISPLAY_P3 notifications only,
@@ -219,6 +223,7 @@ public final class LiquidGlassShader {
     public static final String SOURCE = COMMON + """
         uniform float edgePremulSafe;
         uniform float edgeBrightness;
+        uniform float3 bodyLight;
         half4 main(float2 coord) {
             float2 hs = size * 0.5;
             float2 p = coord - origin - hs;
@@ -237,6 +242,9 @@ public final class LiquidGlassShader {
                 half litAlpha = max(max(optics.r, optics.g), optics.b);
                 optics.a = max(optics.a, litAlpha);
             }
+            // Body brightness (BodyLift): light added over the whole body, never to alpha, after
+            // the edge's own gain and alpha so neither changes it. 0 adds exactly nothing.
+            optics.rgb = min(optics.rgb + half3(bodyLight) * half(cover), half3(1.0));
             return optics;
         }
         """;
@@ -251,6 +259,7 @@ public final class LiquidGlassShader {
     /** HDR notification edge in the SDR UI layer. Keep it color managed and premultiplied. */
     static final String HDR_EDGE_SOURCE = COMMON + """
         uniform float hdrLightGain;
+        uniform float3 bodyLight;
         half4 main(float2 coord) {
             float2 hs = size * 0.5;
             float2 p = coord - origin - hs;
@@ -277,7 +286,9 @@ public final class LiquidGlassShader {
             float shoulder = exp(-offset * offset) * mix(0.12, 0.03, smoothstep(-0.5, 0.8, facing));
             float absorption = clamp(max(float(optics.a), shoulder * hairGain * decor), 0.0, 1.0);
             float alpha = lightCoverage + (1.0 - lightCoverage) * absorption;
-            return half4(half3(lit * cover), half(alpha * cover));
+            // Body brightness as in SOURCE: added to the SDR light, outside the HDR shoulder and
+            // without alpha. 0 (every surface but a lifted shade card) leaves this unchanged.
+            return half4(half3(min(lit * cover + bodyLight * cover, float3(1.0))), half(alpha * cover));
         }
         """;
 

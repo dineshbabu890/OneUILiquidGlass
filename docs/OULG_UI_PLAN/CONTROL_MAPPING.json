@@ -94,10 +94,10 @@
     },
     "shade": {
       "main": {
-        "S": ["liveshaderadius", "shadelightglass", "shadedarkglass", "shadeglint", "panelblurcap"],
-        "F": ["semradius", "shadelightglass", "shadedarkglass", "panelblurcap", "sf.shadelight"],
-        "X": ["shadelightglass", "shadedarkglass", "panelblurcap"],
-        "P": ["shadelightglass", "shadedarkglass", "panelblurcap"]
+        "S": ["liveshaderadius", "shadelightglass", "shadedarkglass", "shadebodylift", "shadeglint", "panelblurcap"],
+        "F": ["semradius", "shadelightglass", "shadedarkglass", "shadebodylift", "panelblurcap", "sf.shadelight"],
+        "X": ["shadelightglass", "shadedarkglass", "shadebodylift", "panelblurcap"],
+        "P": ["shadelightglass", "shadedarkglass", "shadebodylift", "panelblurcap"]
       },
       "details": {
         "blur": ["panelblurcap@S,F,X,P"],

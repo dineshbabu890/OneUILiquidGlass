@@ -335,6 +335,10 @@ public final class Controls {
                 .hint("Usada nos cartões com vidro escuro")
                 .help("Aumenta ou reduz a opacidade do vidro escuro das notificações. Em 14%, mantém os materiais escuros anteriores; não altera o pop-up nem o bloqueio.")
                 .show(FAITH, Channel.REGION));
+        put(c("shadebodylift", "Brilho do corpo").fmt(Format.PLAIN).in(GLASS, STD).on(SH).step(.05)
+                .hint("Clareia o que aparece através do vidro")
+                .help("Clareia o corpo dos cartões da central, bloqueada e desbloqueada, com a mesma curva do sf.kclift das notificações do bloqueio: os tons médios sobem, preto e branco ficam. A opacidade do vidro não muda e o fundo mantém suas variações. Sob texto claro, o corpo não passa do teto de luminância. Usa o fundo medido pela proteção Adaptativa. 0 mantém o material aprovado.")
+                .show(DEVICE, Channel.NONE));
         put(c("mediaart", "Opacidade da capa de mídia").fmt(Format.PERCENT_1).in(GLASS, STD).on(SH)
                 .off("Capa nativa")
                 .hint("Ajusta a transparência da capa sobre o vidro")
