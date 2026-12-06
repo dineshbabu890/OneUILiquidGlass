@@ -206,7 +206,10 @@ public final class QuickSettingsHooks {
             solidColor.setAccessible(true);
             resolveScopes();
             XposedBridge.hookMethod(boxMethod, new XC_MethodHook() {
-                @Override protected void beforeHookedMethod(MethodHookParam p) { beforeBox(p.args); }
+                @Override protected void beforeHookedMethod(MethodHookParam p) {
+                    edge.detailProbe.box(p.args);
+                    beforeBox(p.args);
+                }
                 @Override protected void afterHookedMethod(MethodHookParam p) {
                     pending.remove();
                 }
@@ -247,6 +250,8 @@ public final class QuickSettingsHooks {
             });
             XposedBridge.hookMethod(backgroundInit, new XC_MethodHook() {
                 @Override protected void beforeHookedMethod(MethodHookParam p) {
+                    QsDetailProbe.Snapshot detail = edge.detailProbe.capture(p.args);
+                    if (detail != null) p.setObjectExtra("qsDetailProbe", detail);
                     Pending q = pending.get();
                     if(q!=null && q.discKind!=null && !q.discRegistered && p.args[0] instanceof Long
                             && ((Long)p.args[0]).longValue()==q.discPacked)
@@ -271,6 +276,9 @@ public final class QuickSettingsHooks {
                     if (q.edgeShape != null) p.setObjectExtra("oulgEdge", q);
                 }
                 @Override protected void afterHookedMethod(MethodHookParam p) {
+                    Object detail = p.getObjectExtra("qsDetailProbe");
+                    if (!p.hasThrowable() && detail instanceof QsDetailProbe.Snapshot)
+                        edge.detailProbe.element(p.thisObject, (QsDetailProbe.Snapshot) detail, p.args);
                     Object tracked=p.getObjectExtra("qsDiscPending");
                     if(tracked instanceof Pending) {
                         Pending q=(Pending)tracked;
