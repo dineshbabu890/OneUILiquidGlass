@@ -56,6 +56,7 @@
     <string name="control_description_liverim">Ajusta o contorno do pop-up em conjunto com a intensidade das bordas.</string>
     <string name="control_description_liveshaderadius">Controla o desfoque do vidro padrão dentro de cada cartão da central de notificações.</string>
     <string name="control_description_livesheen">Ajusta o brilho que se dissipa a partir do topo de cada cartão.</string>
+    <string name="control_description_lockedshadetone">Com a central aberta sobre a tela de bloqueio, os cartões medem o papel de parede e usam o mesmo tom da central desbloqueada (véu, vidro claro, contorno e texto). O relógio, o cabeçalho e a Central de controle não mudam. Desligado, volta ao material nativo.</string>
     <string name="control_description_mediaart">Ajusta a opacidade da capa sobre o vidro na central de notificações e no cartão de mídia das Live Updates. Capa nativa restaura a apresentação original sem desligar o vidro.</string>
     <string name="control_description_orphandraw">Aplica o tom da central às linhas de grupos minimizados desde o primeiro desenho.</string>
     <string name="control_description_panelblurcap">Limita o desfoque atrás das notificações e da central de controle. Nativo deixa a Samsung definir o desfoque.</string>

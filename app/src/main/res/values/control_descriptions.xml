@@ -56,6 +56,7 @@
     <string name="control_description_liverim">Adjusts the pop-up outline, together with the edge intensity setting.</string>
     <string name="control_description_liveshaderadius">Controls the standard glass blur inside each notification shade card.</string>
     <string name="control_description_livesheen">Adjusts the highlight that fades from the top of each card.</string>
+    <string name="control_description_lockedshadetone">With the shade open over the lock screen, cards measure the wallpaper behind them and take the same tone as the unlocked shade (veil, light glass, outline, text). The clock, the header and Quick Settings are unchanged. Off restores the native locked shade.</string>
     <string name="control_description_mediaart">Adjusts artwork opacity over glass in the notification shade and Live Updates media card. Native artwork restores its original appearance without turning off glass.</string>
     <string name="control_description_orphandraw">Applies the shade tone to collapsed group rows on their first draw.</string>
     <string name="control_description_panelblurcap">Limits background blur behind notifications and Quick Settings. Native lets Samsung choose the blur.</string>

@@ -230,6 +230,10 @@
     "Measures the background behind each card instead of the whole screen.",
     "Mede o fundo atrás de cada cartão em vez da tela inteira."
   ],
+  "lockedshadetone": [
+    "With the shade open over the lock screen, cards measure the wallpaper behind them and take the same tone as the unlocked shade (veil, light glass, outline, text). The clock, the header and Quick Settings are unchanged. Off restores the native locked shade.",
+    "Com a central aberta sobre a tela de bloqueio, os cartões medem o papel de parede e usam o mesmo tom da central desbloqueada (véu, vidro claro, contorno e texto). O relógio, o cabeçalho e a Central de controle não mudam. Desligado, volta ao material nativo."
+  ],
   "popuplock": [
     "Stabilizes pop-up contrast by confirming background changes before switching tone.",
     "Estabiliza o contraste do pop-up ao confirmar mudanças do fundo antes de trocar o tom."

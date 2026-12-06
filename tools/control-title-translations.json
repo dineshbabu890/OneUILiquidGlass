@@ -186,5 +186,6 @@
   "Difusão da borda": "Edge diffusion",
   "Alcance da difusão": "Diffusion reach",
   "Difusão da borda (lente)": "Edge diffusion (lens)",
-  "Alcance da difusão (lente)": "Diffusion reach (lens)"
+  "Alcance da difusão (lente)": "Diffusion reach (lens)",
+  "Tom adaptativo sobre o bloqueio": "Adaptive tone over the lock screen"
 }

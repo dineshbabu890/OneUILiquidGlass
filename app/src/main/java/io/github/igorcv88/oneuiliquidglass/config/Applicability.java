@@ -247,6 +247,7 @@ public final class Applicability {
                 if (!on("textswap")) return inactive("Ative o texto adaptativo");
                 return adaptiveShade() ? ACTIVE : inactive("Use a proteção Adaptativa");
             case "orphandraw":
+            case "lockedshadetone":
             case "shadelocal":
             case "paneldim":
                 return adaptiveShade() ? ACTIVE : inactive("Use a proteção Adaptativa");

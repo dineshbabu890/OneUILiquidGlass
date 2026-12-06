@@ -581,6 +581,12 @@ public final class Controls {
         put(c("shadelocal", "Medir cada cartão").fmt(Format.TOGGLE).in(COLOR, ADV).on(SH)
                 .help("Cada cartão mede o trecho do fundo atrás dele em vez da tela inteira.")
                 .show(BEHAV, Channel.NONE));
+        put(c("lockedshadetone", "Tom adaptativo sobre o bloqueio").fmt(Format.TOGGLE).in(COLOR, ADV).on(SH)
+                .help("Com a central aberta sobre a tela de bloqueio, os cartões medem o papel de parede"
+                        + " e usam o mesmo tom da central desbloqueada (véu, vidro claro, contorno e texto)."
+                        + " O relógio, o cabeçalho e a Central de controle não mudam. Desligado, volta ao"
+                        + " material nativo.")
+                .show(BEHAV, Channel.NONE));
 
         // Comportamento
         put(c("popuplock", "Contraste estável").fmt(Format.TOGGLE).in(BEHAVIOR, ADV)

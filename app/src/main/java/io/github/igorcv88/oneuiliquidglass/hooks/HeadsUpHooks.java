@@ -567,6 +567,8 @@ public final class HeadsUpHooks {
         // Live cards shown as pop-ups share this watcher (same cadence and lifecycle guard).
         P3ModeBus.setWatchStarter(this::startP3PopupWatch);
         ShadeTone.listen(snapshot -> {
+            // The shared live capture belongs to the unlocked shade (an app behind it); a locked
+            // opening takes only its own captures.
             if(!Boolean.TRUE.equals(shadeExpanded)||!shadeConfigEnabled()||!Tuning.get().shadeAdaptive
                     || barState==null||barState!=Eligibility.BAR_SHADE
                     || BackdropEvents.lastChange()>snapshot.grid.takenAt)return;
@@ -670,7 +672,7 @@ public final class HeadsUpHooks {
         // decision in State.shelfTone(). Its separate StatusBarIconViews must use the same
         // decision; the status-bar/lockscreen views keep their native tint.
         compactIcons = new NotificationCompactIconHooks(loader, () -> enabled,
-                () -> Boolean.TRUE.equals(shadeExpanded) && barState == Eligibility.BAR_SHADE
+                () -> Boolean.TRUE.equals(shadeExpanded) && adaptiveShadeBar()
                         && shadeConfigEnabled() && Tuning.get().shadeAdaptive && shadePalette != null
                         && shadePalette.generation == shadeOpens ? shadePalette.ink : null);
         compactIcons.install();
@@ -701,8 +703,7 @@ public final class HeadsUpHooks {
         Tuning.onChanged(() -> {
             // ConfigClient arrives before the worker publishes Tuning. Rebuild only after that
             // publication too, including a provisional palette while secure capture is unavailable.
-            if (Boolean.TRUE.equals(shadeExpanded) && barState != null
-                    && barState == Eligibility.BAR_SHADE && shadeConfigEnabled() && Tuning.get().shadeAdaptive) {
+            if (Boolean.TRUE.equals(shadeExpanded) && adaptiveShadeBar() && shadeConfigEnabled() && Tuning.get().shadeAdaptive) {
                 if (shadeGrid != null) adoptGrid(shadeGrid, "tuning");
                 else if (shadePalette != null) {
                     ShadePalette old = shadePalette;
@@ -1122,7 +1123,11 @@ public final class HeadsUpHooks {
         ShadePalette previousPalette = shadePalette;
         shadeScene = scene;
         shadePalette = new ShadePalette(shadeOpens, grid, scene);
-        lastShadePalette = shadePalette;
+        // A lock-screen opening measures the wallpaper, not the app the next unlocked opening
+        // shows: it is never held for it, and the header, Quick Settings and the panel dim (all
+        // tuned for an app behind the shade) keep their own state.
+        boolean lockedOpening = lockedOpenings == shadeOpens;
+        if (!lockedOpening) lastShadePalette = shadePalette;
         if (Probe.trace) Probe.log("SHADE_PALETTE_COMMIT", "generation=" + shadeOpens
                 + " state=" + state + " swap=" + shadePalette.swap
                 + " lightBackdrop=" + shadePalette.lightBackdrop
@@ -1133,11 +1138,12 @@ public final class HeadsUpHooks {
             compactIcons.shadeToneChanged();
         // The adjacent QS page shares this underlying app. It can use this freshly sampled scene
         // during the lateral gesture instead of briefly drawing Samsung's native discs/ink.
-        if (quickSettings != null) quickSettings.shadeBackdrop(whole,
+        if (quickSettings != null && !lockedOpening) quickSettings.shadeBackdrop(whole,
                 grid.luma(grid.top, grid.top + 4 * grid.band), grid.takenAt);
         Probe.log("SHADE_PREFETCH", "generation=" + grid.generation + " state=" + state + " tFromOpen=" + (now - shadeOpenAt)
                 + " age=" + (now - grid.takenAt) + " earlyDraws=" + shadeEarlyDraws + " top=" + grid.top + " band=" + grid.band
                 + " scene=" + (shadeScene ? "light" : "dark") + " sceneLuma=" + String.format(java.util.Locale.ROOT, "%.2f", whole)
+                + " locked=" + lockedOpening + " bar=" + barState
                 + " previousScene=" + (previousScene == null ? "none" : previousScene ? "light" : "dark"));
         if (Probe.trace && shadeScene) {
             // Theme-tone labels outside the rows (the minimized group's title, section headers),
@@ -1155,14 +1161,14 @@ public final class HeadsUpHooks {
             }, 700);
         }
         for (State st : stateSnapshot()) st.invalidate();
-        headerTone(grid);
+        if (!lockedOpening) headerTone(grid);
         orphanTone();
         View anchor = panelView == null ? null : panelView.get();
         int gen = shadeOpens;
         // Rows bound or shown after the capture (a group minimised meanwhile) get the same pass.
         if (anchor != null) for (long delay : new long[] { 300, 1000 })
             anchor.postDelayed(() -> { if (gen == shadeOpens) orphanTone(); }, delay);
-        panelDim(shadeConfigEnabled() && Tuning.get().textSwap && shadeSwap());
+        if (!lockedOpening) panelDim(shadeConfigEnabled() && Tuning.get().textSwap && shadeSwap());
         scheduleResample(RESAMPLE_MS);
     }
     /**
@@ -1228,7 +1234,7 @@ public final class HeadsUpHooks {
     private void resampleShade() {
         Tuning t = Tuning.get();
         if (!shadeConfigEnabled() || !t.shadeAdaptive || !Boolean.TRUE.equals(shadeExpanded) || shadeGrid == null
-                || barState == null || barState != Eligibility.BAR_SHADE) return;
+                || !adaptiveShadeBar()) return;
         View anchor = panelView == null ? null : panelView.get();
         if (anchor == null || !anchor.isAttachedToWindow()) return;
         if (!anchor.isShown()) { scheduleResample(RESAMPLE_MS); return; }
@@ -1268,7 +1274,7 @@ public final class HeadsUpHooks {
         if (!Float.isFinite(whole) || whole < 0f || whole > 1f) return;
         // The shade may remain open for several seconds without changing its tone. Feed every
         // fresh sample to QS; adoptGrid() only runs when the shade's classification changes.
-        if (quickSettings != null) quickSettings.shadeBackdrop(whole,
+        if (quickSettings != null && lockedOpenings != shadeOpens) quickSettings.shadeBackdrop(whole,
                 grid.luma(grid.top, grid.top + 4 * grid.band), grid.takenAt);
         boolean light=ShadeTone.decision(grid).body==io.github.igorcv88.oneuiliquidglass.glass.QsScene.Tone.LIGHT_SCENE;
         updateShadeGrid(grid, "shared-resample", light);
@@ -1337,7 +1343,7 @@ public final class HeadsUpHooks {
             if (radius != null && nativeRadius != panelAppliedRadius) radius.setInt(info, panelAppliedRadius);
             if (gray != null && nativeAdjustment != panelAppliedAdjustment) gray.set(info, panelAppliedAdjustment);
             if (Probe.trace) {
-                String diag = "shade=" + shade + " nativeRadius=" + panelOwnRadius + " appliedRadius=" + panelAppliedRadius
+                String diag = "shade=" + shade + " bar=" + barState + " nativeRadius=" + panelOwnRadius + " appliedRadius=" + panelAppliedRadius
                         + " nativeAdjustment=" + (panelOwnAdjustment == null ? "none" : panelOwnAdjustment.toString())
                         + " appliedAdjustment=" + (panelAppliedAdjustment == null ? "none" : "native")
                         + " nativeColor=" + Integer.toHexString(panelOwnColor) + " appliedColor=" + Integer.toHexString(panelApplied)
@@ -1423,6 +1429,22 @@ public final class HeadsUpHooks {
      * theme's native look (no veil, no swap): over a white app the body stays light and only the
      * text tone changes when the capture lands, instead of a light card turning grey.
      */
+    /**
+     * Generation of the last opening that started over the lock screen (debug.oulg.lockedshadetone).
+     * Its capture measures the wallpaper and feeds only the notification cards.
+     */
+    private int lockedOpenings = -1;
+    /** Bars whose expanded shade takes the measured tone: the unlocked shade, and the locked one. */
+    private boolean adaptiveShadeBar() {
+        return LockedShadeTone.adaptiveBar(barState, Tuning.get().lockedShadeTone);
+    }
+    /**
+     * An expanded shade over the lock screen. The bar can still read KEYGUARD when the panel starts
+     * expanding; that opening is picked up when the bar turns SHADE_LOCKED (BAR_STATE).
+     */
+    private boolean lockedShadeOpening() {
+        return LockedShadeTone.lockedOpening(barState, shadeExpanded, Tuning.get().lockedShadeTone);
+    }
     private void beginShadeTone(Object controller) {
         stopResample();
         int generation = shadeOpens;
@@ -1430,14 +1452,19 @@ public final class HeadsUpHooks {
         shadeGrid = null; shadeScene = null; shadePalette = null;
         shadeOpenAt = android.os.SystemClock.uptimeMillis(); shadeCards = 0; shadeEarlyDraws = 0;
         Tuning t = Tuning.get();
-        boolean adaptive = t.shadeAdaptive && barState != null && barState == Eligibility.BAR_SHADE;
+        // Over the lock screen (debug.oulg.lockedshadetone) the opening measures its own backdrop
+        // and never reuses an unlocked capture, a pre-open grid or a held palette.
+        boolean locked = lockedShadeOpening();
+        boolean adaptive = t.shadeAdaptive && (barState != null && barState == Eligibility.BAR_SHADE || locked);
         ToneGrid pre = preGrid;
         preGrid = null;
         long preAge = pre == null ? -1 : shadeOpenAt - pre.takenAt;
         boolean preOk = pre != null && preValid(preGridGesture, pre)
                 && BackdropEvents.foregroundChangedAt() <= pre.takenAt;
-        Probe.log("SHADE_OPEN_BEGIN", "generation=" + generation + " adaptive=" + adaptive + " preAge=" + preAge + " preValid=" + preOk);
+        Probe.log("SHADE_OPEN_BEGIN", "generation=" + generation + " adaptive=" + adaptive + " locked=" + locked
+                + " bar=" + barState + " preAge=" + preAge + " preValid=" + preOk);
         if (!adaptive) return;
+        if (locked) { lockedOpenings = generation; prefetchShade(controller, generation); return; }
         ToneGrid current=ShadeTone.live();
         if(current!=null && BackdropEvents.lastChange()>current.takenAt)current=null;
         if(current!=null && (!preOk || current.takenAt>=pre.takenAt)) {
@@ -1459,7 +1486,11 @@ public final class HeadsUpHooks {
                     + " swap=" + shadePalette.swap);
             if (compactIcons != null) compactIcons.shadeToneChanged();
         }
-        Object panel = Reflect.read(controller, "mView");
+        prefetchShade(controller, generation);
+    }
+    /** The opening's own capture (SHADE_PREFETCH), adopted unless a better one landed meanwhile. */
+    private void prefetchShade(Object controller, int generation) {
+        Object panel = controller == null ? (panelView == null ? null : panelView.get()) : Reflect.read(controller, "mView");
         View anchor = panel instanceof View && ((View) panel).isAttachedToWindow() ? (View) panel : null;
         for (State state : stateSnapshot()) {
             if (anchor != null) break;
@@ -1474,7 +1505,7 @@ public final class HeadsUpHooks {
             }
             if (grid == null) { Probe.log("SHADE_PREFETCH", "generation=" + generation + " state=unavailable tFromOpen=" + dt); return; }
             if (BackdropEvents.foregroundChangedAt() > grid.takenAt || !Tuning.get().shadeAdaptive
-                    || barState == null || barState != Eligibility.BAR_SHADE) return;
+                    || !adaptiveShadeBar() && !lockedShadeOpening()) return;
             // A pre-open capture that landed meanwhile is as good and older-or-equal: keep the first.
             if (shadeGrid != null && shadeGrid.generation == generation) return;
             adoptGrid(grid, "sample");
@@ -1607,6 +1638,14 @@ public final class HeadsUpHooks {
                 // Every card's optics timeline starts over on a state change (OPTICS lines).
                 for (State s : stateSnapshot()) { s.opticsLines = 0; s.finalSeen = false; s.lastOptics = null; }
                 if (barState == Eligibility.BAR_KEYGUARD) clampNotificationScrims();
+                // An opening that began before the bar turned SHADE_LOCKED (KEYGUARD, not adaptive)
+                // starts its locked tone now; one unlocked under an open shade measures the app.
+                switch (LockedShadeTone.onBarChange(barState, shadeExpanded, Tuning.get().lockedShadeTone,
+                        shadeConfigEnabled() && Tuning.get().shadeAdaptive, lockedOpenings == shadeOpens)) {
+                    case LOCKED: beginShadeTone(null); break;
+                    case UNLOCKED: lockedOpenings = -1; beginShadeTone(null); break;
+                    default: break;
+                }
                 if (Probe.trace && (barState == Eligibility.BAR_KEYGUARD
                         || barState == Eligibility.BAR_SHADE_LOCKED)) probeLockScene();
                 if (Probe.trace && barState == Eligibility.BAR_KEYGUARD) {
@@ -2009,7 +2048,7 @@ public final class HeadsUpHooks {
                         + " hasNormal=" + (normal instanceof View));
             }
             if (owner) {
-                boolean shared = Boolean.TRUE.equals(shadeExpanded) && barState == Eligibility.BAR_SHADE
+                boolean shared = Boolean.TRUE.equals(shadeExpanded) && adaptiveShadeBar()
                         && shadeConfigEnabled() && Tuning.get().shadeAdaptive
                         && shadePalette != null && shadePalette.generation == shadeOpens
                         && !Tuning.get().shadeLocal;
@@ -2147,8 +2186,8 @@ public final class HeadsUpHooks {
                     }
                 }
                 Tuning t = Tuning.get();
-                boolean on = shadeConfigEnabled() && t.textSwap && t.shadeAdaptive && Boolean.TRUE.equals(shadeExpanded) && barState != null
-                        && barState == Eligibility.BAR_SHADE && shadePalette != null && shadeSwap();
+                boolean on = shadeConfigEnabled() && t.textSwap && t.shadeAdaptive && Boolean.TRUE.equals(shadeExpanded)
+                        && adaptiveShadeBar() && shadePalette != null && shadeSwap();
                 setForeground(on);
             } catch (RuntimeException | LinkageError e) { if (toneErrors++ < 5) Probe.error("SHELF_TONE_FAILED", e); }
         }
@@ -2167,6 +2206,9 @@ public final class HeadsUpHooks {
         void tone(View v) {
             if (!surfaceEnabled() || !feature("tonemap")) { setNative(); return; }
             Tuning t = Tuning.get();
+            // The expanded shade over the lock screen takes the same measured tone as the unlocked
+            // shade (debug.oulg.lockedshadetone, default 1; 0 restores the native locked shade).
+            if (t.shadeAdaptive && LockedShadeTone.lockedOpening(barState, shadeExpanded, t.lockedShadeTone)) { shadeTone(v); return; }
             if (barState != null && (barState == Eligibility.BAR_KEYGUARD
                     || barState == Eligibility.BAR_SHADE_LOCKED)) {
                 // The shade and the lockscreen are different backdrops. Returning only the

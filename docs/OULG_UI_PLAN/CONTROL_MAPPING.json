@@ -103,7 +103,7 @@
         "blur": ["panelblurcap@S,F,X,P"],
         "light": ["shadelinegain@S,F,X,P", "shadelinebase@S,F,X,P", "shadediffuse@S,F,X,P", "shadediffreach@S,F,X,P", "sf.shadediffuse@F", "sf.shadediffreach@F", "lightoutline@S,F,X,P", "lightedge@S", "liveoptics@S", "livesheen@S"],
         "color": ["lighttone@S,F,X,P", "panelcolor@S,F,X,P", "panelnativegray@S,F,X,P"],
-        "tone": ["mediaart@S,F,X,P", "paneldim@S,F,X,P", "shadetone@S,F,X,P", "textswap@S,F,X,P", "veilmax@S,F,X,P", "stylelo@S,F,X,P", "stylehi@S,F,X,P", "shadecap@S,F,X,P", "shadelift@S,F,X,P", "sf.shadecap@F", "sf.shadelift@F"]
+        "tone": ["mediaart@S,F,X,P", "paneldim@S,F,X,P", "shadetone@S,F,X,P", "lockedshadetone@S,F,X,P", "textswap@S,F,X,P", "veilmax@S,F,X,P", "stylelo@S,F,X,P", "stylehi@S,F,X,P", "shadecap@S,F,X,P", "shadelift@S,F,X,P", "sf.shadecap@F", "sf.shadelift@F"]
       },
       "behavior": ["shadeblur", "shadelocal", "shadescaleveil", "orphandraw", "shadefadecut", "headertone", "headergap"],
       "quick_settings": {

@@ -120,6 +120,7 @@ O interruptor `sfrefract` **não comprova** que o binário nativo foi carregado:
 | `popuptone` | 1 | booleano | Véu medido do backdrop do pop-up APK-only |
 | `shadescaleveil` | 115 | inteiro 0–255 | Véu de fallback quando shade card é escalado |
 | `shadelocal` | 0 | booleano | Mede a faixa de cada card no lugar do fundo inteiro |
+| `lockedshadetone` | 1 | booleano | Central sobre o bloqueio: os cartões usam o mesmo tom medido da central desbloqueada, a partir do próprio fundo (0 restaura o material nativo) |
 | `paneldim` | 0.08 | 0–0.4 | Escurecimento do painel sobre app claro, no tema escuro |
 | `panelblurcap` | 70 | inteiro -1–400 px | Limite do raio de desfoque do fundo da central; -1 mantém o raio nativo da Samsung |
 | `panelnativegray` | 0 | booleano | Preserva o ajuste cinza nativo da Samsung no painel quando ligado; desligado por padrão |

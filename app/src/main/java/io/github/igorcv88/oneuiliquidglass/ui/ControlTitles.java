@@ -170,6 +170,7 @@ final class ControlTitles {
             case "Teto do desfoque interno": return R.string.control_title_936eb873bedb;
             case "Texto adaptativo": return R.string.control_title_68e6ea868975;
             case "Tinta de diagnóstico": return R.string.control_title_06a0b9a00436;
+            case "Tom adaptativo sobre o bloqueio": return R.string.control_title_f2b287ea9c49;
             case "Tom certo desde o primeiro quadro": return R.string.control_title_b98043d927cc;
             case "Tom frio": return R.string.control_title_61165f0bc955;
             case "Tom frio do vidro": return R.string.control_title_efea127499d4;

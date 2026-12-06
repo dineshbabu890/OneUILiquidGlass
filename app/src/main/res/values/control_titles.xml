@@ -162,6 +162,7 @@
     <string name="control_title_936eb873bedb">Inner blur limit</string>
     <string name="control_title_68e6ea868975">Adaptive text</string>
     <string name="control_title_06a0b9a00436">Diagnostic tint</string>
+    <string name="control_title_f2b287ea9c49">Adaptive tone over the lock screen</string>
     <string name="control_title_b98043d927cc">First-frame tone</string>
     <string name="control_title_61165f0bc955">Cool tint</string>
     <string name="control_title_efea127499d4">Glass cool tint</string>

@@ -280,6 +280,12 @@ public final class Tuning {
      */
     public final float shadeDiffuse, shadeDiffReach;
     /**
+     * The expanded shade over the lock screen takes the unlocked shade's measured tone (veil, light
+     * glass, outline, text) from its own capture of the wallpaper (debug.oulg.lockedshadetone,
+     * default on). Off restores the native locked shade. Live.
+     */
+    public final boolean lockedShadeTone;
+    /**
      * Lockscreen cards, dark theme, LSPosed-only mode: region white alpha (debug.oulg.kgdarkalpha,
      * 0-255, default 20), black fill alpha (kgdarkfill, default 5), outer-line gain (kgrim, default
      * 2) and corner glint (kgglint, default 0.10). 28 / 0 / 1 / 1 is the look before 25/10 evening.
@@ -481,6 +487,7 @@ public final class Tuning {
         popupLineBase = lineBase(number("popuplinebase", 0f));
         lockscreenLineBase = lineBase(number("kglinebase", 0f));
         shadeLineBase = lineBase(number("shadelinebase", 0f));
+        lockedShadeTone = number("lockedshadetone", 1f) >= 1f;
         shadeDiffuse = finiteClamp(number("shadediffuse", 0f), 0f, 0.30f, 0f);
         shadeDiffReach = finiteClamp(number("shadediffreach", 16f), 4f, 48f, 16f);
         kgDarkAlpha = Math.round(clamp(number("kgdarkalpha", 20f), 0f, 255f));
@@ -642,7 +649,7 @@ public final class Tuning {
                 + " kgsharedoptics=" + kgSharedOptics + " popuplinegain=" + popupLineGain
                 + " kglinegain=" + lockscreenLineGain + " shadelinegain=" + shadeLineGain
                 + " popuplinebase=" + popupLineBase + " kglinebase=" + lockscreenLineBase + " shadelinebase=" + shadeLineBase
-                + " shadediffuse=" + shadeDiffuse + " shadediffreach=" + shadeDiffReach
+                + " lockedshadetone=" + lockedShadeTone + " shadediffuse=" + shadeDiffuse + " shadediffreach=" + shadeDiffReach
                 + " energymode=" + energyMode + " energythreshold=" + energyThreshold + " energyhysteresis=" + energyHysteresis
                 + " energysurfaces=" + energySurfaces + " energycharging=" + energyCharging + " energysaver=" + energySaver;
     }
