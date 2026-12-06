@@ -60,6 +60,59 @@ public final class BodyLift {
 
     static float luma(float r, float g, float b) { return 0.2126f * r + 0.7152f * g + 0.0722f * b; }
 
+    /*
+     * Adaptive body brightness. Body brightness is the most the body is lifted; how much of it a
+     * card takes depends on the backdrop under that card, from ShadeTone's capture (ToneGrid):
+     * the band's mean luma and its 90th percentile, both of the card's own rows, never the whole
+     * screen's mean, and luma, never saturation (a saturated blue is dark: it takes the lift).
+     *  - effective luma: the mean pulled halfway to the p90, so a band with bright regions
+     *    (a lit window, a white headline in a video) counts as brighter than its mean;
+     *  - weight: 1 up to ADAPT_LO, 0 from ADAPT_HI, smoothstep between: a dark or mid coloured
+     *    wallpaper (luma 0.1-0.3) takes all of it, a bright video (0.6+) almost none;
+     *  - highlights: the term is the same over the whole body, so on the band's p90 body it may
+     *    not pass HIGHLIGHT_CEIL: bright regions are not pushed into white;
+     *  - continuity: a new weight within HOLD of the one applied is not applied (a playing
+     *    video or a scroll re-measures every resample), and GlassDrawable eases every change.
+     */
+    public static final float ADAPT_LO = 0.30f, ADAPT_HI = 0.75f, BRIGHT_PULL = 0.5f, HOLD = 0.05f, HIGHLIGHT_CEIL = 0.92f;
+
+    /** The luma the adaptation reads: mean pulled toward the p90 (p90 below the mean or unknown: the mean). */
+    public static float effectiveLuma(float mean, float p90) {
+        if (!Float.isFinite(mean)) return Float.NaN;
+        float m = Math.min(1f, Math.max(0f, mean));
+        float hi = Float.isFinite(p90) && p90 > m ? Math.min(1f, p90) : m;
+        return m + BRIGHT_PULL * (hi - m);
+    }
+
+    /** Share of Body brightness for a band of {@code mean} / {@code p90} luma (0-1). Unknown: 0. */
+    public static float adaptiveWeight(float mean, float p90) {
+        float l = effectiveLuma(mean, p90);
+        if (!Float.isFinite(l)) return 0f;
+        float t = Math.min(1f, Math.max(0f, (l - ADAPT_LO) / (ADAPT_HI - ADAPT_LO)));
+        return 1f - t * t * (3f - 2f * t);
+    }
+
+    /**
+     * Hysteresis: the weight to apply given the one applied ({@code held}, NaN for none) and a new
+     * measurement. Changes below HOLD are ignored, except reaching the ends (0, 1) exactly.
+     */
+    public static float hold(float held, float next) {
+        if (!Float.isFinite(next)) return held;
+        if (!Float.isFinite(held)) return next;
+        if ((next == 0f || next == 1f) && next != held) return next;
+        return Math.abs(next - held) < HOLD ? held : next;
+    }
+
+    /** Scales {@code delta} so the body over the band's p90 ({@code brightBody}, luma) stays under HIGHLIGHT_CEIL. */
+    public static void limitHighlights(float[] delta, float brightBody) {
+        if (!Float.isFinite(brightBody)) return;
+        float added = luma(delta[0], delta[1], delta[2]);
+        float room = Math.max(0f, HIGHLIGHT_CEIL - brightBody);
+        if (added <= room || added <= 0f) return;
+        float s = room / added;
+        delta[0] *= s; delta[1] *= s; delta[2] *= s;
+    }
+
     /**
      * The light to add per channel for lift {@code k} over a body of mean {@code body}. Zero
      * (exactly) for k 0, a non-finite input or an unknown body. With {@code lightText} the lifted

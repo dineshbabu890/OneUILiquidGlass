@@ -100,7 +100,7 @@ O interruptor `sfrefract` **não comprova** que o binário nativo foi carregado:
 | `shadelinebase` | 0 | 0–0.40 | Central de notificações: brilho basal da linha externa Java, uniforme e independente da direção da luz |
 | `shadediffuse` | 0.10 | 0–0.30 | Central de notificações sem lente na central: difusão da luz da borda Java para dentro do vidro, mais forte no lado iluminado |
 | `shadediffreach` | 48 | 4–48 px | Central de notificações sem lente na central: alcance (px) da difusão da borda Java |
-| `shadebodylift` | 0 | 0–2 | Central de notificações (bloqueada e desbloqueada): brilho do corpo, a curva do sf.kclift sobre o corpo medido do cartão, sem alterar a opacidade |
+| `shadebodylift` | 0 | 0–2 | Central de notificações (bloqueada e desbloqueada): brilho do corpo, máximo da curva do sf.kclift sobre o corpo medido do cartão, adaptativo à luminância local do fundo (média e p90 da faixa do cartão), sem alterar a opacidade |
 | `textswap` | 1 | booleano | Troca cor do texto em material claro/escuro oposto ao tema |
 | `headertone` | 0 | booleano | Ajusta relógio/data/operadora da central ao fundo |
 | `icontone` | 1 | booleano | Ajusta ícone monocromático da notificação ao texto |

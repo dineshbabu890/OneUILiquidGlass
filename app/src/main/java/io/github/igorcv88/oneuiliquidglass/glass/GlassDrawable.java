@@ -152,22 +152,30 @@ public final class GlassDrawable extends Drawable {
     /** The light added this draw, and the value it eases from after a change on a shown card. */
     private final float[] bodyTarget = new float[3], bodyLight = new float[3], bodyFrom = new float[3];
     private long bodyChangedAt, bodyDrawnAt;
-    private static final float BODY_RAMP_MS = 180f;
+    // 360 ms: long enough that a re-measured video frame or scroll position eases (no pulse), short
+    // enough to follow the opening's veil ramp.
+    private static final float BODY_RAMP_MS = 360f;
     private static final float[] NO_LIGHT = new float[3];
     /** drawOptics (live surfaces, Quick Tools): their caller owns the body; no body light. */
     private boolean opticsOnly;
+    /** The band's p90 backdrop luma (BodyLift.limitHighlights); NaN: no limit. */
+    private float bodyBright = Float.NaN;
     public void setBodyLift(float lift, float[] backdrop, boolean lightText, float cap) {
+        setBodyLift(lift, backdrop, Float.NaN, lightText, cap);
+    }
+    public void setBodyLift(float lift, float[] backdrop, float bright, boolean lightText, float cap) {
         boolean known = backdrop != null && lift > 0f;
         if (bodyLift == lift && bodyKnown == known && bodyLightText == lightText && bodyCap == cap
+                && Float.compare(bodyBright, bright) == 0
                 && (!known || java.util.Arrays.equals(bodyBackdrop, backdrop))) return;
-        bodyLift = lift; bodyKnown = known; bodyLightText = lightText; bodyCap = cap;
+        bodyLift = lift; bodyKnown = known; bodyLightText = lightText; bodyCap = cap; bodyBright = bright;
         if (known) System.arraycopy(backdrop, 0, bodyBackdrop, 0, 3);
         invalidateSelf();
     }
     float[] bodyLightForTest() { return bodyLight.clone(); }
     private final float[] bodyMean = new float[3];
     private final int[] bodyLayers = new int[2];
-    private final float[] bodyNext = new float[3];
+    private final float[] bodyNext = new float[3], bodyGrey = new float[3];
     /**
      * This draw's body light from the colours actually drawn over the blur (the region's veil,
      * then the fill). A change while the card is being drawn eases over BODY_RAMP_MS from the
@@ -183,6 +191,11 @@ public final class GlassDrawable extends Drawable {
             bodyLayers[1] = bodyFill;
             BodyLift.body(bodyBackdrop, bodyLayers, bodyMean);
             BodyLift.delta(bodyMean, bodyLift, bodyLightText, bodyCap, next);
+            if (Float.isFinite(bodyBright)) {
+                bodyGrey[0] = bodyGrey[1] = bodyGrey[2] = bodyBright;
+                BodyLift.body(bodyGrey, bodyLayers, bodyGrey);
+                BodyLift.limitHighlights(next, BodyLift.luma(bodyGrey[0], bodyGrey[1], bodyGrey[2]));
+            }
         }
         long now = android.os.SystemClock.uptimeMillis();
         if (!java.util.Arrays.equals(next, bodyTarget)) {

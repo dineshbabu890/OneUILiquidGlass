@@ -337,7 +337,7 @@ public final class Controls {
                 .show(FAITH, Channel.REGION));
         put(c("shadebodylift", "Brilho do corpo").fmt(Format.PLAIN).in(GLASS, STD).on(SH).step(.05)
                 .hint("Clareia o que aparece através do vidro")
-                .help("Clareia o corpo dos cartões da central, bloqueada e desbloqueada, com a mesma curva do sf.kclift das notificações do bloqueio: os tons médios sobem, preto e branco ficam. A opacidade do vidro não muda e o fundo mantém suas variações. Sob texto claro, o corpo não passa do teto de luminância. Usa o fundo medido pela proteção Adaptativa. 0 mantém o material aprovado.")
+                .help("Clareia o corpo dos cartões da central, bloqueada e desbloqueada, com a mesma curva do sf.kclift das notificações do bloqueio: os tons médios sobem, preto e branco ficam. A opacidade do vidro não muda e o fundo mantém suas variações. Adaptativo: é o máximo sobre fundos escuros e médios (inclusive coloridos), diminui progressivamente em fundos claros e preserva regiões claras do fundo; mudanças do fundo entram suavemente. Sob texto claro, o corpo não passa do teto de luminância. Usa o fundo medido pela proteção Adaptativa. 0 mantém o material aprovado.")
                 .show(DEVICE, Channel.NONE));
         put(c("mediaart", "Opacidade da capa de mídia").fmt(Format.PERCENT_1).in(GLASS, STD).on(SH)
                 .off("Capa nativa")

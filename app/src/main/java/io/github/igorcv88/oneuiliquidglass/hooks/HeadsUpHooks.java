@@ -2605,10 +2605,26 @@ public final class HeadsUpHooks {
          */
         final float[] bodyBackdrop = new float[3];
         boolean bodyMeasured;
+        /**
+         * Adaptive share of Body brightness (BodyLift.adaptiveWeight) from this card's own rows of
+         * the capture, whatever shadelocal says (the decision is local by design), held by
+         * BodyLift.hold; NaN until the first measurement of an opening. bodyBright: those rows' p90.
+         */
+        float bodyWeight = Float.NaN, bodyBright = Float.NaN;
+        int bodyWeightOpen = -1;
         void measureBody(ToneGrid grid, float luma, int y0, int y1) {
             boolean color = grid != null && (Tuning.get().shadeLocal ? grid.color(y0, y1, bodyBackdrop) : grid.wholeColor(bodyBackdrop));
             if (!color) bodyBackdrop[0] = bodyBackdrop[1] = bodyBackdrop[2] = luma;
             bodyMeasured = luma >= 0f && !Float.isNaN(luma);
+            float mean = luma, p90 = Float.NaN;
+            if (grid != null) {
+                float own = grid.luma(y0, y1), hi = grid.bright(y0, y1);
+                if (own >= 0f) { mean = own; p90 = hi >= 0f ? hi : Float.NaN; }
+            }
+            if (bodyWeightOpen != shadeOpens) { bodyWeight = Float.NaN; bodyWeightOpen = shadeOpens; }
+            bodyWeight = bodyMeasured ? io.github.igorcv88.oneuiliquidglass.glass.BodyLift.hold(bodyWeight,
+                    io.github.igorcv88.oneuiliquidglass.glass.BodyLift.adaptiveWeight(mean, p90)) : Float.NaN;
+            bodyBright = p90;
         }
         /**
          * Body brightness of a shade card (debug.oulg.shadebodylift): the measured backdrop, the
@@ -2624,7 +2640,8 @@ public final class HeadsUpHooks {
             float lift = io.github.igorcv88.oneuiliquidglass.glass.NotificationEdgeLineGain.selectBodyLift(
                     !pill, popup, lock, shade && bodyMeasured, tn.shadeBodyLift);
             boolean lightGlass = lightStyle || (!swapped && !ShadeTone.lightText());
-            glass.setBodyLift(lift, lift > 0f ? bodyBackdrop : null, !lightGlass, tn.shadeCap);
+            lift *= Float.isFinite(bodyWeight) ? bodyWeight : 0f;
+            glass.setBodyLift(lift, lift > 0f ? bodyBackdrop : null, bodyBright, !lightGlass, tn.shadeCap);
         }
         /**
          * A shade or pop-up card whose glass is light (the light theme's own card, or light glass

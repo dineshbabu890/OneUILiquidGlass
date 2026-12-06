@@ -1,5 +1,6 @@
 package io.github.igorcv88.oneuiliquidglass.glass;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
@@ -140,6 +141,96 @@ public final class BodyLiftTest {
         assertTrue(g.forGeneration(4).color(100, 200, out));
         assertEquals(0.7f, out[2], 1e-6f);
         assertTrue(!new ToneGrid(0, 100, new float[] {0.5f}, new float[] {0.5f}, -1, 0).color(0, 100, out));
+    }
+
+    // Adaptive body brightness.
+
+    @Test public void darkAndMidColouredBackdropsTakeAllOfIt() {
+        // Deep blue wallpaper (sRGB 0.10/0.20/0.55: luma ~0.20) and a mid green (luma ~0.30).
+        float blue = BodyLift.luma(0.10f, 0.20f, 0.55f), green = BodyLift.luma(0.20f, 0.35f, 0.15f);
+        assertEquals(1f, BodyLift.adaptiveWeight(blue, blue + 0.05f), 1e-6f);
+        assertTrue(BodyLift.adaptiveWeight(green, green + 0.08f) > 0.95f);
+    }
+
+    @Test public void brightBackdropsTakeLittle() {
+        assertTrue(BodyLift.adaptiveWeight(0.65f, 0.85f) < 0.05f);
+        assertEquals(0f, BodyLift.adaptiveWeight(0.90f, 0.95f), 1e-6f);
+    }
+
+    @Test public void weightFallsMonotonicallyAndContinuouslyWithLuma() {
+        float prev = 2f;
+        for (int i = 0; i <= 1000; i++) {
+            float l = i / 1000f, w = BodyLift.adaptiveWeight(l, l);
+            assertTrue(w <= prev + 1e-6f);
+            if (prev <= 1f) assertTrue("step at " + l, prev - w < 0.004f);
+            prev = w;
+        }
+    }
+
+    @Test public void brightRegionsOfAHeterogeneousBandReduceIt() {
+        // Same mean: uniform vs a band with a bright window (p90 high).
+        float uniform = BodyLift.adaptiveWeight(0.40f, 0.42f), mixed = BodyLift.adaptiveWeight(0.40f, 0.90f);
+        assertTrue(mixed < uniform - 0.3f);
+        // A p90 below the mean (malformed) or unknown reads as the mean.
+        assertEquals(BodyLift.adaptiveWeight(0.4f, 0.4f), BodyLift.adaptiveWeight(0.4f, 0.1f), 0f);
+        assertEquals(BodyLift.adaptiveWeight(0.4f, 0.4f), BodyLift.adaptiveWeight(0.4f, Float.NaN), 0f);
+        assertEquals(0f, BodyLift.adaptiveWeight(Float.NaN, 0.5f), 0f);
+    }
+
+    @Test public void decidedByLumaNotSaturation() {
+        // A saturated and a grey backdrop of the same luma take the same share.
+        float sat = BodyLift.luma(0.9f, 0.1f, 0.1f);
+        assertEquals(BodyLift.adaptiveWeight(sat, sat), BodyLift.adaptiveWeight(BodyLift.luma(sat, sat, sat), sat), 1e-6f);
+    }
+
+    @Test public void holdIgnoresSmallChangesButReachesTheEnds() {
+        assertEquals(0.6f, BodyLift.hold(Float.NaN, 0.6f), 0f);
+        assertEquals(0.6f, BodyLift.hold(0.6f, 0.63f), 0f);
+        assertEquals(0.7f, BodyLift.hold(0.6f, 0.7f), 0f);
+        assertEquals(1f, BodyLift.hold(0.98f, 1f), 0f);
+        assertEquals(0f, BodyLift.hold(0.02f, 0f), 0f);
+        assertEquals(0.6f, BodyLift.hold(0.6f, Float.NaN), 0f);
+    }
+
+    @Test public void aFlickeringVideoDoesNotPulse() {
+        // A video around luma 0.5 whose frames move the band mean by +-0.01 per resample: the held
+        // weight changes at most once, by less than 0.1 of the lift.
+        float held = Float.NaN, first = Float.NaN;
+        int changes = 0;
+        for (int i = 0; i < 200; i++) {
+            float m = 0.50f + 0.01f * (float) Math.sin(i * 1.7), p = m + 0.15f;
+            float next = BodyLift.hold(held, BodyLift.adaptiveWeight(m, p));
+            if (Float.isFinite(held) && next != held) changes++;
+            if (!Float.isFinite(first)) first = next;
+            held = next;
+        }
+        assertTrue("changes " + changes, changes <= 1);
+        assertTrue(Math.abs(held - first) < 0.1f);
+    }
+
+    @Test public void highlightsAreNotPushedIntoWhite() {
+        float[] d = {0.20f, 0.20f, 0.20f};
+        BodyLift.limitHighlights(d, 0.85f);
+        assertEquals(0.07f, BodyLift.luma(d[0], d[1], d[2]), 1e-5f);
+        assertEquals(d[0], d[1], 0f); // proportional: hue of the term kept
+        float[] e = {0.05f, 0.04f, 0.10f};
+        BodyLift.limitHighlights(e, 0.30f);
+        assertArrayEquals(new float[] {0.05f, 0.04f, 0.10f}, e, 0f);
+        BodyLift.limitHighlights(e, 0.99f);
+        assertArrayEquals(new float[] {0f, 0f, 0f}, e, 0f);
+    }
+
+    @Test public void adaptiveLiftIsMaxOverDarkAndReducedOverBright() {
+        // Body brightness 1 over a dark coloured backdrop through the dark veil vs a bright video.
+        float[] dark = new float[3], bright = new float[3], out = new float[3];
+        BodyLift.body(new float[] {0.10f, 0.15f, 0.40f}, new int[] {0x66000000}, dark);
+        BodyLift.body(new float[] {0.70f, 0.70f, 0.65f}, new int[] {0x66000000}, bright);
+        BodyLift.delta(dark, 1f * BodyLift.adaptiveWeight(0.15f, 0.22f), false, 0.55f, out);
+        float darkAdded = BodyLift.luma(out[0], out[1], out[2]);
+        BodyLift.delta(bright, 1f * BodyLift.adaptiveWeight(0.70f, 0.85f), false, 0.55f, out);
+        float brightAdded = BodyLift.luma(out[0], out[1], out[2]);
+        assertTrue(darkAdded > 0.06f);
+        assertTrue(brightAdded < 0.01f);
     }
 
     /** A smooth 1-D field (blur-like): mean m, sinusoidal deviation of amplitude a. */
