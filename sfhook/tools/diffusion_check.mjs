@@ -40,15 +40,21 @@ function build(name, overrides, srcDir = null) {
 }
 const sets = {
   def: build('def'),
-  explicit: build('explicit', 'hudiffuse=0,hudiffreach=16,kgdiffuse=0.18,shadediffuse=0,shadediffreach=16,shadelight=0.30'),
+  explicit: build('explicit', 'hudiffuse=0,hudiffreach=48,kgdiffuse=0.18,shadediffuse=0,shadediffreach=16,shadelight=0.30'),
   noKgFixed: build('noKgFixed', 'kgfixedrim=0'),
 };
 const KS = { 0: ['0.25', '0.5', '1'], 1: ['0.18', '0.5', '1'], 2: ['0.25', '0.5', '1'] };
 for (const k of ['0.25', '0.5', '1']) {
-  sets['hu' + k] = build('hu' + k, `hudiffuse=${k}`);
+  // Reach 16 explicitly: the checks below compare the heads-up reach mechanics with the shade's
+  // (16 px default); the heads-up default is 48 px since optics 23.
+  sets['hu' + k] = build('hu' + k, `hudiffuse=${k},hudiffreach=16`);
   sets['sh' + k] = build('sh' + k, `shadediffuse=${k}`);
 }
 for (const k of KS[1]) sets['kg' + k] = build('kg' + k, `kgfixedrim=0,kgdiffuse=${k}`);
+// Optics 23 calibration: the device test (hudiffuse 0.25 / 0.35, reach 48) over a dark backdrop.
+for (const k of ['0.25', '0.35']) sets['hud' + k] = build('hud' + k, `hudiffuse=${k},hudiffreach=48`);
+sets.hudl0 = build('hudl0', 'hulight=0,hudiffuse=0.35,hudiffreach=48');
+sets.hul0 = build('hul0', 'hulight=0');
 for (const r of ['8', '24']) {
   sets['hur' + r] = build('hur' + r, `hudiffuse=1,hudiffreach=${r}`);
   sets['shr' + r] = build('shr' + r, `shadediffuse=1,shadediffreach=${r}`);
@@ -143,6 +149,10 @@ for (const prog of PROGS) for (const pf of [0, 1, 2]) {
   }
   if (pf !== 1) for (const r of ['8', '24']) job(NAMES[pf] + 'r' + r, prog, pf, 'grey75');
 }
+for (const prog of PROGS) for (const s of ['grey25', 'grey50', 'black']) {
+  for (const k of ['0.25', '0.35']) job('hud' + k, prog, 0, s);
+  job('def', prog, 0, s); job('hudl0', prog, 0, s); job('hul0', prog, 0, s);
+}
 // Profile 1 with its fixed rim at default too (explicit vs def), so the explicit set is checked
 // against the production text.
 for (const prog of PROGS) for (const s of ['black', 'grey75']) job('def', prog, 1, s);
@@ -230,6 +240,23 @@ for (const prog of PROGS) for (const pf of [0, 1, 2]) {
   const white4 = add(I(n + '1', 'white'), B('white'), 400, bottomY(4));
   console.log(`p${pf} ${prog}: explicit default ${ident}/255, black ${black}/255, 4 px at ${ks.join('/')} ${at8.map(v => v.toFixed(4)).join('/')}`
     + `${reachLine}, max inward rise ${(rise * 255).toFixed(1)}/255, corner ${m(arc).toFixed(4)} vs side ${m(side).toFixed(4)}, white x1 at 4 px +${white4.toFixed(4)}`);
+}
+// 7. Optics 23: the heads-up diffusion is visible over a dark backdrop (grey 25 ~ the device's blue
+// wallpaper) at the values the device tested, grows with the backdrop's luma, adds nothing over
+// black, and does not need the rim light (hulight 0).
+for (const prog of PROGS) {
+  const I = (set, s) => img[`${set}/${prog}/p0/${s}`];
+  const a = ['0.25', '0.35'].map(k => add(I('hud' + k, 'grey25'), I('def', 'grey25'), 400, bottomY(8)));
+  const a50 = add(I('hud0.35', 'grey50'), I('def', 'grey50'), 400, bottomY(8));
+  const l0 = add(I('hudl0', 'grey25'), I('hul0', 'grey25'), 400, bottomY(8));
+  const blk = add(I('hud0.35', 'black'), I('def', 'black'), 400, bottomY(8));
+  check(a[0] >= 8 / 255 && a[1] > a[0], `p0 ${prog}: hudiffuse 0.25/0.35 at 8 px over grey 25 not visible (${a.map(v => (v * 255).toFixed(1)).join('/')}/255)`);
+  // The veil's opacity grows with the luma, but so does the body under it, so the visible step
+  // over grey 50 is at least grey 25's (not strictly more): what it adds is a(white - body).
+  check(a50 >= a[1] - 1 / 255, `p0 ${prog}: diffusion falls on a brighter backdrop (${(a[1] * 255).toFixed(1)} vs ${(a50 * 255).toFixed(1)}/255)`);
+  check(l0 >= 8 / 255, `p0 ${prog}: diffusion vanishes with hulight 0 (${(l0 * 255).toFixed(1)}/255)`);
+  check(Math.abs(blk) <= 1 / 255, `p0 ${prog}: diffusion lights black (${(blk * 255).toFixed(1)}/255)`);
+  console.log(`p0 ${prog}: 8 px over grey 25 at 0.25/0.35 +${a.map(v => (v * 255).toFixed(1)).join('/')}/255, grey 50 at 0.35 +${(a50 * 255).toFixed(1)}/255, hulight 0 +${(l0 * 255).toFixed(1)}/255, black ${(blk * 255).toFixed(1)}/255`);
 }
 console.log(failures ? `diffusion_check: ${failures} failure(s)` : 'diffusion_check: all checks passed');
 process.exit(failures ? 1 : 0);

@@ -172,7 +172,7 @@ public class SettingsRegistryTest {
             {"sf.kgdepth", "16"},
             {"sf.kgdiffuse", "0.18"},
             {"sf.hudiffuse", "0"},
-            {"sf.hudiffreach", "16"},
+            {"sf.hudiffreach", "48"},
             {"sf.shadediffuse", "0"},
             {"sf.shadediffreach", "16"},
             {"shadediffuse", "0.10"},

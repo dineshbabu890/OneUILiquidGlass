@@ -427,12 +427,12 @@
     "Ajusta a luz do fundo que entra pela borda do pop-up."
   ],
   "sf.hudiffuse": [
-    "Share of the light entering the pop-up outline that spreads inward as a soft veil (0-1). It follows the backdrop at the edge, so dark areas stay dark. 0 keeps the approved appearance. Applied after a compositor restart.",
-    "Parte da luz que entra pelo contorno do pop-up que se espalha para dentro como um véu suave (0–1). Acompanha o fundo junto à borda, então áreas escuras continuam apagadas. 0 mantém a aparência aprovada. Aplicado depois de reiniciar o compositor."
+    "Edge light of the pop-up spreading inward as a soft veil (0-1), on the same scale as the shade diffusion (about 20% matches its approved 10%). It follows the backdrop's brightness at the edge, so black stays black. Applies to pop-ups outside the lock screen; over the lock screen they use the lock screen diffusion. 0 keeps the approved appearance. Applied after a compositor restart.",
+    "Luz da borda do pop-up que se espalha para dentro como um véu suave (0–1), na mesma escala da difusão da central (cerca de 20% equivale aos 10% aprovados nela). Acompanha a luminosidade do fundo junto à borda, então o preto continua preto. Vale para o pop-up fora do bloqueio; sobre o bloqueio ele usa a difusão do bloqueio. 0 mantém a aparência aprovada. Aplicado depois de reiniciar o compositor."
   ],
   "sf.hudiffreach": [
-    "How far (px) the pop-up edge diffusion reaches, kept under 0.9 of the corner radius. Default 16 px. Applied after a compositor restart.",
-    "Até onde (px) a difusão da borda do pop-up alcança, mantida abaixo de 0,9 do raio do canto. Padrão: 16 px. Aplicado depois de reiniciar o compositor."
+    "How far (px) the pop-up edge diffusion reaches, kept under 0.9 of the corner radius. Default 48 px. Applied after a compositor restart.",
+    "Até onde (px) a difusão da borda do pop-up alcança, mantida abaixo de 0,9 do raio do canto. Padrão: 48 px. Aplicado depois de reiniciar o compositor."
   ],
   "sf.kglight": [
     "Adjusts light entering lock screen card edges from the background.",

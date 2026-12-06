@@ -182,8 +182,8 @@ Observar que as propriedades `lightglass` e `shadelightglass` se aplicam a super
 | `sf.shadecap` | 0.55 | Perfil 2 shade: teto da luminância para texto claro |
 | `sf.shadelift` | 0.45 | Perfil 2 shade: piso da luminância para texto escuro |
 | `sf.hulight` | 0.40 | Heads-up: luz que entra pelo contorno conforme o fundo ali (0 restaura v0.26) |
-| `sf.hudiffuse` | 0 | Heads-up: difusão da luz da borda para dentro do vidro, em fração da luz que entra (0–1; 0 = optics 21) |
-| `sf.hudiffreach` | 16 | Heads-up: alcance (px) da difusão da borda, limitado a 0,9 do raio do canto |
+| `sf.hudiffuse` | 0 | Heads-up fora do bloqueio (perfil 0): difusão da luz da borda para dentro do vidro, pela luminância do fundo na borda (0–1; 0 = optics 21) |
+| `sf.hudiffreach` | 48 | Heads-up: alcance (px) da difusão da borda, limitado a 0,9 do raio do canto |
 | `sf.kglight` | 0.50 | Lockscreen: luz que entra pelo contorno conforme o fundo ali (0 restaura v0.26) |
 | `sf.kgdepth` | 16 | Lockscreen: alcance máximo (px) do véu fraco que entra no cartão. O brilho da borda é local, dinâmico e independente desse alcance; requer reinício do userspace. |
 | `sf.kgdiffuse` | 0.18 | Lockscreen: intensidade do véu que entra no cartão, em fração da luz que entra pelo contorno (0–1; 0.18 = aprovado) |

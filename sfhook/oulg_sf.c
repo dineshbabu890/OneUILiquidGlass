@@ -309,7 +309,8 @@ static float prop_float(const char *name, float fallback) {
 // exactly). KG additionally controls only the faint inward light veil's maximum reach with
 // .kgdepth (px), leaving the bright, local backdrop-reactive rim independent; .kgdiffuse is that
 // veil's opacity as a share of the entering light (0.18 = approved). Edge diffusion of profiles 0 and 2 (0 = none): .hudiffuse/.hudiffreach
-// and .shadediffuse/.shadediffreach (share of the entering light, reach in px). Which
+// and .shadediffuse/.shadediffreach (opacity at the outline times sqrt of the edge backdrop's
+// luma above the floor, optics 23; reach in px, heads-up default 48). Which
 // profile a card gets travels in its tag, set live by the module.
 // .kggradient (0..1, default 1) enables the continuous glass/body transition;
 // .kggradient=0 with .kgcorecap=62 restores the v0.21 lockscreen reference.
@@ -328,7 +329,7 @@ static void layered_blur(struct oulg_profile p[OULG_PROFILES]) {
     p[0].refract = prop_float("debug.oulg.sf.hurefract", OULG_GLOBAL_REFRACT_DEFAULT);
     p[0].light = prop_float("debug.oulg.sf.hulight", OULG_HU_LIGHT_DEFAULT);
     p[0].diffuse = prop_float("debug.oulg.sf.hudiffuse", OULG_EDGE_DIFFUSE_DEFAULT);
-    p[0].dreach = prop_float("debug.oulg.sf.hudiffreach", OULG_EDGE_DREACH_DEFAULT);
+    p[0].dreach = prop_float("debug.oulg.sf.hudiffreach", OULG_HU_DREACH_DEFAULT);
     // Every field first: those without a property (the edge light's depth, floor and cap) must not be
     // left to the stack.
     p[1] = OULG_PROFILES_DEFAULT[1];

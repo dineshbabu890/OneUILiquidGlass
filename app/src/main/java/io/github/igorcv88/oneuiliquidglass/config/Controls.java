@@ -774,13 +774,13 @@ public final class Controls {
         put(c("sf.hulight", "Luz pela borda").fmt(Format.PERCENT_1).in(LENS, ADV).on(HU)
                 .help("Luz que entra pelo contorno do pop-up." + light)
                 .show(DEVICE, Channel.NONE));
-        String diffuse = " Vem da mesma luz que entra pelo contorno: fundo escuro não acende nada."
+        String diffuse = " Acompanha a luminosidade do fundo junto à borda: fundo preto não acende nada."
                 + " Cai suavemente até sumir no alcance, sem formar faixa.";
         put(c("sf.hudiffuse", "Difusão da borda").fmt(Format.PERCENT_1).in(LENS, ADV).on(HU)
-                .help("Parte da luz da borda do pop-up que se espalha para dentro do vidro. 0 mantém a aparência aprovada." + diffuse + restart)
+                .help("Luz da borda do pop-up que se espalha para dentro do vidro, na mesma escala da difusão da central (cerca de 20% equivale aos 10% aprovados nela), mais forte sobre fundos claros. Vale para o pop-up fora do bloqueio; sobre o bloqueio ele usa a difusão do bloqueio. 0 mantém a aparência aprovada." + diffuse + restart)
                 .show(DEVICE, Channel.NONE));
         put(c("sf.hudiffreach", "Alcance da difusão").fmt(Format.PX).in(LENS, ADV).on(HU)
-                .help("Até onde, em pixels, a difusão da borda do pop-up entra no vidro; limitado a 0,9 do raio do canto. Padrão: 16 px." + restart)
+                .help("Até onde, em pixels, a difusão da borda do pop-up entra no vidro; limitado a 0,9 do raio do canto. Padrão: 48 px." + restart)
                 .show(DEVICE, Channel.NONE));
         put(c("sf.kglight", "Luz pela borda").fmt(Format.PERCENT_1).in(LENS, ADV).on(KG)
                 .help("Luz que entra pelo contorno dos cartões do bloqueio." + light)

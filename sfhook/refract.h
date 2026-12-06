@@ -214,14 +214,23 @@
     "mediump vec4 oulg_over(mediump vec4 c, mediump vec4 g) {\n" \
     "  return vec4(c.rgb * (1.0 - g.a) + g.rgb * (g.a * c.a), c.a);\n" \
     "}\n"
-// Edge diffusion (optics 22): oulg_glow with the inward veil exposed, (gain, depth, floor, cap,
-// k, reach). The veil is k x enter, a share of the same light entering at the outline, so it
-// follows the backdrop exactly like the rim (black adds nothing). On profile 1 it is the approved
-// veil, linear to the reach (lmax = sf.kgdepth), and k = 0.18 reproduces oulg_glow. Elsewhere
-// it is added to the exponential light, falling as (1 - d / reach)^2 so its slope is 0 where it
-// ends; the reach is capped at 0.9 r like profile 1's (no seam on the medial axis) and the sum is
-// held at 0.60 only for the added veil, so k = 0 reproduces oulg_glow. Emitted only when a profile
-// leaves its default.
+// Edge diffusion (optics 22, recalibrated in 23): oulg_glow with the inward veil exposed, (gain,
+// depth, floor, cap, k, reach). On profile 1 the veil is k x enter, a share of the light entering
+// at the outline, linear to the reach (lmax = sf.kgdepth): k = 0.18 reproduces oulg_glow, the
+// approved lock screen. Elsewhere (profiles 0 and 2) it is k x sqrt(u), added to the exponential
+// light and falling as (1 - d / reach)^2 so its slope is 0 where it ends. Optics 22 used k x enter
+// there too, but enter = min(gain u, cap) is the rim's light (hulight 0.40, lcap 0.28) after the
+// luma floor: over a dark backdrop (luma 0.25, u 0.17) it left k 0.35 at ~4/255 8 px inside,
+// below what the device showed (25 % / 35 % at 48 px looked like the original). sqrt(u) keeps the
+// backdrop response (black still adds nothing, brighter edges diffuse more, moving content moves
+// it) without the rim's gain and cap, so one unit means the same light on every backdrop and k
+// 0.20 is close to the shade's approved Java diffusion (0.10 x facing). The reach is capped at
+// 0.9 r like profile 1's (no seam on the medial axis). The veil v fills the headroom h = 0.60 -
+// lit softly (v h / (h + v)): optics 22's hard min() was never reached by k x enter, but k x
+// sqrt(u) reaches it on bright backdrops, and a hard ceiling there is a flat milky band whose
+// light no longer falls inward. The soft form is increasing in both lit and v, so the sum still
+// falls monotonically inward, stays below 0.60, and k = 0 reproduces oulg_glow. Emitted only
+// when a profile leaves its default.
 #define OULG_FS_GLOWD \
     "mediump vec4 oulg_glowd(sampler2D s, highp vec2 uv, mediump float gain, highp float lmax, mediump float fl, mediump float cap, mediump float k, highp float dreach) {\n" \
     "  mediump vec4 e = textureLod(s, uv + oulg_eo, 0.0);\n" \
@@ -239,7 +248,9 @@
     "  } else {\n" \
     "    highp float lam = max(min(1.5 + (lmax - 1.5) * u * u, 0.25 * oulg_rad), 0.5);\n" \
     "    lit = enter * exp(-d / lam) * (1.0 - smoothstep(2.5 * lam, 4.0 * lam, d));\n" \
-    "    lit += min(k * enter * (1.0 - x) * (1.0 - x), max(0.60 - lit, 0.0));\n" \
+    "    mediump float v = k * sqrt(u) * (1.0 - x) * (1.0 - x);\n" \
+    "    mediump float h = max(0.60 - lit, 0.0);\n" \
+    "    lit += v * h / (h + v + 1e-4);\n" \
     "  }\n" \
     "  mediump float m = max(max(rgb.r, rgb.g), max(rgb.b, 1e-3));\n" \
     "  return vec4(mix(vec3(1.0), clamp(rgb / m, 0.0, 1.0), 0.35), lit);\n" \
@@ -566,14 +577,16 @@ struct oulg_profile { float core; int taps; float ramp; float sat; float tone; f
 #define OULG_EDGE_LDEPTH_DEFAULT 12.0f
 #define OULG_EDGE_LFLOOR_DEFAULT 0.10f
 #define OULG_EDGE_LCAP_DEFAULT 0.28f
-// Edge diffusion (optics 22): the veil's opacity at the outline as a share of the light entering
-// there (0-1, one unit on every profile), and that veil's reach in px. Profile 1 already has it
-// (0.18, linear to sf.kgdepth, which stays its reach). Profiles 0 and 2 have none by default (0);
-// their reach is `dreach`. While every profile keeps its default, the generated GLSL is byte for
-// byte that of optics 21.
+// Edge diffusion (optics 22): the veil's opacity at the outline (0-1). Profile 1 already has it
+// (0.18 of the light entering, linear to sf.kgdepth, which stays its reach). Profiles 0 and 2 have
+// none by default (0); their veil is k x sqrt(u) of the edge backdrop (optics 23) and their reach
+// is `dreach`: 48 px on the heads-up (optics 23; it only matters once hudiffuse is set), 16 px on
+// profile 2. While every profile keeps its default intensity, the generated GLSL is byte for byte
+// that of optics 21.
 #define OULG_EDGE_DIFFUSE_DEFAULT 0.0f
 #define OULG_KG_DIFFUSE_DEFAULT 0.18f
 #define OULG_EDGE_DREACH_DEFAULT 16.0f
+#define OULG_HU_DREACH_DEFAULT 48.0f
 // Entry 2 only uses cap and lift (the shade has no lens or layered blur) and the edge light; entry 3
 // only the light, lens and body terms; the others ignore them.
 #define OULG_PROFILES 4
@@ -581,13 +594,15 @@ struct oulg_profile { float core; int taps; float ramp; float sat; float tone; f
 // 11: profile 3 refraction and the edge light on every profile. 12: the library knows Clear Glass
 // (below); it does not mean Clear Glass is compiled: see debug.oulg.sf.clear.
 // 22: per-profile edge diffusion (oulg_glowd); defaults generate the GLSL of 21.
-#define OULG_OPTICS_VERSION "22"
+// 23: profiles 0/2 diffuse k x sqrt(u), independent of the rim's gain and cap (and emitted with
+//     their light at 0); heads-up reach default 48 px. Defaults still generate the GLSL of 21.
+#define OULG_OPTICS_VERSION "23"
 static const struct oulg_profile OULG_PROFILES_DEFAULT[OULG_PROFILES] = {
     {OULG_CORE_DEFAULT, OULG_HU_TAPS_DEFAULT, OULG_HU_RAMP_DEFAULT, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 400.0f, 1.0f, 0.0f, 1.0f,
      OULG_HU_BLOOM_DEFAULT, 0.0f, 0.0f, OULG_HU_BODYLENS_DEFAULT, 1.0f, OULG_HU_EDGE_DEFAULT,
      OULG_GLOBAL_BLUR_DEFAULT, OULG_GLOBAL_REFRACT_DEFAULT,
      OULG_HU_LIGHT_DEFAULT, OULG_EDGE_LDEPTH_DEFAULT, OULG_EDGE_LFLOOR_DEFAULT, OULG_EDGE_LCAP_DEFAULT, 0.0f, 0.0f,
-     OULG_EDGE_DIFFUSE_DEFAULT, OULG_EDGE_DREACH_DEFAULT},
+     OULG_EDGE_DIFFUSE_DEFAULT, OULG_HU_DREACH_DEFAULT},
     {OULG_KG_CORE_DEFAULT, OULG_KG_TAPS_DEFAULT, OULG_KG_RAMP_DEFAULT, OULG_KG_SAT_DEFAULT, OULG_KG_TONE_DEFAULT,
      OULG_KG_RIM_DEFAULT, OULG_KG_SPEC_DEFAULT, 0.0f, 0.0f,
      OULG_KG_FLAT_DEFAULT, OULG_KG_LEVEL_DEFAULT, OULG_KG_COOL_DEFAULT, OULG_KG_TILT_DEFAULT, OULG_KG_LINE_DEFAULT,
@@ -758,9 +773,11 @@ static char *oulg_rewrite_vertex(const char *src, int full) {
 }
 
 // Out-of-range values fall back to the profile's defaults.
-// Profile i leaves its default edge diffusion (and so needs oulg_glowd).
+// Profile i leaves its default edge diffusion (and so needs oulg_glowd). Profile 1's veil is a share
+// of its rim light (no light, no veil); the others' does not depend on the light gain (optics 23),
+// so sf.hulight / sf.shadelight 0 no longer switches their diffusion off.
 static int oulg_diffused(const struct oulg_profile *p, int i) {
-    return p[i].light > 0.0f && (i == 1 ? p[i].diffuse != OULG_KG_DIFFUSE_DEFAULT : p[i].diffuse > 0.0f);
+    return i == 1 ? p[i].light > 0.0f && p[i].diffuse != OULG_KG_DIFFUSE_DEFAULT : p[i].diffuse > 0.0f;
 }
 static void oulg_fix_params(struct oulg_profile p[OULG_PROFILES]) {
     for (int i = 0; i < OULG_PROFILES; i++) {
