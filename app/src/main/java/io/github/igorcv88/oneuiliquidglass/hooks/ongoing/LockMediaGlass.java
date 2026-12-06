@@ -1,5 +1,7 @@
 package io.github.igorcv88.oneuiliquidglass.hooks.ongoing;
 
+import android.graphics.Outline;
+import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
@@ -8,6 +10,7 @@ import io.github.igorcv88.oneuiliquidglass.diagnostics.Probe;
 import io.github.igorcv88.oneuiliquidglass.glass.LiveGlassDrawable;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Map;
 import java.util.WeakHashMap;
 
@@ -37,9 +40,8 @@ import java.util.WeakHashMap;
  * is 0, so its blur region is not drawn) and fill and stroke get their visibility back. Collapse
  * follows Samsung's setExpandedCardState(false) at once. A full-size blur region during this
  * animation left a trailing oversized bubble on DZIF, so the layer remains parked until the
- * card approaches its last measured compact height. During collapse the native fill and stroke
- * are hidden if glass is available, avoiding an opaque intermediate frame without making a
- * full-height blur region. A card that is not attached is never synced. The layer is removed only
+ * card approaches its last measured compact height. During collapse the native shell stays visible with a translucent fill until the compact
+ * lens can take over. A card that is not attached is never synced. The layer is removed only
  * for gate off, detach, a missing container or an error. Per frame: geometry and reference
  * checks on cached views; the views are resolved by id once per attach.</p>
  */
@@ -90,8 +92,12 @@ final class LockMediaGlass {
         ViewTreeObserver observer;
         String lastNative;
         boolean lastShown;
+        final TransitionFill transition = new TransitionFill();
         /** Measured in the compact state, never guessed from the expanded CardView. */
         int compactHeight;
+        Float compactRadius;
+        String lastShape;
+        long lastShapeAt;
 
         Card(View card) { this.card = new WeakReference<>(card); }
 
@@ -125,22 +131,66 @@ final class LockMediaGlass {
             if (k == null || !k.isAttachedToWindow()) return;
             if (!glass.allows(LiveSurface.NOWBAR)) { release("gate"); return; }
             View c = container.get();
-            if (c == null || !c.isAttachedToWindow()) {
+            if (c == null || !c.isAttachedToWindow() || !LiveChipHooks.within(c, k)) {
+                release("containerChanged");
                 c = NativeIds.find(k, CONTAINER);
                 container = new WeakReference<>(c);
+                fill.target = new WeakReference<>(NativeIds.find(k, FILL));
+                stroke.target = new WeakReference<>(NativeIds.find(k, STROKE));
+                compactRadius = null;
             }
+            View currentStack = findStack(k);
+            if (stack.get() != currentStack) stack = new WeakReference<>(currentStack);
             if (!(c instanceof ViewGroup) || !NativeShape.cardLike(c)) { release("noContainer"); return; }
             GlassLayer l = layer(this, (ViewGroup) c);
-            boolean compact = compact(k);
-            boolean collapsing = collapsing(k) && !compact;
+            boolean compact = compact(k) && compactEnough(c.getWidth(), c.getHeight(), compactHeight)
+                    && compactEnough(l.getWidth(), l.getHeight(), compactHeight);
+            boolean wasParked = l.getVisibility() != View.VISIBLE;
+            if (compact && glass.tracked(l)) {
+                Object value = NativeShape.call(c, "getRadius");
+                Float radius = value instanceof Float ? (Float) value : null;
+                if (wasParked || !java.util.Objects.equals(radius, compactRadius)) {
+                    // CardView may have queried an outline while the expanded layout had
+                    // not settled. Rebuild its render node outline from the compact layout.
+                    c.invalidateOutline();
+                    glass.rewrite(l);
+                    l.invalidate();
+                }
+                compactRadius = radius;
+            }
             park(l, !compact);
             if (!glass.tracked(l)) offer(k, c, l);
-            // During collapse hide Samsung's opaque shell while the (still parked) lens awaits
-            // compact bounds. On expanded/unknown tall cards leave the shell native.
-            if (collapsing) {
-                LiveGlassDrawable g = glass.glassOf(l);
-                decorations(g != null && g.showsGlass());
-            } else if (!compact) decorations(false);
+            LiveGlassDrawable material = glass.glassOf(l);
+            decorations(material != null && material.showsGlass());
+            if (Probe.trace) traceShape(k, c, l, material);
+        }
+
+        private void traceShape(View k, View c, GlassLayer l, LiveGlassDrawable material) {
+            long now = SystemClock.uptimeMillis();
+            if (now - lastShapeAt < 100L) return;
+            lastShapeAt = now;
+            Outline outline = new Outline();
+            try {
+                if (c.getOutlineProvider() != null) c.getOutlineProvider().getOutline(c, outline);
+            } catch (RuntimeException | LinkageError ignored) {
+                // A plugin outline provider is observational here.
+            }
+            String state = " card=" + id(k) + " stack=" + id(stack.get()) + " source=" + id(c)
+                    + " host=" + id(l) + " lens=" + id(material) + " region="
+                    + id(material == null || material.blur() == null ? null : material.blur().drawable)
+                    + " expanded=" + expandedStacks.get(stack.get())
+                    + " cardSize=" + k.getWidth() + "x" + k.getHeight()
+                    + " layerSize=" + l.getWidth() + "x" + l.getHeight()
+                    + " compactHeight=" + compactHeight + " radius="
+                    + Arrays.toString(NativeShape.radii(c.getBackground(), c))
+                    + " outlineRadius=" + outline.getRadius() + " outlineEmpty=" + outline.isEmpty()
+                    + " clip=" + c.getClipToOutline() + " visibility=" + l.getVisibility()
+                    + " alpha=" + LiveGlass.accumulatedAlpha(l)
+                    + " regionFade=" + (material == null ? "-" : material.regionFadeForTrace())
+                    + " drawnHidden=" + (material != null && material.drawnHiddenForTrace());
+            if (state.equals(lastShape)) return;
+            lastShape = state;
+            Probe.log("NOWBAR_MEDIA_SHAPE", state);
         }
 
         /** The expensive region is drawn only when its geometry is capsule-sized. */
@@ -148,6 +198,7 @@ final class LockMediaGlass {
             int want = parked ? View.INVISIBLE : View.VISIBLE;
             if (l.getVisibility() == want) return;
             l.setVisibility(want);
+            glass.syncNowBarMediaFade(l);
             Probe.log("LOCK_MEDIA_GLASS", "state=" + (parked ? "parked" : "unparked") + " card=" + id(card.get()));
         }
 
@@ -173,11 +224,17 @@ final class LockMediaGlass {
         /** Fill and stroke hidden exactly while the lens is drawn. */
         void decorations(boolean shown) {
             View k = card.get();
-            boolean on = shown && k != null && (compact(k) || collapsing(k));
+            GlassLayer l = layer.get();
+            boolean on = shown && k != null && l != null && l.getVisibility() == View.VISIBLE
+                    && l.getWidth() > 0 && l.getHeight() > 0
+                    && compact(k) && glass.syncNowBarMediaFade(l);
             boolean changed = fill.sync(on) | stroke.sync(on);
+            boolean bridging = shown && !on && l != null && l.getVisibility() == View.INVISIBLE
+                    && collapsing(k);
+            changed |= transition.sync(bridging ? fill.target.get() : null);
             if (changed || on != lastShown) {
                 lastShown = on;
-                Probe.log("LOCK_MEDIA_GLASS", "state=" + (on ? "lens" : "native") + " fillHidden=" + fill.hidden
+                Probe.log("LOCK_MEDIA_GLASS", "state=" + (on ? "lens" : bridging ? "transition" : "native") + " fillHidden=" + fill.hidden
                         + " strokeHidden=" + stroke.hidden + " card=" + id(k));
             }
         }
@@ -190,6 +247,7 @@ final class LockMediaGlass {
                 if (l.getParent() instanceof ViewGroup) ((ViewGroup) l.getParent()).removeView(l);
                 layer = new WeakReference<>(null);
             }
+            transition.sync(null);
             fill.sync(false);
             stroke.sync(false);
             lastShown = false;
@@ -211,6 +269,28 @@ final class LockMediaGlass {
             // expanded animation, or the next collapse would redraw its oversized blur region.
             if (close && w > 0 && h > 0 && (compactHeight == 0 || h < compactHeight)) compactHeight = h;
             return close;
+        }
+    }
+
+    /** Keep the native stroke and a translucent fill while the oversized blur region is parked. */
+    static final class TransitionFill {
+        private static final float FILL_SCALE = .35f;
+        private WeakReference<View> target = new WeakReference<>(null);
+        private float nativeAlpha;
+        private float appliedAlpha;
+
+        boolean sync(View next) {
+            View old = target.get();
+            boolean changed = old != next;
+            if (changed) {
+                if (old != null && old.getAlpha() == appliedAlpha) old.setAlpha(nativeAlpha);
+                target = new WeakReference<>(next);
+            }
+            if (next == null || (!changed && next.getAlpha() == appliedAlpha)) return changed;
+            nativeAlpha = next.getAlpha();
+            appliedAlpha = nativeAlpha * FILL_SCALE;
+            next.setAlpha(appliedAlpha);
+            return true;
         }
     }
 
@@ -277,7 +357,7 @@ final class LockMediaGlass {
         return null;
     }
 
-    private static String id(View v) { return v == null ? "null" : Integer.toHexString(System.identityHashCode(v)); }
+    private static String id(Object v) { return v == null ? "null" : Integer.toHexString(System.identityHashCode(v)); }
 
     // Tests.
     Card cardForTest(View card) { return cards.get(card); }

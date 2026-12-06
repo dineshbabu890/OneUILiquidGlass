@@ -288,7 +288,7 @@ public final class LiveGlass {
         glass.setRenderProbe(s.surface.name());
         // Bind only a weak host identity for the optional bounded stackprobe draw timeline.
         // No additional hook, draw operation or visual state is installed.
-        if (s.surface == LiveSurface.CARD) glass.setMaterialTraceHost(v);
+        if (s.surface == LiveSurface.CARD || s.surface == LiveSurface.NOWBAR) glass.setMaterialTraceHost(v);
         if (sem != null) nativeBlur.clear(v);
         writing = true;
         try {
@@ -559,7 +559,15 @@ public final class LiveGlass {
     private void sync(State s, boolean frame) {
         View v = s.host.get();
         if (v == null || s.retainedMediaRegion) return;
-        boolean want = frame ? s.available && !s.regionBroken && v.isAttachedToWindow() : canShow(s, v);
+        String blocked = !frame && s.surface == LiveSurface.NOWBAR ? unavailableReason(s, v) : null;
+        boolean want = frame ? s.available && !s.regionBroken && v.isAttachedToWindow()
+                : s.surface == LiveSurface.NOWBAR ? blocked == null : canShow(s, v);
+        if (blocked != null && s.available) {
+            android.view.Display display = v.getDisplay();
+            Probe.log("NOWBAR_REGION_UNAVAILABLE", "cause=" + blocked + " host="
+                    + Integer.toHexString(System.identityHashCode(v)) + " displayState="
+                    + (display == null ? "none" : display.getState()));
+        }
         s.available = want;
         if (s.glass == null) {
             // A host left on Samsung's blur is wrapped as soon as the region can exist.
@@ -599,9 +607,7 @@ public final class LiveGlass {
         if (want && regionless(s, v)) {
             g.setRegionless(true);
             g.setGlass(true);
-            shown(s, v, g.showsGlass());
-            if (s.onSync != null) s.onSync.accept(v, g.showsGlass());
-            fade(s);
+            publishShown(s, v, g);
             render(s, "REGIONLESS", "samsungAncestor");
             if (before != g.showsGlass()) v.invalidate();
             return;
@@ -622,9 +628,7 @@ public final class LiveGlass {
             if (s.glass != g) return;
         }
         g.setGlass(want);
-        shown(s, v, g.showsGlass());
-        if (s.onSync != null) s.onSync.accept(v, g.showsGlass());
-        fade(s);
+        publishShown(s, v, g);
         render(s, g.showsGlass() ? "OWN_REGION" : "NATIVE", want ? "sync" : "unavailable");
         if (before != g.showsGlass()) v.invalidate();
     }
@@ -645,9 +649,16 @@ public final class LiveGlass {
         if (b != null) b.setNeutralCurve(true);
         return b;
     }
+    private String unavailableReason(State s, View host) {
+        if (s.regionBroken) return "regionFailure";
+        if (!gate.allows(s.surface)) return "gate";
+        if (!host.isAttachedToWindow()) return "detached";
+        if (!blur.enabled(host)) return "blurDisabled";
+        return policy.glassAllowed(s.surface, host) ? null : "surfacePolicy";
+    }
+
     private boolean canShow(State s, View v) {
-        return !s.regionBroken && gate.allows(s.surface) && v.isAttachedToWindow()
-                && blur.enabled(v) && policy.glassAllowed(s.surface, v);
+        return unavailableReason(s, v) == null;
     }
     /**
      * The glass is not drawn on a host that had Samsung's blur: the native background and that
@@ -691,6 +702,22 @@ public final class LiveGlass {
         s.lastShown = on;
         if (s.onShown != null) s.onShown.accept(v, on);
     }
+    private void publishShown(State s, View host, LiveGlassDrawable material) {
+        boolean nowBar = s.surface == LiveSurface.NOWBAR;
+        if (nowBar) fade(s);
+        shown(s, host, material.showsGlass());
+        if (s.onSync != null) s.onSync.accept(host, material.showsGlass());
+        if (!nowBar) fade(s);
+    }
+
+    /** Media owns park/unpark and must synchronize immediately after it changes visibility. */
+    boolean syncNowBarMediaFade(View layer) {
+        State s = states.get(layer);
+        if (s == null || s.surface != LiveSurface.NOWBAR || s.glass == null) return false;
+        fade(s);
+        return s.glass.showsGlass() && Math.round(s.glass.regionFadeForTrace() * 255f) > 0;
+    }
+
     private void fade(State s) {
         View v = s.host.get();
         if (v == null || s.glass == null) return;

@@ -314,6 +314,7 @@ public final class LiveSurfaceHooks {
             // native radius too (semradiuslens), not the lockscreen's kgblurradius (parity audit
             // 17/11, docs/clear-glass/LIVE_HU_PARITY.md).
             if (surface == LiveSurface.CARD) region.useLensRadius();
+            if (surface == LiveSurface.NOWBAR) region.useNowBarProfileTag();
             return region;
         }
         @Override public boolean enabled(View host) {

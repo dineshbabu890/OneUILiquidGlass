@@ -20,6 +20,17 @@ public final class LiquidGlassShaderAlphaTest {
         assertFalse(LiquidGlassShader.REFRACT_SOURCE.contains("edgePremulSafe"));
     }
 
+    @Test public void hdrLightingIsIsolatedAndGainIsBounded() {
+        assertFalse(LiquidGlassShader.SOURCE.contains("hdrLightGain"));
+        assertFalse(LiquidGlassShader.REFRACT_SOURCE.contains("hdrLightGain"));
+        assertTrue(LiquidGlassShader.HDR_EDGE_SOURCE.contains("toLinearSrgb"));
+        assertTrue(LiquidGlassShader.HDR_EDGE_SOURCE.contains("alpha * cover"));
+        assertEquals(0f, LiquidGlassShader.hdrEdgeGain(1f), 0f);
+        assertEquals(0f, LiquidGlassShader.hdrEdgeGain(Float.NaN), 0f);
+        assertEquals(1.875f, LiquidGlassShader.hdrEdgeGain(3.65f), 0f);
+        assertEquals(2.25f, LiquidGlassShader.hdrEdgeGain(50f), 0f);
+    }
+
     @Test public void diagnosticSettingAcceptsOnlyFiveModes() {
         io.github.igorcv88.oneuiliquidglass.config.SettingSpec spec =
                 io.github.igorcv88.oneuiliquidglass.config.SettingsRegistry.get("edgepremul");
