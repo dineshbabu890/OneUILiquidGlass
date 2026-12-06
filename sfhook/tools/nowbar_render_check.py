@@ -1,9 +1,10 @@
-"""Replay Now Bar geometry through the generated GLES shaders in a headless Mesa context."""
+"""Replay Now Bar and Quick Tools geometry through the generated GLES shaders in a headless Mesa context."""
 import ctypes as ct
 import os
 from pathlib import Path
 import re
 import struct
+import math
 import sys
 
 os.environ.setdefault("EGL_PLATFORM", "surfaceless")
@@ -11,7 +12,7 @@ os.environ.setdefault("LIBGL_ALWAYS_SOFTWARE", "1")
 egl = ct.CDLL("libEGL.so.1")
 gles = ct.CDLL("libGLESv2.so.2")
 ptr, i32, u32, f32 = ct.c_void_p, ct.c_int, ct.c_uint, ct.c_float
-WIDTH, HEIGHT = 1440, 280
+WIDTH, HEIGHT = 1440, 1200
 
 
 def bind(lib, name, result, *args):
@@ -276,3 +277,90 @@ for family, vertex, directory, frag_name in families:
             assert abs(data[point + 3] - round(alpha * 255)) <= 1, (family, alpha)
             assert max(abs(data[point + c] - expected[point + c]) for c in range(3)) <= 10, (family, alpha)
     print(f"Now Bar {family}: actual GLES body, rails and caps match the profile-1 reference")
+
+    # Replay the local dp resource, getDimensionPixelSize, the builder carrier,
+    # Samsung's presentation scale and the compositor's independent rect rounding.
+    if family == "fill":
+        panel_vertex = vertex.replace("voulg_vp = vertexpos;",
+            "voulg_tag = vec4(3.25, -oulg_nb_r * 8.0 / 9.0, oulg_hs);\n"
+            "voulg_nb_stretch = oulg_nb_stretch;\n"
+            "voulg_vp = vertexpos;")
+        panel_reference = program(panel_vertex, fragment)
+        native_vertex = re.sub(r"else if \(oulg_nb_uniform .*?\) \{", "else if (false) {", vertex)
+        assert native_vertex != vertex
+        native_route = program(native_vertex, fragment)
+    else:
+        panel_fragment = re.sub(r"bool oulg_qt = .*?;", "bool oulg_qt = true;", fragment)
+        native_fragment = re.sub(r"bool oulg_qt = .*?;", "bool oulg_qt = false;", fragment)
+        assert panel_fragment != fragment and native_fragment != fragment
+        panel_reference = program(vertex, panel_fragment)
+        native_route = program(vertex, native_fragment)
+
+    def panel_geometry(density, scale, width_delta=0, height_delta=0):
+        local_radius = int(24.5 * density + .5)
+        local_width = int(260 * density + .5)
+        local_height = int(362 * density + .5)
+        width = round(local_width * scale) + width_delta
+        height = round(local_height * scale) + height_delta
+        return width / 2, height / 2, local_radius * scale, local_radius * (9.0 / 8.0) * scale
+
+    measured = panel_geometry(3.0, 1.0919231)
+    assert measured[:2] == (426.0, 593.0) and abs(measured[2] - 80.802307) < .00001
+    for density, scale, dw, dh, alpha in [
+            (3., 1.0919231, 0, 0, 1.), (3., 1.0919231, -12, -19, .96),
+            (3., .87, 1, -1, .67), (3., .66, -1, 1, .32),
+            (2., 1.30, 0, 1, .92), (3.5, .91, 1, 0, .54),
+            (3., 1.0919231, 0, 0, 1.)]:
+        w, h, stock_radius, tag_radius = panel_geometry(density, scale, dw, dh)
+        native_alpha = 1.0 if family == "clip" else alpha
+        data = render(normal, family, w, h, tag_radius, True, alpha=native_alpha)
+        expected = render(panel_reference, family, w, h, tag_radius, True, alpha=native_alpha)
+        baseline = render(native_route, family, w, h, tag_radius, True, alpha=native_alpha)
+        positions = [(int(HEIGHT / 2 + y * h) * WIDTH + int(WIDTH / 2 + x * w)) * 4
+                     for x, y in [(0, 0), (.97, 0), (-.97, 0), (0, .98), (.86, -.95)]]
+        assert all(abs(data[p + 3] - round(native_alpha * 255)) <= 1 for p in positions), (
+            family, w, h, "native fade")
+        error = max(abs(data[p + c] - expected[p + c]) for p in positions for c in range(4))
+        delta = max(abs(baseline[p + c] - data[p + c]) for p in positions for c in range(3))
+        assert error <= 2 and delta >= (4 if alpha == 1.0 else 1), (family, density, scale, alpha, error, delta)
+        assert render(normal, family, w, h, stock_radius)[:] == render(
+            native_route, family, w, h, stock_radius)[:]
+    for w, h, radius in [(426., 426., measured[3]), (426., 112., measured[3]),
+                         (426., 593., 81.75)]:
+        assert render(normal, family, w, h, radius)[:] == render(native_route, family, w, h, radius)[:]
+    # The encoded radius is the actual clip; the smaller decoded radius is
+    # only the refraction field. Probe both lighting distances after the real
+    # generated shader has run, including the circular/elliptic clip programs.
+    # Previously the 45-degree corner was ~4.2 px deeper than the straight rail,
+    # suppressing the narrow specular line and backdrop light on that arc.
+    probe_fragment, count = re.subn(
+        r"output_S1\.rgb = mix\(output_S1\.rgb,[^\n]*oulg_dbg[^\n]*\);",
+        "if (oulg_on > 0.0) output_S1.rgb = vec3("
+        "clamp(oulg_dp / 16.0, 0.0, 1.0), "
+        "clamp((1.0 - oulg_t) * oulg_bv / 16.0, 0.0, 1.0), 1.0) * output_S1.a;",
+        fragment)
+    assert count == 1, (family, "light-depth probe insertion")
+    light_probe = program(vertex, probe_fragment)
+    for density, scale in [(3., 1.0919231), (3., .87)]:
+        w, h, _, tag_radius = panel_geometry(density, scale)
+        pixels = render(light_probe, family, w, h, tag_radius, True)
+        for depth in (2.5, 8.5):
+            points = [(0., h - depth), (w - depth, 0.)]
+            for angle in (15., 45., 75.):
+                theta = math.radians(angle)
+                points.append((w - tag_radius + (tag_radius - depth) * math.cos(theta),
+                               h - tag_radius + (tag_radius - depth) * math.sin(theta)))
+            for qx, qy in points:
+                x, y = int(WIDTH / 2 + qx), int(HEIGHT / 2 + qy)
+                pos = (y * WIDTH + x) * 4
+                # Use the sampled pixel centre rather than the requested float.
+                dx = abs(x + .5 - WIDTH / 2) - (w - tag_radius)
+                dy = abs(y + .5 - HEIGHT / 2) - (h - tag_radius)
+                expected_depth = tag_radius - math.hypot(max(dx, 0.), max(dy, 0.)) - min(max(dx, dy), 0.)
+                assert pixels[pos + 3] > 240 and pixels[pos + 2] > 240, (
+                    family, density, scale, qx, qy, "light probe not admitted")
+                for channel in (0, 1):
+                    actual_depth = pixels[pos + channel] * 16. / pixels[pos + 3]
+                    assert abs(actual_depth - expected_depth) < 1.5, (
+                        family, density, scale, qx, qy, channel, actual_depth, expected_depth)
+    print(f"Quick Tools {family}: local dp, scale, rounded bounds, optics, fallback and curved light depth passed")

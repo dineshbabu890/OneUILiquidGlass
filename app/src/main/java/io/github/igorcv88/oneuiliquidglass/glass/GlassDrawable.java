@@ -352,6 +352,14 @@ public final class GlassDrawable extends Drawable {
 
     /** Shared edge material for a live surface which owns and draws its blur separately. */
     public boolean drawOptics(Canvas canvas, Rect bounds, float[] shape, int opacity) {
+        return drawOptics(canvas, bounds, shape, opacity, false);
+    }
+
+    /** Opt-in to the Control Center's curved directional rim for the Quick Tools overlay.
+     * The blur and refraction remain the responsibility of the caller's compositor region.
+     */
+    public boolean drawOptics(Canvas canvas, Rect bounds, float[] shape, int opacity,
+            boolean directionalCornerWrap) {
         reportP3Draw(canvas, "optics");
         if (shader == null) return false;
         System.arraycopy(shape, 0, radii, 0, 8);
@@ -362,7 +370,7 @@ public final class GlassDrawable extends Drawable {
             clip.reset();
             clip.addRoundRect(rect, radii, Path.Direction.CW);
             canvas.clipPath(clip);
-            edgeUniforms(shader, bounds);
+            edgeUniforms(shader, bounds, directionalCornerWrap);
             canvas.drawRect(rect, paint);
             return true;
         } catch (RuntimeException e) {
@@ -380,6 +388,16 @@ public final class GlassDrawable extends Drawable {
         canvas.drawRect(rect, fill);
     }
     private void edgeUniforms(RuntimeShader s, Rect bounds) {
+        edgeUniforms(s, bounds, false);
+    }
+
+    // The opt-in belongs to this draw only, not to the shared material or another caller.
+    static float directionalWrapUniform(boolean requested) { return requested ? 1f : 0f; }
+    static float edgeModelUniform(boolean live, boolean directionalCornerWrap) {
+        return live || directionalCornerWrap ? 1f : 0f;
+    }
+
+    private void edgeUniforms(RuntimeShader s, Rect bounds, boolean directionalCornerWrap) {
         s.setFloatUniform("size", (float) bounds.width(), (float) bounds.height());
         s.setFloatUniform("origin", (float) bounds.left, (float) bounds.top);
         s.setFloatUniform("corners", radii[0], radii[2], radii[4], radii[6]);
@@ -407,12 +425,12 @@ public final class GlassDrawable extends Drawable {
         s.setFloatUniform("hairGain", edgeEnabled ? 1f : 0f);
         s.setFloatUniform("notificationLineGain", notificationLineGain);
         s.setFloatUniform("decor", edgeEnabled ? (live ? t.liveOptics : 1f) : 0f);
-        s.setFloatUniform("live", live ? 1f : 0f);
+        s.setFloatUniform("live", edgeModelUniform(live, directionalCornerWrap));
         s.setFloatUniform("sheen", edgeEnabled && live ? t.liveSheen : 0f);
-        s.setFloatUniform("glintGain", live ? glint : 1f);
-        s.setFloatUniform("innerGain", 1f);
-        // The corner-wrap correction is QS-only; preserve notification/Now Bar optics.
-        s.setFloatUniform("qsDirectionalWrap", 0f);
+        // Match the approved Control Center rim: no duplicate opposed arc.
+        s.setFloatUniform("glintGain", directionalCornerWrap ? t.qsGlint : (live ? glint : 1f));
+        s.setFloatUniform("innerGain", directionalCornerWrap ? 0f : 1f);
+        s.setFloatUniform("qsDirectionalWrap", directionalWrapUniform(directionalCornerWrap));
         s.setFloatUniform("rimGain", live ? rimGain : 1f);
         s.setFloatUniform("outline", edgeEnabled && live ? outline : 0f);
     }

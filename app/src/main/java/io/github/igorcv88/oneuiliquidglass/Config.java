@@ -9,6 +9,9 @@ public final class Config {
     private Config() {}
     public static final String PACKAGE = "io.github.igorcv88.oneuiliquidglass";
     public static final String AUTHORITY = PACKAGE + ".config";
+    public static final String QUICK_TOOLS_PACKAGE = "com.samsung.android.sidegesturepad";
+    public static final android.net.Uri QUICK_TOOLS_CONFIG =
+            android.net.Uri.parse("content://" + AUTHORITY + "/v1/quick-tools");
     public static final String PREFS = "glass";
     public static final String KEY_ENABLED = "enabled";
 
