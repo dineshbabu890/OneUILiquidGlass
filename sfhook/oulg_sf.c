@@ -328,7 +328,7 @@ static void layered_blur(struct oulg_profile p[OULG_PROFILES]) {
     p[0].blur = prop_float("debug.oulg.sf.hublur", OULG_GLOBAL_BLUR_DEFAULT);
     p[0].refract = prop_float("debug.oulg.sf.hurefract", OULG_GLOBAL_REFRACT_DEFAULT);
     p[0].light = prop_float("debug.oulg.sf.hulight", OULG_HU_LIGHT_DEFAULT);
-    p[0].diffuse = prop_float("debug.oulg.sf.hudiffuse", OULG_EDGE_DIFFUSE_DEFAULT);
+    p[0].diffuse = prop_float("debug.oulg.sf.hudiffuse", OULG_HU_DIFFUSE_DEFAULT);
     p[0].dreach = prop_float("debug.oulg.sf.hudiffreach", OULG_HU_DREACH_DEFAULT);
     // Every field first: those without a property (the edge light's depth, floor and cap) must not be
     // left to the stack.

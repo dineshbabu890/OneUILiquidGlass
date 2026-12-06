@@ -584,6 +584,8 @@ struct oulg_profile { float core; int taps; float ramp; float sat; float tone; f
 // profile 2. While every profile keeps its default intensity, the generated GLSL is byte for byte
 // that of optics 21.
 #define OULG_EDGE_DIFFUSE_DEFAULT 0.0f
+// Heads-up diffusion approved on the device (6/12, optics 23 calibration): 0.35 at 48 px.
+#define OULG_HU_DIFFUSE_DEFAULT 0.35f
 #define OULG_KG_DIFFUSE_DEFAULT 0.18f
 #define OULG_EDGE_DREACH_DEFAULT 16.0f
 #define OULG_HU_DREACH_DEFAULT 48.0f
@@ -596,13 +598,15 @@ struct oulg_profile { float core; int taps; float ramp; float sat; float tone; f
 // 22: per-profile edge diffusion (oulg_glowd); defaults generate the GLSL of 21.
 // 23: profiles 0/2 diffuse k x sqrt(u), independent of the rim's gain and cap (and emitted with
 //     their light at 0); heads-up reach default 48 px. Defaults still generate the GLSL of 21.
-#define OULG_OPTICS_VERSION "23"
+// 24: the heads-up diffusion is on by default (sf.hudiffuse 0.35, physically approved): default
+//     GLSL now carries oulg_glowd for profile 0 only; the diffusion itself is that of 23.
+#define OULG_OPTICS_VERSION "24"
 static const struct oulg_profile OULG_PROFILES_DEFAULT[OULG_PROFILES] = {
     {OULG_CORE_DEFAULT, OULG_HU_TAPS_DEFAULT, OULG_HU_RAMP_DEFAULT, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 400.0f, 1.0f, 0.0f, 1.0f,
      OULG_HU_BLOOM_DEFAULT, 0.0f, 0.0f, OULG_HU_BODYLENS_DEFAULT, 1.0f, OULG_HU_EDGE_DEFAULT,
      OULG_GLOBAL_BLUR_DEFAULT, OULG_GLOBAL_REFRACT_DEFAULT,
      OULG_HU_LIGHT_DEFAULT, OULG_EDGE_LDEPTH_DEFAULT, OULG_EDGE_LFLOOR_DEFAULT, OULG_EDGE_LCAP_DEFAULT, 0.0f, 0.0f,
-     OULG_EDGE_DIFFUSE_DEFAULT, OULG_HU_DREACH_DEFAULT},
+     OULG_HU_DIFFUSE_DEFAULT, OULG_HU_DREACH_DEFAULT},
     {OULG_KG_CORE_DEFAULT, OULG_KG_TAPS_DEFAULT, OULG_KG_RAMP_DEFAULT, OULG_KG_SAT_DEFAULT, OULG_KG_TONE_DEFAULT,
      OULG_KG_RIM_DEFAULT, OULG_KG_SPEC_DEFAULT, 0.0f, 0.0f,
      OULG_KG_FLAT_DEFAULT, OULG_KG_LEVEL_DEFAULT, OULG_KG_COOL_DEFAULT, OULG_KG_TILT_DEFAULT, OULG_KG_LINE_DEFAULT,
@@ -1414,11 +1418,14 @@ static int oulg_lib(char *out, size_t cap, int external, int debug, const struct
     return ok;
 }
 
-// Library capacity: optics 11's fixed 16 KiB while no clear variant or field map is compiled (so the
-// production text and its limit are unchanged); twice that otherwise (sfhook/tools/clear_check.c
-// measures the headroom of every combination).
-static size_t oulg_lib_cap(int debug, const struct oulg_clear *cl) {
-    return oulg_clear_on(cl, 0) || oulg_clear_on(cl, 1) || debug >= 3 ? 32768 : 16384;
+// Library capacity: optics 11's fixed 16 KiB while no clear variant, field map or edge diffusion is
+// compiled (so the optics-21 text and its limit are unchanged); twice that otherwise
+// (sfhook/tools/clear_check.c measures the headroom of every combination). Optics 24: the heads-up
+// diffusion is on by default, and oulg_glowd took the plain library to 12.4-12.8 KiB, past the 25 %
+// headroom of 16 KiB; the 32 KiB buffer is the one the clear libraries already run with.
+static size_t oulg_lib_cap(int debug, const struct oulg_clear *cl, const struct oulg_profile p[OULG_PROFILES]) {
+    return oulg_clear_on(cl, 0) || oulg_clear_on(cl, 1) || debug >= 3
+            || oulg_diffused(p, 0) || oulg_diffused(p, 1) || oulg_diffused(p, 2) ? 32768 : 16384;
 }
 
 // Diagnostic mode 5, the composition probe (docs/clear-glass/HU_ALPHA_PROBE.md). The optics are
@@ -1555,7 +1562,7 @@ static char *oulg_rewrite_fragment_cl(const char *src, int debug, const struct o
     if (!u) return NULL;
     u = oulg_insert_after(u, 1, "void main() {\n", block);
     int libDebug = debug == OULG_DEBUG_PROBE ? 0 : debug;
-    size_t libCap = oulg_lib_cap(libDebug, &cl);
+    size_t libCap = oulg_lib_cap(libDebug, &cl, p);
     char *lib = malloc(libCap);
     if (!lib || !oulg_lib(lib, libCap, external, libDebug, p, &cl)) { free(lib); free(u); return NULL; }
     char *v = oulg_insert_after(u, 1, OULG_FS_DECL_AT, OULG_FS_DECL);
@@ -1757,7 +1764,7 @@ static char *oulg_rewrite_clip_cl(const char *src, int debug, const struct oulg_
     (void)coverage_offset;
 #endif
     int libDebug = debug == OULG_DEBUG_PROBE ? 0 : debug;
-    size_t libCap = oulg_lib_cap(libDebug, &cl);
+    size_t libCap = oulg_lib_cap(libDebug, &cl, p);
     char *lib = malloc(libCap);
     if (!lib || !oulg_lib(lib, libCap, external, libDebug, p, &cl)) { free(lib); free(u); return NULL; }
     char *out = oulg_insert_before(u, 1, "void main() {\n", lib);

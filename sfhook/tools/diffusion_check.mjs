@@ -4,8 +4,9 @@
 // Profiles 0 (heads-up), 1 (lock screen) and 2 (shade, shadetone=1) on a notification-sized card
 // (720 x 300 px, radius 90). Every comparison is against the same profile with default diffusion,
 // so the card's material cancels and only the edge light differs. Checks, fill and clip:
-//  1. defaults: an explicit default (hudiffuse=0, kgdiffuse=1, shadediffuse=0) draws bit for bit
-//     what no override draws;
+//  1. defaults: an explicit default (hudiffuse=0.35 since optics 24, kgdiffuse=0.18, shadediffuse=0)
+//     draws bit for bit what no override draws. Profile 0's reference for the checks below is the
+//     undiffused heads-up (hudiffuse=0), since its default now carries the approved diffusion;
 //  2. black adds nothing (the diffusion is a share of the light entering at the outline);
 //  3. intensity: over grey 75 %, light 4 px inside grows with the intensity (0.25 < 0.5 < 1 on 0/2;
 //     0.18 (approved, = default) < 0.5 < 1 on 1) and is visible (>= 2/255 at 0.25 on 0/2);
@@ -40,8 +41,9 @@ function build(name, overrides, srcDir = null) {
 }
 const sets = {
   def: build('def'),
-  explicit: build('explicit', 'hudiffuse=0,hudiffreach=48,kgdiffuse=0.18,shadediffuse=0,shadediffreach=16,shadelight=0.30'),
+  explicit: build('explicit', 'hudiffuse=0.35,hudiffreach=48,kgdiffuse=0.18,shadediffuse=0,shadediffreach=16,shadelight=0.30'),
   noKgFixed: build('noKgFixed', 'kgfixedrim=0'),
+  nod: build('nod', 'hudiffuse=0'),
 };
 const KS = { 0: ['0.25', '0.5', '1'], 1: ['0.18', '0.5', '1'], 2: ['0.25', '0.5', '1'] };
 for (const k of ['0.25', '0.5', '1']) {
@@ -54,7 +56,7 @@ for (const k of KS[1]) sets['kg' + k] = build('kg' + k, `kgfixedrim=0,kgdiffuse=
 // Optics 23 calibration: the device test (hudiffuse 0.25 / 0.35, reach 48) over a dark backdrop.
 for (const k of ['0.25', '0.35']) sets['hud' + k] = build('hud' + k, `hudiffuse=${k},hudiffreach=48`);
 sets.hudl0 = build('hudl0', 'hulight=0,hudiffuse=0.35,hudiffreach=48');
-sets.hul0 = build('hul0', 'hulight=0');
+sets.hul0 = build('hul0', 'hulight=0,hudiffuse=0');
 for (const r of ['8', '24']) {
   sets['hur' + r] = build('hur' + r, `hudiffuse=1,hudiffreach=${r}`);
   sets['shr' + r] = build('shr' + r, `shadediffuse=1,shadediffreach=${r}`);
@@ -141,17 +143,17 @@ const job = (set, prog, pf, scene) => {
 };
 const PROGS = ['fill', 'clip'];
 const NAMES = { 0: 'hu', 1: 'kg', 2: 'sh' };
-const base = pf => pf === 1 ? 'noKgFixed' : 'def';
+const base = pf => pf === 1 ? 'noKgFixed' : pf === 0 ? 'nod' : 'def';
 for (const prog of PROGS) for (const pf of [0, 1, 2]) {
   for (const s of ['black', 'grey50', 'grey75', 'white']) {
-    job(base(pf), prog, pf, s); job('explicit', prog, pf, s);
+    job(base(pf), prog, pf, s); job('explicit', prog, pf, s); if (pf === 0) job('def', prog, pf, s);
     for (const k of KS[pf]) job(NAMES[pf] + k, prog, pf, s);
   }
   if (pf !== 1) for (const r of ['8', '24']) job(NAMES[pf] + 'r' + r, prog, pf, 'grey75');
 }
 for (const prog of PROGS) for (const s of ['grey25', 'grey50', 'black']) {
   for (const k of ['0.25', '0.35']) job('hud' + k, prog, 0, s);
-  job('def', prog, 0, s); job('hudl0', prog, 0, s); job('hul0', prog, 0, s);
+  job('nod', prog, 0, s); job('hudl0', prog, 0, s); job('hul0', prog, 0, s);
 }
 // Profile 1 with its fixed rim at default too (explicit vs def), so the explicit set is checked
 // against the production text.
@@ -246,10 +248,10 @@ for (const prog of PROGS) for (const pf of [0, 1, 2]) {
 // black, and does not need the rim light (hulight 0).
 for (const prog of PROGS) {
   const I = (set, s) => img[`${set}/${prog}/p0/${s}`];
-  const a = ['0.25', '0.35'].map(k => add(I('hud' + k, 'grey25'), I('def', 'grey25'), 400, bottomY(8)));
-  const a50 = add(I('hud0.35', 'grey50'), I('def', 'grey50'), 400, bottomY(8));
+  const a = ['0.25', '0.35'].map(k => add(I('hud' + k, 'grey25'), I('nod', 'grey25'), 400, bottomY(8)));
+  const a50 = add(I('hud0.35', 'grey50'), I('nod', 'grey50'), 400, bottomY(8));
   const l0 = add(I('hudl0', 'grey25'), I('hul0', 'grey25'), 400, bottomY(8));
-  const blk = add(I('hud0.35', 'black'), I('def', 'black'), 400, bottomY(8));
+  const blk = add(I('hud0.35', 'black'), I('nod', 'black'), 400, bottomY(8));
   check(a[0] >= 8 / 255 && a[1] > a[0], `p0 ${prog}: hudiffuse 0.25/0.35 at 8 px over grey 25 not visible (${a.map(v => (v * 255).toFixed(1)).join('/')}/255)`);
   // The veil's opacity grows with the luma, but so does the body under it, so the visible step
   // over grey 50 is at least grey 25's (not strictly more): what it adds is a(white - body).

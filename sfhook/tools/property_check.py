@@ -138,10 +138,20 @@ int main(void) {
                        check=True, stdout=subprocess.DEVNULL)
         return (out / "mod_002.frag").read_text()
     base = gen("default", "none=0")
-    assert base == rim["default"] and "oulg_glowd" not in base
-    for name, kv in (("explicit", "hudiffuse=0,hudiffreach=48,kgdiffuse=0.18,shadediffuse=0,shadediffreach=16"),
+    # Optics 24: the heads-up diffusion is on by default (0.35, 48 px); with it off the text is
+    # still byte for byte that of optics 21, and the default differs from it only by the glowd
+    # function and profile 0's light case.
+    legacy = gen("hu_off", "hudiffuse=0")
+    assert base == rim["default"] and "oulg_glowd" not in legacy
+    glowd = "mediump vec4 oulg_glowd(sampler2D s, highp vec2 uv,"
+    strip = lambda t: re.sub(r"mediump vec4 oulg_glowd\(.*?\n\}\n", "", t, flags=re.S)
+    hu_old = "oulg_glow(s, uv, 0.400, 12.000, 0.100, 0.280)"
+    hu_def = "oulg_glowd(s, uv, 0.400, 12.000, 0.100, 0.280, 0.350, 48.000)"
+    assert base.count(glowd) == 1 and "if (oulg_pf > -0.5 && oulg_pf < 0.5) return oulg_over(c, " + hu_def + ");" in base
+    assert strip(base).replace(hu_def, hu_old) == legacy, "the default adds only the heads-up diffusion"
+    for name, kv in (("explicit", "hudiffuse=0.35,hudiffreach=48,kgdiffuse=0.18,shadediffuse=0,shadediffreach=16"),
                      ("hu_bad", "hudiffuse=1.5"), ("hu_nan", "hudiffuse=NaN"), ("sh_bad", "shadediffuse=-1"),
-                     ("kg_bad", "kgdiffuse=2"), ("reach_only", "hudiffreach=30,shadediffreach=8"),
+                     ("kg_bad", "kgdiffuse=2"), ("reach_only", "shadediffreach=8"),
                      ("hu_light_off", "hulight=0,hudiffuse=0.5")):
         got = gen(name, kv)
         if name == "hu_light_off":
@@ -153,17 +163,15 @@ int main(void) {
     hu = gen("hu", "hudiffuse=0.5,hudiffreach=24")
     kg = gen("kg", "kgdiffuse=0.5")
     sh = gen("sh", "shadediffuse=0.25,shadediffreach=8")
-    glowd = "mediump vec4 oulg_glowd(sampler2D s, highp vec2 uv,"
     assert hu.count(glowd) == kg.count(glowd) == sh.count(glowd) == 1
     assert "if (oulg_pf > -0.5 && oulg_pf < 0.5) return oulg_over(c, oulg_glowd(s, uv, 0.400, 12.000, 0.100, 0.280, 0.500, 24.000));" in hu
     assert "if (oulg_pf > 0.5 && oulg_pf < 1.5) return oulg_over(c, oulg_glowd(s, uv, 0.500, 16.000, 0.100, 0.280, 0.500, 16.000));" in kg
     assert "if (oulg_pf > 1.5 && oulg_pf < 2.5) return oulg_over(c, oulg_glowd(s, uv, 0.300, 12.000, 0.100, 0.280, 0.250, 8.000));" in sh
-    # Only the diffused profile's case changes; the function text is added, nothing else moves.
-    strip = lambda t: re.sub(r"mediump vec4 oulg_glowd\(.*?\n\}\n", "", t, flags=re.S)
-    for t, old, new in ((hu, "oulg_glow(s, uv, 0.400, 12.000, 0.100, 0.280)", "oulg_glowd(s, uv, 0.400, 12.000, 0.100, 0.280, 0.500, 24.000)"),
+    # Only the diffused profile's case changes; the function text is shared, nothing else moves.
+    for t, old, new in ((hu, hu_def, "oulg_glowd(s, uv, 0.400, 12.000, 0.100, 0.280, 0.500, 24.000)"),
                         (kg, "oulg_glow(s, uv, 0.500, 16.000, 0.100, 0.280)", "oulg_glowd(s, uv, 0.500, 16.000, 0.100, 0.280, 0.500, 16.000)"),
                         (sh, "oulg_glow(s, uv, 0.300, 12.000, 0.100, 0.280)", "oulg_glowd(s, uv, 0.300, 12.000, 0.100, 0.280, 0.250, 8.000)")):
-        assert strip(t).replace(new, old) == base, old
+        assert strip(t).replace(new, old) == strip(base), old
     assert "oulg_pf > 2.5" not in sh.split("mediump vec4 oulg_light(")[1].split("}")[0], "Quick Settings never takes the shade diffusion"
 
     # The model (mirror of OULG_FS_GLOWD): a share of the entering light, so black adds nothing;

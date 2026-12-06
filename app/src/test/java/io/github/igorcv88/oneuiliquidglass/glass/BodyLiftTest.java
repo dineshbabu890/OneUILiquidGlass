@@ -25,7 +25,7 @@ public final class BodyLiftTest {
         z = d(null, 1f, false, 1f);
         assertEquals(0f, z[0] + z[1] + z[2], 0f);
         assertEquals(0f, NotificationEdgeLineGain.selectBodyLift(true, false, false, true, 0f), 0f);
-        assertEquals("0", io.github.igorcv88.oneuiliquidglass.config.SettingsRegistry.get("shadebodylift").defaultValue);
+        assertEquals("0.25", io.github.igorcv88.oneuiliquidglass.config.SettingsRegistry.get("shadebodylift").defaultValue);
     }
 
     @Test public void blackAndWhiteStayAndMidTonesRiseMonotonically() {

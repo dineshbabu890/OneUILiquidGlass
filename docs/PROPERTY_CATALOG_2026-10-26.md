@@ -100,7 +100,7 @@ O interruptor `sfrefract` **não comprova** que o binário nativo foi carregado:
 | `shadelinebase` | 0 | 0–0.40 | Central de notificações: brilho basal da linha externa Java, uniforme e independente da direção da luz |
 | `shadediffuse` | 0.10 | 0–0.30 | Central de notificações sem lente na central: difusão da luz da borda Java para dentro do vidro, mais forte no lado iluminado |
 | `shadediffreach` | 48 | 4–48 px | Central de notificações sem lente na central: alcance (px) da difusão da borda Java |
-| `shadebodylift` | 0 | 0–2 | Central de notificações (bloqueada e desbloqueada): brilho do corpo, máximo da curva do sf.kclift sobre o corpo medido do cartão, adaptativo à luminância local do fundo (média e p90 da faixa do cartão), sem alterar a opacidade |
+| `shadebodylift` | 0.25 | 0–2 | Central de notificações (bloqueada e desbloqueada): brilho do corpo, máximo da curva do sf.kclift sobre o corpo medido do cartão, adaptativo à luminância local do fundo (média e p90 da faixa do cartão), sem alterar a opacidade |
 | `textswap` | 1 | booleano | Troca cor do texto em material claro/escuro oposto ao tema |
 | `headertone` | 0 | booleano | Ajusta relógio/data/operadora da central ao fundo |
 | `icontone` | 1 | booleano | Ajusta ícone monocromático da notificação ao texto |
@@ -182,7 +182,7 @@ Observar que as propriedades `lightglass` e `shadelightglass` se aplicam a super
 | `sf.shadecap` | 0.55 | Perfil 2 shade: teto da luminância para texto claro |
 | `sf.shadelift` | 0.45 | Perfil 2 shade: piso da luminância para texto escuro |
 | `sf.hulight` | 0.40 | Heads-up: luz que entra pelo contorno conforme o fundo ali (0 restaura v0.26) |
-| `sf.hudiffuse` | 0 | Heads-up fora do bloqueio (perfil 0): difusão da luz da borda para dentro do vidro, pela luminância do fundo na borda (0–1; 0 = optics 21) |
+| `sf.hudiffuse` | 0.35 | Heads-up fora do bloqueio (perfil 0): difusão da luz da borda para dentro do vidro, pela luminância do fundo na borda (0–1; padrão aprovado 0,35 desde o optics 24; 0 = optics 21) |
 | `sf.hudiffreach` | 48 | Heads-up: alcance (px) da difusão da borda, limitado a 0,9 do raio do canto |
 | `sf.kglight` | 0.50 | Lockscreen: luz que entra pelo contorno conforme o fundo ali (0 restaura v0.26) |
 | `sf.kgdepth` | 16 | Lockscreen: alcance máximo (px) do véu fraco que entra no cartão. O brilho da borda é local, dinâmico e independente desse alcance; requer reinício do userspace. |

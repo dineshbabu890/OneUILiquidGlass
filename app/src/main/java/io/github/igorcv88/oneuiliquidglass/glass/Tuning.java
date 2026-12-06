@@ -281,7 +281,7 @@ public final class Tuning {
     public final float shadeDiffuse, shadeDiffReach;
     /**
      * Body brightness of shade cards, locked and unlocked (debug.oulg.shadebodylift, 0-2 in 0.05,
-     * default 0: the approved material): sf.kclift's curve 1 - (1 - c)^(1 + lift) applied to the
+     * approved default 0.25; 0 turns it off): sf.kclift's curve 1 - (1 - c)^(1 + lift) applied to the
      * card's measured mean body and added as light without alpha (BodyLift). Live. Needs the
      * measured backdrop of shadetone 3 (and lockedshadetone over the lock screen).
      */
@@ -497,7 +497,7 @@ public final class Tuning {
         lockedShadeTone = number("lockedshadetone", 1f) >= 1f;
         shadeDiffuse = finiteClamp(number("shadediffuse", 0.10f), 0f, 0.30f, 0.10f);
         shadeDiffReach = finiteClamp(number("shadediffreach", 48f), 4f, 48f, 48f);
-        shadeBodyLift = finiteClamp(number("shadebodylift", 0f), 0f, 2f, 0f);
+        shadeBodyLift = finiteClamp(number("shadebodylift", 0.25f), 0f, 2f, 0.25f);
         kgDarkAlpha = Math.round(clamp(number("kgdarkalpha", 20f), 0f, 255f));
         kgDarkFill = Math.round(clamp(number("kgdarkfill", 5f), 0f, 255f));
         kgRim = clamp(number("kgrim", 2f), 0f, 4f);

@@ -337,7 +337,7 @@ public final class Controls {
                 .show(FAITH, Channel.REGION));
         put(c("shadebodylift", "Brilho do corpo").fmt(Format.PLAIN).in(GLASS, STD).on(SH).step(.05)
                 .hint("Clareia o que aparece através do vidro")
-                .help("Clareia o corpo dos cartões da central, bloqueada e desbloqueada, com a mesma curva do sf.kclift das notificações do bloqueio: os tons médios sobem, preto e branco ficam. A opacidade do vidro não muda e o fundo mantém suas variações. Adaptativo: é o máximo sobre fundos escuros e médios (inclusive coloridos), diminui progressivamente em fundos claros e preserva regiões claras do fundo; mudanças do fundo entram suavemente. Sob texto claro, o corpo não passa do teto de luminância. Usa o fundo medido pela proteção Adaptativa. 0 mantém o material aprovado.")
+                .help("Clareia o corpo dos cartões da central, bloqueada e desbloqueada, com a mesma curva do sf.kclift das notificações do bloqueio: os tons médios sobem, preto e branco ficam. A opacidade do vidro não muda e o fundo mantém suas variações. Adaptativo: é o máximo sobre fundos escuros e médios (inclusive coloridos), diminui progressivamente em fundos claros e preserva regiões claras do fundo; mudanças do fundo entram suavemente. Sob texto claro, o corpo não passa do teto de luminância. Usa o fundo medido pela proteção Adaptativa. Padrão aprovado: 0,25; 0 desliga e volta ao material anterior.")
                 .show(DEVICE, Channel.NONE));
         put(c("mediaart", "Opacidade da capa de mídia").fmt(Format.PERCENT_1).in(GLASS, STD).on(SH)
                 .off("Capa nativa")
@@ -777,7 +777,7 @@ public final class Controls {
         String diffuse = " Acompanha a luminosidade do fundo junto à borda: fundo preto não acende nada."
                 + " Cai suavemente até sumir no alcance, sem formar faixa.";
         put(c("sf.hudiffuse", "Difusão da borda").fmt(Format.PERCENT_1).in(LENS, ADV).on(HU)
-                .help("Luz da borda do pop-up que se espalha para dentro do vidro, na mesma escala da difusão da central (cerca de 20% equivale ao padrão aprovado nela, de 10%), mais forte sobre fundos claros. Vale para o pop-up fora do bloqueio; sobre o bloqueio ele usa a difusão do bloqueio. 0 mantém a aparência aprovada." + diffuse + restart)
+                .help("Luz da borda do pop-up que se espalha para dentro do vidro, na mesma escala da difusão da central (cerca de 20% equivale ao padrão aprovado nela, de 10%), mais forte sobre fundos claros. Vale para o pop-up fora do bloqueio; sobre o bloqueio ele usa a difusão do bloqueio. Padrão aprovado: 35%; 0 volta à aparência sem difusão." + diffuse + restart)
                 .show(DEVICE, Channel.NONE));
         put(c("sf.hudiffreach", "Alcance da difusão").fmt(Format.PX).in(LENS, ADV).on(HU)
                 .help("Até onde, em pixels, a difusão da borda do pop-up entra no vidro; limitado a 0,9 do raio do canto. Padrão: 48 px." + restart)
