@@ -80,8 +80,8 @@ Gerada por `ControlMatrixTest` a partir de `SettingsRegistry`, `Controls`, `Appl
 | `kgglint` | Reflexo | Bloqueio | Bordas e reflexos · standard | float · 0–1 · 0.10 | hooks/HeadsUpHooks | ao vivo | ativo | inativo: Usado no vidro padrão | inativo: Usado no vidro padrão | glint | faithful · glint | CM, SC, PT |
 | `shadelinegain` | Luz da linha externa | Central | Bordas e reflexos · advanced | float · 0.5–1.5 · 1.30 | hooks/HeadsUpHooks | ao vivo | ativo | ativo | ativo | edge | on_device | CM, SC |
 | `shadelinebase` | Brilho basal da linha | Central | Bordas e reflexos · advanced | float · 0–0.4 · 0 | hooks/HeadsUpHooks | ao vivo | ativo | ativo | ativo | edge | on_device | CM, SC |
-| `shadediffuse` | Difusão da borda | Central | Bordas e reflexos · advanced | float · 0–0.3 · 0 | hooks/HeadsUpHooks | ao vivo | ativo | ativo | ativo | edge | on_device | CM, SC |
-| `shadediffreach` | Alcance da difusão | Central | Bordas e reflexos · advanced | float · 4–48 · 16 | hooks/HeadsUpHooks | ao vivo | ativo | ativo | ativo | edge | on_device | CM, SC |
+| `shadediffuse` | Difusão da borda | Central | Bordas e reflexos · advanced | float · 0–0.3 · 0.10 | hooks/HeadsUpHooks | ao vivo | ativo | ativo | ativo | edge | on_device | CM, SC |
+| `shadediffreach` | Alcance da difusão | Central | Bordas e reflexos · advanced | float · 4–48 · 48 | hooks/HeadsUpHooks | ao vivo | ativo | ativo | ativo | edge | on_device | CM, SC |
 | `textswap` | Texto adaptativo | Pop-up, Bloqueio, Central | Cor e contraste · standard | boolean · 1 | glass/ShadeTone, hooks/HeadsUpHooks | ao vivo | ativo | ativo | ativo |  | faithful · text_swap | CM, PT |
 | `headertone` | Ajustar relógio e data | Central | Cor e contraste · advanced | boolean · 0 | hooks/HeadsUpHooks | ao vivo | ativo | ativo | ativo |  | behavior | CM |
 | `icontone` | Ajustar ícone pequeno | Pop-up, Bloqueio, Central | Cor e contraste · advanced | boolean · 1 | hooks/Foreground | ao vivo | ativo | ativo | ativo |  | behavior | CM |

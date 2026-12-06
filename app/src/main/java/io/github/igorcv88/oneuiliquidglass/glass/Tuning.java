@@ -275,7 +275,7 @@ public final class Tuning {
     public final float popupLineBase, lockscreenLineBase, shadeLineBase;
     /**
      * Edge diffusion of shade cards drawn by the Java edge alone (debug.oulg.shadediffuse, 0-0.30,
-     * default 0; shadediffreach, 4-48 px, default 16). Live. Cards the compositor tags (sfrefract
+     * default 0.10; shadediffreach, 4-48 px, default 48; physically approved). Live. Cards the compositor tags (sfrefract
      * with shadetone 1) take sf.shadediffuse instead.
      */
     public final float shadeDiffuse, shadeDiffReach;
@@ -488,8 +488,8 @@ public final class Tuning {
         lockscreenLineBase = lineBase(number("kglinebase", 0f));
         shadeLineBase = lineBase(number("shadelinebase", 0f));
         lockedShadeTone = number("lockedshadetone", 1f) >= 1f;
-        shadeDiffuse = finiteClamp(number("shadediffuse", 0f), 0f, 0.30f, 0f);
-        shadeDiffReach = finiteClamp(number("shadediffreach", 16f), 4f, 48f, 16f);
+        shadeDiffuse = finiteClamp(number("shadediffuse", 0.10f), 0f, 0.30f, 0.10f);
+        shadeDiffReach = finiteClamp(number("shadediffreach", 48f), 4f, 48f, 48f);
         kgDarkAlpha = Math.round(clamp(number("kgdarkalpha", 20f), 0f, 255f));
         kgDarkFill = Math.round(clamp(number("kgdarkfill", 5f), 0f, 255f));
         kgRim = clamp(number("kgrim", 2f), 0f, 4f);

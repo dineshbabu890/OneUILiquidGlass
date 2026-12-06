@@ -202,8 +202,8 @@
     <string name="control_description_shadeblurpath">Selects where shade card blur is drawn.</string>
     <string name="control_description_shadecap">Sets the background luminance threshold for darkening behind light text.</string>
     <string name="control_description_shadedarkglass">Adjusts dark glass opacity on notification shade cards.</string>
-    <string name="control_description_shadediffreach">How far (px) the edge diffusion of shade cards reaches into the glass, kept under 0.9 of the corner radius so corners stay continuous. Default 16 px.</string>
-    <string name="control_description_shadediffuse">Spreads the edge light of shade cards inward, as light entering a slab\'s outline would: strongest at the outline and on the side facing the light, fading to nothing at the reach. Used when the compositor does not tag shade cards (without the lens tone map); independent of the line gain and the basal brightness. 0 keeps the approved appearance.</string>
+    <string name="control_description_shadediffreach">How far (px) the edge diffusion of shade cards reaches into the glass, kept under 0.9 of the corner radius so corners stay continuous. Approved default 48 px.</string>
+    <string name="control_description_shadediffuse">Spreads the edge light of shade cards inward, as light entering a slab\'s outline would: strongest at the outline and on the side facing the light, fading to nothing at the reach. Used when the compositor does not tag shade cards (without the lens tone map); independent of the line gain and the basal brightness. Approved default 10%; 0 turns it off.</string>
     <string name="control_description_shadefadecut">Sets the opacity below which card blur is removed while the shade closes.</string>
     <string name="control_description_shadeglint">Adjusts the corner highlight on notification shade cards.</string>
     <string name="control_description_shadelift">Sets the background luminance threshold for lightening behind dark text.</string>

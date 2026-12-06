@@ -115,12 +115,12 @@
     "Soma um piso uniforme de brilho à linha externa dos cartões da central, igual em todos os lados, para as partes escuras do contorno não sumirem. Independente da direção da luz e do ganho da linha. 0 mantém a aparência aprovada."
   ],
   "shadediffuse": [
-    "Spreads the edge light of shade cards inward, as light entering a slab's outline would: strongest at the outline and on the side facing the light, fading to nothing at the reach. Used when the compositor does not tag shade cards (without the lens tone map); independent of the line gain and the basal brightness. 0 keeps the approved appearance.",
-    "Espalha a luz da borda dos cartões da central para dentro do vidro, como a luz que entra pelo contorno de uma placa: mais forte junto ao contorno e no lado voltado para a luz, sumindo no alcance. Usada quando o compositor não marca os cartões da central (sem o mapa de tons da lente); independente do ganho e do brilho basal da linha. 0 mantém a aparência aprovada."
+    "Spreads the edge light of shade cards inward, as light entering a slab's outline would: strongest at the outline and on the side facing the light, fading to nothing at the reach. Used when the compositor does not tag shade cards (without the lens tone map); independent of the line gain and the basal brightness. Approved default 10%; 0 turns it off.",
+    "Espalha a luz da borda dos cartões da central para dentro do vidro, como a luz que entra pelo contorno de uma placa: mais forte junto ao contorno e no lado voltado para a luz, sumindo no alcance. Usada quando o compositor não marca os cartões da central (sem o mapa de tons da lente); independente do ganho e do brilho basal da linha. Padrão aprovado: 10%; 0 desliga."
   ],
   "shadediffreach": [
-    "How far (px) the edge diffusion of shade cards reaches into the glass, kept under 0.9 of the corner radius so corners stay continuous. Default 16 px.",
-    "Até onde (px) a difusão da borda dos cartões da central entra no vidro, mantida abaixo de 0,9 do raio do canto para os cantos continuarem contínuos. Padrão: 16 px."
+    "How far (px) the edge diffusion of shade cards reaches into the glass, kept under 0.9 of the corner radius so corners stay continuous. Approved default 48 px.",
+    "Até onde (px) a difusão da borda dos cartões da central entra no vidro, mantida abaixo de 0,9 do raio do canto para os cantos continuarem contínuos. Padrão aprovado: 48 px."
   ],
   "liveglint": [
     "Adjusts the highlight in the upper-left corner of pop-ups.",

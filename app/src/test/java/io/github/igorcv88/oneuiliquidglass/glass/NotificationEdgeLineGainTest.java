@@ -68,8 +68,9 @@ public final class NotificationEdgeLineGainTest {
         assertEquals(0f, NotificationEdgeLineGain.selectDiffusion(true, true, false, false, 0.12f), 0f);
         assertEquals(0f, NotificationEdgeLineGain.selectDiffusion(true, false, true, false, 0.12f), 0f);
         assertEquals(0f, NotificationEdgeLineGain.selectDiffusion(false, false, false, false, 0.12f), 0f);
-        for (String key : new String[] {"shadediffuse"})
-            assertEquals("0", io.github.igorcv88.oneuiliquidglass.config.SettingsRegistry.get(key).defaultValue);
+        // Physically approved shade defaults: 10 % diffusion reaching 48 px.
+        assertEquals("0.10", io.github.igorcv88.oneuiliquidglass.config.SettingsRegistry.get("shadediffuse").defaultValue);
+        assertEquals("48", io.github.igorcv88.oneuiliquidglass.config.SettingsRegistry.get("shadediffreach").defaultValue);
     }
 
     /**

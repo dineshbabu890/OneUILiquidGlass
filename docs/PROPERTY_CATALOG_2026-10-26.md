@@ -98,8 +98,8 @@ O interruptor `sfrefract` **não comprova** que o binário nativo foi carregado:
 | `kgglint` | 0.10 | 0–1 | Reflexo interno da lockscreen |
 | `shadelinegain` | 1.30 | 0.5–1.5 | Central de notificações: ganho exclusivo da luz da linha externa Java, sem mudar seu preenchimento |
 | `shadelinebase` | 0 | 0–0.40 | Central de notificações: brilho basal da linha externa Java, uniforme e independente da direção da luz |
-| `shadediffuse` | 0 | 0–0.30 | Central de notificações sem lente na central: difusão da luz da borda Java para dentro do vidro, mais forte no lado iluminado |
-| `shadediffreach` | 16 | 4–48 px | Central de notificações sem lente na central: alcance (px) da difusão da borda Java |
+| `shadediffuse` | 0.10 | 0–0.30 | Central de notificações sem lente na central: difusão da luz da borda Java para dentro do vidro, mais forte no lado iluminado |
+| `shadediffreach` | 48 | 4–48 px | Central de notificações sem lente na central: alcance (px) da difusão da borda Java |
 | `textswap` | 1 | booleano | Troca cor do texto em material claro/escuro oposto ao tema |
 | `headertone` | 0 | booleano | Ajusta relógio/data/operadora da central ao fundo |
 | `icontone` | 1 | booleano | Ajusta ícone monocromático da notificação ao texto |

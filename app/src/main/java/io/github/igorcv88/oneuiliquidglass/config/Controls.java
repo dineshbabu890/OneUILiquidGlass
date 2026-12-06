@@ -409,11 +409,11 @@ public final class Controls {
                 .show(DEVICE, Channel.NONE));
         put(c("shadediffuse", "Difusão da borda").fmt(Format.PERCENT_1).in(EDGES, ADV).on(SH)
                 .feature("edge").hint("Luz da borda que entra no vidro")
-                .help("Espalha a luz da borda para dentro do cartão da central, mais forte junto ao contorno e no lado iluminado, sumindo no alcance. Vale quando o compositor não marca a central; com o mapa de tons da lente, use a difusão da lente. 0 mantém a aparência aprovada.")
+                .help("Espalha a luz da borda para dentro do cartão da central, mais forte junto ao contorno e no lado iluminado, sumindo no alcance. Vale quando o compositor não marca a central; com o mapa de tons da lente, use a difusão da lente. Padrão aprovado: 10%; 0 desliga.")
                 .show(DEVICE, Channel.NONE));
         put(c("shadediffreach", "Alcance da difusão").fmt(Format.PX).in(EDGES, ADV).on(SH)
                 .feature("edge").hint("Até onde a difusão entra no vidro")
-                .help("Profundidade, em pixels, em que a difusão da borda some. Fica abaixo de 0,9 do raio do canto, para os cantos continuarem contínuos. Padrão: 16 px.")
+                .help("Profundidade, em pixels, em que a difusão da borda some. Fica abaixo de 0,9 do raio do canto, para os cantos continuarem contínuos. Padrão aprovado: 48 px.")
                 .show(DEVICE, Channel.NONE));
         put(c("liveglint", "Reflexo").fmt(Format.PERCENT_1).in(EDGES, STD).on(HU)
                 .feature("glint")

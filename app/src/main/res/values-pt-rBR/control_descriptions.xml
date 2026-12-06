@@ -202,8 +202,8 @@
     <string name="control_description_shadeblurpath">Seleciona onde o desfoque dos cartões da central é desenhado.</string>
     <string name="control_description_shadecap">Define o limite de luminância para escurecer o fundo sob texto claro.</string>
     <string name="control_description_shadedarkglass">Ajusta a opacidade do vidro escuro dos cartões da central de notificações.</string>
-    <string name="control_description_shadediffreach">Até onde (px) a difusão da borda dos cartões da central entra no vidro, mantida abaixo de 0,9 do raio do canto para os cantos continuarem contínuos. Padrão: 16 px.</string>
-    <string name="control_description_shadediffuse">Espalha a luz da borda dos cartões da central para dentro do vidro, como a luz que entra pelo contorno de uma placa: mais forte junto ao contorno e no lado voltado para a luz, sumindo no alcance. Usada quando o compositor não marca os cartões da central (sem o mapa de tons da lente); independente do ganho e do brilho basal da linha. 0 mantém a aparência aprovada.</string>
+    <string name="control_description_shadediffreach">Até onde (px) a difusão da borda dos cartões da central entra no vidro, mantida abaixo de 0,9 do raio do canto para os cantos continuarem contínuos. Padrão aprovado: 48 px.</string>
+    <string name="control_description_shadediffuse">Espalha a luz da borda dos cartões da central para dentro do vidro, como a luz que entra pelo contorno de uma placa: mais forte junto ao contorno e no lado voltado para a luz, sumindo no alcance. Usada quando o compositor não marca os cartões da central (sem o mapa de tons da lente); independente do ganho e do brilho basal da linha. Padrão aprovado: 10%; 0 desliga.</string>
     <string name="control_description_shadefadecut">Define a opacidade abaixo da qual o desfoque do cartão é removido ao fechar a central.</string>
     <string name="control_description_shadeglint">Ajusta o reflexo no canto dos cartões da central de notificações.</string>
     <string name="control_description_shadelift">Define o limite de luminância para clarear o fundo sob texto escuro.</string>
