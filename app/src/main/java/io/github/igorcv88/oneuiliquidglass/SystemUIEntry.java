@@ -10,6 +10,10 @@ import io.github.igorcv88.oneuiliquidglass.hooks.HeadsUpHooks;
 public final class SystemUIEntry implements IXposedHookLoadPackage {
     private static boolean installed;
     @Override public void handleLoadPackage(XC_LoadPackage.LoadPackageParam p) {
+        if (io.github.igorcv88.oneuiliquidglass.diagnostics.InstallerDialogProbe.admits(p.packageName, p.processName)) {
+            io.github.igorcv88.oneuiliquidglass.diagnostics.InstallerDialogProbe.install(p.classLoader);
+            return;
+        }
         if (io.github.igorcv88.oneuiliquidglass.hooks.QuickToolsHooks.admits(p.packageName, p.processName)) {
             io.github.igorcv88.oneuiliquidglass.hooks.QuickToolsHooks.install(p.classLoader);
             return;
