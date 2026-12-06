@@ -2971,8 +2971,7 @@ public final class HeadsUpHooks {
             applyP3Mode(mode, phase, p3Enabled);
         }
         void applyHdrEdge(float ratio) {
-            boolean enabled = !pill && Integer.valueOf(Eligibility.BAR_SHADE).equals(barState)
-                    && Float.isFinite(ratio) && ratio > 1.01f;
+            boolean enabled = Eligibility.hdrEdge(barState, pill) && Float.isFinite(ratio) && ratio > 1.01f;
             if (glass != null && glass.setHdrEdgeRatio(enabled ? ratio : 1f)) invalidate();
         }
         void applyP3Mode(int mode, String phase, boolean p3Enabled) {

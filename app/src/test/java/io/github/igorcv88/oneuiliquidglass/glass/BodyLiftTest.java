@@ -125,7 +125,7 @@ public final class BodyLiftTest {
         assertTrue(s.contains("optics.rgb = min(optics.rgb + half3(bodyLight) * half(cover), half3(1.0));"));
         // Added after the premultiplied-safe alpha, so it never raises alpha.
         assertTrue(s.indexOf("optics.a = max(optics.a, litAlpha);") < s.indexOf("half3(bodyLight)"));
-        assertTrue(LiquidGlassShader.HDR_EDGE_SOURCE.contains("lit * cover + bodyLight * cover"));
+        assertTrue(LiquidGlassShader.HDR_EDGE_SOURCE.contains("sdr * cover + bodyLight * cover"));
         assertTrue(LiquidGlassShader.HDR_EDGE_SOURCE.contains("half(alpha * cover)"));
         assertTrue(!LiquidGlassShader.REFRACT_SOURCE.contains("bodyLight"));
     }

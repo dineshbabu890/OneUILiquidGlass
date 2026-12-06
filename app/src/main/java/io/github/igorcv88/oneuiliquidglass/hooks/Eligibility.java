@@ -29,6 +29,15 @@ public final class Eligibility {
         return !pill && state != null
                 && (state == BAR_SHADE || state == BAR_KEYGUARD || state == BAR_SHADE_LOCKED);
     }
+    /**
+     * HDR edge light (PR #226): the shade's cards, unlocked and, since the locked shade's tone
+     * work, pulled down over the keyguard. The bare lock screen keeps the compositor's light
+     * (profile 1). The display's HDR/SDR ratio decides whether it is drawn at all, so Display P3
+     * SDR (ratio 1) keeps the P3 compat route.
+     */
+    public static boolean hdrEdge(Integer state, boolean pill) {
+        return !pill && state != null && (state == BAR_SHADE || state == BAR_SHADE_LOCKED);
+    }
     /** R18: how long after the display turns on a lock-screen card's fade is the wake fade-in. */
     public static final long WAKE_FADE_MS = 1200;
 

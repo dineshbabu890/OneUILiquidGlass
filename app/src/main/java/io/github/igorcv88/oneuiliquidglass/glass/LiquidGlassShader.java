@@ -249,6 +249,15 @@ public final class LiquidGlassShader {
         }
         """;
 
+    /**
+     * The backdrops whose card edge the HDR path draws: the per-card blur region (PR #226) and the
+     * shade's shared panel blur (SharedBackdrop, the locked shade's cards included). Samsung's
+     * SemBlur bridge and the sampled lens keep the SDR edge.
+     */
+    static boolean hdrBackdrop(Backdrop b) {
+        return b instanceof BackgroundBlurBridge || b instanceof SharedBackdrop;
+    }
+
     /** Gain steps avoid rebuilding every notification on each frame of a display HDR ramp. */
     static float hdrEdgeGain(float ratio) {
         if (!Float.isFinite(ratio) || ratio <= 1.01f) return 0f;
@@ -269,9 +278,21 @@ public final class LiquidGlassShader {
 
             float2 n = outward(p, hs);
             half4 optics = edge(p, hs, d, n);
+            // Edge diffusion is a body veil set in SDR (shadediffuse / shadediffreach): it is taken
+            // back out of the edge light (liveEdge screens it over the rest, a + s (1 - a), which
+            // inverts exactly), kept out of the HDR exposure and out of alpha, and screened back
+            // after it, so HDR changes neither its level nor the card's opacity. The basal line
+            // stays in the edge light and takes the exposure with the outline it belongs to.
+            float3 spread = float3(0.0);
+            if (live > 0.5 && diffuseGain > 0.0) {
+                float face = dot(n, -normalize(light + float2(0.0001, 0.0)));
+                spread = clamp(float3(0.95, 0.975, 1.0) * diffusion(max(-d, 0.0), hs, face) * specular / 0.60 * decor,
+                        0.0, 0.999);
+            }
+            float3 contourLight = clamp((float3(optics.rgb) - spread) / (1.0 - spread), 0.0, 1.0);
             // Boost the original contours and glints in linear light. This shoulder keeps
             // highlight differences within the drawable's SDR range instead of clipping them.
-            float3 linear = max(float3(0.0), toLinearSrgb(float3(optics.rgb)));
+            float3 linear = max(float3(0.0), toLinearSrgb(contourLight));
             float3 exposed = linear * hdrLightGain;
             float3 mapped = exposed / (1.0 + max(hdrLightGain - 1.0, 0.0) * linear);
             float3 lit = clamp(fromLinearSrgb(mapped), 0.0, 1.0);
@@ -288,7 +309,8 @@ public final class LiquidGlassShader {
             float alpha = lightCoverage + (1.0 - lightCoverage) * absorption;
             // Body brightness as in SOURCE: added to the SDR light, outside the HDR shoulder and
             // without alpha. 0 (every surface but a lifted shade card) leaves this unchanged.
-            return half4(half3(min(lit * cover + bodyLight * cover, float3(1.0))), half(alpha * cover));
+            float3 sdr = lit + spread * (1.0 - lit);
+            return half4(half3(min(sdr * cover + bodyLight * cover, float3(1.0))), half(alpha * cover));
         }
         """;
 

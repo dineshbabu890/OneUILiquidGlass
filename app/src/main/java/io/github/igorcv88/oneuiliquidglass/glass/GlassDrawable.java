@@ -387,7 +387,7 @@ public final class GlassDrawable extends Drawable {
     private boolean hdrShaderFailed, hdrEdgeReported;
 
     public boolean setHdrEdgeRatio(float ratio) {
-        float gain = backdrop instanceof BackgroundBlurBridge ? LiquidGlassShader.hdrEdgeGain(ratio) : 0f;
+        float gain = LiquidGlassShader.hdrBackdrop(backdrop) ? LiquidGlassShader.hdrEdgeGain(ratio) : 0f;
         if (hdrLightGain == gain) return false;
         if (hdrLightGain == 0f || gain == 0f) {
             hdrEdgeReported = false;
@@ -399,7 +399,8 @@ public final class GlassDrawable extends Drawable {
     }
 
     private boolean drawHdrEdge(Canvas canvas, Rect bounds) {
-        if (hdrLightGain == 0f || !edgeEnabled || hdrShaderFailed) return false;
+        // A card whose edge the compositor lights draws no app edge, HDR or not: no doubled light.
+        if (hdrLightGain == 0f || !edgeEnabled || hdrShaderFailed || compositorLit) return false;
         try {
             if (hdrShader == null) hdrShader = new RuntimeShader(LiquidGlassShader.HDR_EDGE_SOURCE);
             edgeUniforms(hdrShader, bounds);
