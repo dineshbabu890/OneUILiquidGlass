@@ -1,3 +1,434 @@
+package io.github.igorcv88.oneuiliquidglass.hooks;
+
+import android.app.Dialog;
+import android.content.res.ColorStateList;
+import android.content.res.Configuration;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.ColorFilter;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PixelFormat;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.Shader;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.inputmethodservice.InputMethodService;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewParent;
+import android.view.ViewTreeObserver;
+import android.view.Window;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Set;
+import java.util.WeakHashMap;
+import de.robv.android.xposed.XC_MethodHook;
+import de.robv.android.xposed.XSharedPreferences;
+import de.robv.android.xposed.XposedBridge;
+import de.robv.android.xposed.XposedHelpers;
+import io.github.igorcv88.oneuiliquidglass.Config;
+import io.github.igorcv88.oneuiliquidglass.ui.KeyboardSheet;
+
+/**
+ * Applies real-time compositor blur (ViewRootImpl.createBackgroundBlurDrawable) + customizable
+ * Liquid Glass panel tint, key tint, accent key tint, reflection, and Fresnel rim to Samsung Keyboard.
+ */
+public final class KeyboardHooks {
+    public static final String PACKAGE = "com.samsung.android.honeyboard";
+    private static final String SERVICE = "com.samsung.android.honeyboard.service.HoneyBoardService";
+    private static final String HONEY_BOARD_LAYOUT = "com.samsung.android.honeyboard.keyboard.view.HoneyBoardLayout";
+    private static final String TOOLBAR_ENTRY = "beehive_primary_constraint_layout";
+    private static final String TAG = "OULG_KB: ";
+    private static final float TOP_RADIUS_DP = 24f;
+
+    private static volatile boolean installed;
+    private static volatile String lastSummary = "";
+    private static final Set<View> trackedDecors = Collections.newSetFromMap(new WeakHashMap<>());
+    private static final WeakHashMap<View, Drawable> blurDrawables = new WeakHashMap<>();
+    private static final WeakHashMap<View, Object> blurVris = new WeakHashMap<>();
+    private static final WeakHashMap<View, Integer> originalPanelColors = new WeakHashMap<>();
+
+    private static final class Prefs {
+        boolean enabled = true;
+        int panelTint = KeyboardSheet.DEF_PANEL_TINT;
+        int keyTint = KeyboardSheet.DEF_KEY_TINT;
+        int accentTint = KeyboardSheet.DEF_ACCENT_TINT;
+        int blur = KeyboardSheet.DEF_BLUR;
+        int reflection = KeyboardSheet.DEF_REFLECTION;
+        int rim = KeyboardSheet.DEF_RIM;
+    }
+
+    private static final class BoardViews {
+        View board;
+        View toolbar;
+        View keyboardHolder;
+        final List<View> keys = new ArrayList<>();
+    }
+
+    private KeyboardHooks() {}
+
+    public static void install(ClassLoader cl) {
+        synchronized (KeyboardHooks.class) {
+            if (installed) return;
+            installed = true;
+        }
+        try {
+            XC_MethodHook onService = new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam param) {
+                    if (param.thisObject instanceof InputMethodService) {
+                        onStartInput((InputMethodService) param.thisObject);
+                    }
+                }
+            };
+            try {
+                Class<?> imsCls = XposedHelpers.findClass("android.inputmethodservice.InputMethodService", cl);
+                XposedBridge.hookAllMethods(imsCls, "onStartInputView", onService);
+                XposedBridge.hookAllMethods(imsCls, "onWindowShown", onService);
+            } catch (Throwable t) {
+                XposedBridge.log(TAG + "IMS hook err: " + t);
+            }
+            try {
+                Class<?> hbService = XposedHelpers.findClass(SERVICE, cl);
+                XposedBridge.hookAllMethods(hbService, "onCreateInputView", onService);
+                XposedBridge.hookAllMethods(hbService, "onStartInputView", onService);
+                XposedBridge.hookAllMethods(hbService, "onWindowShown", onService);
+            } catch (Throwable t) {
+                XposedBridge.log(TAG + "HoneyBoardService hook err: " + t);
+            }
+            try {
+                Class<?> layoutCls = XposedHelpers.findClass(HONEY_BOARD_LAYOUT, cl);
+                XposedBridge.hookAllMethods(layoutCls, "onAttachedToWindow", new XC_MethodHook() {
+                    @Override protected void afterHookedMethod(MethodHookParam param) {
+                        View v = (View) param.thisObject;
+                        v.post(() -> track(v.getRootView()));
+                    }
+                });
+            } catch (Throwable t) {
+                XposedBridge.log(TAG + "HoneyBoardLayout hook err: " + t);
+            }
+            XposedBridge.log(TAG + "hooks installed");
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + "install failed: " + t);
+        }
+    }
+
+    private static Prefs readPrefs() {
+        Prefs out = new Prefs();
+        try {
+            XSharedPreferences prefs = new XSharedPreferences(Config.PACKAGE, Config.PREFS);
+            prefs.reload();
+            if (prefs.getFile().canRead()) {
+                boolean master = prefs.getBoolean(Config.KEY_ENABLED, true);
+                out.enabled = master && prefs.getBoolean(KeyboardSheet.KEY_ENABLED, true);
+                out.panelTint = clamp(prefs.getInt(KeyboardSheet.KEY_PANEL_TINT, KeyboardSheet.DEF_PANEL_TINT));
+                out.keyTint = clamp(prefs.getInt(KeyboardSheet.KEY_KEY_TINT, KeyboardSheet.DEF_KEY_TINT));
+                out.accentTint = clamp(prefs.getInt(KeyboardSheet.KEY_ACCENT_TINT, KeyboardSheet.DEF_ACCENT_TINT));
+                out.blur = clamp(prefs.getInt(KeyboardSheet.KEY_BLUR, KeyboardSheet.DEF_BLUR));
+                out.reflection = clamp(prefs.getInt(KeyboardSheet.KEY_REFLECTION, KeyboardSheet.DEF_REFLECTION));
+                out.rim = clamp(prefs.getInt(KeyboardSheet.KEY_RIM, KeyboardSheet.DEF_RIM));
+            }
+        } catch (Throwable ignored) {}
+        return out;
+    }
+
+    private static int clamp(int v) { return Math.max(0, Math.min(100, v)); }
+
+    private static void onStartInput(InputMethodService ims) {
+        if (ims == null) return;
+        try {
+            Dialog d = ims.getWindow();
+            if (d == null || d.getWindow() == null) return;
+            Window w = d.getWindow();
+            w.setFormat(PixelFormat.TRANSLUCENT);
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            View decor = w.getDecorView();
+            if (decor == null) return;
+            decor.post(() -> track(decor));
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + "onStartInput failed: " + t);
+        }
+    }
+
+    private static void track(View decor) {
+        if (decor == null) return;
+        if (trackedDecors.add(decor)) {
+            decor.getViewTreeObserver().addOnGlobalLayoutListener(new ViewTreeObserver.OnGlobalLayoutListener() {
+                @Override public void onGlobalLayout() {
+                    scan(decor);
+                }
+            });
+        }
+        scan(decor);
+    }
+
+    private static void scan(View decor) {
+        if (decor == null || !decor.isAttachedToWindow() || decor.getWidth() <= 0) return;
+        Prefs p = readPrefs();
+        if (!p.enabled) return;
+
+        BoardViews bv = new BoardViews();
+        findBoard(decor, bv);
+        if (bv.board == null || !bv.board.isShown() || bv.board.getHeight() <= 0) return;
+
+        clearOpaqueAncestors(bv.board);
+
+        float topRadiusPx = TOP_RADIUS_DP * bv.board.getResources().getDisplayMetrics().density;
+        boolean dark = (bv.board.getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+
+        boolean hasToolbar = bv.toolbar != null && bv.toolbar.isShown()
+                && bv.toolbar.getWidth() > 0 && bv.toolbar.getHeight() > 0;
+        boolean blurOk = false;
+        if (hasToolbar) {
+            blurOk |= attachPanel(bv.toolbar, topRadiusPx, true, dark, p);
+        }
+
+        if (bv.keyboardHolder != null && bv.keyboardHolder.getWidth() > 0 && bv.keyboardHolder.getHeight() > 0) {
+            float holderTopR = hasToolbar ? 0f : topRadiusPx;
+            blurOk |= attachPanel(bv.keyboardHolder, holderTopR, !hasToolbar, dark, p);
+        } else if (bv.board instanceof ViewGroup) {
+            ViewGroup boardGroup = (ViewGroup) bv.board;
+            for (int i = 0; i < boardGroup.getChildCount(); i++) {
+                View child = boardGroup.getChildAt(i);
+                if (child == null || !child.isShown() || child.getWidth() <= 0 || child.getHeight() <= 0) continue;
+                if (child == bv.toolbar || containsView(child, bv.toolbar)) continue;
+                float r = hasToolbar ? 0f : topRadiusPx;
+                blurOk |= attachPanel(child, r, !hasToolbar, dark, p);
+                if (child instanceof ViewGroup) {
+                    clearOpaqueFullBleedChildren((ViewGroup) child, child.getWidth(), child.getHeight(), 0);
+                }
+            }
+        }
+
+        if (!(bv.board.getBackground() instanceof ColorDrawable
+                && ((ColorDrawable) bv.board.getBackground()).getAlpha() == 0)) {
+            bv.board.setBackground(new ColorDrawable(Color.TRANSPARENT));
+        }
+
+        for (View key : bv.keys) {
+            attachKey(key, dark, p);
+        }
+
+        String summary = "scan toolbar=" + hasToolbar + " holder=" + (bv.keyboardHolder != null)
+                + " keys=" + bv.keys.size() + " blurOk=" + blurOk
+                + " pTint=" + p.panelTint + " blur=" + p.blur + " rim=" + p.rim + " refl=" + p.reflection;
+        if (!summary.equals(lastSummary)) {
+            lastSummary = summary;
+            XposedBridge.log(TAG + summary);
+        }
+    }
+
+    private static boolean containsView(View parent, View target) {
+        if (parent == null || target == null) return false;
+        if (parent == target) return true;
+        if (parent instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) parent;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                if (containsView(vg.getChildAt(i), target)) return true;
+            }
+        }
+        return false;
+    }
+
+    private static void clearOpaqueFullBleedChildren(ViewGroup group, int panelW, int panelH, int depth) {
+        if (depth > 3) return;
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View c = group.getChildAt(i);
+            if (c == null || !c.isShown()) continue;
+            String cls = c.getClass().getSimpleName().toLowerCase();
+            if (cls.contains("keyview") || cls.contains("button") || cls.contains("bubble") || cls.contains("popup")) {
+                continue;
+            }
+            boolean fullBleed = c.getWidth() >= panelW * 0.8f && c.getHeight() >= panelH * 0.5f;
+            if (fullBleed) {
+                Drawable bg = c.getBackground();
+                if (bg != null && !(bg instanceof GlassSlabDrawable)
+                        && !(bg instanceof ColorDrawable && ((ColorDrawable) bg).getAlpha() == 0)) {
+                    c.setBackground(new ColorDrawable(Color.TRANSPARENT));
+                }
+            }
+            if (c instanceof ViewGroup) {
+                clearOpaqueFullBleedChildren((ViewGroup) c, panelW, panelH, depth + 1);
+            }
+        }
+    }
+
+    private static void findBoard(View view, BoardViews out) {
+        if (view == null) return;
+        if (HONEY_BOARD_LAYOUT.equals(view.getClass().getName())) {
+            if (view.getWidth() > 0 && view.getHeight() > 0) {
+                out.board = view;
+                collectBoardChildren(view, out);
+                return;
+            }
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) view;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                findBoard(vg.getChildAt(i), out);
+                if (out.board != null) return;
+            }
+        }
+    }
+
+    private static void collectBoardChildren(View view, BoardViews out) {
+        if (view == null) return;
+        String cls = view.getClass().getName();
+        String entry = entryName(view);
+        if (TOOLBAR_ENTRY.equals(entry) && view.getWidth() > 0 && view.getHeight() > 0) {
+            out.toolbar = view;
+        } else if (cls.endsWith("HoneyTeaKeyboardViewHolder") && view.getWidth() > 0 && view.getHeight() > 0) {
+            out.keyboardHolder = view;
+        } else if (cls.endsWith("HoneyTeaKeyView") && view.getWidth() > 0 && view.getHeight() > 0) {
+            out.keys.add(view);
+            return;
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) view;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                collectBoardChildren(vg.getChildAt(i), out);
+            }
+        }
+    }
+
+    private static String entryName(View v) {
+        int id = v.getId();
+        if (id == View.NO_ID) return "";
+        try { return v.getResources().getResourceEntryName(id); } catch (Throwable ignored) { return ""; }
+    }
+
+    private static void clearOpaqueAncestors(View view) {
+        ViewParent p = view.getParent();
+        int depth = 0;
+        while (p instanceof View && depth++ < 8) {
+            View v = (View) p;
+            Drawable bg = v.getBackground();
+            if (bg != null && !(bg instanceof ColorDrawable && ((ColorDrawable) bg).getAlpha() == 0)) {
+                v.setBackground(new ColorDrawable(Color.TRANSPARENT));
+            }
+            p = v.getParent();
+        }
+    }
+
+    private static boolean attachPanel(View panel, float topRadiusPx, boolean drawTopRim, boolean dark, Prefs p) {
+        try {
+            Drawable currentBg = panel.getBackground();
+            if (!(currentBg instanceof GlassSlabDrawable)) {
+                int baseColor = extractColor(panel, dark ? 0xFF141820 : 0xFFF2F5FA);
+                originalPanelColors.put(panel, baseColor);
+            }
+            int baseColor = originalPanelColors.containsKey(panel)
+                    ? originalPanelColors.get(panel)
+                    : (dark ? 0xFF141820 : 0xFFF2F5FA);
+
+            int blurPx = Math.round(p.blur * 1.6f);
+            Drawable blur = blurOf(panel, blurPx, topRadiusPx);
+            int tintAlpha = Math.round(p.panelTint * 2.2f);
+            int tintColor = (baseColor & 0x00FFFFFF) | (clampByte(tintAlpha) << 24);
+
+            if (currentBg instanceof GlassSlabDrawable) {
+                ((GlassSlabDrawable) currentBg).update(blur, tintColor, topRadiusPx, drawTopRim, dark, p.reflection, p.rim);
+            } else {
+                panel.setBackground(new GlassSlabDrawable(blur, tintColor, topRadiusPx, drawTopRim, dark, p.reflection, p.rim));
+            }
+            return blur != null;
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + "attachPanel failed: " + t);
+            return false;
+        }
+    }
+
+    private static Drawable blurOf(View view, int blurPx, float topRadiusPx) {
+        Object vri = null;
+        try {
+            Method getVri = View.class.getMethod("getViewRootImpl");
+            vri = getVri.invoke(view);
+        } catch (Throwable ignored) {}
+
+        Drawable blur = blurDrawables.get(view);
+        if (blur == null || (vri != null && blurVris.get(view) != vri)) {
+            if (vri != null) {
+                try {
+                    Method create = vri.getClass().getMethod("createBackgroundBlurDrawable");
+                    Object created = create.invoke(vri);
+                    if (created instanceof Drawable) {
+                        blur = (Drawable) created;
+                        blurDrawables.put(view, blur);
+                        blurVris.put(view, vri);
+                    }
+                } catch (Throwable ignored) {}
+            }
+        }
+        if (blur != null) {
+            try { blur.getClass().getMethod("setBlurRadius", int.class).invoke(blur, blurPx); } catch (Throwable ignored) {}
+            try {
+                blur.getClass().getMethod("setCornerRadius", float.class, float.class, float.class, float.class)
+                        .invoke(blur, topRadiusPx, topRadiusPx, 0f, 0f);
+            } catch (Throwable e) {
+                try { blur.getClass().getMethod("setCornerRadius", float.class).invoke(blur, topRadiusPx); } catch (Throwable ignored) {}
+            }
+        }
+        return blur;
+    }
+
+    private static void attachKey(View key, boolean dark, Prefs p) {
+        try {
+            Drawable bg = key.getBackground();
+            if (bg == null) return;
+            boolean accent = isAccent(key);
+            int pct = accent ? p.accentTint : p.keyTint;
+            int alpha = clampByte(Math.round(pct * 2.55f));
+            bg.mutate().setAlpha(alpha);
+
+            if (p.reflection > 0 || p.rim > 0) {
+                float kr = 8f * key.getResources().getDisplayMetrics().density;
+                if (bg instanceof GradientDrawable) {
+                    float gr = ((GradientDrawable) bg).getCornerRadius();
+                    if (gr > 0) kr = gr;
+                }
+                Drawable fg = key.getForeground();
+                if (fg instanceof KeyGlassOverlay) {
+                    ((KeyGlassOverlay) fg).update(kr, dark, p.reflection, p.rim);
+                } else {
+                    key.setForeground(new KeyGlassOverlay(kr, dark, p.reflection, p.rim));
+                }
+            } else if (key.getForeground() instanceof KeyGlassOverlay) {
+                key.setForeground(null);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private static boolean isAccent(View v) {
+        int c = extractColor(v, 0);
+        if (Color.alpha(c) < 20) return false;
+        float[] hsv = new float[3];
+        Color.colorToHSV(c, hsv);
+        return hsv[1] >= 0.28f && hsv[2] >= 0.20f;
+    }
+
+    private static int extractColor(View v, int fallback) {
+        ColorStateList tint = v.getBackgroundTintList();
+        if (tint != null) {
+            int c = tint.getColorForState(v.getDrawableState(), tint.getDefaultColor());
+            if (Color.alpha(c) > 0) return c;
+        }
+        Drawable bg = v.getBackground();
+        if (bg instanceof ColorDrawable) return ((ColorDrawable) bg).getColor();
+        if (bg instanceof GradientDrawable) {
+            ColorStateList cs = ((GradientDrawable) bg).getColor();
+            if (cs != null) return cs.getColorForState(v.getDrawableState(), cs.getDefaultColor());
+        }
+        return fallback;
+    }
+
+    private static int clampByte(int v) { return Math.max(0, Math.min(255, v)); }
+
     private static final class GlassSlabDrawable extends Drawable {
         private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint sheenPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -97,3 +528,61 @@
         @Override public void setColorFilter(ColorFilter cf) { fillPaint.setColorFilter(cf); }
         @Override @SuppressWarnings("deprecation") public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }
+
+    private static final class KeyGlassOverlay extends Drawable {
+        private final Paint sheenPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rect = new RectF();
+        private float radius;
+        private boolean dark;
+        private int reflectionPct;
+        private int rimPct;
+
+        KeyGlassOverlay(float radius, boolean dark, int reflectionPct, int rimPct) {
+            this.radius = radius;
+            this.dark = dark;
+            this.reflectionPct = reflectionPct;
+            this.rimPct = rimPct;
+            sheenPaint.setStyle(Paint.Style.FILL);
+            rimPaint.setStyle(Paint.Style.STROKE);
+        }
+
+        void update(float radius, boolean dark, int reflectionPct, int rimPct) {
+            if (this.radius == radius && this.dark == dark
+                    && this.reflectionPct == reflectionPct && this.rimPct == rimPct) return;
+            this.radius = radius;
+            this.dark = dark;
+            this.reflectionPct = reflectionPct;
+            this.rimPct = rimPct;
+            rebuild(getBounds());
+            invalidateSelf();
+        }
+
+        @Override protected void onBoundsChange(Rect bounds) {
+            super.onBoundsChange(bounds);
+            rebuild(bounds);
+        }
+
+        private void rebuild(Rect b) {
+            if (b.isEmpty()) return;
+            rect.set(b.left + 1f, b.top + 1f, b.right - 1f, b.bottom - 1f);
+            float sScale = reflectionPct / 100f;
+            sheenPaint.setShader(new LinearGradient(0, b.top, 0, b.bottom,
+                    new int[]{Color.argb(Math.round((dark ? 48 : 85) * sScale), 255, 255, 255), 0x00FFFFFF},
+                    new float[]{0f, 0.55f}, Shader.TileMode.CLAMP));
+            float rScale = rimPct / 100f;
+            rimPaint.setStrokeWidth(1.5f);
+            rimPaint.setColor(Color.argb(Math.round((dark ? 110 : 170) * rScale), 255, 255, 255));
+        }
+
+        @Override public void draw(Canvas canvas) {
+            if (rect.isEmpty()) return;
+            if (reflectionPct > 0) canvas.drawRoundRect(rect, radius, radius, sheenPaint);
+            if (rimPct > 0) canvas.drawRoundRect(rect, radius, radius, rimPaint);
+        }
+
+        @Override public void setAlpha(int alpha) {}
+        @Override public void setColorFilter(ColorFilter cf) {}
+        @Override @SuppressWarnings("deprecation") public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+    }
+}
