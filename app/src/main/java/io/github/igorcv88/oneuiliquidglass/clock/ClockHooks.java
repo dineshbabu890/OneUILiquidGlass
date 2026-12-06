@@ -43,6 +43,14 @@ public final class ClockHooks {
     private static final String PLUGIN = "com.samsung.android.app.facewidget.plugin.PluginKeyguardStatusViewImpl";
     private static final AtomicLong TRACE_IDS = new AtomicLong();
     private static final String TRANSACTION = "oulg.clock.draw";
+
+    /**
+     * The lock wallpaper's current scene token (WallpaperScene: scene id, or wake epoch), under which
+     * the clock's texture and LockWallpaperTone are valid. Main thread; cached 250 ms.
+     */
+    public static String lockSceneToken(android.content.Context context) {
+        return WallpaperScene.token(context);
+    }
     private static final String SCOPE = "oulg.clock.widgetScope";
     private static final String DEPTH = "oulg.clock.depth";
     private static final Set<String> TIME_IDS = Set.of("common_hour", "common_minute", "common_colon",

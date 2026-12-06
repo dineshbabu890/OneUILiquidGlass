@@ -297,6 +297,8 @@ public final class HeadsUpHooks {
     private ShadePalette lastShadePalette;
     /** Bound the provisional hold through short lock/unlock transitions without a fresh capture. */
     private static final long SHADE_PALETTE_HOLD_MS = 30_000L;
+    /** Body brightness: a measurement replaced this soon after the opening began eases over BodyRamp.OPENING_MS; its first one is taken at once. */
+    private static final long BODY_OPENING_MS = 500L;
 
     private static final class ShadePalette {
         final int generation;
@@ -1115,6 +1117,7 @@ public final class HeadsUpHooks {
         grid=snapshot.grid.forGeneration(shadeOpens);
         scene=snapshot.body==io.github.igorcv88.oneuiliquidglass.glass.QsScene.Tone.LIGHT_SCENE;
         shadeGrid = grid;
+        shadeGridState = state;
         long now = android.os.SystemClock.uptimeMillis();
         // One decision for the whole stack (the scene); a card only departs from it where its own
         // bands are clearly light or dark (VeilMath.classify).
@@ -1239,6 +1242,9 @@ public final class HeadsUpHooks {
         if (anchor == null || !anchor.isAttachedToWindow()) return;
         if (!anchor.isShown()) { scheduleResample(RESAMPLE_MS); return; }
         ToneGrid shared=ShadeTone.live();
+        // A locked opening may hold the clock's wallpaper measurement (older than the opening):
+        // only a capture taken during this opening may replace it, never one of the app before.
+        if (shared != null && lockedOpenings == shadeOpens && shared.takenAt < shadeOpenAt) shared = null;
         if(shared!=null && shared.takenAt>shadeGrid.takenAt) {
             long now=android.os.SystemClock.uptimeMillis();
             offerGrid(shared.forGeneration(shadeOpens),now-shared.takenAt);
@@ -1434,6 +1440,8 @@ public final class HeadsUpHooks {
      * Its capture measures the wallpaper and feeds only the notification cards.
      */
     private int lockedOpenings = -1;
+    /** How the opening's grid was adopted (SHADE_PREFETCH state: shared-live, preopen, sample, wallpaper, ...). */
+    private String shadeGridState;
     /** Bars whose expanded shade takes the measured tone: the unlocked shade, and the locked one. */
     private boolean adaptiveShadeBar() {
         return LockedShadeTone.adaptiveBar(barState, Tuning.get().lockedShadeTone);
@@ -1464,7 +1472,23 @@ public final class HeadsUpHooks {
         Probe.log("SHADE_OPEN_BEGIN", "generation=" + generation + " adaptive=" + adaptive + " locked=" + locked
                 + " bar=" + barState + " preAge=" + preAge + " preValid=" + preOk);
         if (!adaptive) return;
-        if (locked) { lockedOpenings = generation; prefetchShade(controller, generation); return; }
+        if (locked) {
+            lockedOpenings = generation;
+            // The lock wallpaper as the clock last measured it, for this scene only: the cards are
+            // drawn with it from the opening's first frame; the opening's own capture replaces it.
+            View sceneView = panelView == null ? null : panelView.get();
+            long now = android.os.SystemClock.uptimeMillis();
+            String scene = null;
+            try { if (sceneView != null) scene = io.github.igorcv88.oneuiliquidglass.clock.ClockHooks.lockSceneToken(sceneView.getContext()); }
+            catch (RuntimeException | LinkageError e) { scene = null; }
+            ToneGrid wallpaper = io.github.igorcv88.oneuiliquidglass.glass.LockWallpaperTone.grid(scene, generation, now);
+            if (wallpaper != null) adoptGrid(wallpaper, "wallpaper");
+            else Probe.log("SHADE_PREFETCH", "generation=" + generation + " state=wallpaperSkipped reason="
+                    + io.github.igorcv88.oneuiliquidglass.glass.LockWallpaperTone.refusal(scene, now)
+                    + " sceneNow=" + scene + " last={" + io.github.igorcv88.oneuiliquidglass.glass.LockWallpaperTone.describe(now) + "}");
+            prefetchShade(controller, generation);
+            return;
+        }
         ToneGrid current=ShadeTone.live();
         if(current!=null && BackdropEvents.lastChange()>current.takenAt)current=null;
         if(current!=null && (!preOk || current.takenAt>=pre.takenAt)) {
@@ -1497,19 +1521,66 @@ public final class HeadsUpHooks {
             View v = state.background.get(); if (v != null && v.isAttachedToWindow()) anchor = v;
         }
         if (anchor == null) { Probe.log("SHADE_PREFETCH", "generation=" + generation + " state=unavailable reason=noView"); return; }
-        ShadeTone.prefetch(anchor, generation, grid -> {
+        int attempt = ++prefetchAttempt;
+        long requested = android.os.SystemClock.uptimeMillis();
+        prefetchCancel = ShadeTone.prefetch(anchor, generation, grid -> {
             long dt = android.os.SystemClock.uptimeMillis() - shadeOpenAt;
+            if (attempt != prefetchAttempt) {
+                Probe.log("SHADE_PREFETCH", "generation=" + generation + " state=superseded attempt=" + attempt + " tFromOpen=" + dt);
+                return;
+            }
+            prefetchCancel = null;
             if (generation != shadeOpens || !Boolean.TRUE.equals(shadeExpanded)) {
                 Probe.log("SHADE_PREFETCH", "generation=" + generation + " state=cancel tFromOpen=" + dt);
                 return;
             }
             if (grid == null) { Probe.log("SHADE_PREFETCH", "generation=" + generation + " state=unavailable tFromOpen=" + dt); return; }
-            if (BackdropEvents.foregroundChangedAt() > grid.takenAt || !Tuning.get().shadeAdaptive
-                    || !adaptiveShadeBar() && !lockedShadeOpening()) return;
-            // A pre-open capture that landed meanwhile is as good and older-or-equal: keep the first.
-            if (shadeGrid != null && shadeGrid.generation == generation) return;
+            // Every rejection is logged: generation 50 (device, 6/12) closed after 2 s with no
+            // SHADE_PREFETCH line at all, so which of these returned could not be told.
+            String reject = BackdropEvents.foregroundChangedAt() > grid.takenAt ? "foregroundChanged since=" + (grid.takenAt - BackdropEvents.foregroundChangedAt())
+                    : !Tuning.get().shadeAdaptive ? "notAdaptive"
+                    : !adaptiveShadeBar() && !lockedShadeOpening() ? "bar=" + barState
+                    // A pre-open (or the lock wallpaper's) measurement adopted meanwhile is kept,
+                    // except a lock wallpaper one, which this capture of the live screen replaces.
+                    : shadeGrid != null && shadeGrid.generation == generation && !"wallpaper".equals(shadeGridState) ? "alreadyAdopted state=" + shadeGridState
+                    : null;
+            if (reject != null) {
+                Probe.log("SHADE_PREFETCH", "generation=" + generation + " state=rejected reason=" + reject + " tFromOpen=" + dt
+                        + " captureMs=" + (grid.takenAt - requested));
+                return;
+            }
             adoptGrid(grid, "sample");
         });
+        // Watchdog: a capture that has not answered is reported with the hub's state and asked for
+        // again (bounded), instead of leaving the opening unmeasured until it closes.
+        main.removeCallbacks(prefetchWatch);
+        prefetchWatchGeneration = generation;
+        prefetchWatchTries = 0;
+        main.postDelayed(prefetchWatch, PREFETCH_WATCH_MS[0]);
+    }
+    private int prefetchAttempt, prefetchWatchGeneration = -1, prefetchWatchTries;
+    private Runnable prefetchCancel;
+    /** When an unanswered opening capture is reported and asked for again (ms after the request). */
+    private static final long[] PREFETCH_WATCH_MS = {250L, 400L, 700L, 1000L};
+    private final Runnable prefetchWatch = this::prefetchWatch;
+    private void prefetchWatch() {
+        int generation = prefetchWatchGeneration;
+        if (generation != shadeOpens || !Boolean.TRUE.equals(shadeExpanded) || shadeOpenAt == 0) return;
+        boolean measured = shadeGrid != null && shadeGrid.generation == generation && !"wallpaper".equals(shadeGridState);
+        if (measured) return;
+        Probe.log("SHADE_PREFETCH", "generation=" + generation + " state=stalled try=" + prefetchWatchTries
+                + " tFromOpen=" + (android.os.SystemClock.uptimeMillis() - shadeOpenAt)
+                + " adopted=" + (shadeGrid != null && shadeGrid.generation == generation ? shadeGridState : "none")
+                + " hub={" + io.github.igorcv88.oneuiliquidglass.glass.CaptureHub.state() + "}");
+        if (prefetchWatchTries >= PREFETCH_WATCH_MS.length - 1) return;
+        Runnable cancel = prefetchCancel;
+        prefetchCancel = null;
+        if (cancel != null) cancel.run();
+        int tries = prefetchWatchTries + 1;
+        prefetchShade(null, generation);
+        prefetchWatchTries = tries;
+        main.removeCallbacks(prefetchWatch);
+        main.postDelayed(prefetchWatch, PREFETCH_WATCH_MS[tries]);
     }
     static boolean paletteHoldValid(long sampledAt, long now, long foregroundAt,
                                     long savedRevision, long revision, int savedTuning, int tuning,
@@ -1527,10 +1598,13 @@ public final class HeadsUpHooks {
         // Closing withdraws the sole shade-ink owner; restore native shelf filters once.
         if (compactIcons != null) compactIcons.shadeToneChanged();
         Probe.log("SHADE_OPEN_END", "generation=" + shadeOpens + " durationMs=" + (android.os.SystemClock.uptimeMillis() - shadeOpenAt)
-                + " cards=" + shadeCards + " earlyDraws=" + shadeEarlyDraws + " sampled=" + (shadeGrid != null)
+                + " cards=" + shadeCards + " earlyDraws=" + shadeEarlyDraws + " sampled=" + (shadeGrid != null) + " source=" + shadeGridState
                 + " intercepted=" + Foreground.interceptions());
         stopResample();
-        shadeGrid = null; shadeOpenAt = 0;
+        shadeGrid = null; shadeOpenAt = 0; shadeGridState = null;
+        main.removeCallbacks(prefetchWatch);
+        prefetchAttempt++;
+        if (prefetchCancel != null) { Runnable c = prefetchCancel; prefetchCancel = null; c.run(); }
         restoreHeader();
         for (State st : new ArrayList<>(orphans)) st.setForeground(false);
         orphans.clear();
@@ -2256,7 +2330,9 @@ public final class HeadsUpHooks {
             String source;
             ToneGrid grid = shadeGrid;
             if (grid != null && grid.generation == shadeOpens) {
-                if (Tuning.get().shadeLocal) v.getLocationOnScreen(toneXy);
+                // Always: measureBody reads this card's own rows (Body brightness is local whatever
+                // shadelocal says); with shadelocal 0 toneXy was left from another card or opening.
+                v.getLocationOnScreen(toneXy);
                 // One luminosity for the whole stack, from the whole screen: a card under a white
                 // patch of the wallpaper (a cloud) was veiled darker than the rest (device frame,
                 // 26/10). Each card's colour still comes from the live blur behind it.
@@ -2303,7 +2379,9 @@ public final class HeadsUpHooks {
             // Recorded at pre-draw: the material this card's next draw is built with, not proof of
             // which frame reached the display (RenderThread and the compositor follow).
             logTone("FIRST_VISIBLE_MATERIAL", v, String.valueOf(toneSource), Float.NaN, -1f,
-                    " generation=" + shadeOpens + " tFromOpen=" + (android.os.SystemClock.uptimeMillis() - shadeOpenAt) + " at=preDraw");
+                    " generation=" + shadeOpens + " tFromOpen=" + (android.os.SystemClock.uptimeMillis() - shadeOpenAt) + " at=preDraw"
+                    + " bodyMeasured=" + bodyMeasured + " bodyWeight=" + fmt3(bodyWeight)
+                    + " bodyLight=" + (glass == null ? "nan" : String.format(java.util.Locale.ROOT, "%.4f", glass.bodyLightLuma())));
         }
         void popupTone(View v) {
             long now = android.os.SystemClock.uptimeMillis();
@@ -2610,7 +2688,7 @@ public final class HeadsUpHooks {
          * the capture, whatever shadelocal says (the decision is local by design), held by
          * BodyLift.hold; NaN until the first measurement of an opening. bodyBright: those rows' p90.
          */
-        float bodyWeight = Float.NaN, bodyBright = Float.NaN;
+        float bodyWeight = Float.NaN, bodyBright = Float.NaN, bodyMeanLuma = Float.NaN;
         int bodyWeightOpen = -1;
         void measureBody(ToneGrid grid, float luma, int y0, int y1) {
             boolean color = grid != null && (Tuning.get().shadeLocal ? grid.color(y0, y1, bodyBackdrop) : grid.wholeColor(bodyBackdrop));
@@ -2625,12 +2703,14 @@ public final class HeadsUpHooks {
             bodyWeight = bodyMeasured ? io.github.igorcv88.oneuiliquidglass.glass.BodyLift.hold(bodyWeight,
                     io.github.igorcv88.oneuiliquidglass.glass.BodyLift.adaptiveWeight(mean, p90)) : Float.NaN;
             bodyBright = p90;
+            bodyMeanLuma = mean;
         }
         /**
          * Body brightness of a shade card (debug.oulg.shadebodylift): the measured backdrop, the
          * text tone (light text holds the body under shadecap) and the lift; 0 on every other
          * surface and on a card without a measurement.
          */
+        String fmt3(float v) { return Float.isFinite(v) ? String.format(java.util.Locale.ROOT, "%.3f", v) : "nan"; }
         void pushBodyLift() {
             if (glass == null) return;
             Tuning tn = Tuning.get();
@@ -2640,8 +2720,24 @@ public final class HeadsUpHooks {
             float lift = io.github.igorcv88.oneuiliquidglass.glass.NotificationEdgeLineGain.selectBodyLift(
                     !pill, popup, lock, shade && bodyMeasured, tn.shadeBodyLift);
             boolean lightGlass = lightStyle || (!swapped && !ShadeTone.lightText());
+            float max = lift;
             lift *= Float.isFinite(bodyWeight) ? bodyWeight : 0f;
-            glass.setBodyLift(lift, lift > 0f ? bodyBackdrop : null, bodyBright, !lightGlass, tn.shadeCap);
+            long now = android.os.SystemClock.uptimeMillis();
+            boolean opening = shade && shadeOpenAt != 0 && now - shadeOpenAt < BODY_OPENING_MS;
+            float ramp = glass.setBodyLift(lift, lift > 0f ? bodyBackdrop : null, bodyBright, !lightGlass, tn.shadeCap, opening);
+            if (ramp >= 0f && (shade || max > 0f)) {
+                View b = background.get();
+                Probe.log("BODY_LIFT", "viewId=" + (b == null ? "null" : Integer.toHexString(System.identityHashCode(b)))
+                        + " glass=" + Integer.toHexString(System.identityHashCode(glass))
+                        + " generation=" + shadeOpens + " tFromOpen=" + (shadeOpenAt == 0 ? -1 : now - shadeOpenAt)
+                        + " source=" + toneSource + " measured=" + bodyMeasured
+                        + " max=" + fmt3(max) + " weight=" + fmt3(bodyWeight) + " lift=" + fmt3(lift)
+                        + " backdrop=" + fmt3(bodyBackdrop[0]) + "/" + fmt3(bodyBackdrop[1]) + "/" + fmt3(bodyBackdrop[2])
+                        + " mean=" + fmt3(bodyMeanLuma) + " p90=" + fmt3(bodyBright) + " y=" + toneXy[1]
+                        + " lightText=" + !lightGlass + " cap=" + fmt3(tn.shadeCap)
+                        + " phase=" + (ramp == 0f ? (opening ? "opening-now" : "prepare") : opening ? "opening-ease" : "later-ease")
+                        + " rampMs=" + Math.round(ramp) + " shownLight=" + String.format(java.util.Locale.ROOT, "%.4f", glass.bodyLightLuma()));
+            }
         }
         /**
          * A shade or pop-up card whose glass is light (the light theme's own card, or light glass
@@ -3492,6 +3588,8 @@ public final class HeadsUpHooks {
                 if (compBridge != null && !pill) safeTone(v);
                 if (semBridge != null) semBridge.setSuspended(stacked);
                 glass = new GlassDrawable(backdrop, v.getResources().getDisplayMetrics().density, spec);
+                // composeGlass draws it by hand: its invalidateSelf() never reaches this View.
+                glass.setBodyInvalidator(() -> { View b = background.get(); if (b != null) b.postInvalidateOnAnimation(); });
                 // Heads-up cards can appear while the shade is closed, so an opening-only probe
                 // is insufficient. A new card samples the live compositor mode exactly once.
                 boolean p3Surface = Eligibility.p3Notification(barState, pill);

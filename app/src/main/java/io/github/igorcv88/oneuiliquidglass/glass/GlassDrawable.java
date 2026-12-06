@@ -146,68 +146,98 @@ public final class GlassDrawable extends Drawable {
      * Body brightness (BodyLift; lift 0: none). backdrop is the measured mean colour behind the
      * card (null: unknown, nothing is added); lightText holds the lifted body under cap.
      */
-    private float bodyLift, bodyCap = 1f;
-    private final float[] bodyBackdrop = new float[3];
-    private boolean bodyKnown, bodyLightText;
-    /** The light added this draw, and the value it eases from after a change on a shown card. */
-    private final float[] bodyTarget = new float[3], bodyLight = new float[3], bodyFrom = new float[3];
-    private long bodyChangedAt, bodyDrawnAt;
-    // 360 ms: long enough that a re-measured video frame or scroll position eases (no pulse), short
-    // enough to follow the opening's veil ramp.
-    private static final float BODY_RAMP_MS = 360f;
+    private float bodyCap = 1f;
+    /**
+     * Body brightness (BodyLift). Two kinds of change reach the light:
+     * <ul>
+     *   <li>the measured inputs (backdrop colour, effective lift, the band's p90), set by the owner;
+     *       BodyRamp eases them: at once while the card is being prepared or makes its first
+     *       measured appearance of an opening (the card's own native fade carries it: the edge
+     *       pass is drawn with the drawable's alpha), over BodyRamp.OPENING_MS when a measurement
+     *       is replaced during the opening, and over BodyRamp.LATER_MS on a settled surface;</li>
+     *   <li>the layers drawn over the blur (the region's veil, the fill), read every draw: their
+     *       own native animation is followed frame by frame, never eased again. Easing the output
+     *       instead restarted a 360 ms ramp on every frame of the veil's ramp, so the light lagged
+     *       the opening (device, gen 46-53).</li>
+     * </ul>
+     * The owner's View is the drawable's callback but not a verified host (composeGlass draws it by
+     * hand), so invalidateSelf() is dropped there: changes and the ramp go through bodyInvalidator.
+     */
+    private final BodyRamp bodyRamp = new BodyRamp();
+    private boolean bodyLightText;
+    private final float[] bodyLight = new float[3];
+    private long bodyDrawnAt;
+    private Runnable bodyInvalidator;
     private static final float[] NO_LIGHT = new float[3];
     /** drawOptics (live surfaces, Quick Tools): their caller owns the body; no body light. */
     private boolean opticsOnly;
-    /** The band's p90 backdrop luma (BodyLift.limitHighlights); NaN: no limit. */
-    private float bodyBright = Float.NaN;
-    public void setBodyLift(float lift, float[] backdrop, boolean lightText, float cap) {
-        setBodyLift(lift, backdrop, Float.NaN, lightText, cap);
-    }
-    public void setBodyLift(float lift, float[] backdrop, float bright, boolean lightText, float cap) {
-        boolean known = backdrop != null && lift > 0f;
-        if (bodyLift == lift && bodyKnown == known && bodyLightText == lightText && bodyCap == cap
-                && Float.compare(bodyBright, bright) == 0
-                && (!known || java.util.Arrays.equals(bodyBackdrop, backdrop))) return;
-        bodyLift = lift; bodyKnown = known; bodyLightText = lightText; bodyCap = cap; bodyBright = bright;
-        if (known) System.arraycopy(backdrop, 0, bodyBackdrop, 0, 3);
+    /** The owner's redraw (View.postInvalidateOnAnimation): invalidateSelf() does not reach it. */
+    public void setBodyInvalidator(Runnable r) { bodyInvalidator = r; }
+    private void bodyInvalidate() {
         invalidateSelf();
+        if (bodyInvalidator != null) bodyInvalidator.run();
+    }
+    public void setBodyLift(float lift, float[] backdrop, boolean lightText, float cap) {
+        setBodyLift(lift, backdrop, Float.NaN, lightText, cap, false);
+    }
+    /**
+     * @param opening the owner's opening animation is running (BodyRamp.OPENING_MS for a
+     *                replaced measurement instead of LATER_MS)
+     * @return the ramp's duration for this change in ms (0: applied at once), or -1 when nothing changed
+     */
+    public float setBodyLift(float lift, float[] backdrop, float bright, boolean lightText, float cap, boolean opening) {
+        boolean known = backdrop != null && lift > 0f;
+        long now = android.os.SystemClock.uptimeMillis();
+        boolean visible = bodyDrawnAt != 0 && now - bodyDrawnAt < 100;
+        boolean textChanged = bodyLightText != lightText || bodyCap != cap;
+        float ms = bodyRamp.set(known, backdrop, lift, bright, visible, opening, now);
+        if (ms < 0f && !textChanged) return -1f;
+        bodyLightText = lightText; bodyCap = cap;
+        bodyReported = false;
+        bodyInvalidate();
+        return Math.max(ms, 0f);
     }
     float[] bodyLightForTest() { return bodyLight.clone(); }
+    /** The light this card's last draw added (sRGB, per channel). */
+    public float bodyLightLuma() { return BodyLift.luma(bodyLight[0], bodyLight[1], bodyLight[2]); }
     private final float[] bodyMean = new float[3];
     private final int[] bodyLayers = new int[2];
-    private final float[] bodyNext = new float[3], bodyGrey = new float[3];
-    /**
-     * This draw's body light from the colours actually drawn over the blur (the region's veil,
-     * then the fill). A change while the card is being drawn eases over BODY_RAMP_MS from the
-     * value on screen, so a new measurement or a veil ramp never steps; on a card that was not
-     * drawn in the last 100 ms it applies at once.
-     */
+    private final float[] bodyNext = new float[3], bodyGrey = new float[3], bodyIn = new float[3];
+    private boolean bodyReported;
+    /** This draw's body light: the eased measured inputs under the colours drawn now (veil, fill). */
     private void updateBodyLight(int bodyFill) {
         float[] next = bodyNext;
         next[0] = next[1] = next[2] = 0f;
-        if (bodyKnown) {
+        long now = android.os.SystemClock.uptimeMillis();
+        bodyDrawnAt = now;
+        boolean easing = bodyRamp.easing(now);
+        float lift = bodyRamp.lift(now);
+        if (bodyRamp.known() && lift > 0f) {
+            bodyRamp.backdrop(now, bodyIn);
             bodyLayers[0] = backdrop instanceof BackgroundBlurBridge ? ((BackgroundBlurBridge) backdrop).requestedTint()
                     : backdrop instanceof SemBlurBridge ? ((SemBlurBridge) backdrop).requestedTint() : 0;
             bodyLayers[1] = bodyFill;
-            BodyLift.body(bodyBackdrop, bodyLayers, bodyMean);
-            BodyLift.delta(bodyMean, bodyLift, bodyLightText, bodyCap, next);
-            if (Float.isFinite(bodyBright)) {
-                bodyGrey[0] = bodyGrey[1] = bodyGrey[2] = bodyBright;
+            BodyLift.body(bodyIn, bodyLayers, bodyMean);
+            BodyLift.delta(bodyMean, lift, bodyLightText, bodyCap, next);
+            float bright = bodyRamp.bright(now);
+            if (Float.isFinite(bright)) {
+                bodyGrey[0] = bodyGrey[1] = bodyGrey[2] = bright;
                 BodyLift.body(bodyGrey, bodyLayers, bodyGrey);
                 BodyLift.limitHighlights(next, BodyLift.luma(bodyGrey[0], bodyGrey[1], bodyGrey[2]));
             }
         }
-        long now = android.os.SystemClock.uptimeMillis();
-        if (!java.util.Arrays.equals(next, bodyTarget)) {
-            System.arraycopy(bodyLight, 0, bodyFrom, 0, 3);
-            System.arraycopy(next, 0, bodyTarget, 0, 3);
-            bodyChangedAt = now;
+        System.arraycopy(next, 0, bodyLight, 0, 3);
+        if (easing) { if (bodyInvalidator != null) bodyInvalidator.run(); else invalidateSelf(); }
+        else if (!bodyReported && Probe.trace) {
+            // One line when a change has fully reached the screen (state change, not per frame).
+            bodyReported = true;
+            Probe.log("BODY_LIGHT_DRAWN", "glass=" + Integer.toHexString(System.identityHashCode(this))
+                    + " lift=" + String.format(java.util.Locale.ROOT, "%.3f", lift)
+                    + " light=" + String.format(java.util.Locale.ROOT, "%.4f", bodyLightLuma())
+                    + " sinceSet=" + (now - bodyRamp.setAt()) + " fill=" + Integer.toHexString(bodyFill)
+                    + " veil=" + Integer.toHexString(bodyLayers[0]));
         }
-        boolean shown = bodyDrawnAt != 0 && now - bodyDrawnAt < 100;
-        bodyDrawnAt = now;
-        float t = shown ? Math.min(1f, (now - bodyChangedAt) / BODY_RAMP_MS) : 1f;
-        for (int i = 0; i < 3; i++) bodyLight[i] = t >= 1f ? bodyTarget[i] : bodyFrom[i] + (bodyTarget[i] - bodyFrom[i]) * t;
-        if (t < 1f) invalidateSelf();
+        if (easing) bodyReported = false;
     }
     /** Cached once on card creation / shade-state change. No SurfaceFlinger query in draw(). */
     private boolean p3EdgeCompatibility;

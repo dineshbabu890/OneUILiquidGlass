@@ -133,6 +133,28 @@ public final class CaptureHub {
         }
     }
 
+    /**
+     * Why the last tick captured nothing (null: it captured, or nobody asked), and the last
+     * delivery. Logged once per change of reason while a one-shot (evenHidden) client waits
+     * (CAPTURE_SKIP), so a measurement that never lands says where it stopped.
+     */
+    private static String skip, lastError;
+    private static long lastDeliveredAt, lastRequestedAt;
+    private static void skipped(String reason, boolean oneShotWaiting) {
+        if (reason != null && reason.equals(skip)) return;
+        skip = reason;
+        if (reason != null && oneShotWaiting) Probe.log("CAPTURE_SKIP", "reason=" + reason + " " + state());
+    }
+    /** One-line hub state for a stalled measurement (SHADE_PREFETCH state=stalled). */
+    public static String state() {
+        long now = SystemClock.uptimeMillis();
+        return "clients=" + clients.size() + " ticking=" + ticking + " inFlight=" + inFlight
+                + " available=" + available() + " why=" + unavailableReason()
+                + " skip=" + skip + " failures=" + consecutiveFailures + " lastError=" + lastError
+                + " requestedAgo=" + (lastRequestedAt == 0 ? -1 : now - lastRequestedAt)
+                + " deliveredAgo=" + (lastDeliveredAt == 0 ? -1 : now - lastDeliveredAt);
+    }
+
     private static void tick() {
         List<Client> shown = new ArrayList<>();
         for (int i = clients.size() - 1; i >= 0; i--) {
@@ -157,10 +179,18 @@ public final class CaptureHub {
         }
         float captureScale = scale > 0f ? Math.min(SCALE, scale) : SCALE;
         MAIN.postDelayed(TICK, hz > 0 ? 1000L / hz : anyShown ? IDLE_POLL_MS : 500L);
-        if (shown.isEmpty() || inFlight || !available()) return;
+        boolean oneShot = false;
+        for (Client c : shown) if (c.evenHidden()) { oneShot = true; break; }
+        if (shown.isEmpty()) { skipped(anyShown ? "zeroHz" : "noneShown", oneShot); return; }
+        if (inFlight) {
+            // inFlight is cleared by deliver(); a capture is bounded by TIMEOUT_MS, so one this old is stuck.
+            if (SystemClock.uptimeMillis() - lastRequestedAt > 4 * TIMEOUT_MS) skipped("inFlightStuck", oneShot);
+            return;
+        }
+        if (!available()) { skipped("unavailable:" + unavailableReason(), oneShot); return; }
         View first = shown.get(0).view();
         PowerManager pm = first.getContext().getSystemService(PowerManager.class);
-        if (pm != null && !pm.isInteractive()) return;
+        if (pm != null && !pm.isInteractive()) { skipped("notInteractive", oneShot); return; }
         Rect display = displayBounds(first), crop = null;
         int[] xy = new int[2];
         Map<Object, SurfaceControl> windows = new IdentityHashMap<>();
@@ -179,7 +209,12 @@ public final class CaptureHub {
         }
         for (Client c : shown) if (c.fullDisplayCapture()) { crop = new Rect(display); break; }
         // Without excluding our own window the capture would contain the glass it is drawn into.
-        if (crop == null || windows.isEmpty() || !crop.intersect(display)) { release(windows.values()); return; }
+        if (crop == null || windows.isEmpty() || !crop.intersect(display)) {
+            release(windows.values());
+            skipped(windows.isEmpty() ? "noWindowSurface" : "offDisplay", oneShot);
+            return;
+        }
+        skipped(null, oneShot);
         SurfaceControl[] exclude = windows.values().toArray(new SurfaceControl[0]);
         int displayId = first.getDisplay() == null ? 0 : first.getDisplay().getDisplayId();
         Rect finalCrop = crop;
@@ -190,6 +225,7 @@ public final class CaptureHub {
         }
         inFlight = true;
         long requestedAt = SystemClock.uptimeMillis();
+        lastRequestedAt = requestedAt;
         worker.post(() -> capture(displayId, finalCrop, exclude, captureScale, requestedAt));
     }
 
@@ -247,7 +283,11 @@ public final class CaptureHub {
 
     private static void deliver(Frame frame, boolean secure, String error, double ms) {
         inFlight = false;
+        lastDeliveredAt = SystemClock.uptimeMillis();
         stats.add(ms, error, secure);
+        // A failure below MAX_CONSECUTIVE_FAILURES was silent: logged once per new error.
+        if (error != null && !error.equals(lastError)) Probe.log("CAPTURE_FAILED", "error=" + error + " consecutive=" + (consecutiveFailures + 1));
+        lastError = error;
         if (secure) {
             secureUntil = SystemClock.uptimeMillis() + SECURE_BACKOFF_MS;
             Probe.log("CAPTURE_SECURE", "backoffMs=" + SECURE_BACKOFF_MS);

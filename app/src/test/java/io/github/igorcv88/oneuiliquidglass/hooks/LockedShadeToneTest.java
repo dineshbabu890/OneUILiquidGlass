@@ -60,7 +60,15 @@ public class LockedShadeToneTest {
         assertTrue(src.contains("if (quickSettings != null && lockedOpenings != shadeOpens) quickSettings.shadeBackdrop(whole,"));
         assertTrue(src.contains("if (!lockedOpening) headerTone(grid);"));
         assertTrue(src.contains("if (!lockedOpening) panelDim("));
-        assertTrue(src.contains("if (locked) { lockedOpenings = generation; prefetchShade(controller, generation); return; }"));
+        // Locked: the opening is marked locked before anything is adopted, takes the clock's
+        // measurement of the wallpaper shown now (scene-checked), then its own capture, and returns
+        // before the unlocked live grid is read.
+        int locked = src.indexOf("        if (locked) {\n            lockedOpenings = generation;");
+        assertTrue(locked > 0);
+        int wallpaper = src.indexOf("LockWallpaperTone.grid(scene, generation, now)", locked);
+        int prefetch = src.indexOf("prefetchShade(controller, generation);\n            return;\n        }", locked);
+        int live = src.indexOf("ToneGrid current=ShadeTone.live();", locked);
+        assertTrue(wallpaper > locked && prefetch > wallpaper && live > prefetch);
         // The shared live capture (an app behind the unlocked shade) stays BAR_SHADE only.
         assertTrue(src.contains("|| barState==null||barState!=Eligibility.BAR_SHADE\n                    || BackdropEvents.lastChange()>snapshot.grid.takenAt)return;"));
         // KEYGUARD cards still reset to native after a shade (LOCK_TONE_RESET branch kept).
