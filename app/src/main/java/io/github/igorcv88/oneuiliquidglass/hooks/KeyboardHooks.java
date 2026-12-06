@@ -37,7 +37,7 @@ import io.github.igorcv88.oneuiliquidglass.ui.KeyboardSheet;
 
 /**
  * Applies real-time compositor blur (ViewRootImpl.createBackgroundBlurDrawable) + customizable
- * Liquid Glass panel tint, key tint, accent key tint, reflection, and rim to Samsung Keyboard.
+ * Liquid Glass panel tint, key tint, accent key tint, reflection, and Fresnel rim to Samsung Keyboard.
  */
 public final class KeyboardHooks {
     public static final String PACKAGE = "com.samsung.android.honeyboard";
@@ -433,6 +433,7 @@ public final class KeyboardHooks {
         private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint sheenPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint sepPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path clipPath = new Path();
         private final RectF rect = new RectF();
         private Drawable blur;
@@ -455,6 +456,7 @@ public final class KeyboardHooks {
             fillPaint.setStyle(Paint.Style.FILL);
             sheenPaint.setStyle(Paint.Style.FILL);
             rimPaint.setStyle(Paint.Style.STROKE);
+            sepPaint.setStyle(Paint.Style.STROKE);
         }
 
         void update(Drawable blur, int tintColor, float topRadius, boolean drawTopRim,
@@ -496,9 +498,13 @@ public final class KeyboardHooks {
             float rScale = rimPct / 100f;
             rimPaint.setStrokeWidth(Math.max(2f, topRadius * 0.05f));
             int rimTop = Color.argb(Math.round((dark ? 165 : 225) * rScale), 255, 255, 255);
-            int rimMid = Color.argb(Math.round((dark ? 40 : 65) * rScale), 255, 255, 255);
+            int rimMid = Color.argb(Math.round((dark ? 36 : 55) * rScale), 255, 255, 255);
+            int rimBot = Color.argb(Math.round((dark ? 65 : 95) * rScale), 255, 255, 255);
             rimPaint.setShader(new LinearGradient(0, b.top, 0, b.bottom,
-                    new int[]{rimTop, rimMid, 0x00FFFFFF}, new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+                    new int[]{rimTop, rimMid, rimBot}, new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
+
+            sepPaint.setStrokeWidth(1.5f);
+            sepPaint.setColor(dark ? 0x22000000 : 0x33000000);
         }
 
         @Override public void draw(Canvas canvas) {
@@ -512,7 +518,10 @@ public final class KeyboardHooks {
             }
             canvas.drawPath(clipPath, fillPaint);
             if (reflectionPct > 0) canvas.drawPath(clipPath, sheenPaint);
-            if (drawTopRim && rimPct > 0) canvas.drawPath(clipPath, rimPaint);
+            if (drawTopRim) {
+                canvas.drawPath(clipPath, sepPaint);
+                if (rimPct > 0) canvas.drawPath(clipPath, rimPaint);
+            }
         }
 
         @Override public void setAlpha(int alpha) { fillPaint.setAlpha(alpha); }

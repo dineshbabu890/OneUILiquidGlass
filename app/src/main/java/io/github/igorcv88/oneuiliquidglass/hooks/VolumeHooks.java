@@ -1,7 +1,6 @@
 package io.github.igorcv88.oneuiliquidglass.hooks;
 
 import android.app.Dialog;
-import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -21,21 +20,20 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.view.Window;
-import java.lang.reflect.Method;
 import java.util.Collections;
 import java.util.Set;
 import java.util.WeakHashMap;
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XSharedPreferences;
 import de.robv.android.xposed.XposedBridge;
-import de.robv.android.xposed.XposedHelpers;
 import io.github.igorcv88.oneuiliquidglass.Config;
 import io.github.igorcv88.oneuiliquidglass.config.ConfigClient;
 import io.github.igorcv88.oneuiliquidglass.diagnostics.Probe;
+import io.github.igorcv88.oneuiliquidglass.glass.ShadeTone;
 
 /**
- * Applies Liquid Glass (ViewRootImpl.createBackgroundBlurDrawable + Quick Settings volume slider
- * tint, rim, and glint) to Samsung's hardware Volume Dialog in SystemUI.
+ * Applies Apple HIG-style Liquid Glass (ViewRootImpl.createBackgroundBlurDrawable + Quick Settings
+ * dark tint + adaptive 35% bright-backdrop dimming + Fresnel rim) to Samsung's Volume Dialog.
  */
 public final class VolumeHooks {
     public static final String KEY_ENABLED = "vol.enabled";
@@ -46,6 +44,7 @@ public final class VolumeHooks {
     private static final Set<View> trackedDecors = Collections.newSetFromMap(new WeakHashMap<>());
     private static final WeakHashMap<View, Drawable> blurDrawables = new WeakHashMap<>();
     private static final WeakHashMap<View, Object> blurVris = new WeakHashMap<>();
+    private static final WeakHashMap<View, Float> decorLuma = new WeakHashMap<>();
 
     private VolumeHooks() {}
 
@@ -95,7 +94,21 @@ public final class VolumeHooks {
         }
         w.setFormat(PixelFormat.TRANSLUCENT);
         w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-        decor.post(() -> track(decor));
+        decor.post(() -> {
+            track(decor);
+            sampleOnce(decor);
+        });
+    }
+
+    private static void sampleOnce(View decor) {
+        try {
+            ShadeTone.measureTransient(decor, luma -> {
+                if (Double.isFinite(luma) && decor.isAttachedToWindow()) {
+                    decorLuma.put(decor, (float) luma);
+                    scan(decor);
+                }
+            });
+        } catch (Throwable ignored) {}
     }
 
     private static boolean hasVolumeChild(View v, int depth) {
@@ -130,13 +143,35 @@ public final class VolumeHooks {
                 & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
         float rimStrength = readFloat("qs.darkrim", 0.18f);
         float glintStrength = readFloat("qs.glint", 0f);
-        int darkTint = readRgba("qs.tiledarkon", 0x7514161A);
-        int tintColor = dark ? darkTint : 0x45FFFFFF;
+        int baseTint = dark ? readRgba("qs.tiledarkon", 0x7514161A) : 0x45FFFFFF;
 
-        walkAndApply(decor, tintColor, rimStrength, glintStrength, dark, 0);
+        // Apple HIG adaptive 35% dark dimming over bright backdrops (luma 0.38 -> 0.72).
+        float luma = decorLuma.containsKey(decor) ? decorLuma.get(decor) : (dark ? 0.25f : 0.75f);
+        float brightFactor = smoothstep(0.38f, 0.72f, luma);
+        int dimAlpha = Math.round(brightFactor * 89f); // up to ~35% (89/255)
+        int tintColor = compositeOver(Color.argb(dimAlpha, 10, 14, 20), baseTint);
+
+        walkAndApply(decor, tintColor, rimStrength, glintStrength, brightFactor, dark, 0);
     }
 
-    private static void walkAndApply(View v, int tintColor, float rimStrength, float glintStrength, boolean dark, int depth) {
+    private static float smoothstep(float edge0, float edge1, float x) {
+        float t = Math.max(0f, Math.min(1f, (x - edge0) / (edge1 - edge0)));
+        return t * t * (3f - 2f * t);
+    }
+
+    private static int compositeOver(int top, int bottom) {
+        float aT = Color.alpha(top) / 255f;
+        float aB = Color.alpha(bottom) / 255f;
+        float outA = aT + aB * (1f - aT);
+        if (outA <= 0.001f) return 0;
+        int r = Math.round((Color.red(top) * aT + Color.red(bottom) * aB * (1f - aT)) / outA);
+        int g = Math.round((Color.green(top) * aT + Color.green(bottom) * aB * (1f - aT)) / outA);
+        int b = Math.round((Color.blue(top) * aT + Color.blue(bottom) * aB * (1f - aT)) / outA);
+        return Color.argb(Math.round(outA * 255f), r, g, b);
+    }
+
+    private static void walkAndApply(View v, int tintColor, float rimStrength, float glintStrength,
+                                     float brightFactor, boolean dark, int depth) {
         if (v == null || depth > 7) return;
         String name = entryName(v);
         String cls = v.getClass().getSimpleName().toLowerCase();
@@ -157,17 +192,17 @@ public final class VolumeHooks {
         if (targetPanel && !(bg instanceof VolumeGlassDrawable)) {
             float radiusPx = extractRadius(bg, 26f * v.getResources().getDisplayMetrics().density);
             Drawable blur = blurOf(v, BLUR_PX, radiusPx);
-            v.setBackground(new VolumeGlassDrawable(blur, tintColor, radiusPx, dark, rimStrength, glintStrength));
+            v.setBackground(new VolumeGlassDrawable(blur, tintColor, radiusPx, dark, rimStrength, glintStrength, brightFactor));
         } else if (bg instanceof VolumeGlassDrawable) {
             float radiusPx = ((VolumeGlassDrawable) bg).radius;
             Drawable blur = blurOf(v, BLUR_PX, radiusPx);
-            ((VolumeGlassDrawable) bg).update(blur, tintColor, dark, rimStrength, glintStrength);
+            ((VolumeGlassDrawable) bg).update(blur, tintColor, dark, rimStrength, glintStrength, brightFactor);
         }
 
         if (v instanceof ViewGroup) {
             ViewGroup vg = (ViewGroup) v;
             for (int i = 0; i < vg.getChildCount(); i++) {
-                walkAndApply(vg.getChildAt(i), tintColor, rimStrength, glintStrength, dark, depth + 1);
+                walkAndApply(vg.getChildAt(i), tintColor, rimStrength, glintStrength, brightFactor, dark, depth + 1);
             }
         }
     }
@@ -196,7 +231,6 @@ public final class VolumeHooks {
         return def;
     }
 
-    /** Parses RRGGBBAA hex strings (the format OneUILiquidGlass uses for qs.* colors) into ARGB. */
     private static int readRgba(String key, int defArgb) {
         try {
             String raw = ConfigClient.override(key);
@@ -239,6 +273,7 @@ public final class VolumeHooks {
         private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint sheenPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint sepPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path clipPath = new Path();
         private final RectF rect = new RectF();
         private Drawable blur;
@@ -247,28 +282,34 @@ public final class VolumeHooks {
         private boolean dark;
         private float rimStrength;
         private float glintStrength;
+        private float brightFactor;
 
         VolumeGlassDrawable(Drawable blur, int tintColor, float radius, boolean dark,
-                            float rimStrength, float glintStrength) {
+                            float rimStrength, float glintStrength, float brightFactor) {
             this.blur = blur;
             this.tintColor = tintColor;
             this.radius = radius;
             this.dark = dark;
             this.rimStrength = rimStrength;
             this.glintStrength = glintStrength;
+            this.brightFactor = brightFactor;
             fillPaint.setStyle(Paint.Style.FILL);
             sheenPaint.setStyle(Paint.Style.FILL);
             rimPaint.setStyle(Paint.Style.STROKE);
+            sepPaint.setStyle(Paint.Style.STROKE);
         }
 
-        void update(Drawable blur, int tintColor, boolean dark, float rimStrength, float glintStrength) {
+        void update(Drawable blur, int tintColor, boolean dark, float rimStrength,
+                    float glintStrength, float brightFactor) {
             if (this.blur == blur && this.tintColor == tintColor && this.dark == dark
-                    && this.rimStrength == rimStrength && this.glintStrength == glintStrength) return;
+                    && this.rimStrength == rimStrength && this.glintStrength == glintStrength
+                    && Math.abs(this.brightFactor - brightFactor) < 0.02f) return;
             this.blur = blur;
             this.tintColor = tintColor;
             this.dark = dark;
             this.rimStrength = rimStrength;
             this.glintStrength = glintStrength;
+            this.brightFactor = brightFactor;
             rebuild(getBounds());
             invalidateSelf();
         }
@@ -290,12 +331,16 @@ public final class VolumeHooks {
                     new int[]{Color.argb(sheenA, 255, 255, 255), 0x00FFFFFF},
                     new float[]{0f, 0.45f}, Shader.TileMode.CLAMP));
 
-            rimPaint.setStrokeWidth(2.2f);
+            rimPaint.setStrokeWidth(2.0f);
             float rScale = Math.max(0f, Math.min(1f, rimStrength * 1.4f));
             int rimTop = Color.argb(Math.round((dark ? 165 : 220) * rScale), 255, 255, 255);
-            int rimBot = Color.argb(Math.round((dark ? 55 : 90) * rScale), 255, 255, 255);
+            int rimMid = Color.argb(Math.round((dark ? 36 : 55) * rScale), 255, 255, 255);
+            int rimBot = Color.argb(Math.round((dark ? 70 : 105) * rScale), 255, 255, 255);
             rimPaint.setShader(new LinearGradient(0, b.top, 0, b.bottom,
-                    new int[]{rimTop, rimBot}, new float[]{0f, 1f}, Shader.TileMode.CLAMP));
+                    new int[]{rimTop, rimMid, rimBot}, new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+
+            sepPaint.setStrokeWidth(1.5f);
+            sepPaint.setColor(Color.argb(Math.round(brightFactor * 44f), 0, 0, 0));
         }
 
         @Override public void draw(Canvas canvas) {
@@ -306,6 +351,7 @@ public final class VolumeHooks {
             }
             canvas.drawPath(clipPath, fillPaint);
             if (glintStrength > 0.01f) canvas.drawPath(clipPath, sheenPaint);
+            if (brightFactor > 0.05f) canvas.drawPath(clipPath, sepPaint);
             if (rimStrength > 0.01f) canvas.drawPath(clipPath, rimPaint);
         }
 
