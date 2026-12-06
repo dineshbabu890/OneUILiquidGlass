@@ -52,6 +52,7 @@ final class QuickSettingsEdgeLight {
     /** Containers recoloured in one composition are bound in the same frame; more is a leak. */
     private static final int MAX_PENDING_ELEMENTS = 256;
     private final ClassLoader loader;
+    final QsDetailProbe detailProbe = new QsDetailProbe();
     private final BooleanSupplier enabled, option, master;
     private final QuickSettingsEdgeDiagnostics diagnostic =
             new QuickSettingsEdgeDiagnostics(s -> Probe.log("QS_EDGE_STATUS", s));
@@ -411,6 +412,7 @@ final class QuickSettingsEdgeLight {
 
     private synchronized void bind(Object element, Object node) {
         if (node == null) return;
+        detailProbe.bind(element, node);
         Spec s = elements.isEmpty() ? null : take(element);
         Edge e = nodes.get(node);
         // Compose can call update twice with the same element (typed and erased bridges).
@@ -435,6 +437,7 @@ final class QuickSettingsEdgeLight {
     }
 
     private synchronized void unbind(Object node) {
+        detailProbe.detach(node);
         Edge e = nodes.isEmpty() ? null : nodes.remove(node);
         if (e != null) releaseNode(e);
     }
@@ -461,6 +464,7 @@ final class QuickSettingsEdgeLight {
 
     private synchronized void draw(Object node, Object scope) {
         Edge e = nodes.isEmpty() ? null : nodes.get(node);
+        detailProbe.draw(node, scope, getSize, host.get(), e != null);
         if (e == null) {
             if (!elements.isEmpty() && diagnostic.count(QuickSettingsEdgeDiagnostics.Event.UNBOUND_NODE))
                 diagnostic.event(QuickSettingsEdgeDiagnostics.Event.UNBOUND_NODE, "pending=" + elements.size());
@@ -629,6 +633,7 @@ final class QuickSettingsEdgeLight {
         if (!visible) {
             visible = true;
             coverage.begin();
+            detailProbe.begin();
             shapeRefreshLogs = 0;
             armIsolation();
             for (Edge e : nodes.values()) {
