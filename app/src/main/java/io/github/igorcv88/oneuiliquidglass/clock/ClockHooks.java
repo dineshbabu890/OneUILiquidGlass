@@ -88,6 +88,20 @@ public final class ClockHooks {
     private static final int VISIBLE_GLYPH_LIMIT = 16;
     private static volatile ClockBackdrop backdrop;
     private static volatile Binding binding;
+    private static volatile boolean unlockedShade;
+
+    /** The same SystemUI status transition already observed by notification hooks. */
+    public static void onStatusBarStateChanged(boolean unlocked) {
+        if (editorProcess) return;
+        unlockedShade = unlocked;
+        if (!unlocked) return;
+        Runnable release = () -> {
+            Binding current = binding;
+            if (current != null && unlockedShade) current.pathBlur.clear();
+        };
+        if (Looper.myLooper() == Looper.getMainLooper()) release.run();
+        else MAIN.post(release);
+    }
     private static boolean installed;
     /** Dressroom process: the lock-screen editor's clock (same AOD plugin code, editor scene backdrop). */
     static volatile boolean editorProcess;
@@ -225,6 +239,7 @@ public final class ClockHooks {
                     if (current != null && current.loader == pluginLoader(p.args[0], wrapper, unwrap)) {
                         current.active = false;
                         MAIN.post(() -> {
+                            current.pathBlur.clear();
                             current.prime();
                             GLYPHS.values().forEach(Glyph::clearOptics);
                             invalidateGlyphs();
@@ -463,7 +478,7 @@ public final class ClockHooks {
         boolean clearGlass = !enabled(ProductFlags.CLOCK_GLASS);
         Binding bound = binding;
         // Glass off: the module's body goes too, Samsung's clock is back to its own state.
-        if (clearGlass && bound != null && bound.pathBlur.installed()) bound.pathBlur.clear();
+        if (clearGlass && bound != null && (bound.pathBlur.installed() || bound.installPosted)) bound.pathBlur.clear();
         boolean clearDepth = !enabled(ProductFlags.CLOCK_DEPTH);
         boolean geometryChanged = !editorProcess && WakeGeometry.layoutChanged();
         if (clearDepth != depthWasOff) {
@@ -1300,6 +1315,7 @@ public final class ClockHooks {
 
         final android.view.ViewTreeObserver.OnPreDrawListener reposition = () -> {
             try {
+                reconcilePathBody();
                 if (!editorProcess) alignVisualOwners();
                 for (Map.Entry<View, Glyph> entry : GLYPHS.entrySet()) {
                     Glyph glyph = entry.getValue();
@@ -1410,7 +1426,7 @@ public final class ClockHooks {
                 return ClockGate.TRANSITION.equals(glyph.phase) ? discreet(draw, glyph, profile, "transition")
                         : continuity(draw, glyph, profile);
             }
-            if (pathBlur.installed()) MAIN.post(pathBlur::clear);
+            scheduleBodyClear();
             float gain = profile.amplitude();
             float lit = profile.intensity();
             // R18: the clock's slots switch to refraction together (ClockCoherence).
@@ -1486,6 +1502,52 @@ public final class ClockHooks {
         private String route;
         private boolean installPosted;
 
+        private boolean bodyAllowed(View owner) {
+            if (!active || !enabled(ProductFlags.CLOCK_GLASS) || owner == null
+                    || ClockGate.view(owner) != null || (!editorProcess && unlockedShade)) return false;
+            try {
+                if (!editorProcess) {
+                    KeyguardManager lock = owner.getContext().getSystemService(KeyguardManager.class);
+                    if (lock == null || !lock.isKeyguardLocked()) return false;
+                }
+                Object role = category.invoke(owner);
+                return ClockGate.owner(dozing.getBoolean(owner), dozeAmount.getFloat(owner),
+                        mediaExpanded.getBoolean(owner), role instanceof Enum<?> e ? e.name() : null) == null
+                        && ClockGate.AWAKE.equals(ClockGate.phase(dozing.getBoolean(owner),
+                                dozeAmount.getFloat(owner), owner.getDisplay().getState()))
+                        && !Boolean.TRUE.equals(blur.get(owner));
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+                return false;
+            }
+        }
+
+        /** Only while a module body is owned, and on the existing window pre-draw. */
+        private void reconcilePathBody() {
+            if (!pathBlur.installed()) return;
+            View owner = pathBlur.owner();
+            if (!pathBlur.owns(owner) || !bodyAllowed(owner)) { pathBlur.clear(); return; }
+            for (Map.Entry<View, Glyph> entry : GLYPHS.entrySet()) {
+                if (entry.getValue().owner.get() == owner && ClockGate.view(entry.getKey()) == null) return;
+            }
+            pathBlur.clear();
+        }
+
+        private void scheduleBodyClear() {
+            if (!pathBlur.installed() && !installPosted) return;
+            long epoch = pathBlur.generation();
+            MAIN.post(() -> { if (pathBlur.generation() == epoch) pathBlur.clear(); });
+        }
+
+        private void scheduleBodyInstall(View owner, GlyphGlass.Profile profile) {
+            if (owner == null || installPosted) return;
+            installPosted = true;
+            long epoch = pathBlur.generation();
+            MAIN.post(() -> {
+                installPosted = false;
+                if (pathBlur.generation() == epoch) installBody(owner, profile);
+            });
+        }
+
         /** Logs the route actually used, once per change: A/D refract, B does not, native is Samsung's. */
         private void route(String tier, String detail, boolean refraction) {
             // Wake latency proxy (round 13): screen-on to the first draw recorded with a glass route.
@@ -1523,6 +1585,7 @@ public final class ClockHooks {
                 throws ReflectiveOperationException {
             TextView view = draw.view;
             glyph.frame = null;
+            scheduleBodyClear();
             if (glyph.rimShader == null || glyph.rimGeometry != glyph.geometry || glyph.rimProfile != profile) {
                 glyph.rimShader = GlyphGlass.rimOnly(profile, glyph.geometry);
                 glyph.rimGeometry = glyph.geometry;
@@ -1546,27 +1609,18 @@ public final class ClockHooks {
             glyph.frame = null;
             View owner = glyph.owner.get();
             boolean samsungBody = glyph.nativeBlur;
-            if (!samsungBody && (owner == null || !pathBlur.installed())) {
-                if (owner != null && !installPosted) {
-                    installPosted = true;
-                    MAIN.post(() -> {
-                        installPosted = false;
-                        installBody(owner, profile);
-                    });
-                }
+            if (samsungBody) scheduleBodyClear();
+            if (!samsungBody && !pathBlur.owns(owner)) {
+                scheduleBodyInstall(owner, profile);
                 glyph.shader = null;
                 route("native", samsungBody ? "samsungBlurPending" : "bodyPending", false);
                 draw.outcome("wallpaper");
                 draw.log("CLOCK_DRAW_REJECTED", "reason=wallpaper continuity=native");
                 return null;
             }
-            if (!samsungBody && !installPosted) {
+            if (!samsungBody) {
                 // Follow minute changes and stretch: refresh the body's outline after this draw.
-                installPosted = true;
-                MAIN.post(() -> {
-                    installPosted = false;
-                    installBody(owner, profile);
-                });
+                scheduleBodyInstall(owner, profile);
             }
             if (glyph.rimShader == null || glyph.rimGeometry != glyph.geometry || glyph.rimProfile != profile) {
                 glyph.rimShader = GlyphGlass.rimOnly(profile, glyph.geometry);
@@ -1590,8 +1644,8 @@ public final class ClockHooks {
 
         /** Main thread, outside a draw: the module's glyph-path blur body for one clock owner. */
         private void installBody(View owner, GlyphGlass.Profile profile) {
-            if (!enabled(ProductFlags.CLOCK_GLASS)) {
-                pathBlur.clear();
+            if (!bodyAllowed(owner)) {
+                if (pathBlur.owner() == owner) pathBlur.clear();
                 return;
             }
             java.util.List<Path> outlines = new ArrayList<>();
@@ -1612,9 +1666,13 @@ public final class ClockHooks {
                 }
             } catch (ReflectiveOperationException | RuntimeException e) {
                 event("CLOCK_ROUTE", "tier=native reason=outline " + e.getClass().getSimpleName());
+                if (pathBlur.owner() == owner) pathBlur.clear();
                 return;
             }
-            if (outlines.isEmpty()) return;
+            if (outlines.isEmpty()) {
+                if (pathBlur.owner() == owner) pathBlur.clear();
+                return;
+            }
             View host = owner.getRootView().findViewWithTag(ClockPathBlur.CONTAINER_TAG);
             int[] at = new int[2];
             if (host != null) host.getLocationOnScreen(at);
@@ -2093,6 +2151,8 @@ public final class ClockHooks {
 
         @Override public void onViewDetachedFromWindow(View v) {
             GLYPHS.remove(v);
+            Binding current = binding;
+            if (current != null) current.reconcilePathBody();
             v.removeOnAttachStateChangeListener(this);
             event("CLOCK_OWNER_RELEASED", "detached");
         }

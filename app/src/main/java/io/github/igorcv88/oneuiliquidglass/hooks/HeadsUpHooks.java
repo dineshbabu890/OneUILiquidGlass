@@ -1598,6 +1598,7 @@ public final class HeadsUpHooks {
                 boolean stayedLocked = Eligibility.locked(barState) && Eligibility.locked((Integer) state);
                 int previousLockedMode = lockedP3Mode;
                 barState = (Integer) state;
+                io.github.igorcv88.oneuiliquidglass.clock.ClockHooks.onStatusBarStateChanged(barState == Eligibility.BAR_SHADE);
                 resetLockedP3();
                 if (stayedLocked) lockedP3Mode = previousLockedMode;
                 shadeActiveColorMode = -1;
