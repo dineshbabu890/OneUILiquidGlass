@@ -152,6 +152,7 @@ Wake de t=27933490 (os outros quatro seguem o mesmo padrão):
   - Patch GOT de `glAttachShader` e `glUseProgram`, com funções estáticas e também via `eglGetProcAddress`.
   - `SF_LIFT_COMPILED` no shader que compila com o lift: `bits` (1 = hl, 2 = kl) e os valores efetivos.
   - `SF_LIFT_USE` com timestamp CLOCK_MONOTONIC quando um programa com lift é usado após ≥120 ms de silêncio.
+  - `SF_LIFT_BIND` para cada um dos 8 binds seguintes do bloco (os primeiros frames visíveis, um a um).
   - `SF_LIFT_BURST` com a contagem de usos do bloco.
   - Escopo: um bind de programa é uma chamada de desenho daquele programa, não a prova de que um card com tag 1 estava nela, porque a seleção de perfil acontece por pixel na GPU.
   - Até aqui, a única prova de compilação era a linha `CLEAR_OPTICS` no início do SF, ausente do pacote. `debug.oulg.sf.clear` publica só os modos (`hu:1,kg:1`), não o lift.
@@ -200,3 +201,59 @@ Fatos de código que explicam a tabela:
 1. Definir `debug.oulg.trace=1` e reiniciar o SurfaceFlinger manualmente (ou reiniciar o aparelho), conforme o procedimento de recuperação de sempre. Nada aqui reinicia o SF.
 2. Fazer de 3 a 5 wakes com notificações no bloqueio e filmar a tela.
 3. Rodar `tools/wake-timeline.py` no logcat. Para cada wake, procurar `SF_LIFT_COMPILED kl=0.350` e verificar se o primeiro `SF_LIFT_USE` coincide com o `KG_WAKE_FRAME frame=0`.
+
+### 10.6 Alternativa C: uma base espacial para todas as decisões (investigação, rodada 7b)
+
+Decisão do usuário: (a) não será solução definitiva. Nenhuma rota óptica exclusiva da central bloqueada. O kclift serve como referência óptica.
+
+**Três bases espaciais numa mesma decisão de card** (código):
+
+| Decisão | Base atual | Onde |
+|---|---|---|
+| Estilo claro/escuro, véu (`shadecap`/`shadelift`), cor do texto (`textswap`) | tela inteira (`grid.whole()`), ou a paleta da abertura | `shadeTone` → `setTone` → `VeilMath.material` |
+| Cor do lift e `measuredUnder` | tela inteira (`wholeColor`), com `shadelocal=0` | `measureBody` |
+| Peso do lift (`adaptiveWeight`) e teto de highlights | linhas da view: `y..y+getHeight()` (403) | `measureBody` |
+| Área efetivamente desenhada | `mActualHeight` menos os clips (216 na coleta) | não usada por nenhuma decisão |
+
+**G13 com as regras atuais aplicadas a cada base** (`MaterialBasisTest` fixa os números):
+
+| Base | mean/p90 | Classe | Troca de estilo | Véu necessário | Peso | Folga sob `shadecap` |
+|---|---|---|---|---|---|---|
+| Tela inteira | 0.46/0.59 | escuro | não (nativo, texto branco) | 0 | — | — |
+| Linhas do card | 0.68/0.76 | claro | sim (vidro claro, texto escuro) | 0.188 | 0.013 | 0 |
+
+- O lift desliga porque o fundo do card é claro (peso 0.013 e folga 0). Ao mesmo tempo, o texto continua branco e sem véu, porque a cena inteira é média.
+- Contraste estimado do texto branco sobre um corpo de luma 0.65: 2.44:1, abaixo de 4.5:1.
+- **Resposta à pergunta do usuário:** quando a medição local é clara o bastante para zerar o lift, a combinação material escuro com texto branco não é adequada pelas próprias regras do módulo. Na base do card, essas regras escolheriam vidro claro com texto escuro, ou, sem `textswap`, um véu de 19% que traz o corpo a 0.55 (o teto `shadecap`).
+- **`shadecap`** não interfere de forma errada. Ele é o teto de legibilidade do corpo sob texto claro, e lift e véu o aplicam de forma coerente, mas sobre bases diferentes:
+  - o véu o aplica à tela inteira (0.46 < 0.55, então nenhum véu);
+  - o lift o aplica ao RGB da tela inteira (folga 0.105), com o peso das linhas do card (0.013).
+  - O resultado é que nenhum dos dois atua, e o corpo fica em 0.65 sob texto branco.
+
+**Geometria.** A view tem 403 px e o fundo desenha 216 (`mActualHeight`). O peso lê 187 linhas que não estão sob o card. A coleta atual não registra a faixa desenhada; a rodada 7b passa a registrá-la.
+
+**Instrumentação 7b:** `MATERIAL_BASIS` (trace), uma linha por posição do card. Avalia as mesmas regras nas bases `whole`, `view` e `drawn` e registra mean, p90, RGB, classe, troca de estilo, véu necessário, peso, corpo sob as camadas do card, folga sob `shadecap` e contraste do texto nativo. Registra também o que foi aplicado (peso, véu, troca). Não muda nada desenhado.
+
+**Direção (C), para decidir com a coleta da 7b.** Uma única base por card, a faixa desenhada, para estilo, véu, texto, cor e peso, na arquitetura compartilhada:
+- O ponto em aberto é a central desbloqueada aprovada. Ela usa a tela inteira para o tom por decisão anterior: um card sob uma nuvem do papel de parede ficava mais escuro que os vizinhos (26/10).
+- A coleta da 7b mostra se, na central desbloqueada, as bases `whole` e `drawn` concordam em classe e véu. Se concordam, a mudança é neutra ali. Se não concordam, é preciso manter a coerência da pilha: por exemplo, a classe decidida pela cena e o véu e o lift pela faixa desenhada.
+
+### 10.7 Alternativa B: estabilizar a abertura (avaliação)
+
+Peso do card `a2ffc80` por abertura (log R6):
+
+| Abertura | Barra | Peso na abertura | Faixa < 400 ms | Final (y) | Luz no corpo, mín–máx |
+|---|---|---|---|---|---|
+| g10 | 0 | 0.31 | 0.31–0.31 | 0.31 (1620) | 0–0.023 |
+| g11 | 2 | 0.754 | 0.567–0.754 | 0.701 (273) | 0–0.056 |
+| g13 | 2 | 0.505 | 0.083–0.913 | 0.023 (273) | 0–0.047 |
+| g17 | 0 | 0.306 | 0.154–1.0 em 7.7 s | 0.109 (1849) | 0–0.069 |
+
+- Na central desbloqueada o card quase não se desloca na abertura, e o peso é estável.
+- Na central bloqueada o card sobe de y≈1323 até 273 sobre uma captura estática. Na g13 o corpo acende até 0.047 no meio do trajeto e termina em 0.007. A modulação vem do trajeto, não do conteúdo.
+- A g17 mostra a adaptação posterior que precisa continuar: as reamostragens com o card parado mudam o peso conforme o conteúdo.
+- **Proposta B:**
+  - enquanto o card se move na abertura (y mudando, dentro de `BODY_OPENING_MS`), o peso não é remedido; vale o lift nulo ou o valor de entrada;
+  - quando o card para, mede-se uma vez na posição final e entra a rampa normal;
+  - as reamostragens seguintes não mudam.
+- Isso torna a abertura monotônica sem tocar na adaptação ao conteúdo. É independente de C e combinável com ela.

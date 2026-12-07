@@ -40,6 +40,8 @@ public final class ToneGrid {
     public float luma(int y0, int y1) { return over(mean, y0, y1); }
     /** Mean luma of the whole capture: the scene the shade's cards are in. */
     public float whole() { return over(mean, top, top + band * mean.length); }
+    /** The 90th percentile over the whole capture (bands weighted by rows), as {@link #whole}. */
+    public float wholeBright() { return over(p90, top, top + band * p90.length); }
     /** The same for the bands' 90th percentile (bright spots under the text), for the log. */
     public float bright(int y0, int y1) { return over(p90, y0, y1); }
 

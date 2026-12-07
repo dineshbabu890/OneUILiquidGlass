@@ -599,9 +599,11 @@ void glShaderSource(GLuint shader, GLsizei count, const GLchar *const *strings, 
 // ran. With the trace, glAttachShader maps the rewritten fragment shaders that carry a lift onto
 // their programs, and glUseProgram logs SF_LIFT_USE when such a program is bound after a quiet
 // interval (>= 120 ms), with CLOCK_MONOTONIC milliseconds (SystemClock.uptimeMillis in SystemUI),
-// then SF_LIFT_BURST with the bind count when the burst ends. Scope: a bind is a draw call of
+// SF_LIFT_BIND for each of the burst's next LIFT_EACH binds, then SF_LIFT_BURST with the bind count
+// when the burst ends. Scope: a bind is a draw call of
 // that program, not proof that a tagged card was in it; per-profile selection happens on the GPU.
 #define LIFT_MAX 64
+#define LIFT_EACH 8
 static GLuint lift_shader[LIFT_MAX], lift_program[LIFT_MAX];
 static unsigned lift_shader_bits[LIFT_MAX], lift_program_bits[LIFT_MAX];
 static int lift_shaders, lift_programs;
@@ -660,6 +662,7 @@ static void oulg_use_program(GLuint program) {
         lift_last_ms = now;
     }
     long long last = lift_last_ms;
+    unsigned binds_now = lift_burst_binds;
     pthread_mutex_unlock(&lift_lock);
     if (!bits) return;
     if (ended_binds)
@@ -667,6 +670,9 @@ static void oulg_use_program(GLuint program) {
                             ended_start, last, ended_binds, ended_bits);
     if (began)
         __android_log_print(ANDROID_LOG_INFO, TAG, "SF_LIFT_USE program=%u bits=%u t=%lld scope=program-bind", program, bits, now);
+    // The first binds of a burst one by one (the wake's first visible frames), then only the count.
+    else if (binds_now <= LIFT_EACH)
+        __android_log_print(ANDROID_LOG_INFO, TAG, "SF_LIFT_BIND n=%u program=%u bits=%u t=%lld", binds_now, program, bits, now);
 }
 
 // The first names asked of eglGetProcAddress, logged: a renderer that never asks (Vulkan) or that

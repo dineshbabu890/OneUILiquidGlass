@@ -32,6 +32,9 @@ def parse(path):
             if "SF_LIFT_USE" in line:
                 m = T.search(line)
                 if m: sf.append((int(m.group(1)), "SF_LIFT_USE " + line.split("SF_LIFT_USE", 1)[1].strip()))
+            elif "SF_LIFT_BIND" in line:
+                m = T.search(line)
+                if m: sf.append((int(m.group(1)), "SF_LIFT_BIND " + line.split("SF_LIFT_BIND", 1)[1].strip()))
             elif "SF_LIFT_BURST" in line:
                 m = re.search(r"start=(\d+) end<=(\d+) binds=(\d+) bits=(\d+)", line)
                 if m: sf.append((int(m.group(1)), "SF_LIFT_BURST until +%d ms binds=%s bits=%s"

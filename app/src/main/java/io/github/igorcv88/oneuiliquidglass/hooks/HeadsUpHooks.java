@@ -2399,6 +2399,7 @@ public final class HeadsUpHooks {
                 if (luma < 0f) return;
                 source = "grid";
                 measureBody(grid, luma, toneXy[1], toneXy[1] + v.getHeight());
+                if (Probe.trace) materialBasis(v, grid);
             } else if (first && shadePalette != null && shadePalette.generation == shadeOpens) {
                 // A single provisional palette covers a temporarily secure/unavailable
                 // capture, shared with the shelf and the regular notification icons.
@@ -2429,6 +2430,52 @@ public final class HeadsUpHooks {
                     " generation=" + shadeOpens + " tFromOpen=" + (android.os.SystemClock.uptimeMillis() - shadeOpenAt)
                     + (grid != null && source.equals("grid") ? " age=" + (android.os.SystemClock.uptimeMillis() - grid.takenAt) : ""));
             firstVisible(v);
+        }
+        /** MATERIAL_BASIS: last opening and screen y logged (one line per position of the card). */
+        int basisOpen = -1, basisY = Integer.MIN_VALUE;
+        /**
+         * Trace only. The shade's material rules on each spatial basis of the same capture: the
+         * whole capture (text, veil, style and the lift's colour today), the view's rows (the lift's
+         * weight today) and the rows the background actually draws (mActualHeight less its clips).
+         * Logs once per card position; changes nothing drawn (MaterialBasis).
+         */
+        void materialBasis(View v, ToneGrid grid) {
+            int y = toneXy[1];
+            if (basisOpen == shadeOpens && basisY == y) return;
+            basisOpen = shadeOpens; basisY = y;
+            int viewH = v.getHeight();
+            int actual = intField(v, "mActualHeight", viewH), clipTop = intField(v, "mClipTopAmount", 0), clipBottom = intField(v, "mClipBottomAmount", 0);
+            int d0 = y + Math.max(0, clipTop), d1 = y + Math.max(clipTop + 1, (actual > 0 ? actual : viewH) - Math.max(0, clipBottom));
+            Tuning tn = Tuning.get();
+            boolean lightText = io.github.igorcv88.oneuiliquidglass.glass.ShadeTone.lightText();
+            int[] layers = glass != null ? glass.bodyLayers() : new int[0];
+            float[] whole = new float[3], view = new float[3], drawn = new float[3];
+            boolean hasWhole = grid.wholeColor(whole), hasView = grid.color(y, y + viewH, view), hasDrawn = grid.color(d0, d1, drawn);
+            float wholeP90 = grid.wholeBright();
+            StringBuilder b = new StringBuilder("viewId=").append(Integer.toHexString(System.identityHashCode(v)))
+                    .append(" generation=").append(shadeOpens).append(" bar=").append(barState)
+                    .append(" y=").append(y).append(" viewH=").append(viewH).append(" drawn=").append(d0).append('-').append(d1)
+                    .append(" actual=").append(actual).append(" clip=").append(clipTop).append('/').append(clipBottom)
+                    .append(" lightText=").append(lightText).append(" scene=").append(shadeScene)
+                    .append(" layers=").append(java.util.Arrays.toString(hexAll(layers)));
+            b.append(io.github.igorcv88.oneuiliquidglass.glass.MaterialBasis.describe("whole", grid.whole(), wholeP90, hasWhole ? whole : null,
+                    lightText, tn.shadeCap, tn.shadeLift, tn.styleLo, tn.styleHi, shadeScene, layers));
+            b.append(io.github.igorcv88.oneuiliquidglass.glass.MaterialBasis.describe("view", grid.luma(y, y + viewH), grid.bright(y, y + viewH),
+                    hasView ? view : null, lightText, tn.shadeCap, tn.shadeLift, tn.styleLo, tn.styleHi, shadeScene, layers));
+            b.append(io.github.igorcv88.oneuiliquidglass.glass.MaterialBasis.describe("drawn", grid.luma(d0, d1), grid.bright(d0, d1),
+                    hasDrawn ? drawn : null, lightText, tn.shadeCap, tn.shadeLift, tn.styleLo, tn.styleHi, shadeScene, layers));
+            b.append(" applied=weight:").append(fmt3(bodyWeight)).append(",veil:").append(Integer.toHexString(measuredVeil))
+                    .append(",swap:").append(swapped);
+            Probe.log("MATERIAL_BASIS", b.toString());
+        }
+        private int intField(View v, String name, int fallback) {
+            Object o = Reflect.read(v, name);
+            return o instanceof Integer ? (Integer) o : fallback;
+        }
+        private String[] hexAll(int[] c) {
+            String[] out = new String[c.length];
+            for (int i = 0; i < c.length; i++) out[i] = Integer.toHexString(c[i]);
+            return out;
         }
         /** FIRST_VISIBLE_MATERIAL: the material a card shows on its first visible draw of an opening. */
         void firstVisible(View v) {

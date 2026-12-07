@@ -198,6 +198,8 @@ public final class GlassDrawable extends Drawable {
         return Math.max(ms, 0f);
     }
     float[] bodyLightForTest() { return bodyLight.clone(); }
+    /** The veil/region tint and fill the last draw put over the backdrop (bottom first); MATERIAL_BASIS. */
+    public int[] bodyLayers() { return bodyLayers.clone(); }
     /** The light this card's last draw added (sRGB, per channel). */
     public float bodyLightLuma() { return BodyLift.luma(bodyLight[0], bodyLight[1], bodyLight[2]); }
     private final float[] bodyMean = new float[3];
