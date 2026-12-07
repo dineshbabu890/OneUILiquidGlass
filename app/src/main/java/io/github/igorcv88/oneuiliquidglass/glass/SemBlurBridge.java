@@ -313,7 +313,7 @@ public final class SemBlurBridge implements Backdrop {
         Tuning t = Tuning.get();
         if (!t.sfRefract) return -1;
         if (lens) return profile(keyguard);
-        return t.shadeTone ? 2 : -1;
+        return profile(true);
     }
     /**
      * Profile 2's strength channel carries the text colour: light text (dark theme) 0.3, dark text
