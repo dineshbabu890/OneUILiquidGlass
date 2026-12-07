@@ -98,6 +98,13 @@ public final class ClockHooks {
     private static volatile Binding binding;
     private static volatile boolean unlockedShade;
 
+    /** Round 12: see {@link ShadeOverLock}. Released: measured again at rest. */
+    public static void onShadeOverLock(boolean on) {
+        if (editorProcess || ShadeOverLock.on == on) return;
+        ShadeOverLock.on = on;
+        if (!on) invalidateGlyphs();
+    }
+
     /** The same SystemUI status transition already observed by notification hooks. */
     public static void onStatusBarStateChanged(boolean unlocked) {
         if (editorProcess) return;
@@ -1076,6 +1083,7 @@ public final class ClockHooks {
             Occlusion last = ownerDepth.get(owner);
             if (last != null && last.mode() == mode && last.masks().equals(masks)
                     && last.geometry().equals(geometry)) return last.clip();
+            if (last != null && ShadeOverLock.depthFrozen(ShadeOverLock.on, last.mode() == mode, last.masks().equals(masks))) return last.clip();
 
             // Record both candidates regardless of the requested mode. Manual selection is
             // still enforced below; a zero diagnostic no longer means "not measured".

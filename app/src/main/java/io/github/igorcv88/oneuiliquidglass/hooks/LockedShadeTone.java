@@ -68,4 +68,19 @@ final class LockedShadeTone {
         if (bar != null && bar == Eligibility.BAR_SHADE && lockedOpeningActive) return Restart.UNLOCKED;
         return Restart.NONE;
     }
+
+    /**
+     * Round 12: the shade over the lock screen reads the whole wallpaper, not the rows under the
+     * stack: the material no longer depends on where the cards fall on the photo, and the
+     * opening's provisional reading is its final one.
+     */
+    static boolean wallpaperBasis(boolean lockedOpening) {
+        return lockedOpening;
+    }
+
+    /** Round 12: while the shade is pulled or open over the lock screen the clock keeps its idle Depth. */
+    static boolean clockFrozen(Integer bar, boolean panelEngaged) {
+        if (bar == null) return false;
+        return bar == Eligibility.BAR_SHADE_LOCKED || (bar == Eligibility.BAR_KEYGUARD && panelEngaged);
+    }
 }

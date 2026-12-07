@@ -2,7 +2,7 @@
 # PR 231, round 12: lock screen clock (Samsung clock blur) and notification arrival on the lock screen.
 # Root, from Termux:  su -c 'sh /sdcard/Download/collect-pr231-r12.sh'
 # Changes nothing persistent: debug.oulg.trace is set to 1 during the capture and restored.
-# Posts 3 test notifications from the shell package (title "OULG R12 n"); clear them afterwards.
+# Arrivals come from real apps (another phone sends messages): shell notifications are hidden on the lock screen.
 set -u
 
 if [ "$(id -u)" != 0 ]; then
@@ -53,7 +53,6 @@ finish() {
     } > "$OUT/status.txt"
     tar -czf "$OUT.tar.gz" -C "$OUT_ROOT" "$NAME" 2>/dev/null || true
     printf '\nPronto. Envie: %s\n' "$OUT.tar.gz"
-    printf 'Limpe as notificações "OULG R12" da central.\n'
 }
 trap finish EXIT HUP INT TERM
 
@@ -73,7 +72,7 @@ LOG_PID=$!
 printf '\nRoteiro (o script conduz tudo; não desbloqueie até o fim):\n'
 printf '  1. a tela apaga e acende sozinha na tela de bloqueio\n'
 printf '  2. fique parado 8 s olhando o relógio (data e dígitos)\n'
-printf '  3. chegam 3 notificações, uma a cada 8 s; não toque\n'
+printf '  3. janela de 25 s: alguém te manda 2 ou 3 mensagens (WhatsApp etc.); não toque\n'
 printf '  4. a tela apaga e acende mais 3 vezes (relógio a cada despertar); não toque\n'
 printf '  5. depois disso, puxe a central uma vez e solte (10 s)\n'
 printf 'Começa em 5 s.\n'
@@ -82,7 +81,7 @@ sleep 5
 mark LOCK
 input keyevent 223
 sleep 3
-screenrecord --time-limit 75 --size 720x1560 --bit-rate 4000000 "$OUT/lock.mp4" > "$OUT/record.log" 2>&1 &
+screenrecord --time-limit 90 --size 720x1560 --bit-rate 4000000 "$OUT/lock.mp4" > "$OUT/record.log" 2>&1 &
 REC_PID=$!
 sleep 1
 mark VIDEO_START
@@ -91,14 +90,10 @@ input keyevent 224
 sleep 8
 mark CLOCK_IDLE_END
 
-N=1
-while [ "$N" -le 3 ]; do
-    mark "NOTIFY_$N"
-    cmd notification post -t "OULG R12 $N" "oulg_r12_$N" "Teste de chegada no bloqueio $N" > /dev/null 2>&1 \
-        || mark "NOTIFY_${N}_FAILED"
-    sleep 8
-    N=$((N + 1))
-done
+# Shell notifications are not shown on the lock screen (R12 collection): real arrivals only.
+mark ARRIVAL_WINDOW_START
+sleep 25
+mark ARRIVAL_WINDOW_END
 
 C=1
 while [ "$C" -le 3 ]; do

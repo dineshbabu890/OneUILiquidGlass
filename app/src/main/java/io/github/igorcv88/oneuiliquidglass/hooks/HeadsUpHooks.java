@@ -1367,7 +1367,12 @@ public final class HeadsUpHooks {
             if (gray != null && (fresh || nativeAdjustment != panelAppliedAdjustment)) panelOwnAdjustment = nativeAdjustment;
             panelHost = new WeakReference<>(v); panelInfo = info;
             boolean engaged = LockedShadeTone.engagedRadius(panelOwnRadius);
-            if (engaged != panelEngaged) { panelEngaged = engaged; main.post(this::panelEngagedChanged); }
+            if (engaged != panelEngaged) {
+                panelEngaged = engaged;
+                // Synchronous: the clock moves in the pull's first frame (round 12).
+                io.github.igorcv88.oneuiliquidglass.clock.ClockHooks.onShadeOverLock(LockedShadeTone.clockFrozen(barState, panelEngaged));
+                main.post(this::panelEngagedChanged);
+            }
             Tuning tuning = Tuning.get();
             boolean shade = barState == Eligibility.BAR_SHADE || Boolean.TRUE.equals(shadeExpanded);
             float dim = tuning.panelDim;
@@ -1802,6 +1807,7 @@ public final class HeadsUpHooks {
                 int previousLockedMode = lockedP3Mode;
                 barState = (Integer) state;
                 io.github.igorcv88.oneuiliquidglass.clock.ClockHooks.onStatusBarStateChanged(barState == Eligibility.BAR_SHADE);
+                io.github.igorcv88.oneuiliquidglass.clock.ClockHooks.onShadeOverLock(LockedShadeTone.clockFrozen(barState, panelEngaged));
                 resetLockedP3();
                 if (stayedLocked) lockedP3Mode = previousLockedMode;
                 shadeActiveColorMode = -1;
@@ -2436,6 +2442,17 @@ public final class HeadsUpHooks {
                 // A card in motion commits nothing: on an opening the whole capture stands in until
                 // it is still, and once read it keeps that reading while it moves again.
                 long now = android.os.SystemClock.uptimeMillis();
+                if (LockedShadeTone.wallpaperBasis(lockedShadeOpening())) {
+                    // Round 12: over the lock screen the backdrop is the wallpaper. One basis for
+                    // the opening, the whole of it: a card, or a stack grown by a new arrival, over
+                    // another part of the photo no longer changes the material, and a settled card
+                    // is not lit again from its own rows.
+                    luma = grid.whole();
+                    if (luma < 0f) return;
+                    source = "wallpaper";
+                    measureBody(grid, luma, 0, 0);
+                    if (Probe.trace) materialBasis(v, grid);
+                } else {
                 cardRows(v, toneXy[1], bandRows);
                 boolean still = basisTracker.observe(shadeOpens, bandRows[0], now);
                 bandOpen = shadeOpens; bandAt = now; bandStill = still;
@@ -2457,6 +2474,7 @@ public final class HeadsUpHooks {
                     measureBody(grid, luma, 0, 0);
                 }
                 if (Probe.trace) materialBasis(v, grid);
+                }
             } else if (first && shadePalette != null && shadePalette.generation == shadeOpens) {
                 // A single provisional palette covers a temporarily secure/unavailable
                 // capture, shared with the shelf and the regular notification icons.

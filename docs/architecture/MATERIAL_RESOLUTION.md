@@ -426,3 +426,11 @@ Com isso, `samsungBody` (rota B `samsungBlur`) só vale no editor; no SystemUI a
 - Se a data nativa vier translúcida nesse modo, `CLOCK_DATE_NATIVE_COLOR` mostra; a data do módulo não é corrigida às cegas.
 - O atraso de iluminação de uma notificação que chega no bloqueio não aparece em nenhuma captura (R8–R10 não têm chegada; todos os `OPTICS` do bloqueio são de cartões já existentes). Os cartões do bloqueio são lente: escala e fade não tiram a etiqueta deles (`BackgroundBlurBridge.update`, `scaled && !lens`). Não há correção nesta rodada.
 
+### 13.5 Coleta R12 (`OULG_PR231_R12_20261207_182635`) e correções
+
+- **Blur do relógio do Samsung:** `CLOCK_SAMSUNG_BLUR action=replaced` 22 vezes, sem data dupla; a rota do relógio ficou `refraction` com `capture:belowSystemUi` em todos os despertares. A data nativa vem a alfa 127 nesse modo (`CLOCK_DATE_NATIVE_COLOR alpha=127`); a data do módulo aplica o próprio alfa sobre ela.
+- **Papel de parede rotativo:** cada bloqueio alterna duas cenas (`s9c13355f`, `scd08b64e`). O modo Depth automático escolhe `sky` para uma e `objectCapture` para a outra. Isso muda o relógio entre bloqueios por desenho.
+- **Instabilidade real do relógio:** a cada puxada da central sobre o bloqueio, o modo Depth trocava na mesma cena (`objectCapture`, `none reason=foregroundLegibility subjectHidden=59%`, `sky`, em 100 ms), medido sobre o relógio em movimento. Correção: `ShadeOverLock`; com a central puxada ou aberta sobre o bloqueio (`LockedShadeTone.clockFrozen`), a decisão do Depth é a de repouso; ao soltar, mede-se de novo.
+- **Iluminação das notificações na central sobre o bloqueio:** a abertura começava com a captura inteira (`source=grid`, peso 0,444–0,566) e, quando o cartão parava, trocava para as linhas da pilha (`source=card`, peso 0,081–0,190): a segunda iluminação. Essas linhas mudam quando a pilha cresce ou cai noutra parte da foto. Correção: sobre o bloqueio, a base é o papel de parede inteiro (`LockedShadeTone.wallpaperBasis`, `source=wallpaper`) do primeiro ao último quadro. A central desbloqueada mantém a base da pilha.
+- As notificações de teste do coletor (pacote shell) não aparecem no bloqueio; a chegada no bloqueio ocioso continua sem coleta. O coletor agora abre uma janela para chegadas reais.
+
