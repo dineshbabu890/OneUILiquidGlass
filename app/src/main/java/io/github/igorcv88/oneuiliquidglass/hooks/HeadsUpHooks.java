@@ -2783,6 +2783,9 @@ public final class HeadsUpHooks {
             long now = android.os.SystemClock.uptimeMillis();
             boolean opening = shade && shadeOpenAt != 0 && now - shadeOpenAt < BODY_OPENING_MS;
             float ramp = glass.setBodyLift(lift, lift > 0f ? bodyBackdrop : null, bodyBright, !lightGlass, tn.shadeCap, opening);
+            // The premultiplied routes compensate the light against this card's measured backdrop
+            // (MaterialResolver.exactLight); unmeasured, they assume DEFAULT_UNDER.
+            glass.setMeasuredUnder(shade && bodyMeasured ? bodyBackdrop : null);
             if (ramp >= 0f && (shade || max > 0f)) {
                 View b = background.get();
                 Probe.log("BODY_LIFT", "viewId=" + (b == null ? "null" : Integer.toHexString(System.identityHashCode(b)))
@@ -3125,8 +3128,22 @@ public final class HeadsUpHooks {
         void applyHdrEdge(float ratio) {
             if (glass != null && glass.setHdrEdgeRatio(MaterialResolver.hdrRatio(barState, pill, ratio))) invalidate();
         }
+        /**
+         * The lock screen takes the shared premultiplied program in every colour mode, decided by
+         * the surface alone, so a wake that switches the display 7 -> 9 changes nothing drawn.
+         */
+        boolean applySurfaceRoute() {
+            if (glass == null) return false;
+            boolean keyguard = MaterialResolver.surface(barState, pill, isHeadsUp(), shadeExpanded)
+                    == MaterialResolver.Surface.KEYGUARD;
+            if (keyguard) glass.setMeasuredUnder(null);
+            boolean changed = glass.setKeyguardSurface(keyguard);
+            if (changed) invalidate();
+            return changed;
+        }
         void applyP3Mode(int mode, String phase, boolean p3Enabled) {
             if (glass == null) return;
+            applySurfaceRoute();
             boolean compat = MaterialResolver.p3Compat(barState, pill, p3Enabled, mode);
             // composeGlass draws this drawable by hand: the background View is its callback but
             // not a verified host, so invalidateSelf() is dropped. Re-record the owner in place
@@ -3403,7 +3420,7 @@ public final class HeadsUpHooks {
             return !enabled && !Probe.trace && glass == null && !swapped && !nativePending && !exit.held()
                     && veilRamp == null && Boolean.FALSE.equals(lastEligible);
         }
-        String configSurface() { return pill || !popupSurface() && lensSurface() ? "keyguard" : popupSurface() ? "headsup" : "shade"; }
+        String configSurface() { return MaterialResolver.configKey(backdropSurface()); }
         boolean surfaceEnabled() { return io.github.igorcv88.oneuiliquidglass.config.ConfigClient.flag("surface." + configSurface() + ".enabled"); }
         boolean feature(String name) { return io.github.igorcv88.oneuiliquidglass.config.ConfigClient.flag("surface." + configSurface() + ".feature." + name + ".enabled"); }
         boolean eligible() {
@@ -3773,12 +3790,18 @@ public final class HeadsUpHooks {
                     Reflect.bool(r, "isOnKeyguard", "mOnKeyguard"), barState);
         }
         /** Whether the card is a pop-up or lockscreen card (lens surface) rather than a shade card. */
-        boolean lensSurface() {
+        /** This card's backdrop surface, the one owner of its per-surface parameters (MaterialResolver). */
+        MaterialResolver.Surface backdropSurface() {
             View r = row.get();
-            return !pill && Eligibility.lens(barState, shadeExpanded, r == null ? null : Reflect.bool(r, "isOnKeyguard", "mOnKeyguard"));
+            return MaterialResolver.backdropSurface(barState, pill, shadeExpanded,
+                    r == null ? null : Reflect.bool(r, "isOnKeyguard", "mOnKeyguard"));
+        }
+        boolean lensSurface() {
+            MaterialResolver.Surface s = backdropSurface();
+            return s == MaterialResolver.Surface.POPUP || s == MaterialResolver.Surface.KEYGUARD;
         }
         /** A pop-up over an app: a lens surface outside the lockscreen. */
-        boolean popupSurface() { return lensSurface() && barState != null && barState == Eligibility.BAR_SHADE; }
+        boolean popupSurface() { return backdropSurface() == MaterialResolver.Surface.POPUP; }
         /**
          * A pop-up over an app (not the shade, not the lockscreen) in LSPosed-only mode carries the
          * gated lens band (debug.oulg.livelens); every other surface, or a band whose capture became
@@ -3850,6 +3873,7 @@ public final class HeadsUpHooks {
             // 1 requested, a tag that survives every program (radius and shape), and confirmed SF
             // optics. kgsharedoptics is the opt-in exception: the Java edge stays like Now Bar's.
             if (glass != null) {
+                applySurfaceRoute();
                 float[] radii = shape();
                 boolean tagged = SemBlurBridge.tagProfile(lens, kgSurface) == 1 && SemBlurBridge.reliableTag(radii[0])
                         && (compBridge != null || (semBridge != null && semBridge.tagsShape(radii)));

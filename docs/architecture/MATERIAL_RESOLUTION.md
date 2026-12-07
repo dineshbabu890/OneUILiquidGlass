@@ -1,4 +1,4 @@
-# Resolução do material das notificações — auditoria e consolidação (PR #231, rodada 5)
+# Resolução do material das notificações — auditoria e consolidação (PR #231, rodadas 5 e 6)
 
 Escopo: só os cartões de notificação (pop-up, tela de bloqueio, central bloqueada e desbloqueada, pílula). Ficam fora deste documento e sem alteração os shaders aprovados (refração, difusão dos pop-ups e difusão da central), o compositor (sfhook) e os defaults aprovados (`shadebodylift` 0.25, `shadediffuse` 0.10/48, `sf.hudiffuse` 0.35/48).
 
@@ -75,15 +75,50 @@ A segunda fórmula é o ponto fixo das retas de inclinação U < 1.
 
 Os itens 2 e 3 são decisões de produto já aprovadas. Mudá-las exige validação física separada.
 
-## 8. Matriz de validação física
+## 8. Rodada 6 — programa pré-multiplicado compartilhado e despertar
 
-Para cada célula, registre o `MATERIAL_ROUTE` e um `BODY_PRESENTED` (trace ligado):
+### 8.1 Defeito do despertar (coleta `OULG_PR231_RESOLVER_20261206_232703`)
+
+| t (ms) | Evento | Rota do cartão 2316b21 |
+|---|---|---|
+| 25295804 (+0) | `KG_WAKE_MATERIAL resume`, `MATERIAL_ROUTE wakeResume` | KEYGUARD, modo −1 → mode0 SRC_OVER (aditivo) |
+| 25295847 (+43) | `P3_LOCKED_SAMPLE displayOn mode=7` | mode0 |
+| 25296026 (+222) | `P3_LOCKED_SAMPLE settled mode=9` | mode3 PLUS 1,5× |
+| 25296036 (+232) | `GLASS_EDGE_DRAWN mode=3`, `compositorLit=false` | primeira borda P3 desenhada |
+
+- **Causa.** O modo de cor do display acompanha o papel de parede de bloqueio. Nesta coleta o papel de parede mudou entre o despertar anterior e este: a banda passou de 0.375/0.441/0.522 (azul) para 0.469/0.461/0.445. O SurfaceFlinger só passou de 7 para 9 depois de o display acender. Entre essa troca e a amostra seguinte, o cartão desenhou a borda aditiva (rgb acima do alfa) num display P3, onde essa luz é cortada. Depois veio o modo 3. As duas versões resultam da rota depender de um modo que muda depois do primeiro quadro.
+- **Hipóteses descartadas pelos dados.**
+  - Admissão tardia do perfil no SurfaceFlinger: `tag=1` já está presente no primeiro `ROW_FRAME` depois do resume (25295810). O pacote não traz log do lado do SurfaceFlinger para afirmar mais que isso.
+  - Preparação do drawable: o drawable estava estacionado (`park`) e foi retomado. Não há recriação nem `GLASS_APPLIED` no intervalo.
+- **Correção.** O cartão da tela de bloqueio usa o programa pré-multiplicado compartilhado em todos os modos de cor (`MaterialResolver.programGain`, com `keyguard`). A rota passa a depender só da superfície, e uma troca 7→9 não muda nada do que é desenhado. A amostragem P3 continua existindo para os logs e para a central.
+
+### 8.2 Programa compartilhado (P3 SDR, HDR e tela de bloqueio)
+
+- `HDR_EDGE_SOURCE` virou o único programa pré-multiplicado. Com exposição 1 (P3 SDR e tela de bloqueio) a exposição em luz linear é a identidade e o ombro do lado oposto fica desligado: o programa reproduz a borda SDR (modo 0). Com exposição acima de 1 (HDR) ele mantém o ganho √ratio aprovado.
+- **Composição exata de toda a luz** (borda, difusão e corpo), não só do corpo: A = max(a, (E − U·a)/(1 − U)) e rgb = E + U(A − a). Na média, a tela ganha o mesmo que na rota aditiva sRGB. O erro local é (U_médio − U_local)(A − a).
+- **U, a cor sob a pintura:**
+  - na central, o fundo medido do cartão (`setMeasuredUnder`, captura da abertura) depois do véu e do preenchimento;
+  - sem medição, `DEFAULT_UNDER` = 1/3. É exatamente a cor para a qual a calibração física do P3 (1,5× em PLUS) é exata: 1/(1 − 1/3). Sem medição, o programa reproduz portanto a calibração aprovada.
+- O modo 3 (PLUS 1,5×) fica só como fallback, para fundos que o programa não desenha (SemBlur, lente amostrada), e para os diagnósticos `edgepremul` 1–4.
+- A central e os pop-ups em sRGB continuam no modo 0 aprovado, sem alteração.
+
+### 8.3 Seleção de parâmetros por superfície
+
+- `lensSurface`, `popupSurface` e `configSurface` agora derivam de `MaterialResolver.backdropSurface`. `MaterialResolverTest.backdropSurfaceIsIdenticalToTheFormerSelectors` verifica que o resultado é idêntico ao anterior para todas as entradas.
+- A superfície de fundo (flag de keyguard da linha) e o perfil óptico (bar state) divergem só em dois casos, fixados em teste: heads-up recolhido em bar 2 e bar state desconhecido.
+
+## 9. Matriz de validação física
+
+Para cada célula, registre o `MATERIAL_ROUTE` e, conforme o caso, `PREMUL_EDGE_DRAWN`, `HDR_EDGE_DRAWN` ou `BODY_PRESENTED` (trace ligado):
 
 | | sRGB | P3 SDR | HDR |
 |---|---|---|---|
-| Pop-up (bar 0, heads-up) | mode0 · ADDITIVE | mode3 · PLUS | hdr · PREMULTIPLIED_OVER |
-| Tela de bloqueio (bar 1) | mode0 · ADDITIVE | mode3 · PLUS | mode3 · PLUS (luz do compositor) |
-| Central desbloqueada (bar 0) | mode0 · ADDITIVE (referência) | mode3 · PLUS | hdr · PREMULTIPLIED_OVER |
-| Central bloqueada (bar 2) | mode0 · ADDITIVE | mode3 · PLUS | hdr · PREMULTIPLIED_OVER |
+| Pop-up (bar 0, heads-up) | mode0 · ADDITIVE | premultiplied · OVER | hdr · OVER |
+| Tela de bloqueio (bar 1) | premultiplied · OVER | premultiplied · OVER | premultiplied · OVER |
+| Central desbloqueada (bar 0) | mode0 · ADDITIVE (referência) | premultiplied · OVER | hdr · OVER |
+| Central bloqueada (bar 2) | mode0 · ADDITIVE | premultiplied · OVER | hdr · OVER |
 
-O critério é que, com o mesmo fundo, a central bloqueada fique igual à desbloqueada em cada coluna, e que a diferença apresentada − origem (`BODY_PRESENTED`) no P3/HDR seja igual à do sRGB, dentro do ruído da captura.
+Critérios:
+- com o mesmo fundo, a central bloqueada igual à desbloqueada em cada coluna;
+- P3 igual a sRGB, com HDR diferindo só pelo ganho de exposição;
+- no despertar, uma única versão da superfície desde o primeiro quadro.

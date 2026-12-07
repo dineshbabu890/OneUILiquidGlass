@@ -204,9 +204,51 @@ public final class GlassDrawable extends Drawable {
     private final int[] bodyLayers = new int[2];
     private final float[] bodyNext = new float[3], bodyGrey = new float[3], bodyIn = new float[3];
     private final float[] bodyUnder = new float[3];
-    /** This card's edge route as MaterialResolver resolves it; hdr: the HDR program is drawing. */
-    MaterialResolver.Edge edgeRoute(boolean hdr) {
-        return MaterialResolver.edge(Tuning.get().edgePremulMode, p3EdgeCompatibility, hdr);
+    /** The colour the compensation sees under the edge paint: backdrop, and after veil and fill. */
+    private final float[] underBackdrop = new float[3], underBody = new float[3];
+    /** The owner's measured backdrop for this card (shade measurement); null: DEFAULT_UNDER. */
+    private final float[] measuredUnder = new float[3];
+    private boolean hasMeasuredUnder;
+    /**
+     * The owner's measured mean colour behind this card (the shade opening's capture), used by the
+     * premultiplied routes' compensation. null keeps MaterialResolver.DEFAULT_UNDER, the colour the
+     * physical P3 calibration assumed. Set once per measurement, never per frame.
+     */
+    public void setMeasuredUnder(float[] rgb) {
+        boolean has = rgb != null && Float.isFinite(rgb[0]) && Float.isFinite(rgb[1]) && Float.isFinite(rgb[2]);
+        if (has == hasMeasuredUnder && (!has || (rgb[0] == measuredUnder[0] && rgb[1] == measuredUnder[1]
+                && rgb[2] == measuredUnder[2]))) return;
+        hasMeasuredUnder = has;
+        if (has) System.arraycopy(rgb, 0, measuredUnder, 0, 3);
+        invalidateSelf();
+    }
+    /** The lock screen: the shared premultiplied program in every colour mode (MaterialResolver). */
+    private boolean keyguardSurface;
+    public boolean setKeyguardSurface(boolean keyguard) {
+        if (keyguardSurface == keyguard) return false;
+        keyguardSurface = keyguard;
+        reportedEdgeDraw = false; hdrEdgeReported = false; p3DrawStateReported = false;
+        invalidateSelf();
+        return true;
+    }
+    /** The shared program's exposure for this card now (0: the SOURCE edge). */
+    private float programGain() {
+        if (!LiquidGlassShader.hdrBackdrop(backdrop)) return 0f;
+        return MaterialResolver.programGain(Tuning.get().edgePremulMode, p3EdgeCompatibility, keyguardSurface, hdrLightGain);
+    }
+    /** This card's edge route as MaterialResolver resolves it; program: the shared program draws. */
+    MaterialResolver.Edge edgeRoute(boolean program) {
+        return MaterialResolver.edge(Tuning.get().edgePremulMode, p3EdgeCompatibility, program ? programGain() : 0f);
+    }
+    /** This draw's under colour: the eased measurement, the owner's, or DEFAULT_UNDER; then layers. */
+    private void updateUnder(int bodyFill, boolean lifted) {
+        if (lifted) System.arraycopy(bodyIn, 0, underBackdrop, 0, 3);
+        else if (hasMeasuredUnder) System.arraycopy(measuredUnder, 0, underBackdrop, 0, 3);
+        else underBackdrop[0] = underBackdrop[1] = underBackdrop[2] = MaterialResolver.DEFAULT_UNDER;
+        bodyLayers[0] = backdrop instanceof BackgroundBlurBridge ? ((BackgroundBlurBridge) backdrop).requestedTint()
+                : backdrop instanceof SemBlurBridge ? ((SemBlurBridge) backdrop).requestedTint() : 0;
+        bodyLayers[1] = bodyFill;
+        BodyLift.body(underBackdrop, bodyLayers, underBody);
     }
     private boolean bodyReported;
     /** This draw's body light: the eased measured inputs under the colours drawn now (veil, fill). */
@@ -217,12 +259,11 @@ public final class GlassDrawable extends Drawable {
         bodyDrawnAt = now;
         boolean easing = bodyRamp.easing(now);
         float lift = bodyRamp.lift(now);
-        if (bodyRamp.known() && lift > 0f) {
-            bodyRamp.backdrop(now, bodyIn);
-            bodyLayers[0] = backdrop instanceof BackgroundBlurBridge ? ((BackgroundBlurBridge) backdrop).requestedTint()
-                    : backdrop instanceof SemBlurBridge ? ((SemBlurBridge) backdrop).requestedTint() : 0;
-            bodyLayers[1] = bodyFill;
-            BodyLift.body(bodyIn, bodyLayers, bodyMean);
+        boolean lifted = bodyRamp.known() && lift > 0f;
+        if (lifted) bodyRamp.backdrop(now, bodyIn);
+        updateUnder(bodyFill, lifted);
+        if (lifted) {
+            System.arraycopy(underBody, 0, bodyMean, 0, 3);
             BodyLift.delta(bodyMean, lift, bodyLightText, bodyCap, next);
             float bright = bodyRamp.bright(now);
             if (Float.isFinite(bright)) {
@@ -433,11 +474,12 @@ public final class GlassDrawable extends Drawable {
         return true;
     }
 
-    /** Whether the HDR program draws this card's edge (and so takes its route). */
+    /** Whether the shared premultiplied program draws this card's edge (and so takes its route). */
     private boolean hdrDrawable() {
         // A card whose edge the compositor lights draws no app edge, HDR or not: no doubled light.
-        return hdrLightGain != 0f && edgeEnabled && !hdrShaderFailed && !compositorLit;
+        return programGain() > 0f && edgeEnabled && !hdrShaderFailed && !compositorLit;
     }
+    private float reportedProgramGain = -1f;
     /** The route the next draw takes, for the MATERIAL_ROUTE line. */
     public MaterialResolver.Edge edgeRouteForLog() { return edgeRoute(hdrDrawable()); }
 
@@ -445,15 +487,20 @@ public final class GlassDrawable extends Drawable {
         if (!hdrDrawable()) return false;
         try {
             if (hdrShader == null) hdrShader = new RuntimeShader(LiquidGlassShader.HDR_EDGE_SOURCE);
+            float gain = programGain();
             edgeUniforms(hdrShader, bounds);
-            hdrShader.setFloatUniform("hdrLightGain", hdrLightGain);
+            hdrShader.setFloatUniform("hdrLightGain", gain);
             paint.setShader(hdrShader);
             paint.setBlendMode(android.graphics.BlendMode.SRC_OVER);
             canvas.drawRect(rect, paint);
-            if (Probe.trace && !hdrEdgeReported) {
+            if (Probe.trace && (!hdrEdgeReported || reportedProgramGain != gain)) {
                 hdrEdgeReported = true;
-                Probe.log("HDR_EDGE_DRAWN", "source=" + backdrop.name() + " path=linearLighting gain="
-                        + hdrLightGain + " hardware=" + canvas.isHardwareAccelerated());
+                reportedProgramGain = gain;
+                Probe.log(gain > 1f ? "HDR_EDGE_DRAWN" : "PREMUL_EDGE_DRAWN", "source=" + backdrop.name()
+                        + " path=linearLighting gain=" + gain + " keyguard=" + keyguardSurface
+                        + " p3Compat=" + p3EdgeCompatibility
+                        + " under=" + String.format(java.util.Locale.ROOT, "%.3f/%.3f/%.3f", bodyUnder[0], bodyUnder[1], bodyUnder[2])
+                        + " measuredUnder=" + hasMeasuredUnder + " hardware=" + canvas.isHardwareAccelerated());
             }
             return true;
         } catch (RuntimeException | LinkageError e) {
@@ -570,7 +617,7 @@ public final class GlassDrawable extends Drawable {
             s.setFloatUniform("bodyLight", body[0], body[1], body[2]);
             // What the premultiplied routes' alpha takes from: the backdrop behind the window (PLUS)
             // or the whole body under the edge paint (SRC_OVER); nothing on the additive route.
-            MaterialResolver.bodyUnder(route, bodyIn, bodyMean, bodyUnder);
+            MaterialResolver.bodyUnder(route, underBackdrop, underBody, bodyUnder);
             s.setFloatUniform("bodyUnder", bodyUnder[0], bodyUnder[1], bodyUnder[2]);
         }
     }

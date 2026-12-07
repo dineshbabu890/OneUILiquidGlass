@@ -33,8 +33,10 @@ public final class MaterialResolverTest {
             assertEquals(legacy >= 2, e.plus);
             assertEquals(legacy >= 2 ? "PLUS" : "SRC_OVER", e.blendName());
             assertFalse(e.hdr);
-            assertSame(e, MaterialResolver.edge(selected, compat, false));
-            assertSame(MaterialResolver.HDR, MaterialResolver.edge(selected, compat, true));
+            assertFalse(e.program());
+            assertSame(e, MaterialResolver.edge(selected, compat, 0f));
+            assertSame(MaterialResolver.HDR, MaterialResolver.edge(selected, compat, 1.5f));
+            assertSame(MaterialResolver.PREMULTIPLIED, MaterialResolver.edge(selected, compat, 1f));
         }
     }
 
@@ -78,10 +80,11 @@ public final class MaterialResolverTest {
     }
 
     /**
-     * The surface x chroma matrix at the default edge mode (0): what each card draws. The sRGB
-     * route everywhere in sRGB; P3 compat mode 3 on every notification surface in P3; the HDR
-     * program where the shade's HDR edge applies (shade, locked or not, and pop-ups over apps),
-     * never on the bare lock screen (the compositor's light) nor on pills.
+     * The surface x chroma matrix at the default edge mode (0), for cards whose backdrop the shared
+     * program draws (the compositor blur, the shade's panel blur): the approved additive route only
+     * on the sRGB shade and pop-ups; the shared premultiplied program in Display P3 (exposure 1), in
+     * HDR (the display's gain) and on the lock screen in every colour mode (exposure 1, never HDR:
+     * bar 1 keeps the compositor's HDR handling).
      */
     @Test public void surfaceByChromaMatrix() {
         Object[][] cases = {
@@ -93,42 +96,103 @@ public final class MaterialResolverTest {
         };
         for (Object[] c : cases) for (Chroma chroma : Chroma.values()) {
             Integer bar = (Integer) c[0];
-            assertSame(c[3], MaterialResolver.surface(bar, false, (Boolean) c[1], (Boolean) c[2]));
-            int mode = chroma == Chroma.SRGB ? 7 : 9;
-            float display = chroma == Chroma.HDR ? 2f : 1f;
-            boolean compat = MaterialResolver.p3Compat(bar, false, true, mode);
-            float ratio = MaterialResolver.hdrRatio(bar, false, display);
-            boolean hdrDrawn = LiquidGlassShader.hdrEdgeGain(ratio) > 0f; // shared blur backdrops
-            Edge e = MaterialResolver.edge(0, compat, hdrDrawn);
-            boolean bareLock = bar == Eligibility.BAR_KEYGUARD;
+            Surface surface = MaterialResolver.surface(bar, false, (Boolean) c[1], (Boolean) c[2]);
+            assertSame(c[3], surface);
+            Edge e = route(bar, surface, chroma);
+            boolean keyguard = surface == Surface.KEYGUARD;
             switch (chroma) {
                 case SRGB:
-                    assertEquals(0, e.mode);
-                    assertSame(Composition.ADDITIVE, e.composition);
+                    if (keyguard) assertSame(MaterialResolver.PREMULTIPLIED, e);
+                    else {
+                        assertEquals(0, e.mode);
+                        assertSame(Composition.ADDITIVE, e.composition);
+                    }
                     break;
                 case P3:
-                    assertEquals(3, e.mode);
-                    assertSame(Composition.PREMULTIPLIED_PLUS, e.composition);
+                    assertSame(MaterialResolver.PREMULTIPLIED, e);
+                    assertSame(Composition.PREMULTIPLIED_OVER, e.composition);
                     break;
                 case HDR:
-                    if (bareLock) {
-                        assertEquals(3, e.mode);
-                    } else {
-                        assertSame(MaterialResolver.HDR, e);
-                        assertSame(Composition.PREMULTIPLIED_OVER, e.composition);
-                    }
+                    assertSame(keyguard ? MaterialResolver.PREMULTIPLIED : MaterialResolver.HDR, e);
                     break;
             }
             // Locking never changes the route of the shade: same chroma, same edge.
-            if (c[3] == Surface.SHADE) {
-                assertSame(e, MaterialResolver.edge(0,
-                        MaterialResolver.p3Compat(Eligibility.BAR_SHADE, false, true, mode),
-                        LiquidGlassShader.hdrEdgeGain(MaterialResolver.hdrRatio(Eligibility.BAR_SHADE, false, display)) > 0f));
-            }
+            if (surface == Surface.SHADE) assertSame(e, route(Eligibility.BAR_SHADE, surface, chroma));
         }
         // Pills never take P3 or HDR.
         assertFalse(MaterialResolver.p3Compat(Eligibility.BAR_SHADE, true, true, 9));
         assertEquals(1f, MaterialResolver.hdrRatio(Eligibility.BAR_SHADE, true, 3f), 0f);
+    }
+
+    private static Edge route(Integer bar, Surface surface, Chroma chroma) {
+        int mode = chroma == Chroma.SRGB ? 7 : 9;
+        float display = chroma == Chroma.HDR ? 2f : 1f;
+        boolean compat = MaterialResolver.p3Compat(bar, false, true, mode);
+        float hdrGain = LiquidGlassShader.hdrEdgeGain(MaterialResolver.hdrRatio(bar, false, display));
+        float gain = MaterialResolver.programGain(0, compat, surface == Surface.KEYGUARD, hdrGain);
+        return MaterialResolver.edge(0, compat, gain);
+    }
+
+    /**
+     * The wake defect (device, t=25295804..25296026): the lock screen card went mode 0 (display
+     * mode 7) and then mode 3 (mode 9, 222 ms later). Its route no longer depends on the mode.
+     */
+    @Test public void lockScreenRouteIgnoresTheColourModeSwitch() {
+        int bar = Eligibility.BAR_KEYGUARD;
+        float before = MaterialResolver.programGain(0, MaterialResolver.p3Compat(bar, false, true, -1), true, 0f);
+        float displayOn = MaterialResolver.programGain(0, MaterialResolver.p3Compat(bar, false, true, 7), true, 0f);
+        float settled = MaterialResolver.programGain(0, MaterialResolver.p3Compat(bar, false, true, 9), true, 0f);
+        assertEquals(1f, before, 0f);
+        assertEquals(before, displayOn, 0f);
+        assertEquals(before, settled, 0f);
+    }
+
+    /** Explicit edgepremul diagnostics keep their SOURCE route outside HDR. */
+    @Test public void diagnosticModesKeepTheirRoute() {
+        for (int selected = 1; selected <= 4; selected++) {
+            assertEquals(0f, MaterialResolver.programGain(selected, true, true, 0f), 0f);
+            assertEquals(1.5f, MaterialResolver.programGain(selected, true, true, 1.5f), 0f);
+        }
+        assertEquals(0f, MaterialResolver.programGain(0, false, false, 0f), 0f);
+    }
+
+    /** The physical P3 calibration (1.5x under PLUS) is the exact composition for DEFAULT_UNDER. */
+    @Test public void defaultUnderIsTheCalibratedP3Gain() {
+        float u = MaterialResolver.DEFAULT_UNDER, e = 0.2f;
+        // PLUS with alpha raised to the light: the screen gains 1.5 e (1 - u).
+        assertEquals(e, 1.5f * e * (1f - u), 1e-6f);
+        float[] out = new float[3];
+        float a = MaterialResolver.exactLight(new float[] {e, e, e}, new float[] {u, u, u}, new float[3], 0f, out);
+        assertEquals(1.5f * e, out[0], 1e-6f);
+        assertEquals(1.5f * e, a, 1e-6f);
+    }
+
+    /** Old lensSurface / popupSurface / configSurface, for every input. */
+    @Test public void backdropSurfaceIsIdenticalToTheFormerSelectors() {
+        for (Integer bar : BARS) for (Boolean exp : TRI) for (Boolean kg : TRI) for (boolean pill : new boolean[] {false, true}) {
+            boolean lens = !pill && Eligibility.lens(bar, exp, kg);
+            boolean popup = lens && bar != null && bar == Eligibility.BAR_SHADE;
+            String config = pill || !popup && lens ? "keyguard" : popup ? "headsup" : "shade";
+            Surface s = MaterialResolver.backdropSurface(bar, pill, exp, kg);
+            assertEquals(lens, s == Surface.POPUP || s == Surface.KEYGUARD);
+            assertEquals(popup, s == Surface.POPUP);
+            assertEquals(config, MaterialResolver.configKey(s));
+        }
+    }
+
+    /** Where the backdrop surface and the optics profile differ: only the two documented cases. */
+    @Test public void backdropAndOpticsSurfacesDifferOnlyWhereDocumented() {
+        for (Integer bar : BARS) for (Boolean hu : TRI) for (Boolean exp : TRI) {
+            // The row's keyguard flag follows the bar on a settled device.
+            Boolean kg = bar == null ? null : bar != Eligibility.BAR_SHADE;
+            Surface backdrop = MaterialResolver.backdropSurface(bar, false, exp, kg);
+            Surface optics = MaterialResolver.surface(bar, false, hu, exp);
+            if (backdrop == optics) continue;
+            boolean collapsedHeadsUpAtBar2 = bar != null && bar == Eligibility.BAR_SHADE_LOCKED
+                    && !Boolean.TRUE.equals(exp) && Boolean.TRUE.equals(hu);
+            boolean unknownBar = bar == null;
+            assertTrue("bar=" + bar + " hu=" + hu + " exp=" + exp, collapsedHeadsUpAtBar2 || unknownBar);
+        }
     }
 
     @Test public void bodyUnderFollowsTheCompositionLaw() {
@@ -195,8 +259,14 @@ public final class MaterialResolverTest {
         assertTrue(s.contains("optics.rgb = min(optics.rgb + half3(bodyLight) * half(cover), half3(1.0));"));
         String h = LiquidGlassShader.HDR_EDGE_SOURCE;
         assertTrue(h.contains("uniform float3 bodyUnder;"));
+        // The whole light (edge, diffusion, body) is composed exactly, not only the body.
+        assertTrue(h.contains("float3 light = (sdr + bodyLight) * cover;"));
+        assertTrue(h.contains("float a = absorption * cover;"));
         assertTrue(h.contains("float3 fixedA = (light - under * a) / (1.0 - under);"));
-        assertTrue(h.contains("light = light + under * (coverA - a);"));
+        assertTrue(h.contains("min(light + under * (coverA - a), float3(1.0))"));
+        // Exposure 1 reproduces the SDR edge: no far-side shoulder.
+        assertTrue(h.contains("float hdrShoulder = hdrLightGain > 1.0 ? 1.0 : 0.0;"));
+        assertTrue(h.contains("shoulder * hairGain * decor * hdrShoulder"));
         assertFalse(LiquidGlassShader.REFRACT_SOURCE.contains("bodyUnder"));
     }
 }

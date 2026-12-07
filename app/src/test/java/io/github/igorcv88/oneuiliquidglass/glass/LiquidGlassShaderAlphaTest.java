@@ -24,7 +24,7 @@ public final class LiquidGlassShaderAlphaTest {
         assertFalse(LiquidGlassShader.SOURCE.contains("hdrLightGain"));
         assertFalse(LiquidGlassShader.REFRACT_SOURCE.contains("hdrLightGain"));
         assertTrue(LiquidGlassShader.HDR_EDGE_SOURCE.contains("toLinearSrgb"));
-        assertTrue(LiquidGlassShader.HDR_EDGE_SOURCE.contains("alpha * cover"));
+        assertTrue(LiquidGlassShader.HDR_EDGE_SOURCE.contains("absorption * cover"));
         assertEquals(0f, LiquidGlassShader.hdrEdgeGain(1f), 0f);
         assertEquals(0f, LiquidGlassShader.hdrEdgeGain(Float.NaN), 0f);
         assertEquals(1.875f, LiquidGlassShader.hdrEdgeGain(3.65f), 0f);

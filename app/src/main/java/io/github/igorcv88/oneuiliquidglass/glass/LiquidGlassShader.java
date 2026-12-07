@@ -290,7 +290,12 @@ public final class LiquidGlassShader {
         return Math.max(1.125f, Math.min(2.25f, Math.round(gain * 8f) / 8f));
     }
 
-    /** HDR notification edge in the SDR UI layer. Keep it color managed and premultiplied. */
+    /**
+     * The shared premultiplied notification edge in the SDR UI layer: HDR (hdrLightGain above 1:
+     * linear-light exposure and the far-side shoulder) and, at exposure 1, Display P3 SDR and the
+     * lock screen in every colour mode, where it reproduces the SDR edge. Colour managed,
+     * premultiplied, and composed exactly like the additive sRGB route over bodyUnder.
+     */
     static final String HDR_EDGE_SOURCE = COMMON + """
         uniform float hdrLightGain;
         uniform float3 bodyLight;
@@ -322,7 +327,6 @@ public final class LiquidGlassShader {
             float3 exposed = linear * hdrLightGain;
             float3 mapped = exposed / (1.0 + max(hdrLightGain - 1.0, 0.0) * linear);
             float3 lit = clamp(fromLinearSrgb(mapped), 0.0, 1.0);
-            float lightCoverage = max(max(lit.r, lit.g), lit.b);
 
             // Hairline contrast on the far side of the bevel, derived from the same light
             // direction as the specular edge. Do not draw a uniform black stroke.
@@ -331,26 +335,24 @@ public final class LiquidGlassShader {
             float depth = max(-d, 0.0);
             float offset = (depth - 2.5 * sigma) / (1.4 * sigma);
             float shoulder = exp(-offset * offset) * mix(0.12, 0.03, smoothstep(-0.5, 0.8, facing));
-            float absorption = clamp(max(float(optics.a), shoulder * hairGain * decor), 0.0, 1.0);
-            float alpha = lightCoverage + (1.0 - lightCoverage) * absorption;
-            // Body brightness as in SOURCE: added to the SDR light, outside the HDR shoulder and
-            // without alpha. 0 (every surface but a lifted shade card) leaves this unchanged.
+            // The far-side shoulder belongs to the HDR exposure; at exposure 1 (Display P3 SDR, the
+            // lock screen) the program reproduces the SDR edge (mode 0) and adds none.
+            float hdrShoulder = hdrLightGain > 1.0 ? 1.0 : 0.0;
+            float absorption = clamp(max(float(optics.a), shoulder * hairGain * decor * hdrShoulder), 0.0, 1.0);
+            // Edge, diffusion and body brightness, all in SDR terms (the diffusion veil screened back
+            // after the exposure, the body light added as in SOURCE).
             float3 sdr = lit + spread * (1.0 - lit);
-            // Premultiplied: alpha covers the body light (not the diffusion veil, unchanged), and the
-            // light is raised by what that alpha takes from the body under it, U (A - a), so the
-            // screen gains what the additive sRGB route adds (MaterialResolver.exactLight with no
-            // edge RGB). With bodyLight 0, or a light under the edge's own alpha, A = a and L' = L.
-            float3 light = bodyLight * cover;
-            float a = alpha * cover;
-            float bodyCover = max(max(light.r, light.g), light.b);
-            float coverA = max(a, bodyCover);
-            if (coverA > a) {
-                float3 under = clamp(bodyUnder, 0.0, 0.95);
-                float3 fixedA = (light - under * a) / (1.0 - under);
-                coverA = max(a, max(max(fixedA.r, fixedA.g), fixedA.b));
-                light = light + under * (coverA - a);
-            }
-            return half4(half3(min(sdr * cover + light, float3(1.0))), half(min(coverA, 1.0)));
+            float3 light = (sdr + bodyLight) * cover;
+            // Premultiplied and exact (MaterialResolver.exactLight): alpha covers every light it
+            // carries (rgb <= alpha, valid in every colour mode), and the light is raised by what
+            // that alpha takes from the colour under it, U (A - a), so the screen gains what the
+            // additive sRGB route adds over that colour: A = max(a, (E - U a) / (1 - U)) per
+            // channel, rgb = E + U (A - a).
+            float a = absorption * cover;
+            float3 under = clamp(bodyUnder, 0.0, 0.95);
+            float3 fixedA = (light - under * a) / (1.0 - under);
+            float coverA = max(a, max(max(fixedA.r, fixedA.g), fixedA.b));
+            return half4(half3(min(light + under * (coverA - a), float3(1.0))), half(min(coverA, 1.0)));
         }
         """;
 
