@@ -33,11 +33,12 @@ import de.robv.android.xposed.XSharedPreferences;
 import de.robv.android.xposed.XposedBridge;
 import de.robv.android.xposed.XposedHelpers;
 import io.github.igorcv88.oneuiliquidglass.Config;
+import io.github.igorcv88.oneuiliquidglass.config.ConfigRepository;
 import io.github.igorcv88.oneuiliquidglass.ui.KeyboardSheet;
 
 /**
  * Applies real-time compositor blur (ViewRootImpl.createBackgroundBlurDrawable) + customizable
- * Liquid Glass panel tint, key tint, accent key tint, reflection, and Fresnel rim to Samsung Keyboard.
+ * Liquid Glass panel tint, key tint, accent key tint, reflection, and rim to Samsung Keyboard.
  */
 public final class KeyboardHooks {
     public static final String PACKAGE = "com.samsung.android.honeyboard";
@@ -56,6 +57,8 @@ public final class KeyboardHooks {
 
     private static final class Prefs {
         boolean enabled = true;
+        boolean followProfile = false;
+        int panelColorOverride = 0;
         int panelTint = KeyboardSheet.DEF_PANEL_TINT;
         int keyTint = KeyboardSheet.DEF_KEY_TINT;
         int accentTint = KeyboardSheet.DEF_ACCENT_TINT;
@@ -118,7 +121,7 @@ public final class KeyboardHooks {
         }
     }
 
-    private static Prefs readPrefs() {
+    private static Prefs readPrefs(boolean dark) {
         Prefs out = new Prefs();
         try {
             XSharedPreferences prefs = new XSharedPreferences(Config.PACKAGE, Config.PREFS);
@@ -126,15 +129,61 @@ public final class KeyboardHooks {
             if (prefs.getFile().canRead()) {
                 boolean master = prefs.getBoolean(Config.KEY_ENABLED, true);
                 out.enabled = master && prefs.getBoolean(KeyboardSheet.KEY_ENABLED, true);
-                out.panelTint = clamp(prefs.getInt(KeyboardSheet.KEY_PANEL_TINT, KeyboardSheet.DEF_PANEL_TINT));
-                out.keyTint = clamp(prefs.getInt(KeyboardSheet.KEY_KEY_TINT, KeyboardSheet.DEF_KEY_TINT));
-                out.accentTint = clamp(prefs.getInt(KeyboardSheet.KEY_ACCENT_TINT, KeyboardSheet.DEF_ACCENT_TINT));
-                out.blur = clamp(prefs.getInt(KeyboardSheet.KEY_BLUR, KeyboardSheet.DEF_BLUR));
-                out.reflection = clamp(prefs.getInt(KeyboardSheet.KEY_REFLECTION, KeyboardSheet.DEF_REFLECTION));
-                out.rim = clamp(prefs.getInt(KeyboardSheet.KEY_RIM, KeyboardSheet.DEF_RIM));
+                out.followProfile = prefs.getBoolean(KeyboardSheet.KEY_FOLLOW_PROFILE, false);
+                if (out.followProfile) {
+                    int panelArgb = readDesiredRgba(prefs, "panelcolor", dark ? 0x240A0E14 : 0x38F2F5FA);
+                    int keyArgb = readDesiredRgba(prefs, dark ? "qs.tiledarkon" : "qs.tilelighton", dark ? 0x5812151A : 0x58FFFFFF);
+                    int accArgb = readDesiredRgba(prefs, dark ? "qs.sliderdarkcolor" : "qs.sliderlightcolor", 0x7812151A);
+                    out.panelColorOverride = panelArgb;
+                    out.panelTint = clamp(Math.round(Color.alpha(panelArgb) * 100f / 255f));
+                    out.keyTint = clamp(Math.round(Color.alpha(keyArgb) * 100f / 255f));
+                    out.accentTint = clamp(Math.round(Color.alpha(accArgb) * 100f / 255f));
+
+                    float blurCap = readDesiredFloat(prefs, "panelblurcap", -1f);
+                    float blurVal = blurCap > 0f ? blurCap : readDesiredFloat(prefs, "blur", 8f) * 2f;
+                    out.blur = clamp(Math.round(blurVal));
+
+                    float glint = readDesiredFloat(prefs, "qs.glint", readDesiredFloat(prefs, "shadeglint", 0.08f));
+                    out.reflection = clamp(Math.round(glint * 150f));
+
+                    float rim = readDesiredFloat(prefs, dark ? "qs.darkrim" : "qs.lightrim", 0.26f);
+                    out.rim = clamp(Math.round(rim * 100f));
+                } else {
+                    out.panelTint = clamp(prefs.getInt(KeyboardSheet.KEY_PANEL_TINT, KeyboardSheet.DEF_PANEL_TINT));
+                    out.keyTint = clamp(prefs.getInt(KeyboardSheet.KEY_KEY_TINT, KeyboardSheet.DEF_KEY_TINT));
+                    out.accentTint = clamp(prefs.getInt(KeyboardSheet.KEY_ACCENT_TINT, KeyboardSheet.DEF_ACCENT_TINT));
+                    out.blur = clamp(prefs.getInt(KeyboardSheet.KEY_BLUR, KeyboardSheet.DEF_BLUR));
+                    out.reflection = clamp(prefs.getInt(KeyboardSheet.KEY_REFLECTION, KeyboardSheet.DEF_REFLECTION));
+                    out.rim = clamp(prefs.getInt(KeyboardSheet.KEY_RIM, KeyboardSheet.DEF_RIM));
+                }
             }
         } catch (Throwable ignored) {}
         return out;
+    }
+
+    private static float readDesiredFloat(XSharedPreferences prefs, String key, float def) {
+        try {
+            String raw = prefs.getString(ConfigRepository.PREFIX + key, null);
+            if (raw != null && !raw.trim().isEmpty()) return Float.parseFloat(raw.trim());
+        } catch (Throwable ignored) {}
+        return def;
+    }
+
+    private static int readDesiredRgba(XSharedPreferences prefs, String key, int defArgb) {
+        try {
+            String raw = prefs.getString(ConfigRepository.PREFIX + key, null);
+            if (raw == null) return defArgb;
+            String s = raw.trim();
+            if (s.startsWith("#")) s = s.substring(1);
+            if (s.length() == 8) {
+                int r = Integer.parseInt(s.substring(0, 2), 16);
+                int g = Integer.parseInt(s.substring(2, 4), 16);
+                int b = Integer.parseInt(s.substring(4, 6), 16);
+                int a = Integer.parseInt(s.substring(6, 8), 16);
+                return Color.argb(a, r, g, b);
+            }
+        } catch (Throwable ignored) {}
+        return defArgb;
     }
 
     private static int clamp(int v) { return Math.max(0, Math.min(100, v)); }
@@ -169,7 +218,9 @@ public final class KeyboardHooks {
 
     private static void scan(View decor) {
         if (decor == null || !decor.isAttachedToWindow() || decor.getWidth() <= 0) return;
-        Prefs p = readPrefs();
+        boolean dark = (decor.getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        Prefs p = readPrefs(dark);
         if (!p.enabled) return;
 
         BoardViews bv = new BoardViews();
@@ -179,8 +230,6 @@ public final class KeyboardHooks {
         clearOpaqueAncestors(bv.board);
 
         float topRadiusPx = TOP_RADIUS_DP * bv.board.getResources().getDisplayMetrics().density;
-        boolean dark = (bv.board.getResources().getConfiguration().uiMode
-                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
 
         boolean hasToolbar = bv.toolbar != null && bv.toolbar.isShown()
                 && bv.toolbar.getWidth() > 0 && bv.toolbar.getHeight() > 0;
@@ -215,7 +264,8 @@ public final class KeyboardHooks {
             attachKey(key, dark, p);
         }
 
-        String summary = "scan toolbar=" + hasToolbar + " holder=" + (bv.keyboardHolder != null)
+        String summary = "scan follow=" + p.followProfile + " toolbar=" + hasToolbar
+                + " holder=" + (bv.keyboardHolder != null)
                 + " keys=" + bv.keys.size() + " blurOk=" + blurOk
                 + " pTint=" + p.panelTint + " blur=" + p.blur + " rim=" + p.rim + " refl=" + p.reflection;
         if (!summary.equals(lastSummary)) {
@@ -329,8 +379,13 @@ public final class KeyboardHooks {
 
             int blurPx = Math.round(p.blur * 1.6f);
             Drawable blur = blurOf(panel, blurPx, topRadiusPx);
-            int tintAlpha = Math.round(p.panelTint * 2.2f);
-            int tintColor = (baseColor & 0x00FFFFFF) | (clampByte(tintAlpha) << 24);
+            int tintColor;
+            if (p.followProfile && p.panelColorOverride != 0) {
+                tintColor = p.panelColorOverride;
+            } else {
+                int tintAlpha = Math.round(p.panelTint * 2.2f);
+                tintColor = (baseColor & 0x00FFFFFF) | (clampByte(tintAlpha) << 24);
+            }
 
             if (currentBg instanceof GlassSlabDrawable) {
                 ((GlassSlabDrawable) currentBg).update(blur, tintColor, topRadiusPx, drawTopRim, dark, p.reflection, p.rim);
@@ -433,7 +488,6 @@ public final class KeyboardHooks {
         private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint sheenPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint sepPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path clipPath = new Path();
         private final RectF rect = new RectF();
         private Drawable blur;
@@ -456,7 +510,6 @@ public final class KeyboardHooks {
             fillPaint.setStyle(Paint.Style.FILL);
             sheenPaint.setStyle(Paint.Style.FILL);
             rimPaint.setStyle(Paint.Style.STROKE);
-            sepPaint.setStyle(Paint.Style.STROKE);
         }
 
         void update(Drawable blur, int tintColor, float topRadius, boolean drawTopRim,
@@ -498,13 +551,9 @@ public final class KeyboardHooks {
             float rScale = rimPct / 100f;
             rimPaint.setStrokeWidth(Math.max(2f, topRadius * 0.05f));
             int rimTop = Color.argb(Math.round((dark ? 165 : 225) * rScale), 255, 255, 255);
-            int rimMid = Color.argb(Math.round((dark ? 36 : 55) * rScale), 255, 255, 255);
-            int rimBot = Color.argb(Math.round((dark ? 65 : 95) * rScale), 255, 255, 255);
+            int rimMid = Color.argb(Math.round((dark ? 40 : 65) * rScale), 255, 255, 255);
             rimPaint.setShader(new LinearGradient(0, b.top, 0, b.bottom,
-                    new int[]{rimTop, rimMid, rimBot}, new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
-
-            sepPaint.setStrokeWidth(1.5f);
-            sepPaint.setColor(dark ? 0x22000000 : 0x33000000);
+                    new int[]{rimTop, rimMid, 0x00FFFFFF}, new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
         }
 
         @Override public void draw(Canvas canvas) {
@@ -518,10 +567,7 @@ public final class KeyboardHooks {
             }
             canvas.drawPath(clipPath, fillPaint);
             if (reflectionPct > 0) canvas.drawPath(clipPath, sheenPaint);
-            if (drawTopRim) {
-                canvas.drawPath(clipPath, sepPaint);
-                if (rimPct > 0) canvas.drawPath(clipPath, rimPaint);
-            }
+            if (drawTopRim && rimPct > 0) canvas.drawPath(clipPath, rimPaint);
         }
 
         @Override public void setAlpha(int alpha) { fillPaint.setAlpha(alpha); }

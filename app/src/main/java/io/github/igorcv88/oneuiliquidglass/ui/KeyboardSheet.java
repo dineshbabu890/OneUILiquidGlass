@@ -19,11 +19,13 @@ import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.List;
 import io.github.igorcv88.oneuiliquidglass.Config;
+import io.github.igorcv88.oneuiliquidglass.config.ConfigRepository;
 import io.github.igorcv88.oneuiliquidglass.ui.kit.*;
 
 /** Customization sheet for Samsung Keyboard Liquid Glass (Tint + Glass sliders + live preview). */
 public final class KeyboardSheet extends Sheet {
     public static final String KEY_ENABLED = "kb.enabled";
+    public static final String KEY_FOLLOW_PROFILE = "kb.follow_profile";
     public static final String KEY_PANEL_TINT = "kb.panel_tint";
     public static final String KEY_KEY_TINT = "kb.key_tint";
     public static final String KEY_ACCENT_TINT = "kb.accent_tint";
@@ -41,6 +43,8 @@ public final class KeyboardSheet extends Sheet {
     private final SharedPreferences prefs;
     private final PreviewView preview;
     private final List<View> controls = new ArrayList<>();
+    private final Toggle enabledToggle;
+    private final Toggle followToggle;
 
     public KeyboardSheet(Host host) {
         super(host.activity(), host.theme(), "Samsung Keyboard");
@@ -55,14 +59,22 @@ public final class KeyboardSheet extends Sheet {
         previewCard.addView(preview, new FrameLayout.LayoutParams(-1, t.dp(156)));
         body().addView(previewCard, Ui.match(t.dp(4), t.dp(12)));
 
-        // Master keyboard toggle
+        // Master keyboard toggle + Follow SystemUI glass toggle
         LinearLayout gateCard = Ui.card(a, t);
-        Toggle enabledToggle = new Toggle(a, t);
+        enabledToggle = new Toggle(a, t);
         boolean on = prefs.getBoolean(KEY_ENABLED, true);
         enabledToggle.set(on, false);
         LinearLayout gateRow = Ui.switchRow(a, t, null, "Enabled",
                 "Glass Samsung Keyboard keys and panel", enabledToggle);
         gateCard.addView(gateRow);
+
+        gateCard.addView(Ui.divider(a, t, t.dp(18)));
+        followToggle = new Toggle(a, t);
+        boolean follow = prefs.getBoolean(KEY_FOLLOW_PROFILE, false);
+        followToggle.set(follow, false);
+        LinearLayout followRow = Ui.switchRow(a, t, null, "Follow SystemUI glass",
+                "Use imported JSON profile instead of manual sliders", followToggle);
+        gateCard.addView(followRow);
         body().addView(gateCard, Ui.match());
 
         // Tint section
@@ -83,14 +95,23 @@ public final class KeyboardSheet extends Sheet {
 
         enabledToggle.listener((tg, checked) -> {
             prefs.edit().putBoolean(KEY_ENABLED, checked).apply();
-            setControlsEnabled(checked);
+            updateControlStates();
             preview.invalidate();
         });
-        setControlsEnabled(on);
+        followToggle.listener((tg, checked) -> {
+            prefs.edit().putBoolean(KEY_FOLLOW_PROFILE, checked).apply();
+            updateControlStates();
+            preview.invalidate();
+        });
+        updateControlStates();
     }
 
-    private void setControlsEnabled(boolean enabled) {
-        for (View v : controls) Ui.enable(v, enabled);
+    private void updateControlStates() {
+        boolean on = prefs.getBoolean(KEY_ENABLED, true);
+        boolean follow = prefs.getBoolean(KEY_FOLLOW_PROFILE, false);
+        Ui.enable(followToggle, on);
+        boolean manualActive = on && !follow;
+        for (View v : controls) Ui.enable(v, manualActive);
     }
 
     private void addSlider(Activity a, LinearLayout card, String label, String key, int defVal, boolean divider) {
@@ -144,6 +165,26 @@ public final class KeyboardSheet extends Sheet {
         controls.add(block);
     }
 
+    private static int readDesiredAlphaPct(SharedPreferences p, String key, int defPct) {
+        String raw = p.getString(ConfigRepository.PREFIX + key, null);
+        if (raw == null) return defPct;
+        String s = raw.trim();
+        if (s.startsWith("#")) s = s.substring(1);
+        if (s.length() == 8) {
+            try {
+                int a = Integer.parseInt(s.substring(6, 8), 16);
+                return Math.max(0, Math.min(100, Math.round(a * 100f / 255f)));
+            } catch (Throwable ignored) {}
+        }
+        return defPct;
+    }
+
+    private static float readDesiredFloat(SharedPreferences p, String key, float def) {
+        String raw = p.getString(ConfigRepository.PREFIX + key, null);
+        if (raw == null || raw.trim().isEmpty()) return def;
+        try { return Float.parseFloat(raw.trim()); } catch (Throwable ignored) { return def; }
+    }
+
     /** Lightweight visual preview of the keyboard glass panel, keys, accent keys, reflection, and rim. */
     private final class PreviewView extends View {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -157,11 +198,17 @@ public final class KeyboardSheet extends Sheet {
             if (w <= 0 || h <= 0) return;
 
             boolean enabled = prefs.getBoolean(KEY_ENABLED, true);
-            float panelTint = prefs.getInt(KEY_PANEL_TINT, DEF_PANEL_TINT) / 100f;
-            float keyTint = prefs.getInt(KEY_KEY_TINT, DEF_KEY_TINT) / 100f;
-            float accentTint = prefs.getInt(KEY_ACCENT_TINT, DEF_ACCENT_TINT) / 100f;
-            float reflection = prefs.getInt(KEY_REFLECTION, DEF_REFLECTION) / 100f;
-            float rim = prefs.getInt(KEY_RIM, DEF_RIM) / 100f;
+            boolean follow = prefs.getBoolean(KEY_FOLLOW_PROFILE, false);
+
+            float panelTint = (follow ? readDesiredAlphaPct(prefs, "panelcolor", 14) : prefs.getInt(KEY_PANEL_TINT, DEF_PANEL_TINT)) / 100f;
+            float keyTint = (follow ? readDesiredAlphaPct(prefs, "qs.tiledarkon", 35) : prefs.getInt(KEY_KEY_TINT, DEF_KEY_TINT)) / 100f;
+            float accentTint = (follow ? readDesiredAlphaPct(prefs, "qs.sliderdarkcolor", 47) : prefs.getInt(KEY_ACCENT_TINT, DEF_ACCENT_TINT)) / 100f;
+            float reflection = follow
+                    ? Math.max(0f, Math.min(1f, readDesiredFloat(prefs, "qs.glint", 0.08f) * 1.5f))
+                    : prefs.getInt(KEY_REFLECTION, DEF_REFLECTION) / 100f;
+            float rim = follow
+                    ? Math.max(0f, Math.min(1f, readDesiredFloat(prefs, "qs.darkrim", 0.26f)))
+                    : prefs.getInt(KEY_RIM, DEF_RIM) / 100f;
 
             // Background with glowing orbs to show translucency
             p.setStyle(Paint.Style.FILL);
