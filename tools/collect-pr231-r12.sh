@@ -71,14 +71,15 @@ printf '\nRoteiro (o script conduz tudo; não desbloqueie até o fim):\n'
 printf '  1. a tela apaga e acende sozinha na tela de bloqueio\n'
 printf '  2. fique parado 8 s olhando o relógio (data e dígitos)\n'
 printf '  3. chegam 3 notificações, uma a cada 8 s; não toque\n'
-printf '  4. depois disso, puxe a central uma vez e solte (10 s)\n'
+printf '  4. a tela apaga e acende mais 3 vezes (relógio a cada despertar); não toque\n'
+printf '  5. depois disso, puxe a central uma vez e solte (10 s)\n'
 printf 'Começa em 5 s.\n'
 sleep 5
 
 mark LOCK
 input keyevent 223
 sleep 3
-screenrecord --time-limit 48 "$OUT/lock.mp4" > "$OUT/record.log" 2>&1 &
+screenrecord --time-limit 75 "$OUT/lock.mp4" > "$OUT/record.log" 2>&1 &
 REC_PID=$!
 sleep 1
 mark VIDEO_START
@@ -94,6 +95,17 @@ while [ "$N" -le 3 ]; do
         || mark "NOTIFY_${N}_FAILED"
     sleep 8
     N=$((N + 1))
+done
+
+C=1
+while [ "$C" -le 3 ]; do
+    mark "SLEEP_$C"
+    input keyevent 223
+    sleep 3
+    mark "WAKE_$C"
+    input keyevent 224
+    sleep 6
+    C=$((C + 1))
 done
 
 mark PULL_WINDOW_START
