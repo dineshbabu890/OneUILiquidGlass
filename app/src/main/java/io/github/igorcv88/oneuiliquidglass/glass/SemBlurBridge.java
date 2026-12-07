@@ -263,7 +263,7 @@ public final class SemBlurBridge implements Backdrop {
             case "none": return mode;
             case "single":
                 if (corner == null) break;
-                tagSent = scaled && !lens ? -1 : tagProfile(lens, keyguard);
+                tagSent = tagProfile(lens, keyguard);
                 geometrySingleCorner = cornerTag(radii[0], tagSent);
                 corner.invoke(b, geometrySingleCorner);
                 return mode;

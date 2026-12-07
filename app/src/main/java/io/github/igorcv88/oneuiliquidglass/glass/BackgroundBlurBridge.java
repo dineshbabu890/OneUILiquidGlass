@@ -151,7 +151,7 @@ public final class BackgroundBlurBridge implements Backdrop {
             // The same veil as the Samsung path (semalpha over the Samsung tone).
             if (t.semAlpha >= 0) tint = (tint & 0x00ffffff) | (t.semAlpha << 24);
             if (pill) px = t.pillBlur;
-            int profile = pill || (scaled && !lens) ? -1 : SemBlurBridge.tagProfile(lens, keyguard);
+            int profile = pill ? -1 : SemBlurBridge.tagProfile(lens, keyguard);
             tagSent = profile;
             // Live draws the measured pop-up veil. The SF lens route keeps Samsung's native tint.
             int veil = pill ? 0 : lens ? (!keyguard && t.live && t.popupTone && (popupVeil >>> 24) > 0 ? popupVeil : 0)
