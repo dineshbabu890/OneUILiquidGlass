@@ -50,7 +50,8 @@ public final class HdrLockedShadeTest {
         assertTrue(s.contains("toLinearSrgb(contourLight)"));
         assertTrue(s.contains("float3 sdr = lit + spread * (1.0 - lit);"));
         assertTrue(s.contains("float lightCoverage = max(max(lit.r, lit.g), lit.b);"));
-        assertTrue(s.contains("min(sdr * cover + bodyLight * cover, float3(1.0))"));
+        assertTrue(s.contains("float3 light = bodyLight * cover;"));
+        assertTrue(s.contains("min(sdr * cover + light, float3(1.0))"));
         // Same diffusion term as liveEdge (shadediffuse / shadediffreach), not a second one.
         assertTrue(s.contains("diffusion(max(-d, 0.0), hs, face) * specular / 0.60 * decor"));
         assertTrue(LiquidGlassShader.SOURCE.contains("cool * diffusion(depth, hs, facing) * specular / 0.60 * decor"));

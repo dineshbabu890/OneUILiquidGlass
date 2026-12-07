@@ -30,6 +30,7 @@ import io.github.igorcv88.oneuiliquidglass.diagnostics.P3DisplayProbe;
 import io.github.igorcv88.oneuiliquidglass.glass.Backdrop;
 import io.github.igorcv88.oneuiliquidglass.glass.BackdropMotion;
 import io.github.igorcv88.oneuiliquidglass.glass.BackgroundBlurBridge;
+import io.github.igorcv88.oneuiliquidglass.glass.MaterialResolver;
 import io.github.igorcv88.oneuiliquidglass.diagnostics.LiveRenderProbe;
 import io.github.igorcv88.oneuiliquidglass.glass.CaptureBackdrop;
 import io.github.igorcv88.oneuiliquidglass.glass.CaptureHub;
@@ -241,6 +242,24 @@ public final class HeadsUpHooks {
         try {
             return display.isHdrSdrRatioAvailable() ? display.getHdrSdrRatio() : 1f;
         } catch (RuntimeException | LinkageError e) { return 1f; }
+    }
+
+    private boolean p3Enabled(boolean pill) {
+        return MaterialResolver.p3Surface(barState, pill) && P3DisplayProbe.edgeCompatEnabled();
+    }
+    /**
+     * The single source of a card's compositor colour mode (MATERIAL_RESOLUTION.md, Chroma): the
+     * locked sample on the lock screen and the locked shade (never a query per card there), the
+     * shade opening's sample in the unlocked shade, else a live query. -1: not a P3 surface, off,
+     * or unknown (fails closed to sRGB).
+     *
+     * @param live a heads-up lifecycle event: query the compositor even in the expanded shade
+     */
+    private int colorModeFor(View v, boolean pill, boolean live) {
+        if (!p3Enabled(pill)) return -1;
+        if (Eligibility.locked(barState)) return lockedP3Mode;
+        if (!live && Boolean.TRUE.equals(shadeExpanded) && shadeActiveColorMode >= 0) return shadeActiveColorMode;
+        return v == null ? -1 : P3DisplayProbe.activeColorMode(v.getContext());
     }
 
     private void resetLockedP3() {
@@ -1843,8 +1862,7 @@ public final class HeadsUpHooks {
                 shadeActiveColorMode = lockedP3Mode;
                 refreshLockedP3(next ? "lockedShadeOpen" : "lockedShadeClose", true);
             }
-            boolean edgeCompat = P3EdgeSelection.eligible(Eligibility.p3Notification(barState, false),
-                    p3Enabled, shadeActiveColorMode);
+            boolean edgeCompat = MaterialResolver.p3Compat(barState, false, p3Enabled, shadeActiveColorMode);
             for (State s : stateSnapshot()) {
                 if (s.glass != null) s.applyP3Mode(shadeActiveColorMode,
                         next ? "shadeOpen" : "shadeClose", p3Enabled);
@@ -3099,31 +3117,36 @@ public final class HeadsUpHooks {
         void sampleP3Mode(String phase) {
             View v = background.get();
             if (glass == null || v == null) return;
-            boolean p3Surface = Eligibility.p3Notification(barState, pill);
-            boolean p3Enabled = p3Surface && P3DisplayProbe.edgeCompatEnabled();
-            int mode = !p3Enabled ? -1 : Eligibility.locked(barState) ? lockedP3Mode
-                    : P3DisplayProbe.activeColorMode(v.getContext());
+            boolean p3Enabled = p3Enabled(pill);
+            int mode = colorModeFor(v, pill, true);
             if (p3Enabled && Eligibility.locked(barState) && mode < 0) refreshLockedP3(phase, false);
             applyP3Mode(mode, phase, p3Enabled);
         }
         void applyHdrEdge(float ratio) {
-            boolean enabled = Eligibility.hdrEdge(barState, pill) && Float.isFinite(ratio) && ratio > 1.01f;
-            if (glass != null && glass.setHdrEdgeRatio(enabled ? ratio : 1f)) invalidate();
+            if (glass != null && glass.setHdrEdgeRatio(MaterialResolver.hdrRatio(barState, pill, ratio))) invalidate();
         }
         void applyP3Mode(int mode, String phase, boolean p3Enabled) {
             if (glass == null) return;
-            boolean surface = Eligibility.p3Notification(barState, pill);
-            boolean compat = P3EdgeSelection.eligible(surface, p3Enabled, mode);
+            boolean compat = MaterialResolver.p3Compat(barState, pill, p3Enabled, mode);
             // composeGlass draws this drawable by hand: the background View is its callback but
             // not a verified host, so invalidateSelf() is dropped. Re-record the owner in place
             // (R5 6.1: the edge of a visible pop-up never followed a 7 -> 9 switch).
             boolean changed = glass.setP3EdgeCompatibility(compat);
             if (changed) invalidate();
             View hdrHost = background.get();
-            applyHdrEdge(currentHdrRatio(hdrHost == null ? null : hdrHost.getDisplay()));
+            float displayRatio = currentHdrRatio(hdrHost == null ? null : hdrHost.getDisplay());
+            applyHdrEdge(displayRatio);
             if ("headsUpSettled".equals(phase) || p3LastMode != mode
                     || p3LastCompat == null || p3LastCompat != compat) {
                 View v = background.get();
+                // One resolved route per change: the surface x chroma matrix read on the device.
+                float ratio = MaterialResolver.hdrRatio(barState, pill, displayRatio);
+                MaterialResolver.Edge route = glass.edgeRouteForLog();
+                Probe.log("MATERIAL_ROUTE", "phase=" + phase
+                        + " surface=" + MaterialResolver.surface(barState, pill, isHeadsUp(), shadeExpanded)
+                        + " chroma=" + MaterialResolver.chroma(mode, ratio)
+                        + " edge=" + route + " blend=" + route.blendName()
+                        + " composition=" + route.composition + " barState=" + barState);
                 Probe.log("P3_EDGE_ROUTE", "surface=HU phase=" + phase + " viewId="
                         + (v == null ? "null" : Integer.toHexString(System.identityHashCode(v)))
                         + " mode=" + mode + " compat=" + compat + " applied=" + glass.p3EdgeCompatibility()
@@ -3632,14 +3655,11 @@ public final class HeadsUpHooks {
                 glass.setBodyInvalidator(() -> { View b = background.get(); if (b != null) b.postInvalidateOnAnimation(); });
                 // Heads-up cards can appear while the shade is closed, so an opening-only probe
                 // is insufficient. A new card samples the live compositor mode exactly once.
-                boolean p3Surface = Eligibility.p3Notification(barState, pill);
-                boolean p3Enabled = p3Surface && P3DisplayProbe.edgeCompatEnabled();
-                int p3Mode = !p3Enabled ? -1 : Eligibility.locked(barState) ? lockedP3Mode
-                        : Boolean.TRUE.equals(shadeExpanded) && shadeActiveColorMode >= 0
-                        ? shadeActiveColorMode : P3DisplayProbe.activeColorMode(v.getContext());
+                boolean p3Enabled = p3Enabled(pill);
+                int p3Mode = colorModeFor(v, pill, false);
                 if (p3Enabled && Eligibility.locked(barState) && p3Mode < 0)
                     refreshLockedP3("cardCreate", true);
-                boolean p3Compat = P3EdgeSelection.eligible(p3Surface, p3Enabled, p3Mode);
+                boolean p3Compat = MaterialResolver.p3Compat(barState, pill, p3Enabled, p3Mode);
                 applyP3Mode(p3Mode, "cardCreate", p3Enabled);
                 glassWindow = new WeakReference<>(v.getWindowToken());
                 Object root = compBridge == null ? null : viewRoot(v);
@@ -3657,7 +3677,7 @@ public final class HeadsUpHooks {
                 if (isHeadsUp()) startP3PopupWatch();
                 Probe.log("GLASS_APPLIED", "viewId=" + Integer.toHexString(System.identityHashCode(v)) + " source=" + backdrop.name()
                         + " optics=" + (kind == Backdrop.Kind.SAMPLED ? "refraction" : "edge_shader")
-                        + " edgeMode=" + P3EdgeSelection.effectiveMode(Tuning.get().edgePremulMode, p3Compat)
+                        + " edgeMode=" + MaterialResolver.edge(Tuning.get().edgePremulMode, p3Compat).mode
                         + " leaving=" + exit.leaving(android.os.SystemClock.uptimeMillis()));
                 // Route changes are logged by applyP3Mode, including drawable reuse.
                 materialReported = false;

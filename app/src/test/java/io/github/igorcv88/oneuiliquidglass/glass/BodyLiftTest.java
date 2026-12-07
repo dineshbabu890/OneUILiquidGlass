@@ -128,27 +128,31 @@ public final class BodyLiftTest {
         // route (edgePremulSafe, P3 modes: the locked shade's mode 9) covers it again. Mode 0
         // (sRGB, the approved unlocked shade) leaves alpha untouched.
         int edgeAlpha = s.indexOf("optics.a = max(optics.a, litAlpha);");
+        int exact = s.indexOf("if (edgePremulSafe > 0.5 && max(max(light.r, light.g), light.b) > 0.0)");
         int body = s.indexOf(add);
         int cover = s.indexOf("optics.a = max(optics.a, max(max(optics.r, optics.g), optics.b));");
-        assertTrue(edgeAlpha >= 0 && edgeAlpha < body && body < cover);
+        assertTrue(edgeAlpha >= 0 && edgeAlpha < exact && exact < body && body < cover);
         assertTrue(s.substring(body, cover).contains("if (edgePremulSafe > 0.5)"));
         String hdr = LiquidGlassShader.HDR_EDGE_SOURCE;
-        assertTrue(hdr.contains("sdr * cover + bodyLight * cover"));
-        assertTrue(hdr.contains("half(max(alpha * cover, bodyCover))"));
-        assertTrue(hdr.contains("float bodyCover = max(max(bodyLight.r, bodyLight.g), bodyLight.b) * cover;"));
+        assertTrue(hdr.contains("sdr * cover + light"));
+        assertTrue(hdr.contains("float coverA = max(a, bodyCover);"));
+        assertTrue(hdr.contains("float bodyCover = max(max(light.r, light.g), light.b);"));
         assertTrue(!LiquidGlassShader.REFRACT_SOURCE.contains("bodyLight"));
     }
 
     /**
-     * Window over blur, premultiplied SRC_OVER (SurfaceFlinger): with alpha raised to the light L,
-     * the card adds L (1 - B) over a backdrop B, never darker, and the backdrop's alpha share
-     * outside the light is unchanged.
+     * Window over blur, premultiplied (SurfaceFlinger): with alpha raised only to the light L the
+     * card added L (1 - B) over a backdrop B (round 4). The light the premultiplied routes now write,
+     * L' = L / (1 - B) at A = L' (MaterialResolver.exactLight), adds exactly L, as the sRGB route.
      */
-    @Test public void coveredBodyLightScreensTheBackdrop() {
-        for (float b : new float[] {0f, 0.3f, 0.63f, 1f}) for (float l : new float[] {0f, 0.0068f, 0.047f}) {
-            float out = l + b * (1f - l);
-            assertTrue(out >= b - 1e-6f);
-            assertEquals(l * (1f - b), out - b, 1e-6f);
+    @Test public void coveredBodyLightAddsTheSrgbLight() {
+        for (float b : new float[] {0f, 0.3f, 0.63f, 0.9f}) for (float l : new float[] {0f, 0.0068f, 0.047f}) {
+            float screened = l + b * (1f - l);
+            assertEquals(l * (1f - b), screened - b, 1e-6f);
+            float[] out = new float[3];
+            float a = MaterialResolver.exactLight(new float[] {l, l, l}, new float[] {b, b, b},
+                    new float[3], 0f, out);
+            assertEquals(l, out[0] + b * (1f - a) - b, 1e-6f);
         }
     }
 
