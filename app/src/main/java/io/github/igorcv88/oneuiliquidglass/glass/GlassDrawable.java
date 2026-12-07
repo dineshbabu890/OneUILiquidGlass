@@ -236,6 +236,16 @@ public final class GlassDrawable extends Drawable {
         if (!LiquidGlassShader.hdrBackdrop(backdrop)) return 0f;
         return MaterialResolver.programGain(Tuning.get().edgePremulMode, p3EdgeCompatibility, keyguardSurface, hdrLightGain);
     }
+    /**
+     * The material this card draws with now, for the wake frame trace (KG_WAKE_FRAME): the shared
+     * program's exposure, the chroma flag, the surface, the body light and the under colour of the
+     * last draw. Trace only; allocates.
+     */
+    public String materialState() {
+        return String.format(java.util.Locale.ROOT, "gain=%.2f p3Compat=%b keyguard=%b bodyLight=%.3f under=%.3f/%.3f/%.3f measuredUnder=%b",
+                programGain(), p3EdgeCompatibility, keyguardSurface, bodyLightLuma(),
+                bodyUnder[0], bodyUnder[1], bodyUnder[2], hasMeasuredUnder);
+    }
     /** This card's edge route as MaterialResolver resolves it; program: the shared program draws. */
     MaterialResolver.Edge edgeRoute(boolean program) {
         return MaterialResolver.edge(Tuning.get().edgePremulMode, p3EdgeCompatibility, program ? programGain() : 0f);

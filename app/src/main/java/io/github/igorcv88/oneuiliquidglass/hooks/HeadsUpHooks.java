@@ -3022,11 +3022,21 @@ public final class HeadsUpHooks {
                 sampleP3Mode("wakeResume");
                 refreshLens();
                 Probe.log("KG_WAKE_MATERIAL", "state=resume viewId=" + Integer.toHexString(System.identityHashCode(v)));
+                wakeFrames = 0;
             } catch (ReflectiveOperationException | RuntimeException e) {
                 Probe.error("KG_WAKE_RESUME_FAILED", e);
                 release();
             }
         }
+        /**
+         * Pre-draws since the last wake resume, for KG_WAKE_FRAME (-1: none pending). The first
+         * frames after the display turns on are where the reported flash sits; the trace records,
+         * per frame, the fade the region took and the material the glass drew with, in uptime ms,
+         * the clock of the compositor's SF_LIFT_USE lines (debug.oulg.trace=1 at SurfaceFlinger's
+         * start). Bounded to WAKE_FRAME_TRACE frames per resume.
+         */
+        int wakeFrames = -1;
+        static final int WAKE_FRAME_TRACE = 12;
         /** Releases a material held over a detach unless the card came back first (CardExit.detach). */
         final Runnable heldRelease = this::releaseHeld;
         /** The current exit, for EXIT_END: frames drawn, and when the content and the region went. */
@@ -3331,6 +3341,15 @@ public final class HeadsUpHooks {
                         if (leaving) semBridge.flush();
                         if (semBridge.setRegionFade(semCut > 0f ? 1f : shown)) v.invalidate();
                     }
+                    if (Probe.trace && wakeFrames >= 0 && wakeFrames < WAKE_FRAME_TRACE && compBridge != null) {
+                        Probe.log("KG_WAKE_FRAME", "viewId=" + Integer.toHexString(System.identityHashCode(v))
+                                + " frame=" + wakeFrames + " t=" + now + " sinceOn=" + (now - displayOnAt)
+                                + " a=" + fmt(a) + " fade=" + fmt(stacked ? 0f : fade) + " untag=" + untag
+                                + " stacked=" + stacked + " ty=" + (sr != null ? Math.round(sr.getTranslationY()) : -1)
+                                + " " + compBridge.regionState()
+                                + (glass != null ? " " + glass.materialState() : " glass=null"));
+                    }
+                    if (wakeFrames >= 0 && ++wakeFrames >= WAKE_FRAME_TRACE) wakeFrames = -1;
                     if (leaving) {
                         exitFrames++;
                         long dt = exit.since(now);

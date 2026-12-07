@@ -16,6 +16,7 @@
 #include <stdlib.h>
 #include <math.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 #include <link.h>
 #include <sys/mman.h>
@@ -63,7 +64,18 @@ static void *resolve(const char *name, void *ours) {
 // entries already point here and are left alone. RELRO pages are made writable only for the write,
 // never executable.
 struct got_hook { const char *name; void *ours; void **real; int patched; };
-static struct got_hook hooks[2];
+static struct got_hook hooks[4];
+static int hook_count = 2;
+static int lift_trace;
+static void oulg_attach_shader(GLuint program, GLuint shader);
+static void oulg_use_program(GLuint program);
+struct oulg_clear;
+static unsigned lift_bits(const char *frag, const struct oulg_clear *cl);
+static void lift_note_shader(GLuint shader, unsigned bits, const struct oulg_clear *cl);
+typedef void (*AttachFn)(GLuint, GLuint);
+typedef void (*UseProgramFn)(GLuint);
+static AttachFn real_attach;
+static UseProgramFn real_use_program;
 /** Entries replaced in surfaceflinger's own executable, where DZIF's RenderEngine imports both. */
 static int main_patched;
 /** Pages whose protection could not be put back after a write (left writable). */
@@ -116,7 +128,7 @@ static void patch_reloc(uint64_t r_offset, uint64_t r_info, void *arg) {
     uint32_t sym = ELF64_R_SYM(r_info);
     if (!sym) return;
     const char *name = c->strtab + c->symtab[sym].st_name;
-    for (int h = 0; h < 2; h++) {
+    for (int h = 0; h < hook_count; h++) {
         if (strcmp(name, hooks[h].name) != 0) continue;
         void **slot = (void **) (c->info->dlpi_addr + r_offset);
         if (*slot == hooks[h].ours) continue;
@@ -188,9 +200,18 @@ __attribute__((constructor)) static void loaded(void) {
     __android_log_print(ANDROID_LOG_INFO, TAG, "LOADED pid=%d", getpid());
     hooks[0] = (struct got_hook) { "glShaderSource", (void *) glShaderSource, (void **) &real_shader_source, 0 };
     hooks[1] = (struct got_hook) { "eglGetProcAddress", (void *) eglGetProcAddress, (void **) &real_get_proc, 0 };
+    char trace[PROP_VALUE_MAX] = "";
+    lift_trace = __system_property_get("debug.oulg.trace", trace) > 0 && strcmp(trace, "1") == 0;
+    if (lift_trace) {
+        hooks[2] = (struct got_hook) { "glAttachShader", (void *) oulg_attach_shader, (void **) &real_attach, 0 };
+        hooks[3] = (struct got_hook) { "glUseProgram", (void *) oulg_use_program, (void **) &real_use_program, 0 };
+        hook_count = 4;
+    }
     dl_iterate_phdr(patch_object, NULL);
     // Objects loaded later are not walked. On DZIF the executable itself imports both functions
     // (dzif-port.md), and it is loaded before the entry point; main=0 means that did not hold.
+    if (lift_trace)
+        __android_log_print(ANDROID_LOG_INFO, TAG, "SF_LIFT_TRACE on glAttachShader=%d glUseProgram=%d", hooks[2].patched, hooks[3].patched);
     __android_log_print(main_patched && !prot_failed ? ANDROID_LOG_INFO : ANDROID_LOG_WARN, TAG, "GOT_DONE glShaderSource=%d eglGetProcAddress=%d main=%d protfail=%d",
                         hooks[0].patched, hooks[1].patched, main_patched, prot_failed);
     char exe[256];
@@ -557,6 +578,7 @@ void glShaderSource(GLuint shader, GLsizei count, const GLchar *const *strings, 
                         getpid(), oulg_start(getpid()), health_got, ok, qs_recognized, qs_compiled, (double)profiles[3].light);
                 pthread_mutex_unlock(&health_lock);
             }
+            if (ok && lift_trace) lift_note_shader(shader, lift_bits(frag, &clear), &clear);
             free(frag);
             used = ok;
             if (ok) {
@@ -572,6 +594,81 @@ void glShaderSource(GLuint shader, GLsizei count, const GLchar *const *strings, 
     free(joined);
 }
 
+// Lift trace (debug.oulg.trace=1 when this library loads; off, nothing below is patched or run).
+// glShaderSource proves that a program was compiled with the lift; it cannot show that the program
+// ran. With the trace, glAttachShader maps the rewritten fragment shaders that carry a lift onto
+// their programs, and glUseProgram logs SF_LIFT_USE when such a program is bound after a quiet
+// interval (>= 120 ms), with CLOCK_MONOTONIC milliseconds (SystemClock.uptimeMillis in SystemUI),
+// then SF_LIFT_BURST with the bind count when the burst ends. Scope: a bind is a draw call of
+// that program, not proof that a tagged card was in it; per-profile selection happens on the GPU.
+#define LIFT_MAX 64
+static GLuint lift_shader[LIFT_MAX], lift_program[LIFT_MAX];
+static unsigned lift_shader_bits[LIFT_MAX], lift_program_bits[LIFT_MAX];
+static int lift_shaders, lift_programs;
+static pthread_mutex_t lift_lock = PTHREAD_MUTEX_INITIALIZER;
+static long long lift_last_ms = -1, lift_burst_start;
+static unsigned lift_burst_binds, lift_burst_bits;
+static long long mono_ms(void) {
+    struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long long) ts.tv_sec * 1000LL + ts.tv_nsec / 1000000LL;
+}
+/** bit 1: the heads-up lift (lift[0]) is compiled in; bit 2: the lockscreen lift (lift[1]). */
+static unsigned lift_bits(const char *frag, const struct oulg_clear *cl) {
+    if (!strstr(frag, "1.0 - pow(1.0 - clamp(rgb, 0.0, 1.0)")) return 0;
+    unsigned bits = 0;
+    if (cl->mode[0] != 0 && cl->lift[0] > 0.0f) bits |= 1;
+    if (cl->mode[1] != 0 && cl->lift[1] > 0.0f && strstr(frag, "oulg_material_base")) bits |= 2;
+    return bits;
+}
+static void lift_note_shader(GLuint shader, unsigned bits, const struct oulg_clear *cl) {
+    if (!lift_trace || !bits) return;
+    pthread_mutex_lock(&lift_lock);
+    int i = 0;
+    while (i < lift_shaders && lift_shader[i] != shader) i++;
+    if (i == lift_shaders && lift_shaders < LIFT_MAX) lift_shaders++;
+    if (i < LIFT_MAX) { lift_shader[i] = shader; lift_shader_bits[i] = bits; }
+    pthread_mutex_unlock(&lift_lock);
+    __android_log_print(ANDROID_LOG_INFO, TAG, "SF_LIFT_COMPILED shader=%u bits=%u hl=%.3f kl=%.3f t=%lld",
+                        shader, bits, (double) cl->lift[0], (double) cl->lift[1], mono_ms());
+}
+static void oulg_attach_shader(GLuint program, GLuint shader) {
+    if (real_attach) real_attach(program, shader);
+    pthread_mutex_lock(&lift_lock);
+    for (int i = 0; i < lift_shaders; i++) {
+        if (lift_shader[i] != shader) continue;
+        int j = 0;
+        while (j < lift_programs && lift_program[j] != program) j++;
+        if (j == lift_programs && lift_programs < LIFT_MAX) lift_programs++;
+        if (j < LIFT_MAX) { lift_program[j] = program; lift_program_bits[j] = lift_shader_bits[i]; }
+        break;
+    }
+    pthread_mutex_unlock(&lift_lock);
+}
+static void oulg_use_program(GLuint program) {
+    if (real_use_program) real_use_program(program);
+    unsigned bits = 0;
+    pthread_mutex_lock(&lift_lock);
+    for (int j = 0; j < lift_programs; j++) if (lift_program[j] == program) { bits = lift_program_bits[j]; break; }
+    long long now = bits ? mono_ms() : 0;
+    long long ended_start = 0; unsigned ended_binds = 0, ended_bits = 0; int began = 0;
+    if (bits) {
+        if (lift_last_ms < 0 || now - lift_last_ms >= 120) {
+            if (lift_last_ms >= 0) { ended_start = lift_burst_start; ended_binds = lift_burst_binds; ended_bits = lift_burst_bits; }
+            lift_burst_start = now; lift_burst_binds = 0; lift_burst_bits = 0; began = 1;
+        }
+        lift_burst_binds++; lift_burst_bits |= bits;
+        lift_last_ms = now;
+    }
+    long long last = lift_last_ms;
+    pthread_mutex_unlock(&lift_lock);
+    if (!bits) return;
+    if (ended_binds)
+        __android_log_print(ANDROID_LOG_INFO, TAG, "SF_LIFT_BURST start=%lld end<=%lld binds=%u bits=%u",
+                            ended_start, last, ended_binds, ended_bits);
+    if (began)
+        __android_log_print(ANDROID_LOG_INFO, TAG, "SF_LIFT_USE program=%u bits=%u t=%lld scope=program-bind", program, bits, now);
+}
+
 // The first names asked of eglGetProcAddress, logged: a renderer that never asks (Vulkan) or that
 // asks only for extensions (core GL taken by address) shows here.
 static int procs_logged;
@@ -579,5 +676,13 @@ __eglMustCastToProperFunctionPointerType eglGetProcAddress(const char *name) {
     if (procs_logged < 24 && name) { procs_logged++; __android_log_print(ANDROID_LOG_INFO, TAG, "PROC %s", name); }
     if (!real_get_proc) real_get_proc = (GetProcFn) resolve("eglGetProcAddress", (void *) eglGetProcAddress);
     if (name && strcmp(name, "glShaderSource") == 0) return (__eglMustCastToProperFunctionPointerType) glShaderSource;
+    if (lift_trace && name && strcmp(name, "glAttachShader") == 0) {
+        if (!real_attach) real_attach = (AttachFn) (real_get_proc ? real_get_proc(name) : NULL);
+        return real_attach ? (__eglMustCastToProperFunctionPointerType) oulg_attach_shader : NULL;
+    }
+    if (lift_trace && name && strcmp(name, "glUseProgram") == 0) {
+        if (!real_use_program) real_use_program = (UseProgramFn) (real_get_proc ? real_get_proc(name) : NULL);
+        return real_use_program ? (__eglMustCastToProperFunctionPointerType) oulg_use_program : NULL;
+    }
     return real_get_proc ? real_get_proc(name) : NULL;
 }

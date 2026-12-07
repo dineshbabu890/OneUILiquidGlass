@@ -348,6 +348,14 @@ public final class BackgroundBlurBridge implements Backdrop {
         drawable.setAlpha(wakeParked ? 0 : Math.round(baseAlpha * regionFade));
         return true;
     }
+    /**
+     * The region as last sent, for the wake frame trace: parked, the alpha it carries (base x fade),
+     * the radius shown and requested, the profile tag and the motion untag. Trace only; allocates.
+     */
+    public String regionState() {
+        return "parked=" + wakeParked + " regionAlpha=" + (wakeParked ? 0 : Math.round(baseAlpha * regionFade))
+                + " px=" + shownPx + "/" + lastRequestedPx + " tag=" + tagSent + " scaled=" + scaled;
+    }
     /** Keep the Java drawable/geometry, but withdraw its compositor region and stop any ramp. */
     public void parkForWake() throws ReflectiveOperationException {
         if (wakeParked) return;

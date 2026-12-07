@@ -123,4 +123,15 @@ public class HeadsUpBlurPathTest {
         assertEquals(0, d.radius);
         assertFalse(d.isVisible());
     }
+
+    @Test public void wakeFrameTraceReportsTheRegionAsSent() throws Exception {
+        FakeBlurDrawable d = new FakeBlurDrawable();
+        BackgroundBlurBridge b = BackgroundBlurBridge.of(d);
+        b.update(40, 0x20102030, new float[8]);
+        b.parkForWake();
+        assertTrue(b.regionState(), b.regionState().startsWith("parked=true regionAlpha=0 px=-1/"));
+        b.resumeFromWake(.5f);
+        // The alpha the region carries is the fade alone (base 255), the radius the one requested.
+        assertTrue(b.regionState(), b.regionState().startsWith("parked=false regionAlpha=128 px=40/40 "));
+    }
 }

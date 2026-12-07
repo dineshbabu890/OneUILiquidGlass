@@ -122,3 +122,81 @@ Critérios:
 - com o mesmo fundo, a central bloqueada igual à desbloqueada em cada coluna;
 - P3 igual a sRGB, com HDR diferindo só pelo ganho de exposição;
 - no despertar, uma única versão da superfície desde o primeiro quadro.
+
+## 10. Rodada 7 — investigação antes de nova correção (coleta `OULG_PR231_R6_20261207_001056`)
+
+Esta rodada não altera nenhum material, padrão ou rota. Ela entrega diagnóstico, instrumentação e uma comparação controlada. Os achados estão separados por tipo de evidência.
+
+### 10.1 Despertar: onde o intervalo de 160–223 ms está (log)
+
+Wake de t=27933490 (os outros quatro seguem o mesmo padrão):
+
+| Δ após display ON | Evento |
+|---|---|
+| +0 ms | `KG_WAKE_DISPLAY state=2` |
+| +59 ms | `MATERIAL_ROUTE phase=displayOn` (SRGB, premultiplied) |
+| +150…+193 ms | rows em `rowVis=4 rowA=0.00`, com `rowTy` 1220→1312→1444→1665 (o SystemUI as move enquanto ainda estão invisíveis) |
+| +196 ms | `KG_WAKE_MATERIAL resume`, no pre-draw do primeiro frame visível |
+| +209 ms | primeiro frame mostrado: `rowA=0.33`, `rowTy=1749` |
+| +227 ms | `rowA=0.81` |
+| +245 ms | `rowA=0.98` |
+| +260 ms | `rowA=1.00` |
+
+- **Fato (log):** o intervalo entre display ON e resume é o reveal nativo do SystemUI. A região não chega atrasada em relação ao conteúdo: o resume acontece no mesmo pre-draw em que a row passa a ser mostrada.
+- **Fato (código):** enquanto a row está INVISIBLE, o `RenderNode` dela não desenha, e o `BackgroundBlurDrawable` só registra a região quando é desenhado. Pré-armar a região antes desse frame não teria efeito no compositor. A hipótese de "região um frame atrasada" fica sem suporte no Java.
+- **Ainda não medido:** o que o compositor executa nos três frames de fade (0.33 → 0.81 → 0.98). O fade nativo dura cerca de 50 ms, e é nessa janela que o clarão precisa ser localizado. O pacote não tem dado por frame do material Java nem do SF.
+
+### 10.2 Instrumentação adicionada
+
+- **Compositor** (`sfhook/oulg_sf.c`), com `debug.oulg.trace=1` definida **antes** do início do SurfaceFlinger. A biblioteca lê a propriedade uma vez, no construtor; desligada, nada é aplicado nem exportado.
+  - Patch GOT de `glAttachShader` e `glUseProgram`, com funções estáticas e também via `eglGetProcAddress`.
+  - `SF_LIFT_COMPILED` no shader que compila com o lift: `bits` (1 = hl, 2 = kl) e os valores efetivos.
+  - `SF_LIFT_USE` com timestamp CLOCK_MONOTONIC quando um programa com lift é usado após ≥120 ms de silêncio.
+  - `SF_LIFT_BURST` com a contagem de usos do bloco.
+  - Escopo: um bind de programa é uma chamada de desenho daquele programa, não a prova de que um card com tag 1 estava nela, porque a seleção de perfil acontece por pixel na GPU.
+  - Até aqui, a única prova de compilação era a linha `CLEAR_OPTICS` no início do SF, ausente do pacote. `debug.oulg.sf.clear` publica só os modos (`hu:1,kg:1`), não o lift.
+- **SystemUI:** `KG_WAKE_FRAME` nos 12 pre-draws após cada resume, com:
+  - `t` (uptime, o mesmo relógio do SF), `sinceOn`;
+  - alpha dos ancestrais, `fade` e `regionAlpha` enviados à região, `px` mostrado/pedido, `tag`, `untag`, `stacked`, `ty`;
+  - o material que o vidro desenhou: `gain`, `p3Compat`, `keyguard`, `bodyLight`, `under`.
+- **`tools/wake-timeline.py LOGCAT`:** alinha `KG_WAKE_*` e `SF_LIFT_*` por display ON e informa quando o trace do SF não estava ativo.
+
+### 10.3 Central bloqueada: comparação controlada (fórmulas do código, mesmo fundo)
+
+`tools/locked-shade-continuity.py --log LOGCAT --view a2ffc80` sobre a coleta é um gêmeo das fórmulas. Não é medida do display; o lado KG não inclui as camadas Java do card KG.
+
+| Abertura | Barra | Luma RGB do fundo | mean/p90 das linhas do card | Δ KG (SF: perfil 1 + kclift 0.35) | Peso | Δ shade (Java) | Lacuna KG − shade |
+|---|---|---|---|---|---|---|---|
+| g9/10/16 | 0 | 0.405 | 0.51/0.66 | +0.118 | 0.29–0.32 | +0.006…+0.008 | +0.11 |
+| g11/12 | 2 | 0.433 | 0.44–0.45/0.45–0.46 | +0.120 | 0.73–0.76 | +0.038…+0.040 | +0.08 |
+| g13/14 | 2 | 0.462 | 0.68–0.69/0.76–0.77 | +0.122 | 0.01 | −0.017 | +0.14 |
+
+Fatos de código que explicam a tabela:
+
+1. **Adaptação à cena, não croma.**
+   - O peso depende só de `mean`/`p90` das linhas do card. O modo de cor não entra em `BodyLift`.
+   - A captura é convertida para sRGB por `Bitmap.getPixels` (o bitmap guarda o espaço de cor do shot); só cores fora do gamut sRGB saturam.
+   - As gens 11 e 13 têm papéis de parede diferentes: a cor média da tela inteira mudou de 0.375/0.441/0.522 para 0.469/0.461/0.445, junto com a troca 7→9. A diferença entre elas é, portanto, de cena.
+2. **O KG não adapta; o shade adapta.**
+   - O kclift do SF soma cerca de +0.09…+0.12 a qualquer fundo entre 0.2 e 0.8.
+   - O lift Java vai a 0 a partir de luma efetiva 0.75 e é limitado pela legibilidade (`shadecap` 0.55 com texto claro): acima de corpo 0.55 não há espaço, mesmo com peso 1.
+   - Na transição KEYGUARD→SHADE_LOCKED, a perda de luminância no corpo é de +0.08 a +0.14 por construção.
+3. **Dois fundos na mesma decisão.** Com `shadelocal=0` (padrão), o RGB do lift e o `measuredUnder` vêm da tela inteira (`wholeColor`), e o peso vem das linhas do card. Na g13: RGB 0.462 contra mean 0.677. Não foi alterado, porque mudaria o shade desbloqueado aprovado.
+4. **O peso acompanha o trajeto do card.**
+   - Durante a abertura, `measureBody` lê a faixa da captura estática na posição atual do card (y 1323→273). Na g13 o peso vai 0.505 → 0.913 (faixa escura no meio do trajeto) → 0.013 (topo claro). O "0.505 no primeiro frame visível" é a primeira posição, não um valor velho.
+   - O `HOLD` de 0.05 não segura variações dessa ordem; o `GlassDrawable` suaviza a mudança.
+5. **O painel não difere.** `PANEL_BLUR_POLICY` mostra cor 0→0 e o mesmo raio nativo em bar 0 e bar 2; `paneldim` não atua.
+
+### 10.4 Direções para decisão (não implementadas)
+
+- **(a) Continuidade com o KG.** Na central bloqueada, um lift equivalente ao kclift do SF, não adaptativo: `k` = kclift, aplicado ao corpo, sujeito só ao teto de highlights. Isso fecha a lacuna de +0.08…+0.14, mas abandona o critério de legibilidade da central para essa superfície.
+- **(b) Equivalência com a central desbloqueada.** Manter o lift adaptativo e fixar o peso por abertura, medido na posição final do card, em vez de por frame no trajeto. Isso remove a modulação durante a abertura e mantém a lacuna com o KG.
+- **(c) Coerência de medição.** Usar a mesma faixa (linhas do card) para peso e RGB na central bloqueada. Esse é o item 3 acima, restrito a bar 2 para não tocar a central desbloqueada.
+
+(a) e (b) são escolhas de produto conflitantes. Os números acima servem para decidir antes de qualquer APK de correção.
+
+### 10.5 Coleta para a próxima rodada
+
+1. Definir `debug.oulg.trace=1` e reiniciar o SurfaceFlinger manualmente (ou reiniciar o aparelho), conforme o procedimento de recuperação de sempre. Nada aqui reinicia o SF.
+2. Fazer de 3 a 5 wakes com notificações no bloqueio e filmar a tela.
+3. Rodar `tools/wake-timeline.py` no logcat. Para cada wake, procurar `SF_LIFT_COMPILED kl=0.350` e verificar se o primeiro `SF_LIFT_USE` coincide com o `KG_WAKE_FRAME frame=0`.
