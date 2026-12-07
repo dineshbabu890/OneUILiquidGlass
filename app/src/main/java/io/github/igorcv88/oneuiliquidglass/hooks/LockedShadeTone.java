@@ -15,9 +15,43 @@ final class LockedShadeTone {
         return lockedTone && bar == Eligibility.BAR_SHADE_LOCKED;
     }
 
-    /** An opening over the lock screen: measured from its own capture, feeding only the cards. */
+    /**
+     * The panel's blur radius past which the shade is being pulled over the lock screen. On the
+     * idle lock screen the panel is "expanded" too (shadeExpanded true, bar 1, radius 0), so the
+     * pull is told by the panel's own blur: R10 collection, 9 -> 28 -> 52 within the first ~70 ms
+     * of the pull, ~110 ms before BAR_STATE 2.
+     */
+    static final int PULL_RADIUS = 4;
+
+    static boolean engagedRadius(int nativeRadius) { return nativeRadius > PULL_RADIUS; }
+
+    /**
+     * Round 11: the shade over the lock screen is the unlocked shade's surface: the locked shade
+     * (bar 2, expanded) and the pull that leads to it (bar 1 with the panel's blur engaged).
+     */
+    static boolean lockedOpening(Integer bar, Boolean expanded, boolean lockedTone, boolean panelEngaged) {
+        if (!lockedTone || !Boolean.TRUE.equals(expanded) || bar == null) return false;
+        if (bar == Eligibility.BAR_SHADE_LOCKED) return true;
+        return bar == Eligibility.BAR_KEYGUARD && panelEngaged;
+    }
+
+    /** As {@link #lockedOpening(Integer, Boolean, boolean, boolean)} without the pull (bar 2 only). */
     static boolean lockedOpening(Integer bar, Boolean expanded, boolean lockedTone) {
-        return lockedTone && Boolean.TRUE.equals(expanded) && bar != null && bar == Eligibility.BAR_SHADE_LOCKED;
+        return lockedOpening(bar, expanded, lockedTone, false);
+    }
+
+    /**
+     * The bar every material decision of a card is resolved for: the unlocked shade's (BAR_SHADE)
+     * while the shade is open over the lock screen, so the card takes the same surface, optics,
+     * composition, edge, tone and body light as in the unlocked shade; the bar itself elsewhere.
+     */
+    static Integer surfaceBar(Integer bar, Boolean expanded, boolean lockedTone, boolean panelEngaged) {
+        return lockedOpening(bar, expanded, lockedTone, panelEngaged) ? Integer.valueOf(Eligibility.BAR_SHADE) : bar;
+    }
+
+    /** Samsung keeps mOnKeyguard on rows moved into the locked shade: on the shade surface it reads false. */
+    static Boolean rowKeyguard(Boolean rowFlag, boolean shadeSurfaceOverLock) {
+        return shadeSurfaceOverLock ? Boolean.FALSE : rowFlag;
     }
 
     /** What a bar change under an open shade asks for. */

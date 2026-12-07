@@ -32,6 +32,74 @@ public class LockedShadeToneTest {
         assertFalse(LockedShadeTone.lockedOpening(SHADE, true, true));
     }
 
+    /** Round 11: the pull over the lock screen (bar 1, panel blur engaged) is already the locked opening. */
+    @Test public void thePullIsPartOfTheLockedOpening() {
+        assertTrue(LockedShadeTone.lockedOpening(KEYGUARD, true, true, true));
+        // The idle lock screen reads expanded too: without the panel's blur it stays the lock screen.
+        assertFalse(LockedShadeTone.lockedOpening(KEYGUARD, true, true, false));
+        assertFalse(LockedShadeTone.lockedOpening(KEYGUARD, false, true, true));
+        assertFalse(LockedShadeTone.lockedOpening(KEYGUARD, true, false, true));
+        assertTrue(LockedShadeTone.lockedOpening(LOCKED, true, true, false));
+        assertFalse("the unlocked shade is not a locked opening", LockedShadeTone.lockedOpening(SHADE, true, true, true));
+        assertEquals(SHADE, LockedShadeTone.surfaceBar(KEYGUARD, true, true, true));
+        assertEquals(SHADE, LockedShadeTone.surfaceBar(LOCKED, true, true, false));
+        assertEquals(KEYGUARD, LockedShadeTone.surfaceBar(KEYGUARD, true, true, false));
+        assertEquals(LOCKED, LockedShadeTone.surfaceBar(LOCKED, true, false, true));
+        assertEquals(SHADE, LockedShadeTone.surfaceBar(SHADE, true, true, false));
+        assertTrue(LockedShadeTone.engagedRadius(9));
+        assertFalse(LockedShadeTone.engagedRadius(LockedShadeTone.PULL_RADIUS));
+    }
+
+    /**
+     * Round 11: a card in the shade over the lock screen resolves every material decision exactly as
+     * the same card in the unlocked shade: surface, lock-screen optics, lens, shared backdrop,
+     * backdrop surface, P3 compatibility and HDR ratio, with Samsung's lagging mOnKeyguard flag,
+     * heads-up and every colour mode.
+     */
+    @Test public void theShadeOverTheLockScreenIsTheUnlockedShadesSurface() {
+        int[] modes = {-1, 0, 7, io.github.igorcv88.oneuiliquidglass.glass.P3EdgeSelection.DISPLAY_P3};
+        float[] ratios = {1f, 1.6f, 3f};
+        for (Integer bar : new Integer[] {KEYGUARD, LOCKED}) for (Boolean headsUp : new Boolean[] {false, true, null})
+            for (Boolean rowKg : new Boolean[] {true, false, null}) for (boolean p3 : new boolean[] {false, true}) {
+                Integer sb = LockedShadeTone.surfaceBar(bar, true, true, true);
+                Boolean kg = LockedShadeTone.rowKeyguard(rowKg, true);
+                // The unlocked shade's own card: bar 0, expanded, not on keyguard.
+                assertEquals(io.github.igorcv88.oneuiliquidglass.glass.MaterialResolver.surface(SHADE, false, headsUp, true),
+                        io.github.igorcv88.oneuiliquidglass.glass.MaterialResolver.surface(sb, false, headsUp, true));
+                assertEquals(Eligibility.keyguardOptics(SHADE, headsUp, true), Eligibility.keyguardOptics(sb, headsUp, true));
+                assertEquals(Eligibility.lens(SHADE, true, false), Eligibility.lens(sb, true, kg));
+                assertEquals(Eligibility.sharedBackdrop(true, false, SHADE), Eligibility.sharedBackdrop(true, kg, sb));
+                assertEquals(io.github.igorcv88.oneuiliquidglass.glass.MaterialResolver.backdropSurface(SHADE, false, true, false),
+                        io.github.igorcv88.oneuiliquidglass.glass.MaterialResolver.backdropSurface(sb, false, true, kg));
+                for (int mode : modes) assertEquals(io.github.igorcv88.oneuiliquidglass.glass.MaterialResolver.p3Compat(SHADE, false, p3, mode),
+                        io.github.igorcv88.oneuiliquidglass.glass.MaterialResolver.p3Compat(sb, false, p3, mode));
+                for (float r : ratios) assertEquals(io.github.igorcv88.oneuiliquidglass.glass.MaterialResolver.hdrRatio(SHADE, false, r),
+                        io.github.igorcv88.oneuiliquidglass.glass.MaterialResolver.hdrRatio(sb, false, r), 0f);
+            }
+        // The idle lock screen keeps its own material (KEYGUARD, lens, lock-screen optics).
+        Integer idle = LockedShadeTone.surfaceBar(KEYGUARD, true, true, false);
+        assertEquals(io.github.igorcv88.oneuiliquidglass.glass.MaterialResolver.Surface.KEYGUARD,
+                io.github.igorcv88.oneuiliquidglass.glass.MaterialResolver.surface(idle, false, false, true));
+        assertTrue(Eligibility.keyguardOptics(idle, false, true));
+        assertTrue(Eligibility.lens(idle, true, true));
+    }
+
+    /** Every per-card decision reads the surface bar; the pull is told by the panel's own blur. */
+    @Test public void theCardDecisionsReadTheSurfaceBar() throws Exception {
+        String src = new String(Files.readAllBytes(Paths.get(
+                "src/main/java/io/github/igorcv88/oneuiliquidglass/hooks/HeadsUpHooks.java")), "UTF-8");
+        assertTrue(src.contains("MaterialResolver.surface(surfaceBar(), pill, isHeadsUp(), shadeExpanded)"));
+        assertTrue(src.contains("MaterialResolver.p3Compat(surfaceBar(), pill, p3Enabled, mode)"));
+        assertTrue(src.contains("MaterialResolver.hdrRatio(surfaceBar(), pill, ratio)"));
+        assertTrue(src.contains("MaterialResolver.backdropSurface(surfaceBar(), pill, shadeExpanded,"));
+        assertTrue(src.contains("Eligibility.keyguardOptics(sb,"));
+        assertTrue(src.contains("Eligibility.lens(sb, shadeExpanded, keyguard)"));
+        assertTrue(src.contains("boolean engaged = LockedShadeTone.engagedRadius(panelOwnRadius);"));
+        assertTrue(src.contains("if (t.shadeAdaptive && lockedShadeOpening()) { shadeTone(v); return; }"));
+        // The panel's blur info itself is never withheld from SystemUI (R10 broke the clock that way).
+        assertFalse(src.contains("p.args[0] = routePanelBlur("));
+    }
+
     @Test public void barChangesUnderAnOpenShade() {
         // Pull started on KEYGUARD (no locked opening yet), bar turns SHADE_LOCKED: start it.
         assertEquals(LockedShadeTone.Restart.LOCKED, LockedShadeTone.onBarChange(LOCKED, true, true, true, false));
@@ -58,8 +126,10 @@ public class LockedShadeToneTest {
         assertTrue(src.contains("if (!lockedOpening) lastShadePalette = shadePalette;"));
         assertTrue(src.contains("if (quickSettings != null && !lockedOpening) quickSettings.shadeBackdrop(whole,"));
         assertTrue(src.contains("if (quickSettings != null && lockedOpenings != shadeOpens) quickSettings.shadeBackdrop(whole,"));
-        assertTrue(src.contains("if (!lockedOpening) headerTone(grid);"));
-        assertTrue(src.contains("if (!lockedOpening) panelDim("));
+        // Round 11: the header and the panel dim follow the unlocked shade.
+        assertTrue(src.contains("        headerTone(grid);\n"));
+        assertTrue(src.contains("        panelDim(shadeConfigEnabled() && Tuning.get().textSwap && shadeSwap());"));
+        assertFalse(src.contains("if (!lockedOpening) headerTone(grid);"));
         // Locked: the opening is marked locked before anything is adopted, takes the clock's
         // measurement of the wallpaper shown now (scene-checked), then its own capture, and returns
         // before the unlocked live grid is read.

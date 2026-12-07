@@ -352,19 +352,49 @@ Peso do card `a2ffc80` por abertura (log R6):
   - os payloads `KG_WAKE_*` agora levam `uptime=` (`uptimeMillis`), que é o `CLOCK_MONOTONIC` do SF;
   - `tools/wake-timeline.py` alinha só por esses valores e valida que cabeçalho − uptime é constante: no R7B, 12 657 308…12 657 310 ms em 84 linhas, e as diferenças de época e de uptime concordam em até 1 ms.
 
-## 12. Rodadas 9 e 10 revertidas (coleta `OULG_PR231_R10_20261207_160337`)
+## 12. Rodada 11: a central sobre o bloqueio é a superfície da central desbloqueada (coleta `OULG_PR231_R10_20261207_160337`)
 
-Decisão de produto: a central sobre o bloqueio deve ter a mesma aparência da central desbloqueada, usando a mesma superfície. Não deve mais preservar o material das notificações do bloqueio.
+Objetivo de produto: a central aberta sobre o bloqueio tem de ser igual à central desbloqueada, usando a mesma superfície.
 
-Rejeição física da R10, com o build confirmado em execução (`MODULE_IDENTITY verdict=MATCH path=same`, nonce `a81decde-482`):
-- **Cartões:** o "véu de referência" levava o corpo de cada cartão para a cor média da faixa do papel de parede na origem. Essa faixa ocupa a tela inteira; no Obelisco, tons de pele e camisa. Resultado: uma nuvem marrom no centro dos cartões.
-- **Relógio:** quebrado, com a data desenhada duas vezes. A rota do blur do painel anulava o `SemBlurInfo` da janela da central sempre que a barra estava em 1. Isso incluía o bloqueio em repouso (`LOCKED_PANEL_ROUTE change=native->layer reason=barState requested=0` no primeiro quadro do bloqueio). O relógio da R9 sobre o mesmo papel de parede (Mar) estava íntegro.
+### 12.1 Rejeição da R10 (build confirmado: `MODULE_IDENTITY verdict=MATCH path=same`)
 
-Ação: as rodadas 9 (`KeyguardMaterialHold`) e 10 (rota do painel, véu de referência, `BODY_ZONES`, controle `lockedshadepanel`) foram revertidas por inteiro. A central bloqueada volta à rota da rodada 8:
-- `lockedshadetone=1`: os cartões tomam `shadeTone`, a mesma função da central desbloqueada, com o tom medido;
-- superfície `SHADE`, sem óptica do bloqueio;
-- blur nativo do painel da Samsung.
+- **Cartões:** o véu de referência puxava o corpo para a cor média da faixa do papel de parede na origem (no Obelisco, pele e camisa). Resultado: uma nuvem marrom no centro dos cartões.
+- **Relógio:** a data aparecia duas vezes. A rota do blur do painel anulava o `SemBlurInfo` da janela da central em toda a barra 1, inclusive com o bloqueio em repouso (`LOCKED_PANEL_ROUTE change=native->layer reason=barState requested=0`).
+- **Remoção:** as rodadas 9 (retenção do material do bloqueio) e 10 (rota do painel, véu, sondas) foram removidas. O pedido de blur do painel nunca mais é retido.
 
-Permanecem diferentes da central desbloqueada apenas o cabeçalho, o QS e o escurecimento do painel (`panelDim`), que a abertura bloqueada não altera.
+### 12.2 O que diferia da central desbloqueada (coleta R8, g20 desbloqueada × g15 bloqueada)
 
-Mantém-se só a identificação do build carregado (`MODULE_LOADED` / `MODULE_IDENTITY`, nonce por build em `oulg/build-info.txt`). Ela não tem efeito visual e provou nesta coleta que o código em execução era o instalado.
+| | Central desbloqueada | Central bloqueada (R8) |
+|---|---|---|
+| superfície | `SHADE`, fundo compartilhado | `KEYGUARD` durante todo o puxão (barra 1), lente e óptica do bloqueio, perfil 1 |
+| composição | `edge=mode0`, `ADDITIVE` | `premultiplied`, `PREMULTIPLIED_OVER` |
+| tom | adaptativo desde o 1º quadro (`shared-commit`) | só na barra 2, `source=sample` |
+| cabeçalho, escurecimento do painel | seguem a cena | mantidos |
+
+Na barra 1, `shadeExpanded` também é verdadeiro com o bloqueio em repouso, então não indica o puxão. O puxão é identificado pelo próprio blur do painel: raio nativo maior que 4 (R10: 9 → 28 → 52 nos primeiros ~70 ms, ~110 ms antes de `BAR_STATE 2`).
+
+### 12.3 Correção
+
+`LockedShadeTone.surfaceBar` resolve a barra de material de cada cartão como `BAR_SHADE` quando a central está aberta sobre o bloqueio. Isso vale na barra 2 expandida e na barra 1 com o painel engatado. Todas as decisões por cartão leem essa barra:
+- superfície, óptica do bloqueio, lente;
+- fundo compartilhado, superfície do fundo;
+- P3 e HDR;
+- caminho do drawable, empilhamento, corte do fade e tom de linhas órfãs.
+
+A flag `mOnKeyguard`, que a Samsung mantém nas linhas, é lida como falsa nessa superfície.
+
+O tom adaptativo começa no próprio puxão, com `LOCKED_SHADE_SURFACE` registrado:
+- a grade do papel de parede medida pelo relógio é aplicada no primeiro quadro;
+- a captura da abertura a substitui quando chega.
+
+O cabeçalho e o escurecimento do painel seguem a cena, como na central desbloqueada. Não se aplica à central bloqueada:
+- a paleta guardada para a próxima abertura desbloqueada;
+- o QS, cujas páginas compartilham o app.
+
+O bloqueio em repouso e o despertar não mudam: com o painel sem blur, a barra 1 continua `KEYGUARD`.
+
+### 12.4 Limites
+
+- O fundo é o papel de parede borrado, e não um app. Mesmo material, conteúdo diferente atrás.
+- Um puxão que não chega a abrir troca a superfície enquanto o painel estiver engatado e a devolve ao soltar.
+- O bouncer também engata o blur do painel. Os cartões sob ele tomam a superfície da central, cobertos pelo bouncer.
