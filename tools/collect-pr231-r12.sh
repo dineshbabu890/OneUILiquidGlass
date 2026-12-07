@@ -39,6 +39,9 @@ finish() {
     sleep 1
     if [ -n "$LOG_PID" ]; then kill "$LOG_PID" 2>/dev/null || true; wait "$LOG_PID" 2>/dev/null || true; fi
     setprop debug.oulg.trace "$TRACE_BEFORE"
+    # Only the module, the test markers and crashes go in the package: the full buffer passed 100 MB.
+    grep -E "OULG|AndroidRuntime|FATAL" "$OUT/full.tmp" > "$OUT/live.log" 2>/dev/null
+    rm -f "$OUT/full.tmp"
     identity > "$OUT/module_identity_after.txt" 2>&1
     {
         for E in MODULE_LOADED MODULE_IDENTITY CLOCK_SAMSUNG_BLUR CLOCK_DATE_NATIVE_COLOR CLOCK_PATH_BODY_INSTALL \
@@ -61,10 +64,10 @@ trap finish EXIT HUP INT TERM
 } > "$OUT/environment.txt"
 cat /data/misc/surfaceflinger/oulg_build > "$OUT/sf_identity.txt" 2>/dev/null
 identity > "$OUT/module_identity_before.txt" 2>&1
-logcat -d -v epoch > "$OUT/history.log" 2>/dev/null
+logcat -d -v epoch 2>/dev/null | grep -E "OULG|AndroidRuntime|FATAL" > "$OUT/history.log"
 
 setprop debug.oulg.trace 1
-logcat -v epoch -T 1 > "$OUT/live.log" 2>/dev/null &
+logcat -v epoch -T 1 > "$OUT/full.tmp" 2>/dev/null &
 LOG_PID=$!
 
 printf '\nRoteiro (o script conduz tudo; não desbloqueie até o fim):\n'
@@ -79,7 +82,7 @@ sleep 5
 mark LOCK
 input keyevent 223
 sleep 3
-screenrecord --time-limit 75 "$OUT/lock.mp4" > "$OUT/record.log" 2>&1 &
+screenrecord --time-limit 75 --size 720x1560 --bit-rate 4000000 "$OUT/lock.mp4" > "$OUT/record.log" 2>&1 &
 REC_PID=$!
 sleep 1
 mark VIDEO_START
