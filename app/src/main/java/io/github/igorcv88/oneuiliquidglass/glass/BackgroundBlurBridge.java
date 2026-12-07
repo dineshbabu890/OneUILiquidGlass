@@ -157,6 +157,21 @@ public final class BackgroundBlurBridge implements Backdrop {
             int veil = pill ? 0 : lens ? (!keyguard && t.live && t.popupTone && (popupVeil >>> 24) > 0 ? popupVeil : 0)
                     : SemBlurBridge.shadeVeil(lens, keyguard, scaled, toneVeil);
             if (veil != 0) tint = veil;
+            // A lens card under an ancestor scale (the lock screen's wake zoom 0.95 -> 1) reaches the
+            // compositor as the transformed, whole-pixel rectangle with the radius as set: once half
+            // its short side fell under the tagged radius, Skia clamped it and the profile was lost,
+            // so for ~110 ms the card drew its edge and text over a plain blur (round 8, wake video).
+            // The tag is taken from a radius that fits the scaled rectangle, as the view draws it.
+            tagCapped = false;
+            // Lock screen profile 1 only: the approved pop-ups (profile 0) and the Now Bar's own
+            // encoding are left as they were.
+            if (profile == 1 && keyguard && !pill && !nowBar) {
+                float cap = tagCap(boundsShort, ancestorScale);
+                if (cap < Math.max(Math.max(tl, tr), Math.max(bl, br))) {
+                    tl = Math.min(tl, cap); tr = Math.min(tr, cap); bl = Math.min(bl, cap); br = Math.min(br, cap);
+                    tagCapped = true;
+                }
+            }
             tl = SemBlurBridge.cornerTag(tl, profile); tr = SemBlurBridge.cornerTag(tr, profile);
             bl = SemBlurBridge.cornerTag(bl, profile); br = SemBlurBridge.cornerTag(br, profile);
             boolean profileEncoded = false;
@@ -280,6 +295,44 @@ public final class BackgroundBlurBridge implements Backdrop {
         if (built) update(lastPx, lastTint, lastRadii);
     }
     public boolean scaled() { return scaled; }
+    /** Local short side of the drawn bounds (0: not drawn yet) and the product of the ancestors' scales. */
+    private int boundsShort;
+    private float ancestorScale = 1f;
+    /** Whether the last build lowered the radius to keep the tag inside the scaled rectangle. */
+    private boolean tagCapped;
+    /**
+     * The largest radius the compositor keeps whole on a rectangle whose short side is short * scale
+     * once rounded to whole pixels (either edge may round inward: one pixel off), or +inf when the
+     * rectangle is not scaled down. Skia clamps a radius above half the short side, and the clamped
+     * value carries no tag.
+     */
+    static float tagCap(int shortSide, float scale) {
+        if (shortSide <= 0 || scale >= 0.9995f || scale <= 0f) return Float.POSITIVE_INFINITY;
+        return (float) (Math.floor(shortSide * scale) - 1.0) * 0.5f;
+    }
+    /**
+     * Whether the tag sent fits the region as the compositor receives it, for the wake trace: no
+     * profile, or every tagged corner within half the scaled short side.
+     */
+    public boolean tagSafe() {
+        if (tagSent < 0 || boundsShort <= 0) return true;
+        float half = (float) Math.floor(boundsShort * Math.min(1f, ancestorScale) - (ancestorScale < 0.9995f ? 1 : 0)) * 0.5f;
+        for (float c : geometrySent) if (c > half) return false;
+        return true;
+    }
+    /**
+     * The scale every ancestor applies to the card (min of x and y). Rebuilds only a tagged lens
+     * card, and only when the whole-pixel radius the tag rides on changes (a few times per wake).
+     */
+    public boolean setAncestorScale(float scale) throws ReflectiveOperationException {
+        if (!(scale > 0f) || scale > 1f) scale = 1f;
+        float before = tagCap(boundsShort, ancestorScale), after = tagCap(boundsShort, scale);
+        ancestorScale = scale;
+        if (!lens || !keyguard || nowBar || !lensMode || pill || !built || wakeParked) return false;
+        if (Math.floor(Math.min(before, 1e4f)) == Math.floor(Math.min(after, 1e4f))) return false;
+        update(lastPx, lastTint, lastRadii);
+        return true;
+    }
     /**
      * An ancestor scales the card (the shade closing): its region reaches the compositor at a
      * fractional size and radius, where the tag matched on some frames only. While scaled a
@@ -324,6 +377,15 @@ public final class BackgroundBlurBridge implements Backdrop {
                     + " sentTLTRBLBR=" + java.util.Arrays.toString(geometrySent)
                     + " shortHalf=" + Math.min(bounds.width(), bounds.height()) * .5f);
         }
+        int shortSide = Math.min(bounds.width(), bounds.height());
+        if (shortSide != boundsShort) {
+            boundsShort = shortSide;
+            // The first draw of a card already scaled (the wake) learns its size here.
+            if (lens && keyguard && !nowBar && lensMode && built && !wakeParked && ancestorScale < 0.9995f) {
+                try { update(lastPx, lastTint, lastRadii); }
+                catch (ReflectiveOperationException e) { Probe.error("BLUR_TAG_CAP_FAILED", e); }
+            }
+        }
         drawable.setBounds(bounds);
         drawable.draw(canvas);
     }
@@ -354,7 +416,9 @@ public final class BackgroundBlurBridge implements Backdrop {
      */
     public String regionState() {
         return "parked=" + wakeParked + " regionAlpha=" + (wakeParked ? 0 : Math.round(baseAlpha * regionFade))
-                + " px=" + shownPx + "/" + lastRequestedPx + " tag=" + tagSent + " scaled=" + scaled;
+                + " px=" + shownPx + "/" + lastRequestedPx + " tag=" + tagSent + " scaled=" + scaled
+                + " ancestorScale=" + String.format(java.util.Locale.ROOT, "%.4f", ancestorScale) + " short=" + boundsShort
+                + " sent=" + String.format(java.util.Locale.ROOT, "%.3f", geometrySent[0]) + " tagCapped=" + tagCapped + " tagSafe=" + tagSafe();
     }
     /** Keep the Java drawable/geometry, but withdraw its compositor region and stop any ramp. */
     public void parkForWake() throws ReflectiveOperationException {

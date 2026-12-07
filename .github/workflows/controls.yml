@@ -44,6 +44,7 @@ jobs:
           python3 tools/generate-product-copy.py
           git diff --exit-code -- app/src/main/res/values/product_copy.xml app/src/main/res/values-pt-rBR/product_copy.xml
           python3 tools/test-distribution.py
+          python3 tools/test-wake-timeline.py
           sh sfhook/tools/live_check.sh
       - name: Build bundled SurfaceFlinger binaries
         run: ANDROID_NDK="$ANDROID_HOME/ndk/$NDK_VERSION" sh sfhook/build.sh

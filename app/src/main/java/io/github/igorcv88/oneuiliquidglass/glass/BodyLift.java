@@ -93,6 +93,19 @@ public final class BodyLift {
     }
 
     /**
+     * Share of Body brightness for the material the card actually takes (round 8). Light glass
+     * chosen over a light backdrop (textswap: dark text on the light glass, VeilMath's swap) is the
+     * one case where lifting only adds contrast: the text is dark, and the lifted body's one bound is
+     * the highlights (limitHighlights, HIGHLIGHT_CEIL on the band's p90). It takes the whole lift. The
+     * fade above ADAPT_LO exists for light text and for the native light glass of the light theme
+     * (a bright video almost unlifted), which keep {@link #adaptiveWeight}. Unknown mean: 0.
+     */
+    public static float weightFor(float mean, float p90, boolean swappedLightGlass) {
+        if (!Float.isFinite(mean)) return 0f;
+        return swappedLightGlass ? 1f : adaptiveWeight(mean, p90);
+    }
+
+    /**
      * Hysteresis: the weight to apply given the one applied ({@code held}, NaN for none) and a new
      * measurement. Changes below HOLD are ignored, except reaching the ends (0, 1) exactly.
      */

@@ -600,7 +600,7 @@ struct oulg_profile { float core; int taps; float ramp; float sat; float tone; f
 //     their light at 0); heads-up reach default 48 px. Defaults still generate the GLSL of 21.
 // 24: the heads-up diffusion is on by default (sf.hudiffuse 0.35, physically approved): default
 //     GLSL now carries oulg_glowd for profile 0 only; the diffusion itself is that of 23.
-#define OULG_OPTICS_VERSION "24"
+#define OULG_OPTICS_VERSION "25"
 static const struct oulg_profile OULG_PROFILES_DEFAULT[OULG_PROFILES] = {
     {OULG_CORE_DEFAULT, OULG_HU_TAPS_DEFAULT, OULG_HU_RAMP_DEFAULT, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 400.0f, 1.0f, 0.0f, 1.0f,
      OULG_HU_BLOOM_DEFAULT, 0.0f, 0.0f, OULG_HU_BODYLENS_DEFAULT, 1.0f, OULG_HU_EDGE_DEFAULT,

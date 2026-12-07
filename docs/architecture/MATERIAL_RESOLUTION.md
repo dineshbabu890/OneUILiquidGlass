@@ -257,3 +257,97 @@ Peso do card `a2ffc80` por abertura (log R6):
   - quando o card para, mede-se uma vez na posição final e entra a rampa normal;
   - as reamostragens seguintes não mudam.
 - Isso torna a abertura monotônica sem tocar na adaptação ao conteúdo. É independente de C e combinável com ela.
+
+## 11. Rodada 8: correções (coleta `OULG_PR231_R7B_20261207_080822`)
+
+### 11.1 Pisca no despertar: medição no vídeo
+
+- `wake.mp4` foi analisado quadro a quadro (gravação com taxa variável, ~8–9 ms entre quadros). Foi medido o corpo do cartão numa área sem texto, `(450,925)–(570,995)` em 720×1560.
+- Os tempos abaixo contam a partir do primeiro quadro com o cartão (vídeo 9,802 s):
+
+  | t (ms) | corpo RGB | desvio padrão | leitura |
+  |---|---|---|---|
+  | 0 | 138/147/173 | 23,2 | texto e borda; fundo nítido, sem desfoque |
+  | 9–101 | 137/147/174 | 13,8 | desfoque presente, sem o material do perfil 1 |
+  | 110–142 | 165/172/195 | 9,6 | material e lift do compositor |
+  | 151–159 | 138/147/173 | 13,3 | **recaída**: desfoque sem material (2 quadros) |
+  | ≥168 | 165/172/194 | 9,4 | material estável |
+
+- O marcador `WAKE_VIDEO_START` é o lançamento do `screenrecord`, não o primeiro quadro: o cartão aparece 190 ms antes do `KG_WAKE_FRAME frame=0`. Isso equivale à latência de início da gravação. O alinhamento usa o evento visível, não o marcador.
+- **Causa:**
+  - o cartão do bloqueio tem 1340×216 px, raio 108 e etiqueta do perfil 1 em 107,34;
+  - ele é desenhado sob o zoom do despertar, com escala de ancestral de 0,95 a 1;
+  - `BackgroundBlurDrawable` entrega ao compositor o retângulo transformado em pixels inteiros e o raio sem escala;
+  - Skia limita o raio à metade do lado curto (`floor(216·s)/2`), e o valor limitado não carrega etiqueta;
+  - sem perfil decodificado, o compositor aplica blur comum.
+- A recaída de 151–159 ms é o arredondamento do retângulo oscilando em torno de 214/215 px. O padrão intermitente confirma a hipótese geométrica.
+- **O Java atribuía a iluminação ao compositor sem que o perfil fosse decodificado:**
+  - `tag=1`, `regionAlpha=255`, `bodyLight=0.000` (kgSharedOptics);
+  - `scaled=true` não remove a etiqueta de cartões com lente (`setScaled` retorna cedo);
+  - durante ~110 ms nenhum dos lados iluminou o corpo.
+- **Correção (`BackgroundBlurBridge.tagCap`/`setAncestorScale`):**
+  - aplica-se só ao perfil 1 do bloqueio; pop-ups (perfil 0) e Now Bar ficam inalterados;
+  - a etiqueta é calculada sobre `min(raio, (floor(curto·s) − 1)/2)`, isto é, o raio que cabe no retângulo escalado, com 1 px de folga para o arredondamento;
+  - a reconstrução só acontece quando o raio inteiro muda (poucas vezes por despertar);
+  - o primeiro desenho aprende o lado curto;
+  - teste: para s ∈ [0,90; 1), a etiqueta fica ≤ metade do lado arredondado e a fração permanece em [0,30; 0,45].
+- **Limite:** o quadro 0 (fundo nítido, ~9 ms) é a região chegando ao compositor um quadro depois do conteúdo. Esse quadro não foi alterado.
+- **Trace:** o `KG_WAKE_FRAME` passou a registrar `uptime=`, `sx`, `sy`, `ancestorScale`, `short`, `sent`, `tagCapped` e `tagSafe`.
+
+### 11.2 Central bloqueada: alternativa C com B (`CardBasis`)
+
+- **Base única:**
+  - cor, classe de luminância, véu, lado do texto, cor do lift e peso do lift vêm das mesmas linhas da captura;
+  - essas linhas são as que os fundos desenham (`mActualHeight` menos `mClipTopAmount`/`mClipBottomAmount`);
+  - com `shadelocal=0` (padrão), vale a união das faixas desenhadas dos cartões parados da abertura: um material único para a pilha, como na leitura da tela inteira (caso da nuvem, 26/10);
+  - com `shadelocal=1`, cada cartão usa a própria faixa.
+- **B (retenção):**
+  - um cartão em movimento não decide nada;
+  - na abertura, até ficar 150 ms parado, vale a captura inteira (base provisória, como antes, agora também para o peso e a cor do lift);
+  - depois de decidido, a leitura é mantida enquanto ele se move de novo (rolagem);
+  - parado, é relido a cada quadro, de modo que reamostragens do fundo continuam adaptando (limiares de classe e `BodyLift.HOLD`);
+  - um `invalidate` agendado garante a releitura quando o cartão para sem novo desenho.
+- **Intensidade do corpo (`BodyLift.weightFor`):**
+  - vidro claro escolhido sobre fundo claro (troca para texto escuro) recebe o lift inteiro, limitado apenas por `HIGHLIGHT_CEIL` no p90;
+  - nesse caso o lift só aumenta o contraste do texto escuro;
+  - texto claro e o vidro claro nativo do tema claro mantêm `adaptiveWeight`;
+  - não há lift novo nem regra que dependa do estado bloqueado.
+- **Geração 19 (fundo 0,710/p90 0,796), estimativa pelas fórmulas:**
+
+  | Item | Antes | Agora (base desenhada) |
+  |---|---|---|
+  | Material | escuro, texto branco a 2,22:1 | vidro claro (`shadelightglass` 0,18), texto escuro |
+  | Peso do lift | 0,03 | 1 |
+  | Lift (k 0,25) | — | ≈ +0,07 de luma, dentro do teto de realces |
+  | Corpo total | — | ≈ +0,12 sobre o fundo; a referência kclift do bloqueio é +0,09…+0,12 |
+
+- **Central desbloqueada (geração 11):**
+  - classe e véu são iguais nas duas bases;
+  - o peso passa de 0,474 para ~0,43, com transição suave;
+  - a cor do lift passa a ser a do que está atrás do cartão (mais azul nesse fundo).
+- **Risco declarado:**
+  - no tema escuro, uma central desbloqueada sobre app claro que troque para vidro claro passa a receber o lift inteiro;
+  - esse caso não constava da aprovação.
+
+### 11.3 Identificação do compositor
+
+- **Por que o R7B não teve `SF_LIFT_*`:**
+  - o pid do SF não mudou durante a coleta (25687) e `trace_original` estava vazio;
+  - a biblioteca lê `debug.oulg.trace` só ao carregar, e o valor não era 1 nesse momento;
+  - com o binário anterior não há como distinguir um binário antigo de um novo com o trace desligado.
+- **Identificação adicionada:**
+  - **Optics 25:**
+    - `SF_BUILD id=<versão>/o25/t2/<src>/<traceOn>` é registrado sempre que o processo `surfaceflinger` carrega a biblioteca;
+    - o mesmo carregamento grava `/data/misc/surfaceflinger/oulg_build` com `pid`, `start`, `version`, `optics`, `trace`, `src` e `traceOn`;
+    - `src` é o sha256 (12 caracteres) de `oulg_sf.c`, `refract.h`, `relocs.h` e `health.h`, e não o commit: as mesmas fontes geram o mesmo binário, e uma atualização só do APK não pede reinstalação.
+  - **`debug.oulg.sf.clear`:**
+    - novo formato `hu:<m>,kg:<m>,hl:<lift>,kl:<lift>,o:25,t:2`, com os lifts efetivamente emitidos (0 quando a família não emite);
+    - uma biblioteca anterior publica só `hu/kg`.
+  - **`oulg-live.sh status`:**
+    - mostra `bundled_src_id`/`installed_src_id`, `sf_build_current` (1 só se `oulg_build` for deste pid/start), `sf_build_file` e o `sf_loaded` já existente (inode mapeado);
+    - leitura: instalado e não reiniciado = `sf_loaded=0`; biblioteca antiga em execução = `sf_build_current=0`; nova com trace desligado = `sf_build_current=1` e `traceOn=0`.
+  - **Versões:** `version.prop` passou para v0.46.0/47. Não foi criada propriedade nova (registro e SELinux).
+- **Relógios:**
+  - o `t=` do cabeçalho do Probe é `elapsedRealtime`;
+  - os payloads `KG_WAKE_*` agora levam `uptime=` (`uptimeMillis`), que é o `CLOCK_MONOTONIC` do SF;
+  - `tools/wake-timeline.py` alinha só por esses valores e valida que cabeçalho − uptime é constante: no R7B, 12 657 308…12 657 310 ms em 84 linhas, e as diferenças de época e de uptime concordam em até 1 ms.

@@ -196,6 +196,36 @@ static void publish_health(int rewrite) {
     }
     pthread_mutex_unlock(&health_lock);
 }
+// Build identity (round 8). OULG_LIB_VERSION is live/version.prop's version and OULG_SRC_ID a hash
+// of this file and refract.h, both from build.sh: the same sources always give the same binary (an
+// APK update alone does not ask for a reinstall), and any change to them gives another id. A build
+// without the defines reports "unset". OULG_TRACE_VERSION names the lift trace this binary carries
+// (2: SF_LIFT_COMPILED/USE/BIND/BURST). Published as the SF_BUILD log line and the oulg_build file
+// (pid and start time, as oulg_health); no property, which SELinux may refuse surfaceflinger anyway.
+// A binary older than round 8 writes neither, so no oulg_build for the running pid is an old binary
+// and traceOn=0 a new one with the trace off.
+#ifndef OULG_LIB_VERSION
+#define OULG_LIB_VERSION "unset"
+#endif
+#ifndef OULG_SRC_ID
+#define OULG_SRC_ID "unset"
+#endif
+#define OULG_TRACE_VERSION "2"
+#define OULG_BUILD_FILE "/data/misc/surfaceflinger/oulg_build"
+static void announce_build(void) {
+    char id[PROP_VALUE_MAX];
+    snprintf(id, sizeof id, "%s/o%s/t%s/%s/%d", OULG_LIB_VERSION, OULG_OPTICS_VERSION, OULG_TRACE_VERSION, OULG_SRC_ID, lift_trace);
+    int written = 0;
+    char tmp[128]; snprintf(tmp, sizeof tmp, "%s.%d.tmp", OULG_BUILD_FILE, getpid());
+    FILE *f = fopen(tmp, "w");
+    if (f) {
+        fprintf(f, "pid=%d start=%llu version=%s optics=%s trace=%s src=%s traceOn=%d\n", getpid(), oulg_start(getpid()),
+                OULG_LIB_VERSION, OULG_OPTICS_VERSION, OULG_TRACE_VERSION, OULG_SRC_ID, lift_trace);
+        written = fclose(f) == 0 && rename(tmp, OULG_BUILD_FILE) == 0;
+    }
+    __android_log_print(ANDROID_LOG_INFO, TAG, "SF_BUILD id=%s version=%s optics=%s trace=%s src=%s traceOn=%d pid=%d file=%d",
+                        id, OULG_LIB_VERSION, OULG_OPTICS_VERSION, OULG_TRACE_VERSION, OULG_SRC_ID, lift_trace, getpid(), written);
+}
 __attribute__((constructor)) static void loaded(void) {
     __android_log_print(ANDROID_LOG_INFO, TAG, "LOADED pid=%d", getpid());
     hooks[0] = (struct got_hook) { "glShaderSource", (void *) glShaderSource, (void **) &real_shader_source, 0 };
@@ -219,6 +249,7 @@ __attribute__((constructor)) static void loaded(void) {
     if (exe_len > 0) { exe[exe_len] = 0; health_target = !strcmp(exe, "/system/bin/surfaceflinger"); }
     health_got = main_patched > 0 && !prot_failed && hooks[0].patched > 0 && hooks[1].patched > 0;
     publish_health(0);
+    if (health_target) announce_build();
 }
 
 static uint64_t fnv1a(const char *s, size_t n) {
@@ -456,17 +487,22 @@ static void announce_clear(const struct oulg_clear *c, const struct oulg_profile
     if (changed) { clear_published = *c; clear_published_any = 1; }
     pthread_mutex_unlock(&clear_lock);
     if (!changed) return;
-    char state[32];
-    snprintf(state, sizeof state, "hu:%d,kg:%d", c->mode[0], c->mode[1]);
+    // Round 8: the lifts each family was compiled with (0 when the family emits none), the optics
+    // and trace versions. A binary before round 8 publishes only "hu:<m>,kg:<m>".
+    double hl = oulg_hu_material_on(c) && c->lift[0] > 0.0f ? (double) c->lift[0] : 0.0;
+    double kl = oulg_clear_on(c, 1) && c->lift[1] > 0.0f ? (double) c->lift[1] : 0.0;
+    char state[PROP_VALUE_MAX];
+    snprintf(state, sizeof state, "hu:%d,kg:%d,hl:%.3f,kl:%.3f,o:%s,t:%s", c->mode[0], c->mode[1], hl, kl,
+             OULG_OPTICS_VERSION, OULG_TRACE_VERSION);
     int rc = __system_property_set("debug.oulg.sf.clear", state);
     __android_log_print(ANDROID_LOG_INFO, TAG,
-        "CLEAR_OPTICS version=%s hu=%d kg=%d published=%d"
+        "CLEAR_OPTICS version=%s state=%s hu=%d kg=%d published=%d"
         " hc=band:%.3f,amp:%.4f,body:%.4f,body2:%.4f,edge:%.2f,core:%.2f,blurexp:%.3f,refract:%.3f,blur:%.3f"
         " kc=band:%.3f,amp:%.4f,body:%.4f,body2:%.4f,edge:%.2f,core:%.2f,blurexp:%.3f,refract:%.3f,blur:%.3f"
         " kcmat=veil:%.3f,level:%.3f,dim:%.3f,knee:%.3f,sat:%.3f,cool:%.3f"
         " hcmat=fold:%.3f,cap:%.4f,sat:%.3f,scrim:%.3f,scrimmax:%.3f,adapt:%.3f,lift:%.3f,neutral:%.3f,kernel:%d,hlneutral:%.3f"
         " kcmen=fold:%.3f,cap:%.4f,lift:%.3f",
-        OULG_OPTICS_VERSION, c->mode[0], c->mode[1], rc == 0,
+        OULG_OPTICS_VERSION, state, c->mode[0], c->mode[1], rc == 0,
         (double) c->band[0], oulg_clear_acap(c, 0, p[0].refract), (double) c->body[0], (double) c->body2[0],
         (double) c->edge[0], (double) c->core[0], (double) c->blurexp[0], (double) p[0].refract, (double) p[0].blur,
         (double) c->band[1], oulg_clear_acap(c, 1, p[1].refract), (double) c->body[1], (double) c->body2[1],

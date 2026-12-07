@@ -126,6 +126,18 @@ status)
     out sf_optics "$(getprop debug.oulg.sf.optics)"
     # Clear Glass modes of the last compiled fragment program (hu:<m>,kg:<m>), not the requested ones.
     out sf_clear "$(getprop debug.oulg.sf.clear)"
+    # Build identity of the library the running compositor loaded (round 8). The file is written by
+    # the library at load and counts only when its pid and start time are this compositor's: absent
+    # or stale means a library older than round 8 (or none) is mapped; traceOn=0 a new one, trace off.
+    out bundled_src_id "$(prop src_id "$SRC/live.prop")"
+    out installed_src_id "$(prop src_id "$BIN/live.prop")"
+    build_current=0; build_line=""
+    if [ -n "$p" ] && [ -n "$start" ] && [ -f "$LIBDIR/oulg_build" ]; then
+        build_line="$(head -n 1 "$LIBDIR/oulg_build")"
+        case " $build_line " in *" pid=$p start=$start "*) build_current=1 ;; esac
+    fi
+    out sf_build_current "$build_current"
+    out sf_build_file "$build_line"
     out sfrefract "$(getprop debug.oulg.sfrefract)"
     # Repeat identity after maps/property reads: mixed observations cannot establish health.
     end_pid="$(sf_pid)"
