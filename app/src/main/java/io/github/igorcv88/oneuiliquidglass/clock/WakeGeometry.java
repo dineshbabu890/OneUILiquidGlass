@@ -104,6 +104,73 @@ final class WakeGeometry {
             OBSERVED.values().removeIf(v -> v.token().equals(token));
     }
 
+    /**
+     * Round 12 (PR 231): with a rotating collection Samsung reloads the clock's heights on every
+     * wake outside the setter/spring window (2.375 for every scene, while each scene's confirmed
+     * Depth heights are 2.068); the module re-measured after the first draw, so the clock grew and
+     * shrank and its Depth switched 30-200 ms into every wake. The scene's saved heights, already
+     * corroborated on screen for this font and projection, are the only ones it can receive here.
+     */
+    static synchronized List<Float> awakeCorrection(Key key, String scene, List<?> incoming) {
+        List<Float> got = validHeights(incoming);
+        if (got == null || key == null || scene == null) return null;
+        Saved saved = SAVED.get(scene);
+        if (saved == null || !saved.layout().equals(key.layout()) || equal(got, saved.heights())) return null;
+        Saved confirmed = OBSERVED.get(key);
+        return confirmed != null && confirmed.equals(saved) ? saved.heights() : null;
+    }
+
+    /**
+     * First awake pre-draw (main thread): gives the clock its scene's confirmed heights through
+     * Samsung's own setter before the frame is drawn. True when the frame must be skipped.
+     */
+    static boolean correct(View owner) {
+        if (loader == null || setFont == null || !ClockHooks.loaderActive(loader)) return false;
+        try {
+            if (ClockHooks.editorProcess || !ClockHooks.enabled(ProductFlags.CLOCK_DEPTH)
+                    || !ClockHooks.enabled(ProductFlags.CLOCK_GLASS)
+                    || Looper.myLooper() != Looper.getMainLooper() || owner.getClass() != horizontal
+                    || !owner.isAttachedToWindow() || mediaExpanded.getBoolean(owner) || dozing.getBoolean(owner)) return false;
+            Display display = owner.getDisplay();
+            if (display == null || display.getState() != Display.STATE_ON) return false;
+            KeyguardManager lock = owner.getContext().getSystemService(KeyguardManager.class);
+            if (lock == null || !lock.isKeyguardLocked() || !"LOCK_SCREEN".equals(String.valueOf(category.invoke(owner))))
+                return false;
+            Object data = currentData.get(owner);
+            if (data == null) return false;
+            String scene = WallpaperScene.freshToken(owner.getContext());
+            if (scene == null || !scene.startsWith("s")) return false;
+            var metrics = owner.getResources().getDisplayMetrics();
+            Point real = new Point();
+            display.getRealSize(real);
+            String projection = real.x + "x" + real.y + "/" + display.getRotation() + "/" + metrics.densityDpi;
+            int type = (int) getType.invoke(data);
+            String path = (String) getPath.invoke(data);
+            Integer weight = (Integer) getWeight.invoke(data), corners = (Integer) getCorners.invoke(data);
+            Key key = new Key(scene, layoutKey(), projection,
+                    owner.getClass().getName() + "|" + clockType.invoke(owner) + "|" + type + "|" + path + "|" + weight + "|" + corners);
+            Object input = getHeights.invoke(data);
+            List<Float> use = awakeCorrection(key, scene, input instanceof List<?> l ? l : null);
+            if (use == null) return false;
+            // Once per scene and incoming payload within a wake: a setter that did not take never
+            // cancels frame after frame.
+            String attempt = scene + "|" + validHeights(input instanceof List<?> l ? l : null);
+            long now = android.os.SystemClock.uptimeMillis();
+            synchronized (WakeGeometry.class) {
+                if (attempt.equals(lastCorrection) && now - lastCorrectionAt < CORRECTION_RETRY_MS) return false;
+                lastCorrection = attempt;
+                lastCorrectionAt = now;
+            }
+            setFont.invoke(owner, fontData.newInstance(type, path, weight, corners, new ArrayList<>(use)));
+            ClockHooks.event("CLOCK_WAKE_GEOMETRY_CORRECTED", "scene=" + scene + " incoming="
+                    + validHeights(input instanceof List<?> l ? l : null) + " applied=" + use);
+            return true;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            decision(owner, "correct", "fallback=" + e.getClass().getSimpleName());
+            return false;
+        }
+    }
+
     /** Only a matching native payload can admit a new font/projection to the wake cache. */
     static synchronized List<Float> choose(Key key, String scene, boolean staticScene,
             List<?> incoming, boolean waking) {
@@ -126,6 +193,10 @@ final class WakeGeometry {
     private static Field currentData, mediaExpanded, dozing;
     private static final Map<View, String> LAST_DECISION = new WeakHashMap<>();
     private static Constructor<?> fontData;
+    private static Method setFont;
+    private static String lastCorrection;
+    private static long lastCorrectionAt;
+    static final long CORRECTION_RETRY_MS = 3000L;
     private static Class<?> horizontal;
 
     static void install(ClassLoader cl, Class<?> abs, Class<?> horizontalClass, Method role) {
@@ -146,6 +217,7 @@ final class WakeGeometry {
             horizontal = horizontalClass;
             clear();
             Method setter = ClockContract.method(abs, "setFontType", void.class, data);
+            setFont = setter;
             XposedBridge.hookMethod(setter, hook(cl, "setter"));
             loader = cl;
             try {

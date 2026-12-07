@@ -1283,7 +1283,9 @@ public final class ClockHooks {
         }
 
         /** Resolve the clock's live layout before the display list is recorded. */
-        private void alignVisualOwners() throws ReflectiveOperationException {
+        /** True when a clock's geometry was corrected and this frame must not be drawn. */
+        private boolean alignVisualOwners() throws ReflectiveOperationException {
+            boolean corrected = false;
             java.util.Set<View> kept = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
             if (active && enabled(ProductFlags.CLOCK_DEPTH)) {
                 boolean align = LockLayout.iconHidden() && LockLayout.fraction() > 0f;
@@ -1297,7 +1299,10 @@ public final class ClockHooks {
                     if (!(role instanceof Enum<?> e) || !"LOCK_SCREEN".equals(e.name())) continue;
                     String phase = ClockGate.phase(dozing.getBoolean(owner), dozeAmount.getFloat(owner),
                             android.view.Display.STATE_ON);
-                    if (ClockGate.AWAKE.equals(phase)) WakeGeometry.observe(owner);
+                    if (ClockGate.AWAKE.equals(phase)) {
+                        if (WakeGeometry.correct(owner)) corrected = true;
+                        else WakeGeometry.observe(owner);
+                    }
                     else if (!ClockGate.TRANSITION.equals(phase) || !WallpaperScene.wakeGeometryWindow()) continue;
                     if (!align) continue;
                     kept.add(owner);
@@ -1344,12 +1349,14 @@ public final class ClockHooks {
                 }
             }
             LockLayout.restoreVisualExcept(kept);
+            return corrected;
         }
 
         final android.view.ViewTreeObserver.OnPreDrawListener reposition = () -> {
             try {
                 reconcilePathBody();
-                if (!editorProcess) alignVisualOwners();
+                // Round 12: the wrong heights are never drawn; the corrected layout is (one traversal).
+                if (!editorProcess && alignVisualOwners()) return false;
                 for (Map.Entry<View, Glyph> entry : GLYPHS.entrySet()) {
                     Glyph glyph = entry.getValue();
                     boolean lit = glyph.shader != null || glyph.rimShader != null;

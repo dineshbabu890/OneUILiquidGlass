@@ -78,6 +78,19 @@ final class LockedShadeTone {
         return lockedOpening;
     }
 
+    /**
+     * Round 12c: the wallpaper basis reads the photo itself, but the card sits over the panel's
+     * blur and its dim, a little darker than the photo; the body weight of a locked opening is
+     * raised by this factor (bounded at 1) to meet the unlocked shade (device feedback, 07/12:
+     * "um pouco mais escuras, muito pouca a diferença"). The unlocked shade is untouched.
+     */
+    static final float LOCKED_BODY_GAIN = 1.15f;
+
+    static float bodyWeight(float weight, boolean wallpaperBasis) {
+        if (!Float.isFinite(weight)) return 0f;
+        return wallpaperBasis ? Math.min(1f, weight * LOCKED_BODY_GAIN) : weight;
+    }
+
     /** Round 12: while the shade is pulled or open over the lock screen the clock keeps its idle Depth. */
     static boolean clockFrozen(Integer bar, boolean panelEngaged) {
         if (bar == null) return false;

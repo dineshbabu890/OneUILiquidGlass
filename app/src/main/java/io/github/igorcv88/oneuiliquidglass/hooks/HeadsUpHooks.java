@@ -2970,7 +2970,7 @@ public final class HeadsUpHooks {
             boolean lightGlass = lightStyle || (!swapped && !ShadeTone.lightText());
             if (shade) weighBody();
             float max = lift;
-            lift *= Float.isFinite(bodyWeight) ? bodyWeight : 0f;
+            lift *= LockedShadeTone.bodyWeight(bodyWeight, shade && "wallpaper".equals(toneSource));
             long now = android.os.SystemClock.uptimeMillis();
             boolean opening = shade && shadeOpenAt != 0 && now - shadeOpenAt < BODY_OPENING_MS;
             float ramp = glass.setBodyLift(lift, lift > 0f ? bodyBackdrop : null, bodyBright, !lightGlass, tn.shadeCap, opening);

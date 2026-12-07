@@ -144,4 +144,13 @@ public class LockedShadeToneTest {
         // KEYGUARD cards still reset to native after a shade (LOCK_TONE_RESET branch kept).
         assertTrue(src.contains("Probe.log(\"LOCK_TONE_RESET\""));
     }
+
+    @org.junit.Test
+    public void lockedBodyGainOnlyOnWallpaperBasisAndBounded() {
+        org.junit.Assert.assertEquals(0.5f, LockedShadeTone.bodyWeight(0.5f, false), 0f);
+        org.junit.Assert.assertEquals(0.575f, LockedShadeTone.bodyWeight(0.5f, true), 1e-5f);
+        org.junit.Assert.assertEquals(1f, LockedShadeTone.bodyWeight(0.95f, true), 0f);
+        org.junit.Assert.assertEquals(0f, LockedShadeTone.bodyWeight(Float.NaN, true), 0f);
+        org.junit.Assert.assertEquals(0f, LockedShadeTone.bodyWeight(0f, true), 0f);
+    }
 }
