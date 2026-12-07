@@ -1,37 +1,32 @@
 package io.github.igorcv88.oneuiliquidglass.hooks;
 
 /**
- * Which bar states give the expanded shade the measured (adaptive) tone. The unlocked shade always
- * has it; the shade expanded over the lock screen has it with debug.oulg.lockedshadetone (default
- * on). The lock screen itself (KEYGUARD) never does: its cards keep the lens optics and native tone.
+ * Which bar states give the expanded shade the measured (adaptive) tone, and what an unlock under
+ * the open shade starts.
+ *
+ * <p>Round 9: only the unlocked shade measures. The shade expanded over the lock screen keeps the
+ * lock screen's resolved material ({@link KeyguardMaterialHold}, debug.oulg.lockedshadetone 1) or,
+ * with 0, SystemUI's native locked shade; neither measures the wallpaper behind the cards. The
+ * adaptive locked tone of rounds 5 to 8 decided the material again on the region each card moved
+ * to, and was rejected on the device (R8, generations 14 and 15).</p>
  */
 final class LockedShadeTone {
     private LockedShadeTone() {}
 
-    /** The bar's expanded shade takes the measured tone. */
-    static boolean adaptiveBar(Integer bar, boolean lockedTone) {
-        if (bar == null) return false;
-        if (bar == Eligibility.BAR_SHADE) return true;
-        return lockedTone && bar == Eligibility.BAR_SHADE_LOCKED;
-    }
-
-    /** An opening over the lock screen: measured from its own capture, feeding only the cards. */
-    static boolean lockedOpening(Integer bar, Boolean expanded, boolean lockedTone) {
-        return lockedTone && Boolean.TRUE.equals(expanded) && bar != null && bar == Eligibility.BAR_SHADE_LOCKED;
+    /** The bar's expanded shade takes the measured tone: the unlocked shade only. */
+    static boolean adaptiveBar(Integer bar) {
+        return bar != null && bar == Eligibility.BAR_SHADE;
     }
 
     /** What a bar change under an open shade asks for. */
-    enum Restart { NONE, LOCKED, UNLOCKED }
+    enum Restart { NONE, UNLOCKED }
 
     /**
-     * An opening that began while the bar still read KEYGUARD becomes a locked opening when the bar
-     * turns SHADE_LOCKED; a locked opening unlocked under the open shade measures the app instead.
+     * A shade held on the lock screen's material and unlocked while open measures the app behind
+     * it (a new unlocked opening); the hold hands its cards over when that material is resolved.
      */
-    static Restart onBarChange(Integer bar, Boolean expanded, boolean lockedTone, boolean adaptive,
-                               boolean lockedOpeningActive) {
-        if (!adaptive || !Boolean.TRUE.equals(expanded)) return Restart.NONE;
-        if (lockedOpening(bar, expanded, lockedTone) && !lockedOpeningActive) return Restart.LOCKED;
-        if (bar != null && bar == Eligibility.BAR_SHADE && lockedOpeningActive) return Restart.UNLOCKED;
-        return Restart.NONE;
+    static Restart onBarChange(Integer bar, Boolean expanded, boolean adaptive, boolean lockedSession) {
+        if (!adaptive || !Boolean.TRUE.equals(expanded) || !lockedSession) return Restart.NONE;
+        return bar != null && bar == Eligibility.BAR_SHADE ? Restart.UNLOCKED : Restart.NONE;
     }
 }

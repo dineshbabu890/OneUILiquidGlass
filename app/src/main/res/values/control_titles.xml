@@ -112,6 +112,7 @@
     <string name="control_title_55329dc58a03">Keep the glass while charging</string>
     <string name="control_title_924efb059063">Lock screen lens material</string>
     <string name="control_title_c60839297a14">Pop-up lens material</string>
+    <string name="control_title_3f1de3652f38">Lock screen material in the locked shade</string>
     <string name="control_title_0222fce643b7">Glass material</string>
     <string name="control_title_8172137d462a">Measure each card</string>
     <string name="control_title_27e402875dc0">Measure hook timing</string>
@@ -163,7 +164,6 @@
     <string name="control_title_936eb873bedb">Inner blur limit</string>
     <string name="control_title_68e6ea868975">Adaptive text</string>
     <string name="control_title_06a0b9a00436">Diagnostic tint</string>
-    <string name="control_title_f2b287ea9c49">Adaptive tone over the lock screen</string>
     <string name="control_title_b98043d927cc">First-frame tone</string>
     <string name="control_title_61165f0bc955">Cool tint</string>
     <string name="control_title_efea127499d4">Glass cool tint</string>

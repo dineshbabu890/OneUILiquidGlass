@@ -280,16 +280,18 @@ public final class Tuning {
      */
     public final float shadeDiffuse, shadeDiffReach;
     /**
-     * Body brightness of shade cards, locked and unlocked (debug.oulg.shadebodylift, 0-2 in 0.05,
-     * approved default 0.25; 0 turns it off): sf.kclift's curve 1 - (1 - c)^(1 + lift) applied to the
-     * card's measured mean body and added as light without alpha (BodyLift). Live. Needs the
-     * measured backdrop of shadetone 3 (and lockedshadetone over the lock screen).
+     * Body brightness of unlocked shade cards (debug.oulg.shadebodylift, 0-2 in 0.05, approved
+     * default 0.25; 0 turns it off): sf.kclift's curve 1 - (1 - c)^(1 + lift) applied to the card's
+     * measured mean body and added as light without alpha (BodyLift). Live. Needs the measured
+     * backdrop of shadetone 3. The locked shade has the compositor's kclift itself (lockedshadetone).
      */
     public final float shadeBodyLift;
     /**
-     * The expanded shade over the lock screen takes the unlocked shade's measured tone (veil, light
-     * glass, outline, text) from its own capture of the wallpaper (debug.oulg.lockedshadetone,
-     * default on). Off restores the native locked shade. Live.
+     * Round 9: the shade expanded over the lock screen keeps the lock screen's notification
+     * material (debug.oulg.lockedshadetone, default on): compositor profile 1 with the compiled
+     * kclift, the lock screen's edge program and parameters, SystemUI's text; nothing is measured
+     * on the region the cards move to (KeyguardMaterialHold). Off restores the native locked shade.
+     * Live.
      */
     public final boolean lockedShadeTone;
     /**

@@ -103,7 +103,7 @@ Gerada por `ControlMatrixTest` a partir de `SettingsRegistry`, `Controls`, `Appl
 | `popuptone` | Contraste medido no pop-up | Pop-up | Cor e contraste · standard | boolean · 1 | glass/BackgroundBlurBridge, hooks/HeadsUpHooks | ao vivo | ativo | ativo | inativo: Usado no vidro padrão | tonemap | faithful · veil | CM, PT |
 | `shadescaleveil` | Véu durante animações | Central | Cor e contraste · advanced | int · 0–255 · 115 | glass/SemBlurBridge | ao vivo | inativo: Sem efeito na proteção Adaptativa | inativo: Sem efeito na proteção Adaptativa | inativo: Sem efeito na proteção Adaptativa |  | behavior | CM, SC |
 | `shadelocal` | Medir cada cartão | Central | Cor e contraste · advanced | boolean · 0 | hooks/HeadsUpHooks | ao vivo | ativo | ativo | ativo |  | behavior | CM |
-| `lockedshadetone` | Tom adaptativo sobre o bloqueio | Central | Cor e contraste · advanced | boolean · 1 | hooks/HeadsUpHooks | ao vivo | ativo | ativo | ativo |  | behavior | CM |
+| `lockedshadetone` | Material do bloqueio na central bloqueada | Central | Cor e contraste · advanced | boolean · 1 | hooks/HeadsUpHooks | ao vivo | ativo | ativo | ativo |  | behavior | CM |
 | `paneldim` | Escurecer o painel | Central | Cor e contraste · standard | float · 0–0.4 · 0.08 | hooks/HeadsUpHooks | ao vivo | ativo | ativo | ativo |  | faithful · panel_dim | CM, SC, PT |
 | `panelblurcap` | Desfoque do fundo da central | Central | Vidro e desfoque · standard | int · -1–400 · 70 | hooks/HeadsUpHooks | ao vivo | ativo | ativo | ativo |  | behavior | CM, SC |
 | `panelnativegray` | Véu cinza da Samsung | Central | Cor e contraste · standard | boolean · 0 | hooks/HeadsUpHooks | ao vivo | ativo | ativo | ativo |  | behavior | CM |

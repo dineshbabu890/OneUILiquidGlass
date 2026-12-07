@@ -351,3 +351,96 @@ Peso do card `a2ffc80` por abertura (log R6):
   - o `t=` do cabeçalho do Probe é `elapsedRealtime`;
   - os payloads `KG_WAKE_*` agora levam `uptime=` (`uptimeMillis`), que é o `CLOCK_MONOTONIC` do SF;
   - `tools/wake-timeline.py` alinha só por esses valores e valida que cabeçalho − uptime é constante: no R7B, 12 657 308…12 657 310 ms em 84 linhas, e as diferenças de época e de uptime concordam em até 1 ms.
+
+## 12. Rodada 9: material do Keyguard retido na central bloqueada (coleta `OULG_PR231_R8_20261207_130056`)
+
+Esta seção substitui, para a central bloqueada, as seções 1 ("a central é uma superfície, bloqueada ou não"), 10.4, 10.6 e 11.2. A central desbloqueada, o bloqueio, o despertar e os pop-ups não mudam.
+
+### 12.1 Evidência (log e vídeo)
+
+Geração 15, cartão `ec3f33e` (fundo cinza claro na posição final):
+
+| t desde BAR_STATE 2 | y | Evento |
+|---|---|---|
+| −132…−15 ms | 1567→1323 | arraste com bar=1: `lockOptics=true lens=true` (material do bloqueio) |
+| 0 ms | 1323 | `BAR_STATE 2`; `SHADE_LOCKED_ROUTE lens=false lockOptics=false`; `OPTICS tag=-1` |
+| +5 ms | 1323 | `BODY_LIFT source=grid weight=0.444 lift=0.111`; `SHADE_TONE_APPLY style=native` |
+| +340 ms | 390 | `MATERIAL_STYLE native→light`; `BODY_LIFT source=card weight=1.000 lift=0.250` |
+| +379 ms | 390 | texto escuro (`lightText=false`) |
+
+- **Fato (log):** o cartão saiu do perfil 1 no evento de barra, ainda na posição original. A partir dali, toda decisão Java (classe, véu, lado do texto, peso e cor do lift) leu a região para onde ele ia. A estabilização de 150 ms da rodada 8 só atrasou a troca para o fim do trajeto.
+- **Fato (vídeo, `wake.mp4`, 8,9–10,5 s):** no bloqueio, vidro claro com delineado e texto branco; durante o trajeto, corpo mais escuro e texto branco; no topo, vidro leitoso com texto escuro. A sobreposição de horário do `screenrecord` (13:01:09.225, quadro 246) mostra o estado intermediário.
+- **Geração 14 (fundo azul):** lift 0.128→0.167 sem troca de texto. O material também não é o do bloqueio.
+
+### 12.2 Por que não existe decisão de origem a reter
+
+O material do bloqueio não tem decisão dependente da região:
+
+| Componente | Responsável | Depende do fundo? |
+|---|---|---|
+| Blur, refração, `kclift` 0.350 (`c → 1 − (1 − c)^1.35` por pixel) | SurfaceFlinger, perfil 1 | Só como entrada da função óptica, por pixel; nenhuma escolha |
+| Borda | Programa pré-multiplicado, superfície KEYGUARD, ganho 1 em todo modo de cor, U = `DEFAULT_UNDER` | Não |
+| Linha, preenchimento, alfa, glint (`kglinegain` 0.80, `kgdarkalpha`/`kgdarkfill`, `kgglint`) | Java, configuração `keyguard` | Não |
+| Texto | SystemUI (nativo) | Não |
+| Luz do corpo em Java | nenhuma (`selectBodyLift` = 0 no bloqueio) | — |
+
+Por isso a retenção é a resolução: enquanto a central bloqueada estiver aberta, o cartão é resolvido como KEYGUARD. O conteúdo do fundo continua acompanhando a geometria, porque o compositor o lê por pixel. Nada é decidido de novo durante o deslocamento, a estabilização, a rolagem ou a mudança de geometria. Isso é o mesmo que reaplicar a curva compilada, e não uma nova curva que a imite.
+
+### 12.3 Implementação
+
+- **`KeyguardMaterialHold`:**
+  - `holds()` vale na barra 2, inclusive para heads-up (no bloqueio ocioso eles também usam esse material), e durante a transferência após o desbloqueio;
+  - `materialBar()` devolve KEYGUARD enquanto o cartão está retido.
+- **Pontos de resolução** (todos passam por `State.materialBar()`):
+  - `refreshLens`: `keyguardOptics`, `lens`, perfil 1 e `compositorOwnsEdge`;
+  - `backdropSurface`: configuração `keyguard`, linha, preenchimento, glint e corpo;
+  - `applySurfaceRoute`, `applyP3Mode` e `applyHdrEdge`: sem programa HDR, como no bloqueio;
+  - a compatibilidade P3 do `cardCreate`, o `drawablePath` e o `sharedBackdrop`, que fica sempre falso;
+  - `tone()`: ramo nativo do bloqueio.
+- **Fim da medição na central bloqueada:**
+  - `LockedShadeTone.adaptiveBar` vale só para a barra 0;
+  - a abertura bloqueada não adota o grid do papel de parede nem faz captura, paleta, cabeçalho ou QS;
+  - o tom adaptativo bloqueado das rodadas 5–8 foi removido.
+- **Sessão:**
+  - é vinculada à abertura (`shadeOpens`) e à cena do papel de parede (`ClockHooks.lockSceneToken`);
+  - a origem de cada cartão é registrada pela chave da notificação: posição de repouso no bloqueio (`keyguardRestY`, dois quadros iguais) e se ele estava no bloqueio ou só apareceu após a expansão (`fromKeyguard=false`);
+  - um drawable recriado dentro da sessão encontra a mesma origem (`KG_MATERIAL_HOLD phase=retained` ou `glassCreated retained=true`) e é resolvido como KEYGUARD desde o primeiro quadro;
+  - nos logs a chave aparece só como hash.
+- **Notificações que só aparecem após a expansão:** recebem a mesma resolução. O material do bloqueio é o mesmo para todos os cartões de uma cena, então a referência coerente é a própria resolução KEYGUARD.
+- **Transferência ao desbloquear (barra 2 → 0 com a central aberta):**
+  - a sessão entra em `handover`, e os cartões continuam no perfil 1;
+  - a abertura desbloqueada começa (`Restart.UNLOCKED`) e segue o caminho aprovado: grid compartilhado, pré-abertura, paleta mantida ou captura;
+  - quando esse material existe para a abertura (`unlockedReady`), `endKeyguardHold` re-resolve todos os cartões na mesma passada. A tag sai e a rota Java entra no mesmo quadro de cada cartão;
+  - a luz do corpo Java entra sem rampa (`keyguardHoldReleasedAt`, mesma regra de `BODY_OPENING_MS`), então não há quadro sem luz nem com as duas;
+  - limite: `HANDOVER_MAX_MS` = 1200 ms, depois do qual a transferência termina mesmo sem material resolvido (`reason=handoverTimeout`).
+- **`lockedshadetone`:**
+  - 1 (padrão) mantém o material do bloqueio;
+  - 0 restaura a central bloqueada nativa, como antes;
+  - título: "Material do bloqueio na central bloqueada".
+
+### 12.4 Matriz após a rodada 9 (substitui a linha da central bloqueada da seção 9)
+
+| | sRGB | P3 SDR | HDR |
+|---|---|---|---|
+| Central bloqueada (bar 2) | KEYGUARD · premultiplied · OVER, perfil 1 | idem | idem (sem programa HDR, como o bloqueio) |
+
+`KeyguardMaterialHoldTest.aHeldCardResolvesExactlyAsTheLockScreenInEveryChroma` fixa a igualdade com o bloqueio em sRGB, P3 SDR e HDR (razões 1; 1,6; 3), com e sem heads-up, para todas as flags de linha.
+
+### 12.5 Limites declarados
+
+- **Tema claro:** o texto é o nativo do SystemUI nos dois estados. Esta coleta, em tema escuro, mostra texto branco no bloqueio e na central bloqueada nativa. Não há evidência para o tema claro. Se o SystemUI trocar a cor do texto na barra 2, a retenção não a força.
+- **Fundo:** na central bloqueada, o fundo atrás do cartão inclui o blur do painel (`PANEL_BLUR_POLICY` raio ~50). O perfil 1 responde a esse fundo com a mesma função. Portanto, o corpo pode ficar mais uniforme que no bloqueio, por conteúdo e não por material.
+- **Transferência:** o quadro exato em que o compositor aplica a região sem tag não é observável no Java. A simultaneidade foi provada só para as decisões Java.
+
+### 12.6 Coleta para validação física
+
+1. `debug.oulg.trace=1`. Abrir a central bloqueada sobre fundo claro (caso da g15) e sobre fundo azul (g14), com 1 e com 3 ou mais notificações, rolar e fechar.
+2. Desbloquear com a central aberta.
+3. Repetir em P3 SDR e com conteúdo HDR ativo.
+4. Por abertura, devem aparecer:
+   - `KG_MATERIAL_HOLD phase=begin` e uma linha `origin`/`expandedCard` por cartão;
+   - `SHADE_LOCKED_ROUTE ... lens=true lockOptics=true hold=true`;
+   - `MATERIAL_ROUTE ... surface=KEYGUARD keyguardHold=true`;
+   - nenhuma `BODY_LIFT`/`SHADE_TONE_APPLY` com bar=2;
+   - no desbloqueio, `phase=handover` e depois `phase=end reason=handover:grid:*`.
+5. `BODY_PRESENTED ... hold=true` mede a resposta do perfil 1 sobre o fundo da central (apresentado − fonte).

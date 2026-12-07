@@ -100,7 +100,7 @@ O interruptor `sfrefract` **não comprova** que o binário nativo foi carregado:
 | `shadelinebase` | 0 | 0–0.40 | Central de notificações: brilho basal da linha externa Java, uniforme e independente da direção da luz |
 | `shadediffuse` | 0.10 | 0–0.30 | Central de notificações sem lente na central: difusão da luz da borda Java para dentro do vidro, mais forte no lado iluminado |
 | `shadediffreach` | 48 | 4–48 px | Central de notificações sem lente na central: alcance (px) da difusão da borda Java |
-| `shadebodylift` | 0.25 | 0–2 | Central de notificações (bloqueada e desbloqueada): brilho do corpo, máximo da curva do sf.kclift sobre o corpo medido do cartão, adaptativo à luminância local do fundo (média e p90 da faixa do cartão), sem alterar a opacidade |
+| `shadebodylift` | 0.25 | 0–2 | Central de notificações desbloqueada: brilho do corpo, máximo da curva do sf.kclift sobre o corpo medido do cartão, adaptativo à luminância local do fundo (média e p90 da faixa do cartão), sem alterar a opacidade |
 | `textswap` | 1 | booleano | Troca cor do texto em material claro/escuro oposto ao tema |
 | `headertone` | 0 | booleano | Ajusta relógio/data/operadora da central ao fundo |
 | `icontone` | 1 | booleano | Ajusta ícone monocromático da notificação ao texto |
@@ -121,7 +121,7 @@ O interruptor `sfrefract` **não comprova** que o binário nativo foi carregado:
 | `popuptone` | 1 | booleano | Véu medido do backdrop do pop-up APK-only |
 | `shadescaleveil` | 115 | inteiro 0–255 | Véu de fallback quando shade card é escalado |
 | `shadelocal` | 0 | booleano | Mede a faixa de cada card no lugar do fundo inteiro |
-| `lockedshadetone` | 1 | booleano | Central sobre o bloqueio: os cartões usam o mesmo tom medido da central desbloqueada, a partir do próprio fundo (0 restaura o material nativo) |
+| `lockedshadetone` | 1 | booleano | Central sobre o bloqueio: os cartões mantêm o material das notificações do bloqueio (perfil 1 do compositor com o kclift compilado, borda e texto do bloqueio), sem nova decisão sobre a região de destino (0 restaura o material nativo) |
 | `paneldim` | 0.08 | 0–0.4 | Escurecimento do painel sobre app claro, no tema escuro |
 | `panelblurcap` | 70 | inteiro -1–400 px | Limite do raio de desfoque do fundo da central; -1 mantém o raio nativo da Samsung |
 | `panelnativegray` | 0 | booleano | Preserva o ajuste cinza nativo da Samsung no painel quando ligado; desligado por padrão |

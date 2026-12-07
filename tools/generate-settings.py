@@ -52,7 +52,7 @@ titles.update({'popuplinebase':'Brilho basal da linha','kglinebase':'Brilho basa
 titles.update({'shadediffuse':'Difusão da borda','shadediffreach':'Alcance da difusão','sf.hudiffuse':'Difusão da borda','sf.kgdiffuse':'Difusão da borda',
                'sf.shadediffuse':'Difusão da borda (lente)','sf.hudiffreach':'Alcance da difusão','sf.shadediffreach':'Alcance da difusão (lente)'})
 titles['qs.hideoffdiscs']='Discos desligados sem fundo'
-titles['lockedshadetone']='Tom adaptativo sobre o bloqueio'
+titles['lockedshadetone']='Material do bloqueio na central bloqueada'
 titles['shadebodylift']='Brilho do corpo'
 titles['mediaart']='Opacidade da capa de mídia'
 titles['kgsharedoptics']='Óptica da Now Bar (comparação)'

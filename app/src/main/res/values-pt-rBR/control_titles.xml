@@ -112,6 +112,7 @@
     <string name="control_title_55329dc58a03">Manter o vidro carregando</string>
     <string name="control_title_924efb059063">Material da lente no bloqueio</string>
     <string name="control_title_c60839297a14">Material da lente no pop-up</string>
+    <string name="control_title_3f1de3652f38">Material do bloqueio na central bloqueada</string>
     <string name="control_title_0222fce643b7">Material do vidro</string>
     <string name="control_title_8172137d462a">Medir cada cartão</string>
     <string name="control_title_27e402875dc0">Medir tempo dos ganchos</string>
@@ -163,7 +164,6 @@
     <string name="control_title_936eb873bedb">Teto do desfoque interno</string>
     <string name="control_title_68e6ea868975">Texto adaptativo</string>
     <string name="control_title_06a0b9a00436">Tinta de diagnóstico</string>
-    <string name="control_title_f2b287ea9c49">Tom adaptativo sobre o bloqueio</string>
     <string name="control_title_b98043d927cc">Tom certo desde o primeiro quadro</string>
     <string name="control_title_61165f0bc955">Tom frio</string>
     <string name="control_title_efea127499d4">Tom frio do vidro</string>
