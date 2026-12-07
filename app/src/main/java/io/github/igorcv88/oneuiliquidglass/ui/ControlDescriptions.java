@@ -64,7 +64,6 @@ final class ControlDescriptions {
             case "liverim": return R.string.control_description_liverim;
             case "liveshaderadius": return R.string.control_description_liveshaderadius;
             case "livesheen": return R.string.control_description_livesheen;
-            case "lockedshadepanel": return R.string.control_description_lockedshadepanel;
             case "lockedshadetone": return R.string.control_description_lockedshadetone;
             case "mediaart": return R.string.control_description_mediaart;
             case "orphandraw": return R.string.control_description_orphandraw;

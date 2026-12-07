@@ -13,10 +13,10 @@ for line in text.splitlines():
  if key=='sf.clear': default=''; domain='readonly'; desc='Último programa compilado: modos Clear Glass e clareamentos efetivos (hu:<modo>,kg:<modo>,hl:<lift>,kl:<lift>,o:<optics>,t:<trace>; só hu/kg = biblioteca anterior à rodada 8); ausente = desconhecido, não confirma ativação.'
  rows[key]=(default,domain,desc or domain)
 READONLY=('sf.optics','sf.clear','sf.qslight')
-assert len(rows)==227,len(rows)
+assert len(rows)==226,len(rows)
 # Literal bounds follow Tuning; native limits are deliberately conservative UI limits, not C clamps.
 bools=set('lockedshadetone livelens shadeblur sfrefract liveblur kgwinblur kgsharedoptics pillglass textswap headertone icontone popuptone popuplock orphandraw shadelocal panelnativegray perf trace sf.norewrite sf.kgfixedrim qs.tilelight qs.tiledark qs.hideoffdiscs'.split())
-ints=set('lockedshadepanel qs.edgeblur rimhz hz hzkg tint lensmaxage lenssettle lenstransition liveradius liveshaderadius semradius semradiuslens semalpha kgblurpath shadeblurpath hublurpath kgblurradius pillblur kgoptics huoptics livedarkalpha livedarkfill kgdarkalpha kgdarkfill shadescaleveil panelblurcap sf.taps sf.kgtaps edgepremul'.split())
+ints=set('qs.edgeblur rimhz hz hzkg tint lensmaxage lenssettle lenstransition liveradius liveshaderadius semradius semradiuslens semalpha kgblurpath shadeblurpath hublurpath kgblurradius pillblur kgoptics huoptics livedarkalpha livedarkfill kgdarkalpha kgdarkfill shadescaleveil panelblurcap sf.taps sf.kgtaps edgepremul'.split())
 ints.update(('iconmode','statusmaxicons','iconinkmode','statusinkmode'))
 ints.update(('energymode','energythreshold','energyhysteresis','energysurfaces'))
 bools.update(('energycharging','energysaver'))
@@ -52,8 +52,7 @@ titles.update({'popuplinebase':'Brilho basal da linha','kglinebase':'Brilho basa
 titles.update({'shadediffuse':'Difusão da borda','shadediffreach':'Alcance da difusão','sf.hudiffuse':'Difusão da borda','sf.kgdiffuse':'Difusão da borda',
                'sf.shadediffuse':'Difusão da borda (lente)','sf.hudiffreach':'Alcance da difusão','sf.shadediffreach':'Alcance da difusão (lente)'})
 titles['qs.hideoffdiscs']='Discos desligados sem fundo'
-titles['lockedshadetone']='Material do bloqueio na central bloqueada'
-titles['lockedshadepanel']='Blur do painel na central bloqueada'
+titles['lockedshadetone']='Tom adaptativo sobre o bloqueio'
 titles['shadebodylift']='Brilho do corpo'
 titles['mediaart']='Opacidade da capa de mídia'
 titles['kgsharedoptics']='Óptica da Now Bar (comparação)'
@@ -93,7 +92,7 @@ for key,(default,domain,desc) in rows.items():
   if key=='kglens': lo,hi=-1,1.2
   if key=='liveradius': default='80'
   if key=='liveshaderadius': default='60'
- scope='shade' if key.startswith('qs.') else 'headsup' if key in ('popuplock','popuplinegain','popuplinebase') else 'shade' if key in ('orphandraw','lockedshadetone','lockedshadepanel') else 'keyguard' if key.startswith(('kg','pill','sf.kg')) or key=='hzkg' else 'shade' if key.startswith(('shade','sf.shade','sf.qs')) or key in ('headertone','paneldim','panelblurcap','panelnativegray','panelcolor') else 'headsup' if key.startswith(('hu','sf.hu')) or key in ('liveglint','liverim','livedarkalpha','livedarkfill','sf.core','sf.taps','sf.ramp','sf.edgeblur') else 'all'
+ scope='shade' if key.startswith('qs.') else 'headsup' if key in ('popuplock','popuplinegain','popuplinebase') else 'shade' if key in ('orphandraw','lockedshadetone') else 'keyguard' if key.startswith(('kg','pill','sf.kg')) or key=='hzkg' else 'shade' if key.startswith(('shade','sf.shade','sf.qs')) or key in ('headertone','paneldim','panelblurcap','panelnativegray','panelcolor') else 'headsup' if key.startswith(('hu','sf.hu')) or key in ('liveglint','liverim','livedarkalpha','livedarkfill','sf.core','sf.taps','sf.ramp','sf.edgeblur') else 'all'
  group='Central de controle' if key.startswith('qs.') else 'Compositor' if sf else 'Diagnóstico' if key in ('sf.optics','sf.clear','trace','perf','edgepremul') else 'Captura' if key in 'backdrop profile lens refract rimhz rimblur ior blur sat disp hz hzkg tint livelens lensmaxage lenssettle lenstransition lensgate lensregiondiff'.split() else 'Cor e contraste' if key in 'shadetone shadecap shadelift veilmax stylelo stylehi lightglass lighttone shadelightglass livedarkalpha livedarkfill kgdarkalpha kgdarkfill textswap headertone icontone popuptone popuplock orphandraw lockedshadetone shadescaleveil shadelocal paneldim panelnativegray panelcolor semcurve semalpha'.split() else 'Bordas e luz' if key in 'liveoptics livesheen liveglint shadeglint liverim kgrim kgglint lightedge lightoutline sflens kglens kgoptics huoptics kgsharedoptics popuplinegain kglinegain shadelinegain popuplinebase kglinebase shadelinebase shadediffuse shadediffreach'.split() else 'Blur e material'
  if key=='shadedarkglass': group='Cor e contraste'
  if key=='sf.qslight': group='Compositor'
@@ -104,7 +103,7 @@ for key,(default,domain,desc) in rows.items():
  if key.startswith('sf.hc'): scope='headsup'
  if key.startswith('sf.kc'): scope='keyguard'
  unit='px' if key.endswith('diffreach') else 'ms' if 'ms' in domain else 'Hz' if 'Hz' in domain else 'px' if 'px' in domain or sf and ('core' in key) else 'dp' if key=='headergap' else 'rad' if key=='sf.kgtilt' else ''
- advanced=sf or group in ('Captura','Diagnóstico') or key in ('semcurve','semshape','kgblurpath','lockedshadepanel','shadeblurpath','hublurpath','kgwinblur','huoptics','kgsharedoptics')
+ advanced=sf or group in ('Captura','Diagnóstico') or key in ('semcurve','semshape','kgblurpath','shadeblurpath','hublurpath','kgwinblur','huoptics','kgsharedoptics')
  title=titles.get(key, desc.split(': ',1)[-1].split(';')[0])
  dependency='sfrefract=1' if sf or key in ('qs.edgeblur','sflens','kglens','kgoptics','huoptics','kgsharedoptics','semradiuslens') else 'liveblur=1;sfrefract=0;backdrop=auto' if key in ('livelens','liveradius','liveshaderadius','liveoptics','livesheen','liveglint','shadeglint','liverim','kgrim','kgglint','livedarkalpha','livedarkfill','kgdarkalpha','kgdarkfill') else 'backdrop=capture|hybrid|grid' if key in ('profile','lens','refract','ior','disp','blur','sat','hz','hzkg') else ''
  strategy='MATERIAL' if key in 'liveradius liveshaderadius kgblurradius sflens kglens sat lighttone lightglass shadelightglass liveglint shadeglint kgglint liverim kgrim veilmax livedarkalpha livedarkfill kgdarkalpha kgdarkfill sf.core sf.kgcore sf.kgsat'.split() else 'DIAGRAM'

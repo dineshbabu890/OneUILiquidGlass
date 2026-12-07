@@ -41,8 +41,6 @@ public final class Probe {
         log(event, (step == null ? "" : "step=" + step + " ") + "error=" + error.getClass().getSimpleName()
                 + (message == null ? "" : " message=" + message.replace('\n', ' ')));
     }
-    /** A system property (debug.oulg.*), "unknown" when it cannot be read. */
-    public static String property(String key) { return prop(key); }
     private static String prop(String key) {
         try {
             Class<?> props = Class.forName("android.os.SystemProperties");

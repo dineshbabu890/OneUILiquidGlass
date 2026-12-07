@@ -139,7 +139,6 @@
   "Curva de cor do sistema": "System color curve",
   "Forma da região": "Region shape",
   "Desfoque do bloqueio com a lente": "Lock screen blur with lens",
-  "Blur do painel na central bloqueada": "Panel blur in the locked shade",
   "Desfoque da central": "Shade blur",
   "Desfoque do pop-up com a lente": "Pop-up blur with lens",
   "Lente do pop-up na entrada": "Pop-up lens while entering",
@@ -188,6 +187,6 @@
   "Alcance da difusão": "Diffusion reach",
   "Difusão da borda (lente)": "Edge diffusion (lens)",
   "Alcance da difusão (lente)": "Diffusion reach (lens)",
-  "Material do bloqueio na central bloqueada": "Lock screen material in the locked shade",
+  "Tom adaptativo sobre o bloqueio": "Adaptive tone over the lock screen",
   "Brilho do corpo": "Body brightness"
 }

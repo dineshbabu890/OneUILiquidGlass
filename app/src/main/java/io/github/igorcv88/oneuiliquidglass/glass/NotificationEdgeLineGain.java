@@ -28,9 +28,8 @@ public final class NotificationEdgeLineGain {
     }
 
     /**
-     * Body brightness (BodyLift): unlocked shade notification cards only (the locked shade keeps
-     * the lock screen's material, lit by the compositor), and only once this opening's backdrop was
-     * measured (shadetone 3);
+     * Body brightness (BodyLift): shade notification cards only, locked or unlocked, and only once
+     * this opening's backdrop was measured (shadetone 3, and lockedshadetone over the lock screen);
      * 0 everywhere else, and on shade routes that measure nothing (shadetone 0, 1, 2).
      */
     public static float selectBodyLift(boolean notification, boolean popup, boolean lockscreen,

@@ -209,10 +209,10 @@ public final class ProductLayout {
                 "backdrop", "blur", "disp", "hublurpath", "huoptics", "hz",
                 "hzkg", "ior", "kgblurpath", "kgoptics", "kgsharedoptics", "lens",
                 "lensgate", "lensmaxage", "lenssettle", "lenstransition", "liveblur", "livelens",
-                "lockedshadepanel", "profile", "refract", "rimblur", "rimhz", "sat",
-                "semalpha", "semcurve", "semshape", "sf.hckernel", "sf.kgblurexp", "sf.kgcorecap",
-                "sf.kgfixedrim", "sf.kgflatcap", "sf.kggradient", "sf.kgramp", "sf.kgtaps", "sf.ramp",
-                "sf.taps", "shadeblurpath", "tint");
+                "profile", "refract", "rimblur", "rimhz", "sat", "semalpha",
+                "semcurve", "semshape", "sf.hckernel", "sf.kgblurexp", "sf.kgcorecap", "sf.kgfixedrim",
+                "sf.kgflatcap", "sf.kggradient", "sf.kgramp", "sf.kgtaps", "sf.ramp", "sf.taps",
+                "shadeblurpath", "tint");
         DISPLAYS.put("sf.hublur", Display.MULTIPLIER_PERCENT);
         DISPLAYS.put("sf.kgblur", Display.MULTIPLIER_PERCENT);
         DISPLAYS.put("sf.hurefract", Display.MULTIPLIER_PERCENT);
@@ -258,7 +258,7 @@ public final class ProductLayout {
     private static final List<String> ICONS = Collections.unmodifiableList(Arrays.asList("iconmode", "icontone", "iconcardsize", "statusiconsize", "statusmaxicons", "iconinkmode", "iconfixedink", "iconlightink", "icondarkink", "statusinkmode", "statusfixedink", "statuslightink", "statusdarkink"));
     private static final List<String> ENERGY = Collections.unmodifiableList(Arrays.asList("energymode", "energythreshold", "energyhysteresis", "energycharging", "energysurfaces", "energysaver"));
     private static final List<Group> TECHNICAL = Collections.unmodifiableList(Arrays.asList(
-            new Group("route", R.string.technical_group_route, "liveblur", "backdrop", "kgblurpath", "hublurpath", "shadeblurpath", "lockedshadepanel"),
+            new Group("route", R.string.technical_group_route, "liveblur", "backdrop", "kgblurpath", "hublurpath", "shadeblurpath"),
             new Group("captured-band", R.string.technical_group_captured_band, "livelens", "lens", "profile", "refract", "ior", "disp", "rimblur", "rimhz", "lensmaxage", "lenssettle", "lenstransition", "lensgate"),
             new Group("capture", R.string.technical_group_capture, "blur", "sat", "hz", "hzkg", "tint"),
             new Group("samsung", R.string.technical_group_samsung, "semcurve", "semshape", "semalpha"),

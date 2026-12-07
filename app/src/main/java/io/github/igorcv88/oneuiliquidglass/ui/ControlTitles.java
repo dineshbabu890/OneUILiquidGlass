@@ -20,7 +20,6 @@ final class ControlTitles {
             case "Ampliação do corpo": return R.string.control_title_718b171c1c40;
             case "Barra de status sobre fundo claro": return R.string.control_title_2c9365fef254;
             case "Barra de status sobre fundo colorido": return R.string.control_title_de327df14533;
-            case "Blur do painel na central bloqueada": return R.string.control_title_4c01b787ed7c;
             case "Borda aditiva (compatibilidade P3)": return R.string.control_title_fe0c016c9945;
             case "Brilho basal da linha": return R.string.control_title_591efde78abf;
             case "Brilho do corpo": return R.string.control_title_65415d4c502d;
@@ -121,7 +120,6 @@ final class ControlTitles {
             case "Manter o vidro carregando": return R.string.control_title_55329dc58a03;
             case "Material da lente no bloqueio": return R.string.control_title_924efb059063;
             case "Material da lente no pop-up": return R.string.control_title_c60839297a14;
-            case "Material do bloqueio na central bloqueada": return R.string.control_title_3f1de3652f38;
             case "Material do vidro": return R.string.control_title_0222fce643b7;
             case "Medir cada cartão": return R.string.control_title_8172137d462a;
             case "Medir tempo dos ganchos": return R.string.control_title_27e402875dc0;
@@ -173,6 +171,7 @@ final class ControlTitles {
             case "Teto do desfoque interno": return R.string.control_title_936eb873bedb;
             case "Texto adaptativo": return R.string.control_title_68e6ea868975;
             case "Tinta de diagnóstico": return R.string.control_title_06a0b9a00436;
+            case "Tom adaptativo sobre o bloqueio": return R.string.control_title_f2b287ea9c49;
             case "Tom certo desde o primeiro quadro": return R.string.control_title_b98043d927cc;
             case "Tom frio": return R.string.control_title_61165f0bc955;
             case "Tom frio do vidro": return R.string.control_title_efea127499d4;

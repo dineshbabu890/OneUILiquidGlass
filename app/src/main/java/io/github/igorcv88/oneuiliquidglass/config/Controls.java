@@ -585,7 +585,7 @@ public final class Controls {
         put(c("shadelocal", "Medir cada cartão").fmt(Format.TOGGLE).in(COLOR, ADV).on(SH)
                 .help("Cada cartão mede o trecho do fundo atrás dele em vez da tela inteira.")
                 .show(BEHAV, Channel.NONE));
-        put(c("lockedshadetone", "Material do bloqueio na central bloqueada").fmt(Format.TOGGLE).in(COLOR, ADV).on(SH)
+        put(c("lockedshadetone", "Tom adaptativo sobre o bloqueio").fmt(Format.TOGGLE).in(COLOR, ADV).on(SH)
                 .help("Com a central aberta sobre a tela de bloqueio, os cartões medem o papel de parede"
                         + " e usam o mesmo tom da central desbloqueada (véu, vidro claro, contorno e texto)."
                         + " O relógio, o cabeçalho e a Central de controle não mudam. Desligado, volta ao"
@@ -988,11 +988,6 @@ public final class Controls {
                 .choice("1", "No cartão", "Acompanha o cartão durante gestos")
                 .choice("0", "Na view", "Caminho antigo; pode atrasar")
                 .help("Onde o desfoque do bloqueio é desenhado com a lente dinâmica."));
-        put(c("lockedshadepanel", "Blur do painel na central bloqueada").fmt(Format.CHOICE).in(TECH, TEC).on(SH)
-                .choice("1", "Na janela", "Desenhado antes dos cartões; mantém o material do bloqueio")
-                .choice("0", "Samsung", "Blur nativo; cobre o material do bloqueio (rodada 9)")
-                .choice("2", "Sem blur", "Fundo do bloqueio sem desfoque do painel")
-                .help("Enquanto os cartões da central bloqueada usam o material do bloqueio, define onde o desfoque do painel é desenhado."));
         put(c("shadeblurpath", "Desfoque da central").fmt(Format.CHOICE).in(TECH, TEC).on(SH)
                 .choice("1", "No cartão", "Segue o esmaecimento do cartão")
                 .choice("0", "Na view", "Caminho antigo; pode deixar rastro")

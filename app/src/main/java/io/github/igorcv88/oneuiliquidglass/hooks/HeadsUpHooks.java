@@ -950,7 +950,6 @@ public final class HeadsUpHooks {
                             p.args[0] = null;
                         }
                         if (p.args[0] != null && v.getRootView() == v && v.getClass().getName().endsWith("NotificationShadeWindowView")) panelBlur(v, p.args[0]);
-                        if (v.getRootView() == v && v.getClass().getName().endsWith("NotificationShadeWindowView")) p.args[0] = routePanelBlur(v, p.args[0]);
                         if (Probe.trace && v.getRootView() == v) {
                             // The shade window's own blur, to match a card region to it before removal.
                             String panel = p.args[0] == null ? "null" : Probe.blurFields(p.args[0]);
@@ -1153,11 +1152,10 @@ public final class HeadsUpHooks {
         ShadePalette previousPalette = shadePalette;
         shadeScene = scene;
         shadePalette = new ShadePalette(shadeOpens, grid, scene);
-        // Only the unlocked shade measures (round 9): a grid is never adopted while the bar is
-        // locked. Should one be, it measures the wallpaper, not the app the next unlocked opening
+        // A lock-screen opening measures the wallpaper, not the app the next unlocked opening
         // shows: it is never held for it, and the header, Quick Settings and the panel dim (all
         // tuned for an app behind the shade) keep their own state.
-        boolean lockedOpening = Eligibility.locked(barState);
+        boolean lockedOpening = lockedOpenings == shadeOpens;
         if (!lockedOpening) lastShadePalette = shadePalette;
         if (Probe.trace) Probe.log("SHADE_PALETTE_COMMIT", "generation=" + shadeOpens
                 + " state=" + state + " swap=" + shadePalette.swap
@@ -1201,7 +1199,6 @@ public final class HeadsUpHooks {
             anchor.postDelayed(() -> { if (gen == shadeOpens) orphanTone(); }, delay);
         if (!lockedOpening) panelDim(shadeConfigEnabled() && Tuning.get().textSwap && shadeSwap());
         scheduleResample(RESAMPLE_MS);
-        checkKeyguardHandover("grid:" + state);
     }
     /**
      * In-session resampling (SHADE_RESAMPLE). The opening's capture decides the first tone; while the
@@ -1271,6 +1268,9 @@ public final class HeadsUpHooks {
         if (anchor == null || !anchor.isAttachedToWindow()) return;
         if (!anchor.isShown()) { scheduleResample(RESAMPLE_MS); return; }
         ToneGrid shared=ShadeTone.live();
+        // A locked opening may hold the clock's wallpaper measurement (older than the opening):
+        // only a capture taken during this opening may replace it, never one of the app before.
+        if (shared != null && lockedOpenings == shadeOpens && shared.takenAt < shadeOpenAt) shared = null;
         if(shared!=null && shared.takenAt>shadeGrid.takenAt) {
             long now=android.os.SystemClock.uptimeMillis();
             offerGrid(shared.forGeneration(shadeOpens),now-shared.takenAt);
@@ -1306,7 +1306,7 @@ public final class HeadsUpHooks {
         if (!Float.isFinite(whole) || whole < 0f || whole > 1f) return;
         // The shade may remain open for several seconds without changing its tone. Feed every
         // fresh sample to QS; adoptGrid() only runs when the shade's classification changes.
-        if (quickSettings != null && !Eligibility.locked(barState)) quickSettings.shadeBackdrop(whole,
+        if (quickSettings != null && lockedOpenings != shadeOpens) quickSettings.shadeBackdrop(whole,
                 grid.luma(grid.top, grid.top + 4 * grid.band), grid.takenAt);
         boolean light=ShadeTone.decision(grid).body==io.github.igorcv88.oneuiliquidglass.glass.QsScene.Tone.LIGHT_SCENE;
         updateShadeGrid(grid, "shared-resample", light);
@@ -1385,73 +1385,6 @@ public final class HeadsUpHooks {
         } catch (IllegalAccessException | RuntimeException e) { Probe.error("PANEL_DIM_FAILED", e); }
     }
 
-    /** Round 10: the panel blur SystemUI last requested (after the panel policy), 0 for none. */
-    private int panelRequested;
-    /** Round 10: the route the panel blur last took (LockedPanelRoute), and whether it was engaged. */
-    private int panelRoute = Tuning.PANEL_NATIVE;
-    private boolean panelEngaged;
-    private String lastPanelRouteLog;
-    private int lockedPanelRoute() {
-        Tuning t = Tuning.get();
-        return LockedPanelRoute.route(t.lockedShadePanel, t.lockedShadeTone, barState, keyguardHold.active());
-    }
-    /**
-     * Round 10 (LockedPanelRoute): every blur SystemUI sets on the shade window passes here. Under
-     * lock screen material the native blur is taken off the view (it covered the cards' profile-1
-     * regions) and given to the window's surface as its background blur, or dropped; otherwise it
-     * passes and any surface blur left from a locked session is cleared. Returns the SemBlurInfo
-     * to install (null: none).
-     */
-    private Object routePanelBlur(View v, Object info) {
-        Object r = info == null ? null : Reflect.read(info, "mBlurRadius");
-        int requested = info == null ? 0 : r instanceof Integer ? (Integer) r : 0;
-        panelRequested = requested;
-        boolean engaged = LockedPanelRoute.engaged(requested);
-        int route = lockedPanelRoute();
-        panelRoute = route;
-        Object out = info;
-        boolean layered = false;
-        if (route == Tuning.PANEL_LAYER) {
-            layered = LockedPanelRoute.apply(v, requested);
-            if (layered) out = null;
-        } else if (route == Tuning.PANEL_NONE) {
-            LockedPanelRoute.apply(v, 0);
-            out = null;
-        } else if (LockedPanelRoute.applied() > 0) {
-            LockedPanelRoute.apply(v, 0);
-        }
-        if (Probe.trace) {
-            String line = "route=" + LockedPanelRoute.name(route) + " requested=" + requested + " layer=" + LockedPanelRoute.applied()
-                    + " native=" + (out != null) + " bar=" + barState + " hold=" + keyguardHold.active()
-                    + (route == Tuning.PANEL_LAYER && !layered ? " layerUnavailable=true" : "");
-            if (!line.equals(lastPanelRouteLog)) { lastPanelRouteLog = line; Probe.log("LOCKED_PANEL_ROUTE", line); }
-        }
-        if (engaged != panelEngaged) {
-            panelEngaged = engaged;
-            // The pull-down starts the lock screen material's session (KeyguardMaterialHold).
-            main.post(() -> syncKeyguardHold(engaged ? "panelEngaged" : "panelReleased"));
-        }
-        return out;
-    }
-    /**
-     * Round 10: re-issues the panel blur when its route changes (a hold ends, the bar changes), so
-     * the native blur comes back, or moves to the surface, in one step.
-     */
-    private void syncPanelRoute(String reason) {
-        int route = lockedPanelRoute();
-        if (route == panelRoute) return;
-        View host = panelHost == null ? null : panelHost.get();
-        Probe.log("LOCKED_PANEL_ROUTE", "change=" + LockedPanelRoute.name(panelRoute) + "->" + LockedPanelRoute.name(route)
-                + " reason=" + reason + " requested=" + panelRequested);
-        panelRoute = route;
-        if (host == null || !host.isAttachedToWindow()) return;
-        if (panelRequested > 0 && panelInfo != null) {
-            try { View.class.getMethod("semSetBlurInfo", Class.forName("android.view.SemBlurInfo")).invoke(host, panelInfo); }
-            catch (ReflectiveOperationException | RuntimeException e) { Probe.error("LOCKED_PANEL_REISSUE_FAILED", e); }
-        } else if (LockedPanelRoute.applied() > 0) {
-            LockedPanelRoute.apply(host, 0);
-        }
-    }
     /** Push a saved shade-window parameter live, without reintroducing the blur on a closing panel. */
     private void refreshPanelBlur() {
         View host=panelHost==null?null:panelHost.get();
@@ -1528,180 +1461,28 @@ public final class HeadsUpHooks {
      * theme's native look (no veil, no swap): over a white app the body stays light and only the
      * text tone changes when the capture lands, instead of a light card turning grey.
      */
-    /** Round 9: the locked shade's session on the lock screen's material (KeyguardMaterialHold). */
-    private final KeyguardMaterialHold keyguardHold = new KeyguardMaterialHold();
-    /** When the hold last handed its cards over (unlock): their body light starts at once. */
-    private long keyguardHoldReleasedAt;
-    private final Runnable keyguardHandoverTimeout = () -> {
-        if (keyguardHold.handoverExpired(android.os.SystemClock.uptimeMillis())) endKeyguardHold("handoverTimeout");
-    };
-    /** The lock wallpaper's scene token (ClockHooks), or null. */
-    private String lockScene() {
-        View sceneView = panelView == null ? null : panelView.get();
-        if (sceneView == null) for (State s : stateSnapshot()) { View v = s.background.get(); if (v != null) { sceneView = v; break; } }
-        if (sceneView == null) return null;
-        try { return io.github.igorcv88.oneuiliquidglass.clock.ClockHooks.lockSceneToken(sceneView.getContext()); }
-        catch (RuntimeException | LinkageError e) { return null; }
-    }
     /**
-     * Keeps the hold's session in step with the bar and the shade: a session per locked opening
-     * (bar 2), an unlock handover while the shade stays open (bar 0), and the end otherwise.
+     * Generation of the last opening that started over the lock screen (debug.oulg.lockedshadetone).
+     * Its capture measures the wallpaper and feeds only the notification cards.
      */
-    private void syncKeyguardHold(String phase) {
-        long now = android.os.SystemClock.uptimeMillis();
-        boolean enabled = Tuning.get().lockedShadeTone;
-        // Round 10: the session starts with the pull-down itself (bar 1 with the panel blur engaged),
-        // while the cards are still at their origin on the lock screen, and covers the locked shade.
-        boolean pull = barState != null && barState == Eligibility.BAR_KEYGUARD && panelEngaged;
-        if (enabled && barState != null && (barState == Eligibility.BAR_SHADE_LOCKED || pull)) {
-            boolean fresh = keyguardHold.begin(shadeOpens, lockScene(), now);
-            if (fresh) beginReference(now);
-            int cards = 0;
-            for (State s : stateSnapshot()) if (s.recordHoldOrigin(true)) cards++;
-            if (fresh) {
-                Probe.log("KG_MATERIAL_HOLD", "phase=begin trigger=" + phase + " session=" + keyguardHold.session()
-                        + " scene=" + keyguardHold.scene() + " cards=" + cards + " bar=" + barState + " expanded=" + shadeExpanded);
-                if (Probe.trace) schedulePresentedProbes(keyguardHold.session());
-            }
-            syncPanelRoute(phase);
-            return;
-        }
-        if (!keyguardHold.active()) { syncPanelRoute(phase); return; }
-        if (enabled && barState != null && barState == Eligibility.BAR_SHADE && Boolean.TRUE.equals(shadeExpanded)) {
-            if (keyguardHold.handoverFrom() == 0 && keyguardHold.startHandover(now)) {
-                Probe.log("KG_MATERIAL_HOLD", "phase=handover trigger=" + phase + " session=" + keyguardHold.session()
-                        + " opening=" + shadeOpens + " maxMs=" + KeyguardMaterialHold.HANDOVER_MAX_MS);
-                main.removeCallbacks(keyguardHandoverTimeout);
-                main.postDelayed(keyguardHandoverTimeout, KeyguardMaterialHold.HANDOVER_MAX_MS + 16);
-            }
-            syncPanelRoute(phase);
-            return;
-        }
-        endKeyguardHold(phase);
-    }
-    /** Round 10: the reference's model and the lock wallpaper's measurement for this session. */
-    private io.github.igorcv88.oneuiliquidglass.glass.KeyguardReference.Model referenceModel;
-    private ToneGrid referenceGrid;
-    private String referenceRefusal;
-    private void beginReference(long now) {
-        String clear = Probe.property("debug.oulg.sf.clear");
-        // The fill is per card (GlassDrawable.bodyFillBlack); the model's fill is set per use.
-        referenceModel = io.github.igorcv88.oneuiliquidglass.glass.KeyguardReference.Model.fromAnnouncement(clear, 0f);
-        referenceGrid = null;
-        referenceRefusal = null;
-        referenceGrid(now);
-        Probe.log("KG_REFERENCE", "phase=session session=" + keyguardHold.session() + " model="
-                + (referenceModel == null ? "none clear=" + clear : "profile1 kl=" + referenceModel.lift())
-                + " grid=" + (referenceGrid != null ? "lockWallpaper" : "none reason=" + referenceRefusal));
-    }
-    /** The lock wallpaper's bands for the session's scene (the clock's measurement), or null. */
-    ToneGrid referenceGrid(long now) {
-        if (referenceGrid == null && keyguardHold.active()) {
-            String scene = keyguardHold.scene();
-            referenceGrid = io.github.igorcv88.oneuiliquidglass.glass.LockWallpaperTone.grid(scene, keyguardHold.session(), now);
-            if (referenceGrid == null) referenceRefusal = io.github.igorcv88.oneuiliquidglass.glass.LockWallpaperTone.refusal(scene, now);
-        }
-        return referenceGrid;
-    }
-    /** The unlocked shade's material is resolved for this opening: the held cards switch now. */
-    private void checkKeyguardHandover(String reason) {
-        if (keyguardHold.handoverFrom() == 0) return;
-        if (KeyguardMaterialHold.unlockedReady(shadeOpens,
-                shadeGrid == null ? -1 : shadeGrid.generation, shadePalette == null ? -1 : shadePalette.generation))
-            endKeyguardHold("handover:" + reason);
-    }
-    /**
-     * Ends the session and re-resolves every card in the same pass, so the compositor's light (the
-     * profile 1 tag) and the Java route change owner in one frame.
-     */
-    private void endKeyguardHold(String reason) {
-        if (!keyguardHold.active()) return;
-        long now = android.os.SystemClock.uptimeMillis();
-        boolean handover = keyguardHold.handoverFrom() != 0;
-        Probe.log("KG_MATERIAL_HOLD", "phase=end reason=" + reason + " session=" + keyguardHold.session()
-                + " origins=" + keyguardHold.origins() + " heldMs=" + (now - keyguardHold.startedAt())
-                + (handover ? " handoverMs=" + (now - keyguardHold.handoverFrom()) : "") + " bar=" + barState);
-        main.removeCallbacks(keyguardHandoverTimeout);
-        keyguardHold.end();
-        referenceGrid = null;
-        if (handover) keyguardHoldReleasedAt = now;
-        // Round 10: the panel blur returns to its native route in the same pass as the cards.
-        syncPanelRoute("holdEnd:" + reason);
-        boolean p3Enabled = P3DisplayProbe.edgeCompatEnabled();
-        for (State s : stateSnapshot()) {
-            if (s.glass != null) s.applyP3Mode(Eligibility.locked(barState) ? lockedP3Mode
-                    : barState != null && barState == Eligibility.BAR_SHADE && Boolean.TRUE.equals(shadeExpanded) ? shadeActiveColorMode : -1,
-                    "keyguardHoldEnd", p3Enabled);
-            s.refreshLens();
-            s.clearReferenceVeil();
-            s.invalidate();
-        }
-    }
-    /** Settled after the native expansion (~150 ms). */
+    private int lockedOpenings = -1;
+    /** Settled after the native expansion (~150 ms) and the 120/360 ms body ramps. */
     private static final long PRESENTED_PROBE_MS = 700L;
     /**
-     * Trace only: the first glass card of a held locked opening, captured below its window (what
-     * the blur receives) and as presented (PresentedProbe): presented minus source is the lock
-     * screen material's response (the compositor's kclift) on the locked shade's backdrop. Body
-     * rectangle: the drawn background (mActualHeight), inset 15 % so the rim, the edge light and
-     * most of the text stay out; p50 is the robust figure.
+     * Trace only: the first glass card of a locked opening, captured below its window (what the
+     * blur receives) and as presented (PresentedProbe), against the band the body was computed
+     * from. Body rectangle: the drawn background (mActualHeight), inset 15 % so the rim, the edge
+     * light and most of the text stay out; p50 is the robust figure.
      */
-    /**
-     * Round 10: the same card measured three times in one session (trace only): at the start of
-     * the pull, while the card is still at its origin ({@code origin}), while it moves
-     * ({@code moving}) and in the settled locked shade ({@code settled}). Each measurement gives
-     * the light inside and outside the card's outline (BODY_ZONES: body, rim band, outside ring,
-     * window excluded and as presented) and what the reference model predicts there.
-     */
-    private void schedulePresentedProbes(int generation) {
-        scheduleZoneProbe(generation, "origin", 0L);
-        scheduleZoneProbe(generation, "moving", ZONE_MOVING_MS);
-        schedulePresentedProbe(generation);
-        scheduleZoneProbe(generation, "settled", PRESENTED_PROBE_MS + 300L);
-    }
-    private static final long ZONE_MOVING_MS = 150L;
-    /** Rim and outside ring width, px (the compositor's bevel reaches 56 px; the capture is 1/4 scale). */
-    private static final int ZONE_BAND_PX = 32;
-    private void scheduleZoneProbe(int generation, String moment, long delay) {
-        View anchor = panelView == null ? null : panelView.get();
-        if (anchor == null) return;
-        anchor.postDelayed(() -> {
-            if (keyguardHold.session() != generation) return;
-            for (State state : stateSnapshot()) {
-                View bg = state.background.get();
-                if (bg == null || !bg.isShown() || state.glass == null || state.pill) continue;
-                int[] xy = new int[2];
-                bg.getLocationOnScreen(xy);
-                int h = state.drawnHeight(bg);
-                android.graphics.Rect card = new android.graphics.Rect(xy[0], xy[1], xy[0] + bg.getWidth(), xy[1] + h);
-                KeyguardMaterialHold.Origin o = keyguardHold.known(state.holdKey);
-                float[] predicted = state.modelledBody(xy[1], h, new float[3]);
-                String line = "generation=" + generation + " moment=" + moment + " card=" + KeyguardMaterialHold.label(state.holdKey)
-                        + " viewId=" + Integer.toHexString(System.identityHashCode(bg)) + " rect=" + card.toShortString()
-                        + " originY=" + (o == null || o.sourceY == Integer.MIN_VALUE ? "na" : String.valueOf(o.sourceY))
-                        + " reference=" + (o == null || o.reference == null ? "none"
-                                : state.fmt3(io.github.igorcv88.oneuiliquidglass.glass.KeyguardReference.luma(o.reference)))
-                        + " modelHere=" + (predicted == null ? "none" : state.fmt3(io.github.igorcv88.oneuiliquidglass.glass.KeyguardReference.luma(predicted)))
-                        + " veil=" + Integer.toHexString(state.glass.referenceVeil()) + " held=" + state.keyguardMaterial()
-                        + " route=" + LockedPanelRoute.name(panelRoute) + " layerBlur=" + LockedPanelRoute.applied();
-                boolean started = io.github.igorcv88.oneuiliquidglass.glass.PresentedProbe.runZones(bg, card, state.shape()[0], ZONE_BAND_PX,
-                        (source, presented) -> Probe.log("BODY_ZONES", line + " source{" + source.describe() + "} presented{" + presented.describe()
-                                + "} bar=" + barState + " tFromHold=" + (android.os.SystemClock.uptimeMillis() - keyguardHold.startedAt())));
-                if (!started) Probe.log("BODY_ZONES", line + " state=notStarted");
-                return;
-            }
-            Probe.log("BODY_ZONES", "generation=" + generation + " moment=" + moment + " state=noGlassCard");
-        }, delay);
-    }
     private void schedulePresentedProbe(int generation) {
         View anchor = panelView == null ? null : panelView.get();
         if (anchor == null) return;
         anchor.postDelayed(() -> {
-            if (keyguardHold.session() != generation || barState == null
+            if (shadeOpens != generation || lockedOpenings != generation || barState == null
                     || barState != Eligibility.BAR_SHADE_LOCKED) return;
             for (State state : stateSnapshot()) {
                 View bg = state.background.get();
-                if (bg == null || !bg.isShown() || state.glass == null || !state.keyguardMaterial()) continue;
+                if (bg == null || !bg.isShown() || state.glass == null || !SURFACE_SHADE.equals(state.toneSurface)) continue;
                 int[] xy = new int[2];
                 bg.getLocationOnScreen(xy);
                 Object actual = Reflect.read(bg, "mActualHeight");
@@ -1717,7 +1498,7 @@ public final class HeadsUpHooks {
                 boolean started = io.github.igorcv88.oneuiliquidglass.glass.PresentedProbe.run(bg, body, (source, presented) ->
                         Probe.log("BODY_PRESENTED", card + " source=" + source.describe() + " presented=" + presented.describe()
                                 + " presentedMinusSource=" + state.fmt3(presented.p50() - source.p50())
-                                + " bar=" + barState + " hold=true tFromHold=" + (android.os.SystemClock.uptimeMillis() - keyguardHold.startedAt())));
+                                + " bar=" + barState + " tFromOpen=" + (shadeOpenAt == 0 ? -1 : android.os.SystemClock.uptimeMillis() - shadeOpenAt)));
                 if (!started) Probe.log("BODY_PRESENTED", card + " state=notStarted");
                 return;
             }
@@ -1726,9 +1507,16 @@ public final class HeadsUpHooks {
     }
     /** How the opening's grid was adopted (SHADE_PREFETCH state: shared-live, preopen, sample, wallpaper, ...). */
     private String shadeGridState;
-    /** Bars whose expanded shade takes the measured tone: the unlocked shade (round 9). */
+    /** Bars whose expanded shade takes the measured tone: the unlocked shade, and the locked one. */
     private boolean adaptiveShadeBar() {
-        return LockedShadeTone.adaptiveBar(barState);
+        return LockedShadeTone.adaptiveBar(barState, Tuning.get().lockedShadeTone);
+    }
+    /**
+     * An expanded shade over the lock screen. The bar can still read KEYGUARD when the panel starts
+     * expanding; that opening is picked up when the bar turns SHADE_LOCKED (BAR_STATE).
+     */
+    private boolean lockedShadeOpening() {
+        return LockedShadeTone.lockedOpening(barState, shadeExpanded, Tuning.get().lockedShadeTone);
     }
     private void beginShadeTone(Object controller) {
         stopResample();
@@ -1737,11 +1525,10 @@ public final class HeadsUpHooks {
         shadeGrid = null; shadeScene = null; shadePalette = null;
         shadeOpenAt = android.os.SystemClock.uptimeMillis(); shadeCards = 0; shadeEarlyDraws = 0;
         Tuning t = Tuning.get();
-        // Only the unlocked shade measures (round 9). Over the lock screen the cards keep the lock
-        // screen's material (KeyguardMaterialHold) or the native locked shade: nothing is measured,
-        // adopted or held for the opening, and the header and Quick Settings keep their own state.
-        boolean locked = Eligibility.locked(barState);
-        boolean adaptive = t.shadeAdaptive && barState != null && barState == Eligibility.BAR_SHADE;
+        // Over the lock screen (debug.oulg.lockedshadetone) the opening measures its own backdrop
+        // and never reuses an unlocked capture, a pre-open grid or a held palette.
+        boolean locked = lockedShadeOpening();
+        boolean adaptive = t.shadeAdaptive && (barState != null && barState == Eligibility.BAR_SHADE || locked);
         ToneGrid pre = preGrid;
         preGrid = null;
         long preAge = pre == null ? -1 : shadeOpenAt - pre.takenAt;
@@ -1750,6 +1537,24 @@ public final class HeadsUpHooks {
         Probe.log("SHADE_OPEN_BEGIN", "generation=" + generation + " adaptive=" + adaptive + " locked=" + locked
                 + " bar=" + barState + " preAge=" + preAge + " preValid=" + preOk);
         if (!adaptive) return;
+        if (locked) {
+            lockedOpenings = generation;
+            // The lock wallpaper as the clock last measured it, for this scene only: the cards are
+            // drawn with it from the opening's first frame; the opening's own capture replaces it.
+            View sceneView = panelView == null ? null : panelView.get();
+            long now = android.os.SystemClock.uptimeMillis();
+            String scene = null;
+            try { if (sceneView != null) scene = io.github.igorcv88.oneuiliquidglass.clock.ClockHooks.lockSceneToken(sceneView.getContext()); }
+            catch (RuntimeException | LinkageError e) { scene = null; }
+            ToneGrid wallpaper = io.github.igorcv88.oneuiliquidglass.glass.LockWallpaperTone.grid(scene, generation, now);
+            if (wallpaper != null) adoptGrid(wallpaper, "wallpaper");
+            else Probe.log("SHADE_PREFETCH", "generation=" + generation + " state=wallpaperSkipped reason="
+                    + io.github.igorcv88.oneuiliquidglass.glass.LockWallpaperTone.refusal(scene, now)
+                    + " sceneNow=" + scene + " last={" + io.github.igorcv88.oneuiliquidglass.glass.LockWallpaperTone.describe(now) + "}");
+            prefetchShade(controller, generation);
+            if (Probe.trace) schedulePresentedProbe(generation);
+            return;
+        }
         ToneGrid current=ShadeTone.live();
         if(current!=null && BackdropEvents.lastChange()>current.takenAt)current=null;
         if(current!=null && (!preOk || current.takenAt>=pre.takenAt)) {
@@ -1800,9 +1605,10 @@ public final class HeadsUpHooks {
             // SHADE_PREFETCH line at all, so which of these returned could not be told.
             String reject = BackdropEvents.foregroundChangedAt() > grid.takenAt ? "foregroundChanged since=" + (grid.takenAt - BackdropEvents.foregroundChangedAt())
                     : !Tuning.get().shadeAdaptive ? "notAdaptive"
-                    : !adaptiveShadeBar() ? "bar=" + barState
-                    // A pre-open measurement adopted meanwhile is kept.
-                    : shadeGrid != null && shadeGrid.generation == generation ? "alreadyAdopted state=" + shadeGridState
+                    : !adaptiveShadeBar() && !lockedShadeOpening() ? "bar=" + barState
+                    // A pre-open (or the lock wallpaper's) measurement adopted meanwhile is kept,
+                    // except a lock wallpaper one, which this capture of the live screen replaces.
+                    : shadeGrid != null && shadeGrid.generation == generation && !"wallpaper".equals(shadeGridState) ? "alreadyAdopted state=" + shadeGridState
                     : null;
             if (reject != null) {
                 Probe.log("SHADE_PREFETCH", "generation=" + generation + " state=rejected reason=" + reject + " tFromOpen=" + dt
@@ -1826,7 +1632,7 @@ public final class HeadsUpHooks {
     private void prefetchWatch() {
         int generation = prefetchWatchGeneration;
         if (generation != shadeOpens || !Boolean.TRUE.equals(shadeExpanded) || shadeOpenAt == 0) return;
-        boolean measured = shadeGrid != null && shadeGrid.generation == generation;
+        boolean measured = shadeGrid != null && shadeGrid.generation == generation && !"wallpaper".equals(shadeGridState);
         if (measured) return;
         Probe.log("SHADE_PREFETCH", "generation=" + generation + " state=stalled try=" + prefetchWatchTries
                 + " tFromOpen=" + (android.os.SystemClock.uptimeMillis() - shadeOpenAt)
@@ -1972,15 +1778,13 @@ public final class HeadsUpHooks {
                 // Every card's optics timeline starts over on a state change (OPTICS lines).
                 for (State s : stateSnapshot()) { s.opticsLines = 0; s.finalSeen = false; s.lastOptics = null; }
                 if (barState == Eligibility.BAR_KEYGUARD) clampNotificationScrims();
-                // Round 9: the locked shade keeps the lock screen's material (KeyguardMaterialHold).
-                // A held shade unlocked while open measures the app; its cards keep the compositor's
-                // light until that material is resolved, then switch in one frame.
-                boolean lockedSession = keyguardHold.active();
-                syncKeyguardHold("barState");
-                if (LockedShadeTone.onBarChange(barState, shadeExpanded,
-                        shadeConfigEnabled() && Tuning.get().shadeAdaptive, lockedSession) == LockedShadeTone.Restart.UNLOCKED) {
-                    beginShadeTone(null);
-                    checkKeyguardHandover("unlockOpen");
+                // An opening that began before the bar turned SHADE_LOCKED (KEYGUARD, not adaptive)
+                // starts its locked tone now; one unlocked under an open shade measures the app.
+                switch (LockedShadeTone.onBarChange(barState, shadeExpanded, Tuning.get().lockedShadeTone,
+                        shadeConfigEnabled() && Tuning.get().shadeAdaptive, lockedOpenings == shadeOpens)) {
+                    case LOCKED: beginShadeTone(null); break;
+                    case UNLOCKED: lockedOpenings = -1; beginShadeTone(null); break;
+                    default: break;
                 }
                 if (Probe.trace && (barState == Eligibility.BAR_KEYGUARD
                         || barState == Eligibility.BAR_SHADE_LOCKED)) probeLockScene();
@@ -2074,7 +1878,6 @@ public final class HeadsUpHooks {
                     + " mode=" + shadeActiveColorMode + " compat=" + edgeCompat);
             if (next) { shadeOpens++; beginShadeTone(controller); }
             else endShadeTone();
-            syncKeyguardHold(next ? "shadeOpen" : "shadeClose");
             if (Probe.trace && next) {
                 // Every blur in the shade window once it has settled: finds blurs no hook knows about.
                 for (State s : stateSnapshot()) {
@@ -2312,9 +2115,12 @@ public final class HeadsUpHooks {
     private static String fmt(float v) { return String.format(java.util.Locale.ROOT, "%.2f", v); }
     /** The notification's key (NotificationEntry.getKey), to correlate a card with SystemUI's own logs (trace only). */
     private static String notificationKey(View row) {
-        // Round 10: NotificationKeys (getEntry() alone did not answer on this firmware: card=none).
-        String key = NotificationKeys.of(row).value();
-        return key == null ? "null" : key;
+        if (row == null) return "null";
+        try {
+            Object entry = Reflect.call(row, "getEntry");
+            Object key = entry == null ? null : Reflect.call(entry, "getKey");
+            return key == null ? "unknown" : String.valueOf(key);
+        } catch (ReflectiveOperationException | RuntimeException e) { return "unknown"; }
     }
     private final class State implements View.OnAttachStateChangeListener, ViewTreeObserver.OnPreDrawListener {
         final WeakReference<View> background;
@@ -2539,12 +2345,11 @@ public final class HeadsUpHooks {
         void tone(View v) {
             if (!surfaceEnabled() || !feature("tonemap")) { setNative(); return; }
             Tuning t = Tuning.get();
-            // Round 9: the locked shade (and an unlock's handover) resolves as the lock screen
-            // (KeyguardMaterialHold): SystemUI's own text, no veil, no measured tone; with
-            // lockedshadetone 0 the native locked shade, also native here.
-            Integer bar = materialBar();
-            if (bar != null && (bar == Eligibility.BAR_KEYGUARD
-                    || bar == Eligibility.BAR_SHADE_LOCKED)) {
+            // The expanded shade over the lock screen takes the same measured tone as the unlocked
+            // shade (debug.oulg.lockedshadetone, default 1; 0 restores the native locked shade).
+            if (t.shadeAdaptive && LockedShadeTone.lockedOpening(barState, shadeExpanded, t.lockedShadeTone)) { shadeTone(v); return; }
+            if (barState != null && (barState == Eligibility.BAR_KEYGUARD
+                    || barState == Eligibility.BAR_SHADE_LOCKED)) {
                 // The shade and the lockscreen are different backdrops. Returning only the
                 // foreground to native left the last shade's measured veil on keyguard cards.
                 if (toneSurface != null || measuredVeil != 0 || swapped || lightStyle) {
@@ -2562,7 +2367,7 @@ public final class HeadsUpHooks {
                 }
                 return;
             }
-            if (t.shadeAdaptive && Boolean.TRUE.equals(shadeExpanded) && bar != null && bar == Eligibility.BAR_SHADE) { shadeTone(v); return; }
+            if (t.shadeAdaptive && Boolean.TRUE.equals(shadeExpanded) && barState != null && barState == Eligibility.BAR_SHADE) { shadeTone(v); return; }
             if (t.popupTone && popupSurface() && popupContrastRoute(t.live, t.sfRefract,
                     compBridge != null, semBridge != null, compBridge != null && compBridge.isHeadsUpLensRoute())) {
                 popupTone(v);
@@ -2572,7 +2377,7 @@ public final class HeadsUpHooks {
             // the shade not yet expanded): hold the material. Restoring here and applying it again a
             // few frames later flashed the text white-dark (TEXT_TONE swap=false, then true 50 ms
             // later, device log 25/10). A held pop-up veil reaches no shade card (own slot).
-            if (bar != null && bar == Eligibility.BAR_SHADE) { setForeground(swapped); return; }
+            if (barState != null && barState == Eligibility.BAR_SHADE) { setForeground(swapped); return; }
             if (SURFACE_POPUP.equals(toneSurface)) {
                 if (veilRamp != null) { veilRamp.cancel(); veilRamp = null; }
                 pushToneVeil(0);
@@ -3117,10 +2922,7 @@ public final class HeadsUpHooks {
             float max = lift;
             lift *= Float.isFinite(bodyWeight) ? bodyWeight : 0f;
             long now = android.os.SystemClock.uptimeMillis();
-            // A card handed over by the lock screen's material (unlock) takes its light at once:
-            // the compositor's light left it in the same frame (KeyguardMaterialHold).
-            boolean opening = shade && ((shadeOpenAt != 0 && now - shadeOpenAt < BODY_OPENING_MS)
-                    || (keyguardHoldReleasedAt != 0 && now - keyguardHoldReleasedAt < BODY_OPENING_MS));
+            boolean opening = shade && shadeOpenAt != 0 && now - shadeOpenAt < BODY_OPENING_MS;
             float ramp = glass.setBodyLift(lift, lift > 0f ? bodyBackdrop : null, bodyBright, !lightGlass, tn.shadeCap, opening);
             // The premultiplied routes compensate the light against this card's measured backdrop
             // (MaterialResolver.exactLight); unmeasured, they assume DEFAULT_UNDER.
@@ -3476,7 +3278,7 @@ public final class HeadsUpHooks {
             applyP3Mode(mode, phase, p3Enabled);
         }
         void applyHdrEdge(float ratio) {
-            if (glass != null && glass.setHdrEdgeRatio(MaterialResolver.hdrRatio(materialBar(), pill, ratio))) invalidate();
+            if (glass != null && glass.setHdrEdgeRatio(MaterialResolver.hdrRatio(barState, pill, ratio))) invalidate();
         }
         /**
          * The lock screen takes the shared premultiplied program in every colour mode, decided by
@@ -3484,7 +3286,7 @@ public final class HeadsUpHooks {
          */
         boolean applySurfaceRoute() {
             if (glass == null) return false;
-            boolean keyguard = MaterialResolver.surface(materialBar(), pill, isHeadsUp(), shadeExpanded)
+            boolean keyguard = MaterialResolver.surface(barState, pill, isHeadsUp(), shadeExpanded)
                     == MaterialResolver.Surface.KEYGUARD;
             if (keyguard) glass.setMeasuredUnder(null);
             boolean changed = glass.setKeyguardSurface(keyguard);
@@ -3494,8 +3296,7 @@ public final class HeadsUpHooks {
         void applyP3Mode(int mode, String phase, boolean p3Enabled) {
             if (glass == null) return;
             applySurfaceRoute();
-            Integer bar = materialBar();
-            boolean compat = MaterialResolver.p3Compat(bar, pill, p3Enabled, mode);
+            boolean compat = MaterialResolver.p3Compat(barState, pill, p3Enabled, mode);
             // composeGlass draws this drawable by hand: the background View is its callback but
             // not a verified host, so invalidateSelf() is dropped. Re-record the owner in place
             // (R5 6.1: the edge of a visible pop-up never followed a 7 -> 9 switch).
@@ -3508,14 +3309,13 @@ public final class HeadsUpHooks {
                     || p3LastCompat == null || p3LastCompat != compat) {
                 View v = background.get();
                 // One resolved route per change: the surface x chroma matrix read on the device.
-                float ratio = MaterialResolver.hdrRatio(bar, pill, displayRatio);
+                float ratio = MaterialResolver.hdrRatio(barState, pill, displayRatio);
                 MaterialResolver.Edge route = glass.edgeRouteForLog();
                 Probe.log("MATERIAL_ROUTE", "phase=" + phase
-                        + " surface=" + MaterialResolver.surface(bar, pill, isHeadsUp(), shadeExpanded)
-                        + " chroma=" + MaterialResolver.chroma(mode, MaterialResolver.hdrRatio(barState, pill, displayRatio))
+                        + " surface=" + MaterialResolver.surface(barState, pill, isHeadsUp(), shadeExpanded)
+                        + " chroma=" + MaterialResolver.chroma(mode, ratio)
                         + " edge=" + route + " blend=" + route.blendName()
-                        + " composition=" + route.composition + " barState=" + barState
-                        + " keyguardHold=" + keyguardMaterial());
+                        + " composition=" + route.composition + " barState=" + barState);
                 Probe.log("P3_EDGE_ROUTE", "surface=HU phase=" + phase + " viewId="
                         + (v == null ? "null" : Integer.toHexString(System.identityHashCode(v)))
                         + " mode=" + mode + " compat=" + compat + " applied=" + glass.p3EdgeCompatibility()
@@ -3618,8 +3418,6 @@ public final class HeadsUpHooks {
                 }
                 if (glass != null && Eligibility.locked(barState) && !displayOn(v)
                         && parkWake(v, displaySleeping(v))) return true;
-                trackKeyguardRest(v);
-                updateReferenceVeil(v);
                 // A row scaled into the stack under a collapsed group: its blur region reaches the
                 // compositor at a fractional, elliptical size that drops the corner tag (white behind
                 // groups over a white app). Such rows carry no region; the glass draws the sliver.
@@ -3826,9 +3624,8 @@ public final class HeadsUpHooks {
             // a traversal late (applied after the draw that requested it) and swapped material when
             // it turned into a shade card.
             if (t.live) return true;
-            Integer bar = materialBar();
-            if (t.kgBlurPath == 1 && t.sfRefract && bar != null
-                    && (bar == Eligibility.BAR_KEYGUARD || bar == Eligibility.BAR_SHADE_LOCKED)) return true;
+            if (t.kgBlurPath == 1 && t.sfRefract && barState != null
+                    && (barState == Eligibility.BAR_KEYGUARD || barState == Eligibility.BAR_SHADE_LOCKED)) return true;
             if (huDrawablePath()) return true;
             // Expanded shade, unlocked: the Samsung region ignored the card's fade (a ghost of every
             // card on a pull up); the drawable's region takes it. Heads-up cards keep the Samsung path.
@@ -4045,7 +3842,7 @@ public final class HeadsUpHooks {
                 int p3Mode = colorModeFor(v, pill, false);
                 if (p3Enabled && Eligibility.locked(barState) && p3Mode < 0)
                     refreshLockedP3("cardCreate", true);
-                boolean p3Compat = MaterialResolver.p3Compat(materialBar(), pill, p3Enabled, p3Mode);
+                boolean p3Compat = MaterialResolver.p3Compat(barState, pill, p3Enabled, p3Mode);
                 applyP3Mode(p3Mode, "cardCreate", p3Enabled);
                 glassWindow = new WeakReference<>(v.getWindowToken());
                 Object root = compBridge == null ? null : viewRoot(v);
@@ -4065,15 +3862,6 @@ public final class HeadsUpHooks {
                         + " optics=" + (kind == Backdrop.Kind.SAMPLED ? "refraction" : "edge_shader")
                         + " edgeMode=" + MaterialResolver.edge(Tuning.get().edgePremulMode, p3Compat).mode
                         + " leaving=" + exit.leaving(android.os.SystemClock.uptimeMillis()));
-                if (keyguardHold.active() && keyguardMaterial()) {
-                    // A drawable (re)created inside the hold: the material is resolved as the lock
-                    // screen's from its first frame; the origin is found again by key.
-                    String key = notificationKey(row.get());
-                    KeyguardMaterialHold.Origin o = keyguardHold.known(key);
-                    Probe.log("KG_MATERIAL_HOLD", "phase=glassCreated session=" + keyguardHold.session()
-                            + " card=" + KeyguardMaterialHold.label(key) + " viewId=" + Integer.toHexString(System.identityHashCode(v))
-                            + " retained=" + (o != null) + " fromKeyguard=" + (o != null && o.keyguard));
-                }
                 // Route changes are logged by applyP3Mode, including drawable reuse.
                 materialReported = false;
                 Probe.painters(row.get());
@@ -4163,7 +3951,7 @@ public final class HeadsUpHooks {
         /** See {@link Eligibility#sharedBackdrop}. */
         boolean sharedBackdrop() {
             View r = row.get();
-            if (r == null || keyguardMaterial() || Tuning.get().shadeBlur && feature("per_card_blur")) return false;
+            if (r == null || Tuning.get().shadeBlur && feature("per_card_blur")) return false;
             return Eligibility.sharedBackdrop(shadeExpanded,
                     Reflect.bool(r, "isOnKeyguard", "mOnKeyguard"), barState);
         }
@@ -4171,141 +3959,8 @@ public final class HeadsUpHooks {
         /** This card's backdrop surface, the one owner of its per-surface parameters (MaterialResolver). */
         MaterialResolver.Surface backdropSurface() {
             View r = row.get();
-            return MaterialResolver.backdropSurface(materialBar(), pill, shadeExpanded,
+            return MaterialResolver.backdropSurface(barState, pill, shadeExpanded,
                     r == null ? null : Reflect.bool(r, "isOnKeyguard", "mOnKeyguard"));
-        }
-        /**
-         * Round 9: whether this card resolves its material as the lock screen's now: the locked shade,
-         * heads-up rows included, and an unlock's handover (KeyguardMaterialHold).
-         */
-        boolean keyguardMaterial() {
-            return KeyguardMaterialHold.holds(Tuning.get().lockedShadeTone, pill, barState, shadeExpanded,
-                    keyguardHold.handover(android.os.SystemClock.uptimeMillis()));
-        }
-        /** The bar state this card's material is resolved for (KEYGUARD while held). */
-        Integer materialBar() { return KeyguardMaterialHold.materialBar(barState, keyguardMaterial()); }
-        /** Position of the card the last time it was still on the lock screen (its origin), or MIN_VALUE. */
-        int keyguardRestY = Integer.MIN_VALUE, keyguardLastY = Integer.MIN_VALUE;
-        final int[] restXy = new int[2];
-        /** The hold session this card's origin was recorded for. */
-        int holdSession = -1;
-        /** The drawn height (mActualHeight) of the card at its resting place, or 0. */
-        int keyguardRestH;
-        /**
-         * On the lock screen: a position seen on two consecutive frames is the card's resting place.
-         * Round 10: not once the panel blur is engaged (the pull-down has begun and the card is about
-         * to move): the origin is the last rest before the pull.
-         */
-        void trackKeyguardRest(View v) {
-            if (barState == null || barState != Eligibility.BAR_KEYGUARD || pill || !Tuning.get().lockedShadeTone || panelEngaged) return;
-            v.getLocationOnScreen(restXy);
-            int y = restXy[1];
-            if (y == keyguardLastY) { keyguardRestY = y; keyguardRestH = drawnHeight(v); }
-            keyguardLastY = y;
-        }
-        int drawnHeight(View v) {
-            Object actual = Reflect.read(v, "mActualHeight");
-            return actual instanceof Integer && (Integer) actual > 0 ? Math.min((Integer) actual, v.getHeight()) : v.getHeight();
-        }
-        /**
-         * Records this card's origin in the hold's session once (KG_MATERIAL_HOLD): keyguard true for a
-         * card shown on the lock screen when the hold began, false for one that appeared in the
-         * expanded shade. A drawable recreated in the session finds the same origin by key.
-         * Round 10: a card recorded on the lock screen also records its reference (the body colour
-         * profile 1 presented there), measured at the rest rectangle, never at the destination.
-         */
-        boolean recordHoldOrigin(boolean atBegin) {
-            if (!keyguardHold.active() || holdSession == keyguardHold.session() || pill) return false;
-            View v = background.get(), r = row.get();
-            if (v == null || r == null || !v.isAttachedToWindow()) return false;
-            NotificationKeys.Key k = NotificationKeys.of(r);
-            String key = k == null ? null : k.value();
-            boolean onKeyguard = atBegin && v.isShown() && keyguardRestY != Integer.MIN_VALUE;
-            if (atBegin && !onKeyguard) return false;
-            KeyguardMaterialHold.Origin known = keyguardHold.known(key);
-            KeyguardMaterialHold.Origin o = keyguardHold.origin(key, onKeyguard ? keyguardRestY : Integer.MIN_VALUE, onKeyguard);
-            holdSession = keyguardHold.session();
-            holdKey = key;
-            String ref = "none";
-            if (o != null && o.keyguard && o.reference == null) {
-                float[] target = originReference(o.sourceY, keyguardRestH > 0 ? keyguardRestH : drawnHeight(v));
-                if (target != null) o.reference = target;
-                ref = target != null ? fmt3(target[0]) + "/" + fmt3(target[1]) + "/" + fmt3(target[2]) : "refused:" + referenceRefusal();
-            } else if (o != null && o.reference != null) ref = "kept";
-            Probe.log("KG_MATERIAL_HOLD", "phase=" + (known != null ? "retained" : onKeyguard ? "origin" : "expandedCard")
-                    + " session=" + keyguardHold.session() + " card=" + KeyguardMaterialHold.label(key)
-                    + " keySource=" + (k == null ? "none" : k.source())
-                    + " viewId=" + Integer.toHexString(System.identityHashCode(v))
-                    + " originY=" + (o == null || o.sourceY == Integer.MIN_VALUE ? "na" : String.valueOf(o.sourceY))
-                    + " restH=" + keyguardRestH
-                    + " fromKeyguard=" + (o != null && o.keyguard) + " reference=" + ref + " scene=" + keyguardHold.scene());
-            return true;
-        }
-        /** The key of this card's origin in the hold's session. */
-        String holdKey;
-        /** Why no reference model or grid is available now (for the log). */
-        String referenceRefusal() {
-            if (referenceModel == null) return "model";
-            if (glass == null) return "glass";
-            return referenceRefusal == null ? "grid" : "grid:" + referenceRefusal;
-        }
-        /** Profile 1's body colour over the lock wallpaper's colour under [y, y + h), or null. */
-        float[] modelledBody(int y, int h, float[] out) {
-            if (referenceModel == null || glass == null || y == Integer.MIN_VALUE || h <= 0) return null;
-            ToneGrid grid = referenceGrid(android.os.SystemClock.uptimeMillis());
-            if (grid == null || !grid.color(y, y + h, out)) return null;
-            io.github.igorcv88.oneuiliquidglass.glass.KeyguardReference.Model m = referenceModel;
-            m = new io.github.igorcv88.oneuiliquidglass.glass.KeyguardReference.Model(m.sat(), m.knee(), m.veil(), m.level(), m.dim(), m.lift(), glass.bodyFillBlack());
-            io.github.igorcv88.oneuiliquidglass.glass.KeyguardReference.body(m, out, out);
-            return out;
-        }
-        float[] originReference(int y, int h) { return modelledBody(y, h, new float[3]); }
-        private final float[] veilNow = new float[3], veilColor = new float[3];
-        private final int[] veilXy = new int[2];
-        /** Last KG_REFERENCE state of this card (logged on change only). */
-        String lastReferenceState;
-        /**
-         * Round 10: each frame of the session, the body is brought back to the reference measured
-         * at the origin: the model's body at the card's present rectangle (the backdrop it is over
-         * now) is compared with the origin's, and the veil (KeyguardReference.veil) makes up the
-         * difference. At the origin the two are the same and nothing is drawn; the destination's
-         * own tone never becomes a target.
-         */
-        void updateReferenceVeil(View v) {
-            if (glass == null) return;
-            int argb = 0;
-            String state;
-            boolean surface = !pill && keyguardHold.active() && barState != null
-                    && (barState == Eligibility.BAR_KEYGUARD && panelEngaged || keyguardMaterial());
-            if (!surface) state = null;
-            else {
-                KeyguardMaterialHold.Origin o = keyguardHold.known(holdKey);
-                float[] target = o != null && o.reference != null ? o.reference : keyguardHold.sessionReference();
-                String source = o != null && o.reference != null ? "origin" : target != null ? "session" : "none";
-                v.getLocationOnScreen(veilXy);
-                float[] now = target == null ? null : modelledBody(veilXy[1], drawnHeight(v), veilNow);
-                if (target == null || now == null) state = "source=" + source + " refused=" + (target == null ? "noReference" : referenceRefusal());
-                else {
-                    float a = io.github.igorcv88.oneuiliquidglass.glass.KeyguardReference.veil(target, now,
-                            io.github.igorcv88.oneuiliquidglass.glass.KeyguardReference.MAX_ALPHA, veilColor);
-                    argb = io.github.igorcv88.oneuiliquidglass.glass.KeyguardReference.argb(a, veilColor);
-                    float tl = io.github.igorcv88.oneuiliquidglass.glass.KeyguardReference.luma(target),
-                            nl = io.github.igorcv88.oneuiliquidglass.glass.KeyguardReference.luma(now);
-                    // Logged in steps of 0.05 of opacity so the line changes on decisions, not per frame.
-                    state = "source=" + source + " target=" + fmt3(tl) + " now=" + fmt3(nl) + " alphaStep=" + Math.round(a * 20f) / 20f;
-                }
-            }
-            if (glass.setReferenceVeil(argb)) v.invalidate();
-            if (Probe.trace && !java.util.Objects.equals(state, lastReferenceState)) {
-                lastReferenceState = state;
-                Probe.log("KG_REFERENCE", "viewId=" + Integer.toHexString(System.identityHashCode(v)) + " session=" + keyguardHold.session()
-                        + " card=" + KeyguardMaterialHold.label(holdKey) + " bar=" + barState
-                        + (state == null ? " veil=off" : " " + state + " veil=" + Integer.toHexString(argb)));
-            }
-        }
-        void clearReferenceVeil() {
-            if (glass != null) glass.setReferenceVeil(0);
-            lastReferenceState = null;
         }
         boolean lensSurface() {
             MaterialResolver.Surface s = backdropSurface();
@@ -4356,8 +4011,7 @@ public final class HeadsUpHooks {
          */
         void liveState(View v, int fill) {
             int px = compBridge.requestedPx(), tint = compBridge.requestedTint();
-            Integer bar = materialBar();
-            String surface = pill ? "pill" : lensSurface() ? (bar != null && bar != Eligibility.BAR_SHADE ? "lockscreen" : "popup") : "shade";
+            String surface = pill ? "pill" : lensSurface() ? (barState != null && barState != Eligibility.BAR_SHADE ? "lockscreen" : "popup") : "shade";
             String line = "surface=" + surface + " radius=" + px + " tint=" + Integer.toHexString(tint) + " fill=" + Integer.toHexString(fill)
                     + " veil=" + Integer.toHexString(measuredVeil) + " crossBlur=" + blurEnabled + " lens=" + (glass != null && glass.hasLens());
             if (line.equals(lastLiveState)) return;
@@ -4370,17 +4024,12 @@ public final class HeadsUpHooks {
             View r = row.get();
             Boolean keyguard = Reflect.bool(r, "isOnKeyguard", "mOnKeyguard");
             // The pill is plain light glass: no lens, no compositor material.
-            // Round 9: held on the lock screen's material, the card keeps its profile 1 (lens and
-            // keyguard optics) through the locked shade; materialBar() is KEYGUARD there.
-            boolean held = keyguardMaterial();
-            Integer bar = KeyguardMaterialHold.materialBar(barState, held);
-            if (held && keyguardHold.active() && holdSession != keyguardHold.session()) recordHoldOrigin(false);
-            boolean kgSurface = !pill && Eligibility.keyguardOptics(bar,
+            boolean kgSurface = !pill && Eligibility.keyguardOptics(barState,
                     Reflect.bool(r, "isHeadsUpState", "mIsHeadsUp"), shadeExpanded);
-            boolean lens = feature("lens") && !pill && Eligibility.lens(bar, shadeExpanded, keyguard);
-            if (held || barState != null && (barState == Eligibility.BAR_KEYGUARD || barState == Eligibility.BAR_SHADE_LOCKED)) {
+            boolean lens = feature("lens") && !pill && Eligibility.lens(barState, shadeExpanded, keyguard);
+            if (barState != null && (barState == Eligibility.BAR_KEYGUARD || barState == Eligibility.BAR_SHADE_LOCKED)) {
                 String route = "bar=" + barState + " expanded=" + shadeExpanded + " rowKeyguard=" + keyguard
-                        + " lens=" + lens + " lockOptics=" + kgSurface + " shared=" + sharedBackdrop() + " hold=" + held;
+                        + " lens=" + lens + " lockOptics=" + kgSurface + " shared=" + sharedBackdrop();
                 if (!route.equals(lastLockedShadeRoute)) {
                     lastLockedShadeRoute = route;
                     Probe.log("SHADE_LOCKED_ROUTE", "viewId=" + Integer.toHexString(r == null ? 0 : System.identityHashCode(r)) + " " + route);

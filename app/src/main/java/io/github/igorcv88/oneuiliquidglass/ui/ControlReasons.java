@@ -18,7 +18,6 @@ final class ControlReasons {
             case "Ative a Óptica da Now Bar (comparação)": return context.getString(R.string.control_reason_96b4d656fe37);
             case "Ative o contraste medido no pop-up": return context.getString(R.string.control_reason_0bb90a8a05fd);
             case "Ative o desfoque próprio por cartão": return context.getString(R.string.control_reason_f9fe4db0d83c);
-            case "Ative o material do bloqueio na central bloqueada": return context.getString(R.string.control_reason_26381058c944);
             case "Ative o texto adaptativo": return context.getString(R.string.control_reason_d39cd5584b3f);
             case "Ative o vidro no resumo de ícones": return context.getString(R.string.control_reason_4feba1d07807);
             case "Com o mapa de tons da lente, vale a difusão da lente": return context.getString(R.string.control_reason_67873130400c);
