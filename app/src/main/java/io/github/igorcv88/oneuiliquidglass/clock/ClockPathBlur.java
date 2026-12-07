@@ -16,8 +16,8 @@ import java.util.List;
  * (tag {@code lock_clock_blur}). The compositor draws the translucent body clipped to the real glyph
  * outlines, counters included; the module draws only the light over it. Cleared (null) whenever
  * another route takes over or the glass is switched off, and the container's visibility restored.
- * When Samsung's clock blur is on, this class does nothing: Samsung's blur is the body (no double
- * blur).
+ * Round 12: Samsung's own clock blur no longer takes this container from the module while the
+ * clock glass is on ({@link SamsungClockBlur}); in the lock screen editor it is still Samsung's body.
  */
 final class ClockPathBlur {
     static final String CONTAINER_TAG = "lock_clock_blur";
@@ -52,6 +52,13 @@ final class ClockPathBlur {
         }
     };
     private final NativeAccess nativeAccess;
+    /** Main thread: true while this class itself calls the setter (see SamsungClockBlur). */
+    static boolean applying;
+
+    private void setInfo(View host, Object info) throws ReflectiveOperationException {
+        applying = true;
+        try { nativeAccess.set(host, info); } finally { applying = false; }
+    }
 
     ClockPathBlur() { this(FRAMEWORK); }
     ClockPathBlur(NativeAccess nativeAccess) { this.nativeAccess = nativeAccess; }
@@ -93,6 +100,7 @@ final class ClockPathBlur {
     }
 
     View owner() { return owner; }
+    boolean installedOn(View host) { return container != null && container == host; }
     boolean owns(View candidate) { return container != null && owner == candidate && installedKey != null; }
     long generation() { return generation; }
 
@@ -120,7 +128,7 @@ final class ClockPathBlur {
             container = host;
             this.owner = owner;
             appliedInfo = null;
-            nativeAccess.set(host, built);
+            setInfo(host, built);
             appliedInfo = nativeAccess.held(host);
             installedKey = key;
             if (first) android.util.Log.i("OULG_CLOCK", "CLOCK_PATH_BODY_INSTALL host="
@@ -143,7 +151,7 @@ final class ClockPathBlur {
             // If a different non-null native request has replaced our known request, do not erase it.
             boolean replaced = appliedInfo != null && held != null && held != appliedInfo;
             if (!replaced) {
-                nativeAccess.set(host, null);
+                setInfo(host, null);
                 if (host.getVisibility() == View.VISIBLE) {
                     if (restoreVisibility == View.INVISIBLE) host.setVisibility(View.INVISIBLE);
                     else if (restoreVisibility == View.GONE) host.setVisibility(View.GONE);

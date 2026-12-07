@@ -359,7 +359,7 @@ Objetivo de produto: a central aberta sobre o bloqueio tem de ser igual à centr
 ### 12.1 Rejeição da R10 (build confirmado: `MODULE_IDENTITY verdict=MATCH path=same`)
 
 - **Cartões:** o véu de referência puxava o corpo para a cor média da faixa do papel de parede na origem (no Obelisco, pele e camisa). Resultado: uma nuvem marrom no centro dos cartões.
-- **Relógio:** a data aparecia duas vezes. A rota do blur do painel anulava o `SemBlurInfo` da janela da central em toda a barra 1, inclusive com o bloqueio em repouso (`LOCKED_PANEL_ROUTE change=native->layer reason=barState requested=0`).
+- **Relógio:** a data aparecia duas vezes. Esta seção atribuía isso à rota do blur do painel; a atribuição estava errada (ver §13). A rota do painel anulava, sim, o `SemBlurInfo` da janela da central em toda a barra 1 (`LOCKED_PANEL_ROUTE change=native->layer reason=barState requested=0`), e foi revertida por isso, mas o relógio não dependia dela.
 - **Remoção:** as rodadas 9 (retenção do material do bloqueio) e 10 (rota do painel, véu, sondas) foram removidas. O pedido de blur do painel nunca mais é retido.
 
 ### 12.2 O que diferia da central desbloqueada (coleta R8, g20 desbloqueada × g15 bloqueada)
@@ -398,3 +398,31 @@ O bloqueio em repouso e o despertar não mudam: com o painel sem blur, a barra 1
 - O fundo é o papel de parede borrado, e não um app. Mesmo material, conteúdo diferente atrás.
 - Um puxão que não chega a abrir troca a superfície enquanto o painel estiver engatado e a devolve ao soltar.
 - O bouncer também engata o blur do painel. Os cartões sob ele tomam a superfície da central, cobertos pelo bouncer.
+
+## 13. Rodada 12: o blur de relógio do Samsung sob o vidro do módulo (capturas R10 e R11)
+
+### 13.1 Evidência
+
+- Nenhum arquivo de `clock/` mudou entre R9 (`bd16c67`) e a R11. O #229 (ciclo de vida do `ClockPathBlur`) já estava nas builds R8 e R9, com o relógio correto.
+- R8 e R9: `nativeBlur=false` em todas as linhas, `material=refraction route=capture:belowSystemUi`.
+- R10, desde a primeira linha da captura: `nativeBlur=true` (campo `u` do relógio abstrato do AOD, o efeito de blur do relógio do editor da tela de bloqueio), `CLOCK_DEPTH_BLUR_PROBE policy=subtract`, `CLOCK_SHADER_APPLIED … nativeBlur=replaced` e `SEM_BLUR_FOREIGN … FrameLayout … caller=aod.tx0.b<aod.cq0.c<aod.cq0.b info=set`. O módulo só lê esse campo.
+
+### 13.2 Causa
+
+Com o efeito ligado, o Samsung põe um `SemBlurInfo` no contêiner `lock_clock_blur`, recortado pelos contornos nativos dos dígitos e da data. O módulo desenha o corpo opaco por cima, mas:
+
+- onde o Depth recorta o vidro (o sujeito), aparece o blur do Samsung, escuro e sem refração;
+- a data do módulo é escalada (70 %), e o recorte do Samsung segue a data no tamanho nativo: uma data grande borrada atrás da pequena.
+
+### 13.3 Correção
+
+`SamsungClockBlur`: no guard de `semSetBlurInfo`, o pedido do Samsung no contêiner `lock_clock_blur` chega ao setter como `null` enquanto o vidro do relógio do módulo estiver ativo no SystemUI (plugin vinculado, `CLOCK_GLASS` ligado). As chamadas do próprio `ClockPathBlur` são marcadas (`applying`) e passam. O último pedido do Samsung fica guardado e é devolvido quando o vidro é desligado ou o plugin se desconecta (`reconcile`). No editor, o Samsung continua dono.
+
+Com isso, `samsungBody` (rota B `samsungBlur`) só vale no editor; no SystemUI a rota B usa o corpo do módulo, como em R8/R9. `CLOCK_SAMSUNG_BLUR action=replaced|suppressed|restored` e `CLOCK_DATE_NATIVE_COLOR alpha=` ficam no log.
+
+### 13.4 Limites
+
+- A pintura do Samsung continua no modo do efeito (corpo a alfa 127). O módulo já a substitui por um corpo opaco nas rotas de refração e B. Numa transição em que o módulo desenha só a borda (`discreet`) ou recusa o quadro, o dígito fica translúcido, sem o blur atrás.
+- Se a data nativa vier translúcida nesse modo, `CLOCK_DATE_NATIVE_COLOR` mostra; a data do módulo não é corrigida às cegas.
+- O atraso de iluminação de uma notificação que chega no bloqueio não aparece em nenhuma captura (R8–R10 não têm chegada; todos os `OPTICS` do bloqueio são de cartões já existentes). Os cartões do bloqueio são lente: escala e fade não tiram a etiqueta deles (`BackgroundBlurBridge.update`, `scaled && !lens`). Não há correção nesta rodada.
+

@@ -248,6 +248,7 @@ public final class ClockHooks {
                         current.active = false;
                         MAIN.post(() -> {
                             current.pathBlur.clear();
+                            SamsungClockBlur.reconcile(null);
                             current.prime();
                             GLYPHS.values().forEach(Glyph::clearOptics);
                             invalidateGlyphs();
@@ -297,6 +298,7 @@ public final class ClockHooks {
         if (binding != null && binding.loader == loader) {
             binding.active = true;
             binding.prime();
+            MAIN.post(ClockHooks::reconcileSamsungBlur);
             return;
         }
         if (binding != null) {
@@ -309,6 +311,7 @@ public final class ClockHooks {
             ClockContract.owned(loader, PLUGIN);
             binding = new Binding(loader);
             binding.prime();
+            MAIN.post(ClockHooks::reconcileSamsungBlur);
             event("CLOCK_LOADER_RESOLVED", "pluginVersion=" + version + " build=" + BuildId.get());
         } catch (ReflectiveOperationException | PackageManager.NameNotFoundException | RuntimeException | LinkageError e) {
             event("CLOCK_LOADER_UNAVAILABLE", e.getClass().getSimpleName());
@@ -413,6 +416,18 @@ public final class ClockHooks {
         }, 1000L);
     }
 
+    private static void reconcileSamsungBlur() {
+        Binding b = binding;
+        SamsungClockBlur.reconcile(b == null ? null : b.pathBlur);
+    }
+
+    /** SystemUI's clock with the plugin bound and the clock glass on: the module owns the body. */
+    static boolean ownsClockBody() {
+        Binding b = binding;
+        return SamsungClockBlur.suppress(editorProcess, b != null, b != null && b.active,
+                enabled(ProductFlags.CLOCK_GLASS));
+    }
+
     static boolean enabled(String flag) {
         return "1".equals(ConfigClient.override("enabled")) && ConfigClient.flag(flag);
     }
@@ -487,6 +502,8 @@ public final class ClockHooks {
         Binding bound = binding;
         // Glass off: the module's body goes too, Samsung's clock is back to its own state.
         if (clearGlass && bound != null && (bound.pathBlur.installed() || bound.installPosted)) bound.pathBlur.clear();
+        // After the module's body is gone: Samsung's clock blur back, or taken over (round 12).
+        SamsungClockBlur.reconcile(bound == null ? null : bound.pathBlur);
         boolean clearDepth = !enabled(ProductFlags.CLOCK_DEPTH);
         boolean geometryChanged = !editorProcess && WakeGeometry.layoutChanged();
         if (clearDepth != depthWasOff) {
@@ -1523,7 +1540,7 @@ public final class ClockHooks {
                         mediaExpanded.getBoolean(owner), role instanceof Enum<?> e ? e.name() : null) == null
                         && ClockGate.AWAKE.equals(ClockGate.phase(dozing.getBoolean(owner),
                                 dozeAmount.getFloat(owner), owner.getDisplay().getState()))
-                        && !Boolean.TRUE.equals(blur.get(owner));
+                        && (!Boolean.TRUE.equals(blur.get(owner)) || SamsungClockBlur.suppressing());
             } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
                 return false;
             }
@@ -1616,7 +1633,8 @@ public final class ClockHooks {
             TextView view = draw.view;
             glyph.frame = null;
             View owner = glyph.owner.get();
-            boolean samsungBody = glyph.nativeBlur;
+            // Samsung's clock blur is the body only where the module leaves it (the editor).
+            boolean samsungBody = glyph.nativeBlur && !SamsungClockBlur.suppressing();
             if (samsungBody) scheduleBodyClear();
             if (!samsungBody && !pathBlur.owns(owner)) {
                 scheduleBodyInstall(owner, profile);

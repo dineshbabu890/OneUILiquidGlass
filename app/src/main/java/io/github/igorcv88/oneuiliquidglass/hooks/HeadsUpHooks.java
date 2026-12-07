@@ -937,6 +937,11 @@ public final class HeadsUpHooks {
                             p.args[0] = shortcutBlur.filter(v, p.args[0], enabled);
                             return;
                         }
+                        // Samsung's clock blur under the module's clock glass (round 12).
+                        if (p.args.length == 1 && io.github.igorcv88.oneuiliquidglass.clock.SamsungClockBlur.host(v)) {
+                            p.args[0] = io.github.igorcv88.oneuiliquidglass.clock.SamsungClockBlur.filter(v, p.args[0]);
+                            return;
+                        }
                         // Remember SystemUI's own blur on notification views so a released material
                         // hands it back instead of clearing it.
                         if (registeredState(v) != null || (rowClass != null && rowClass.isInstance(v))
