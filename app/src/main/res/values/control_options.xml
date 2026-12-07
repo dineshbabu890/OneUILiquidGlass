@@ -12,6 +12,7 @@
     <string name="control_option_0c4e291a7b4b">The original look</string>
     <string name="control_option_20ec175d596a">Automatic</string>
     <string name="control_option_c9c992be184b">Automatic</string>
+    <string name="control_option_ac452598870f">Native blur; covers the lock screen material (round 9)</string>
     <string name="control_option_ea8c83e1957a">Legacy path; may lag</string>
     <string name="control_option_9509268a5e8b">Legacy path; may leave a trail</string>
     <string name="control_option_d0fa36e64388">Native artwork</string>
@@ -24,6 +25,7 @@
     <string name="control_option_ed469e5dc765">Set outside the app</string>
     <string name="control_option_8809a6227cfb">Off</string>
     <string name="control_option_89ae8ea817ed">From the start</string>
+    <string name="control_option_224b337953c3">Drawn before the cards; keeps the lock screen material</string>
     <string name="control_option_9c6166ed846c">Broader blur and more vivid colors</string>
     <string name="control_option_164bf4ddd36b">Off</string>
     <string name="control_option_2bfe9e53781b">Reference discs, approved up to version 0.30</string>
@@ -36,6 +38,7 @@
     <string name="control_option_cbfb56969ab1">Failed on some firmware</string>
     <string name="control_option_286cbcfd1496">Forces treatment of eligible icons, including custom icons</string>
     <string name="control_option_7b9330ac47fd">Frosted</string>
+    <string name="control_option_e4349d02c784">Lock screen background without panel blur</string>
     <string name="control_option_783067a8aca7">Physical</string>
     <string name="control_option_2747a88a5074">Nested Gaussian</string>
     <string name="control_option_67399b1f29d2">Strong nested Gaussian</string>
@@ -63,6 +66,7 @@
     <string name="control_option_bb7b090dd8dc">Less text structure and less spreading of whites</string>
     <string name="control_option_b9ef5b172a58">Same veil on every card</string>
     <string name="control_option_3b1d364412af">Snell model with refractive index</string>
+    <string name="control_option_b915677fdc43">On the window</string>
     <string name="control_option_fb3c8b03b40e">On the view</string>
     <string name="control_option_dbc4a5cb54f2">On the view (Samsung)</string>
     <string name="control_option_fffb17e84d35">Native</string>
@@ -87,8 +91,10 @@
     <string name="control_option_326b1b817735">Whole region from the first frame</string>
     <string name="control_option_d28c21104d9d">Removes more structure; large shapes get softer</string>
     <string name="control_option_f1b4503c73c7">Normal rendering without diagnostic tint</string>
+    <string name="control_option_90e01d646458">Samsung</string>
     <string name="control_option_929dc216ba9a">Follows the card fade</string>
     <string name="control_option_b21f94257814">No sampling</string>
+    <string name="control_option_e1eca1d34fbf">No blur</string>
     <string name="control_option_787bedf67271">No shape</string>
     <string name="control_option_9af72f16deab">No protection</string>
     <string name="control_option_c004160342cd">System default</string>

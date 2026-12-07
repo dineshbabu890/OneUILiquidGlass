@@ -122,6 +122,7 @@ O interruptor `sfrefract` **não comprova** que o binário nativo foi carregado:
 | `shadescaleveil` | 115 | inteiro 0–255 | Véu de fallback quando shade card é escalado |
 | `shadelocal` | 0 | booleano | Mede a faixa de cada card no lugar do fundo inteiro |
 | `lockedshadetone` | 1 | booleano | Central sobre o bloqueio: os cartões mantêm o material das notificações do bloqueio (perfil 1 do compositor com o kclift compilado, borda e texto do bloqueio), sem nova decisão sobre a região de destino (0 restaura o material nativo) |
+| `lockedshadepanel` | 1 | inteiro 0–2 | Central bloqueada: rota do blur do painel enquanto os cartões têm o material do bloqueio. 1 = blur de camada da janela (desenhado antes das regiões dos cartões); 0 = blur nativo SemBlurInfo (cobre as regiões do perfil 1, rodada 9); 2 = sem blur do painel |
 | `paneldim` | 0.08 | 0–0.4 | Escurecimento do painel sobre app claro, no tema escuro |
 | `panelblurcap` | 70 | inteiro -1–400 px | Limite do raio de desfoque do fundo da central; -1 mantém o raio nativo da Samsung |
 | `panelnativegray` | 0 | booleano | Preserva o ajuste cinza nativo da Samsung no painel quando ligado; desligado por padrão |

@@ -20,6 +20,7 @@ final class ControlTitles {
             case "Ampliação do corpo": return R.string.control_title_718b171c1c40;
             case "Barra de status sobre fundo claro": return R.string.control_title_2c9365fef254;
             case "Barra de status sobre fundo colorido": return R.string.control_title_de327df14533;
+            case "Blur do painel na central bloqueada": return R.string.control_title_4c01b787ed7c;
             case "Borda aditiva (compatibilidade P3)": return R.string.control_title_fe0c016c9945;
             case "Brilho basal da linha": return R.string.control_title_591efde78abf;
             case "Brilho do corpo": return R.string.control_title_65415d4c502d;

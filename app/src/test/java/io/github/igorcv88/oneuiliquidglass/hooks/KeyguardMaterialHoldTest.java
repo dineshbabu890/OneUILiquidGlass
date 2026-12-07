@@ -115,6 +115,23 @@ public class KeyguardMaterialHoldTest {
         assertNull(h.known("k2"));
     }
 
+    /** Round 10: a card without its own reference takes the session's lock-screen references, never the destination's. */
+    @Test public void theSessionReferenceComesFromOriginsOnly() {
+        KeyguardMaterialHold h = new KeyguardMaterialHold();
+        h.begin(3, "s", 0);
+        assertNull(h.sessionReference());
+        h.origin("a", 1500, true).reference = new float[] {0.6f, 0.6f, 0.6f};
+        h.origin("b", 1800, true).reference = new float[] {0.4f, 0.5f, 0.6f};
+        h.origin("late", Integer.MIN_VALUE, false).reference = new float[] {1f, 1f, 1f};
+        h.origin("unmeasured", 1200, true);
+        float[] r = h.sessionReference();
+        assertEquals(0.5f, r[0], 1e-6f);
+        assertEquals(0.55f, r[1], 1e-6f);
+        assertEquals(0.6f, r[2], 1e-6f);
+        h.end();
+        assertNull(h.sessionReference());
+    }
+
     @Test public void originsAreBounded() {
         KeyguardMaterialHold h = new KeyguardMaterialHold();
         h.begin(1, "s", 0);

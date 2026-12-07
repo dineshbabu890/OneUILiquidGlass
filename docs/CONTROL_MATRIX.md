@@ -104,6 +104,7 @@ Gerada por `ControlMatrixTest` a partir de `SettingsRegistry`, `Controls`, `Appl
 | `shadescaleveil` | Véu durante animações | Central | Cor e contraste · advanced | int · 0–255 · 115 | glass/SemBlurBridge | ao vivo | inativo: Sem efeito na proteção Adaptativa | inativo: Sem efeito na proteção Adaptativa | inativo: Sem efeito na proteção Adaptativa |  | behavior | CM, SC |
 | `shadelocal` | Medir cada cartão | Central | Cor e contraste · advanced | boolean · 0 | hooks/HeadsUpHooks | ao vivo | ativo | ativo | ativo |  | behavior | CM |
 | `lockedshadetone` | Material do bloqueio na central bloqueada | Central | Cor e contraste · advanced | boolean · 1 | hooks/HeadsUpHooks | ao vivo | ativo | ativo | ativo |  | behavior | CM |
+| `lockedshadepanel` | Blur do painel na central bloqueada | Central | Técnico · technical | int · 0–2 · 1 | hooks/HeadsUpHooks | ao vivo | ativo | ativo | ativo |  | none | CM, SC |
 | `paneldim` | Escurecer o painel | Central | Cor e contraste · standard | float · 0–0.4 · 0.08 | hooks/HeadsUpHooks | ao vivo | ativo | ativo | ativo |  | faithful · panel_dim | CM, SC, PT |
 | `panelblurcap` | Desfoque do fundo da central | Central | Vidro e desfoque · standard | int · -1–400 · 70 | hooks/HeadsUpHooks | ao vivo | ativo | ativo | ativo |  | behavior | CM, SC |
 | `panelnativegray` | Véu cinza da Samsung | Central | Cor e contraste · standard | boolean · 0 | hooks/HeadsUpHooks | ao vivo | ativo | ativo | ativo |  | behavior | CM |

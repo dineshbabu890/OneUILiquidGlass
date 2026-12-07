@@ -988,6 +988,11 @@ public final class Controls {
                 .choice("1", "No cartão", "Acompanha o cartão durante gestos")
                 .choice("0", "Na view", "Caminho antigo; pode atrasar")
                 .help("Onde o desfoque do bloqueio é desenhado com a lente dinâmica."));
+        put(c("lockedshadepanel", "Blur do painel na central bloqueada").fmt(Format.CHOICE).in(TECH, TEC).on(SH)
+                .choice("1", "Na janela", "Desenhado antes dos cartões; mantém o material do bloqueio")
+                .choice("0", "Samsung", "Blur nativo; cobre o material do bloqueio (rodada 9)")
+                .choice("2", "Sem blur", "Fundo do bloqueio sem desfoque do painel")
+                .help("Enquanto os cartões da central bloqueada usam o material do bloqueio, define onde o desfoque do painel é desenhado."));
         put(c("shadeblurpath", "Desfoque da central").fmt(Format.CHOICE).in(TECH, TEC).on(SH)
                 .choice("1", "No cartão", "Segue o esmaecimento do cartão")
                 .choice("0", "Na view", "Caminho antigo; pode deixar rastro")

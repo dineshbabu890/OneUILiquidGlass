@@ -373,6 +373,51 @@ public final class GlassDrawable extends Drawable {
     private static boolean refractBroken;
     /** False once the refraction program failed to compile on this device. */
     public static boolean refractionAvailable() { return !refractBroken; }
+    /**
+     * Round 10: the locked shade's reference veil (KeyguardReference). One colour at one opacity
+     * over the body, so the card's body keeps the colour it had at its origin on the lock screen
+     * while the compositor's profile 1 keeps reading the backdrop it moves over. It reaches full
+     * opacity one bevel inside the outline and fades to none at the outline, so the compositor's
+     * rim and edge light keep their own contrast. 0: nothing is drawn (every other surface).
+     */
+    private int referenceVeil;
+    private float referenceInset = -1f;
+    private final Paint referencePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF referenceRect = new RectF();
+    private final float[] referenceRadii = new float[8];
+    /** @return whether the veil changed (the owner invalidates its view). */
+    public boolean setReferenceVeil(int argb) {
+        if (argb == referenceVeil) return false;
+        referenceVeil = argb;
+        invalidateSelf();
+        return true;
+    }
+    public int referenceVeil() { return referenceVeil; }
+    /** The body fill's black opacity (0-1), for the reference model; 0 for a light fill. */
+    public float bodyFillBlack() {
+        int c = fillColor;
+        int max = Math.max(android.graphics.Color.red(c), Math.max(android.graphics.Color.green(c), android.graphics.Color.blue(c)));
+        return max > 32 ? 0f : android.graphics.Color.alpha(c) / 255f;
+    }
+    private void drawReferenceVeil(Canvas canvas, Rect bounds) {
+        if (referenceVeil == 0 || bounds.isEmpty()) return;
+        float r = radii[0];
+        // The compositor's bevel (refract.h: clamp(0.42 r, 16, 56)).
+        float bevel = Math.max(16f, Math.min(56f, 0.42f * r));
+        float inset = Math.min(bevel * 0.5f, Math.min(bounds.width(), bounds.height()) * 0.25f);
+        if (inset != referenceInset) {
+            referenceInset = inset;
+            referencePaint.setMaskFilter(inset >= 1f ? new android.graphics.BlurMaskFilter(inset, android.graphics.BlurMaskFilter.Blur.NORMAL) : null);
+        }
+        referencePaint.setColor(referenceVeil);
+        referencePaint.setAlpha(android.graphics.Color.alpha(referenceVeil) * alpha / 255);
+        referenceRect.set(bounds.left + inset, bounds.top + inset, bounds.right - inset, bounds.bottom - inset);
+        for (int i = 0; i < 8; i++) referenceRadii[i] = Math.max(0f, radii[i] - inset);
+        referencePath.reset();
+        referencePath.addRoundRect(referenceRect, referenceRadii, Path.Direction.CW);
+        canvas.drawPath(referencePath, referencePaint);
+    }
+    private final Path referencePath = new Path();
     /** fillColor is drawn by the material; blurColor is handed to the backdrop. */
     public void configure(Drawable original, float[] shape, int fillColor, int tint, float sharedExitAlpha) throws ReflectiveOperationException {
         nativeDrawable = original;
@@ -440,6 +485,7 @@ public final class GlassDrawable extends Drawable {
             fill.setAlpha(android.graphics.Color.alpha(body) * alpha / 255);
             canvas.drawRect(rect, fill);
             updateBodyLight(body);
+            drawReferenceVeil(canvas, bounds);
             if (backdrop instanceof SharedBackdrop && lightStyle && sharedReportedGeneration != Tuning.generation) {
                 sharedReportedGeneration = Tuning.generation;
                 Probe.log("SHADE_SHARED_DRAW", "generation=" + sharedReportedGeneration

@@ -20,6 +20,7 @@ final class ControlOptions {
             case "Aparência original": return R.string.control_option_0c4e291a7b4b;
             case "Automática": return R.string.control_option_20ec175d596a;
             case "Automático": return R.string.control_option_c9c992be184b;
+            case "Blur nativo; cobre o material do bloqueio (rodada 9)": return R.string.control_option_ac452598870f;
             case "Caminho antigo; pode atrasar": return R.string.control_option_ea8c83e1957a;
             case "Caminho antigo; pode deixar rastro": return R.string.control_option_9509268a5e8b;
             case "Capa nativa": return R.string.control_option_d0fa36e64388;
@@ -32,6 +33,7 @@ final class ControlOptions {
             case "Definido fora do app": return R.string.control_option_ed469e5dc765;
             case "Desativado": return R.string.control_option_8809a6227cfb;
             case "Desde o início": return R.string.control_option_89ae8ea817ed;
+            case "Desenhado antes dos cartões; mantém o material do bloqueio": return R.string.control_option_224b337953c3;
             case "Desfoque mais largo e cores mais vivas": return R.string.control_option_9c6166ed846c;
             case "Desligada": return R.string.control_option_164bf4ddd36b;
             case "Discos de referência, aprovados até a versão 0.30": return R.string.control_option_2bfe9e53781b;
@@ -44,6 +46,7 @@ final class ControlOptions {
             case "Falhou em alguns firmwares": return R.string.control_option_cbfb56969ab1;
             case "Força o tratamento de ícones elegíveis, inclusive os personalizados": return R.string.control_option_286cbcfd1496;
             case "Fosco": return R.string.control_option_7b9330ac47fd;
+            case "Fundo do bloqueio sem desfoque do painel": return R.string.control_option_e4349d02c784;
             case "Física": return R.string.control_option_783067a8aca7;
             case "Gaussiano aninhado": return R.string.control_option_2747a88a5074;
             case "Gaussiano aninhado forte": return R.string.control_option_67399b1f29d2;
@@ -71,6 +74,7 @@ final class ControlOptions {
             case "Menos estrutura de texto e menos espalhamento de brancos": return R.string.control_option_bb7b090dd8dc;
             case "Mesmo véu em todos os cartões": return R.string.control_option_b9ef5b172a58;
             case "Modelo de Snell com índice de refração": return R.string.control_option_3b1d364412af;
+            case "Na janela": return R.string.control_option_b915677fdc43;
             case "Na view": return R.string.control_option_fb3c8b03b40e;
             case "Na view (Samsung)": return R.string.control_option_dbc4a5cb54f2;
             case "Nativo": return R.string.control_option_fffb17e84d35;
@@ -95,8 +99,10 @@ final class ControlOptions {
             case "Região inteira já no primeiro quadro": return R.string.control_option_326b1b817735;
             case "Remove mais estrutura; formas grandes ficam mais suaves": return R.string.control_option_d28c21104d9d;
             case "Renderização normal, sem tinta diagnóstica": return R.string.control_option_f1b4503c73c7;
+            case "Samsung": return R.string.control_option_90e01d646458;
             case "Segue o esmaecimento do cartão": return R.string.control_option_929dc216ba9a;
             case "Sem amostragem": return R.string.control_option_b21f94257814;
+            case "Sem blur": return R.string.control_option_e1eca1d34fbf;
             case "Sem forma": return R.string.control_option_787bedf67271;
             case "Sem proteção": return R.string.control_option_9af72f16deab;
             case "Sistema": return R.string.control_option_c004160342cd;

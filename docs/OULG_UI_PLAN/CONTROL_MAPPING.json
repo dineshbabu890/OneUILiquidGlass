@@ -115,7 +115,7 @@
   "technical": {
     "order": ["route", "captured-band", "capture", "samsung", "kernel", "lens-profile", "comparison", "diagnostic"],
     "groups": {
-      "route": ["liveblur", "backdrop", "kgblurpath", "hublurpath", "shadeblurpath"],
+      "route": ["liveblur", "backdrop", "kgblurpath", "hublurpath", "shadeblurpath", "lockedshadepanel"],
       "captured-band": ["livelens", "lens", "profile", "refract", "ior", "disp", "rimblur", "rimhz", "lensmaxage", "lenssettle", "lenstransition", "lensgate"],
       "capture": ["blur", "sat", "hz", "hzkg", "tint"],
       "samsung": ["semcurve", "semshape", "semalpha"],

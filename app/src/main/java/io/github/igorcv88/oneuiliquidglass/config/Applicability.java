@@ -246,6 +246,9 @@ public final class Applicability {
             case "headertone":
                 if (!on("textswap")) return inactive("Ative o texto adaptativo");
                 return adaptiveShade() ? ACTIVE : inactive("Use a proteção Adaptativa");
+            case "lockedshadepanel":
+                if (!on("lockedshadetone")) return inactive("Ative o material do bloqueio na central bloqueada");
+                return adaptiveShade() ? ACTIVE : inactive("Use a proteção Adaptativa");
             case "orphandraw":
             case "lockedshadetone":
             case "shadebodylift":

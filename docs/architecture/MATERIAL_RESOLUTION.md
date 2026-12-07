@@ -444,3 +444,81 @@ Por isso a retenção é a resolução: enquanto a central bloqueada estiver abe
    - nenhuma `BODY_LIFT`/`SHADE_TONE_APPLY` com bar=2;
    - no desbloqueio, `phase=handover` e depois `phase=end reason=handover:grid:*`.
 5. `BODY_PRESENTED ... hold=true` mede a resposta do perfil 1 sobre o fundo da central (apresentado − fonte).
+
+## 13. Rodada 10: continuidade óptica real (coleta `OULG_PR231_R9_20261207_150154`)
+
+### 13.1 Código carregado ≠ APK instalado
+
+Na R9, o SystemUI continuou executando o código da R8 com o APK `0.1.133-pr231+gbd16c67c15` instalado e com SHA-256 conferido. Isso persistiu após reinícios do processo e após desativar/ativar o módulo, até a renovação do ambiente. O LSPosed (lspd) serve o dex do módulo a partir de memória (`PreLoadedApk`, indexado pelo caminho do APK). Se o refresh de `PACKAGE_REPLACED` não ocorre, o processo novo recebe o dex antigo. Reiniciar o SystemUI não resolve: o cache está no daemon, não no processo. Esta é a causa mais provável, mas ainda não provada. A rodada torna a causa observável:
+
+- O build grava `oulg/build-info.txt` no APK com commit, versionName, versionCode e um **nonce UUID por build**.
+- `MODULE_LOADED` (no `handleLoadPackage`) registra a identidade servida pelo próprio classloader e o `modulePath` recebido em `initZygote`, que é o caminho que o LSPosed carregou.
+- `MODULE_IDENTITY` (assim que há `Application`) lê o mesmo recurso do APK instalado (`sourceDir` do PackageManager) e compara os nonces:
+  - `match=true`, verdict `MATCH`: o código em execução é o instalado;
+  - `STALE_CODE`: dex antigo em memória;
+  - `path=different`: o LSPosed carregou outro caminho (cache por caminho), com `apkSha256` do instalado.
+- A conferência não depende do visual nem do versionName, que é igual em rebuilds do mesmo commit.
+
+### 13.2 Causa da rejeição física da R9
+
+No vídeo da R9, o quadro f56 (15:01:59.261) ainda tem o material e o f57 (59.269) já o perdeu. `PANEL_BLUR` foi a 9 em 59.192 e a 51 em 59.249. `BAR_STATE 2` só ocorre em 59.296. Portanto, a perda **precede** a barra 2 e coincide com o primeiro quadro de blur do painel. Os scrims estavam `shown=false`.
+
+O blur do painel da Samsung (`SemBlurInfo`, `BLUR_MODE_WINDOW`, aplicado ao `NotificationShadeWindowView`) cobre as regiões de blur dos cartões na mesma janela. O perfil 1 foi **solicitado** (`KG_MATERIAL_HOLD=10`, tag e perfil corretos), mas a região resultante fica sob o blur da janela: o corpo apresentado (Mar 0,449 sobre fonte 0,469) fica abaixo do que o perfil 1 produz sobre essa fonte (modelo: 0,63). A borda opaca e a luz difusa "de fora" são o blur da janela sobre o contorno. Solicitação ≠ execução.
+
+Correção (`debug.oulg.lockedshadepanel`, padrão 1 "Na janela"): sobre o bloqueio (barras 1 e 2, e na transferência), o pedido da Samsung é interceptado. O mesmo raio vai para `SurfaceControl.Transaction.setBackgroundBlurRadius` da camada, que o RenderEngine desenha **antes** das regiões de blur da janela, e o `SemBlurInfo` é anulado.
+- 0 "Samsung": devolve o caminho nativo.
+- 2 "Sem blur": remove o blur do painel.
+- A central desbloqueada mantém sempre o caminho nativo.
+- Registro: `LOCKED_PANEL_ROUTE`.
+
+### 13.3 A referência óptica
+
+A R9 manteve a *função* do perfil 1. Sobre outro fundo, a mesma função produz outra aparência. A R10 mantém o *resultado* da origem:
+
+1. **Origem:**
+   - A sessão começa no próprio puxão: barra 1 com o blur do painel engatado, quando os cartões ainda estão no bloqueio. Também começa na barra 2.
+   - `trackKeyguardRest` deixa de atualizar assim que o painel engata. A posição de repouso é a última antes do puxão, junto com a altura desenhada.
+2. **Chave:** a chave vem de `NotificationKeys` (getKey → getEntry/getEntryLegacy/getEntryAdapter/mEntry → identidade da linha). A R9 registrava `card=none` porque `getEntry().getKey()` não responde neste firmware. O log traz `keySource`.
+3. **Alvo:** o alvo é `KeyguardReference.body` (mapa de tom do perfil 1, optics 25 com o `kl` anunciado em `debug.oulg.sf.clear`, seguido do preenchimento do módulo) aplicado sobre a cor do papel de parede de bloqueio (grade do relógio, `LockWallpaperTone`) sob o retângulo de repouso. O alvo é gravado **uma vez** por cartão e por sessão.
+4. **Por quadro:** o mesmo modelo é calculado no retângulo atual e `KeyguardReference.veil` dá a cor e a opacidade mínimas que levam o corpo de volta ao alvo, com teto de 0,5. O resultado é desenhado por `GlassDrawable.drawReferenceVeil`:
+   - opacidade total a meio bisel do contorno, decaindo a zero no contorno, de modo que a borda e a luz de aresta do compositor ficam intactas;
+   - na origem, o véu é 0: o bloqueio não muda;
+   - o destino nunca vira alvo;
+   - cartões que só aparecem expandidos usam a média dos alvos de origem da sessão.
+5. **Log:** `KG_REFERENCE` (trace) registra origem, alvo, valor atual e degrau de opacidade, apenas quando mudam.
+
+### 13.4 Medição
+
+Com trace, `BODY_ZONES` mede o mesmo cartão em três momentos: `origin` (início do puxão), `moving` (+150 ms) e `settled` (+1000 ms).
+- Em cada momento, mede o corpo (inset de 15 %), a faixa da borda (32 px por dentro do contorno) e o anel externo (32 px por fora).
+- Cada zona é medida com a janela excluída (fonte) e como apresentada.
+- O registro inclui o alvo, a predição do modelo naquela posição, o véu e a rota do painel.
+
+`BODY_PRESENTED` continua em +700 ms.
+
+Critérios de aprovação, no log:
+- `presented.rim.p90 > presented.body.p50`: a borda continua acesa por dentro;
+- `presented.outside` próximo de `source.outside`: não há luz vazando para fora do cartão;
+- `presented.body.p50` estável entre `origin`, `moving` e `settled`.
+
+### 13.5 Limites declarados
+
+- A borda do SF reage ao fundo e não é compensada. Só o corpo é.
+- O modelo usa a cor média da linha da grade, que cobre a largura inteira da tela, e não o blur exato sob o cartão.
+- Raio Samsung × AOSP: assumido 1:1. A tinta de cor do blur Samsung se perde na rota de camada.
+- A ordem "blur da camada antes das regiões" vale no RenderEngine AOSP. No da Samsung, só o teste físico confirma.
+- O bouncer (barra 1) também passa pela rota de camada.
+- O preenchimento do cartão entra no modelo como preto com a opacidade do `fillColor`. Um preenchimento claro é tratado como 0.
+- Se a grade do relógio estiver ausente ou velha (> 3 min, outra cena), não há referência e o log diz `refused=grid:*`. O cartão fica no comportamento da R9 com a rota de painel corrigida.
+
+### 13.6 Protocolo físico
+
+1. Instalar e conferir `MODULE_IDENTITY match=true verdict=MATCH path=same`. Sem isso, a coleta não vale.
+2. `debug.oulg.trace=1`. Abrir a central bloqueada sobre Mar e sobre Obelisco, com 1 e com 3 ou mais notificações, rolar e fechar. Desbloquear com a central aberta.
+3. Esperar:
+   - `LOCKED_PANEL_ROUTE route=layer`;
+   - `KG_MATERIAL_HOLD phase=origin ... keySource=… reference=r/g/b`, com `origins>0`;
+   - `KG_REFERENCE source=origin`;
+   - `BODY_ZONES` com os três momentos;
+   - no fim, `LOCKED_PANEL_ROUTE change=native`.
+4. Testes: `KeyguardReferenceTest` (fundos escuro, claro e colorido; ΔL sem e com compensação; transparência preservada em 1−a), `PresentedZonesTest` (luz interna × externa, borda opaca), `NotificationKeysTest`, `ModuleIdentityTest`, `LockedPanelRouteTest`, `KeyguardMaterialHoldTest.theSessionReferenceComesFromOriginsOnly`.

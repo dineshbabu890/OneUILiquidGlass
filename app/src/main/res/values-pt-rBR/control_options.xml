@@ -12,6 +12,7 @@
     <string name="control_option_0c4e291a7b4b">Aparência original</string>
     <string name="control_option_20ec175d596a">Automática</string>
     <string name="control_option_c9c992be184b">Automático</string>
+    <string name="control_option_ac452598870f">Blur nativo; cobre o material do bloqueio (rodada 9)</string>
     <string name="control_option_ea8c83e1957a">Caminho antigo; pode atrasar</string>
     <string name="control_option_9509268a5e8b">Caminho antigo; pode deixar rastro</string>
     <string name="control_option_d0fa36e64388">Capa nativa</string>
@@ -24,6 +25,7 @@
     <string name="control_option_ed469e5dc765">Definido fora do app</string>
     <string name="control_option_8809a6227cfb">Desativado</string>
     <string name="control_option_89ae8ea817ed">Desde o início</string>
+    <string name="control_option_224b337953c3">Desenhado antes dos cartões; mantém o material do bloqueio</string>
     <string name="control_option_9c6166ed846c">Desfoque mais largo e cores mais vivas</string>
     <string name="control_option_164bf4ddd36b">Desligada</string>
     <string name="control_option_2bfe9e53781b">Discos de referência, aprovados até a versão 0.30</string>
@@ -36,6 +38,7 @@
     <string name="control_option_cbfb56969ab1">Falhou em alguns firmwares</string>
     <string name="control_option_286cbcfd1496">Força o tratamento de ícones elegíveis, inclusive os personalizados</string>
     <string name="control_option_7b9330ac47fd">Fosco</string>
+    <string name="control_option_e4349d02c784">Fundo do bloqueio sem desfoque do painel</string>
     <string name="control_option_783067a8aca7">Física</string>
     <string name="control_option_2747a88a5074">Gaussiano aninhado</string>
     <string name="control_option_67399b1f29d2">Gaussiano aninhado forte</string>
@@ -63,6 +66,7 @@
     <string name="control_option_bb7b090dd8dc">Menos estrutura de texto e menos espalhamento de brancos</string>
     <string name="control_option_b9ef5b172a58">Mesmo véu em todos os cartões</string>
     <string name="control_option_3b1d364412af">Modelo de Snell com índice de refração</string>
+    <string name="control_option_b915677fdc43">Na janela</string>
     <string name="control_option_fb3c8b03b40e">Na view</string>
     <string name="control_option_dbc4a5cb54f2">Na view (Samsung)</string>
     <string name="control_option_fffb17e84d35">Nativo</string>
@@ -87,8 +91,10 @@
     <string name="control_option_326b1b817735">Região inteira já no primeiro quadro</string>
     <string name="control_option_d28c21104d9d">Remove mais estrutura; formas grandes ficam mais suaves</string>
     <string name="control_option_f1b4503c73c7">Renderização normal, sem tinta diagnóstica</string>
+    <string name="control_option_90e01d646458">Samsung</string>
     <string name="control_option_929dc216ba9a">Segue o esmaecimento do cartão</string>
     <string name="control_option_b21f94257814">Sem amostragem</string>
+    <string name="control_option_e1eca1d34fbf">Sem blur</string>
     <string name="control_option_787bedf67271">Sem forma</string>
     <string name="control_option_9af72f16deab">Sem proteção</string>
     <string name="control_option_c004160342cd">Sistema</string>

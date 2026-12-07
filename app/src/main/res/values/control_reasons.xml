@@ -9,6 +9,7 @@
     <string name="control_reason_96b4d656fe37">Turn on Now Bar optics (comparison)</string>
     <string name="control_reason_0bb90a8a05fd">Enable measured pop-up contrast</string>
     <string name="control_reason_f9fe4db0d83c">Enable per-card blur</string>
+    <string name="control_reason_26381058c944">Turn on lock screen material in the locked shade</string>
     <string name="control_reason_d39cd5584b3f">Enable adaptive text</string>
     <string name="control_reason_4feba1d07807">Enable glass on the icon summary</string>
     <string name="control_reason_67873130400c">With the lens tone map, the lens diffusion applies instead</string>

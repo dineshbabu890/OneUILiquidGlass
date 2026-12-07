@@ -294,6 +294,17 @@ public final class Tuning {
      * Live.
      */
     public final boolean lockedShadeTone;
+    /** Round 10: the locked shade's panel blur route while its cards hold the lock screen material. */
+    public static final int PANEL_NATIVE = 0, PANEL_LAYER = 1, PANEL_NONE = 2;
+    /**
+     * Round 10 (debug.oulg.lockedshadepanel, default 1): where the panel blur is drawn while the
+     * locked shade's cards keep the lock screen's material. The native panel blur (SemBlurInfo on
+     * NotificationShadeWindowView) covered the cards' profile-1 regions in collection R9 (the
+     * material vanished in the first frame of the panel blur, before any Java change). 1 moves it
+     * to the shade window's own background blur, which the compositor draws before the window's
+     * blur regions; 0 keeps the native blur (round 9); 2 draws no panel blur. Live.
+     */
+    public final int lockedShadePanel;
     /**
      * Lockscreen cards, dark theme, LSPosed-only mode: region white alpha (debug.oulg.kgdarkalpha,
      * 0-255, default 20), black fill alpha (kgdarkfill, default 5), outer-line gain (kgrim, default
@@ -497,6 +508,7 @@ public final class Tuning {
         lockscreenLineBase = lineBase(number("kglinebase", 0f));
         shadeLineBase = lineBase(number("shadelinebase", 0f));
         lockedShadeTone = number("lockedshadetone", 1f) >= 1f;
+        lockedShadePanel = Math.round(finiteClamp(number("lockedshadepanel", 1f), 0f, 2f, 1f));
         shadeDiffuse = finiteClamp(number("shadediffuse", 0.10f), 0f, 0.30f, 0.10f);
         shadeDiffReach = finiteClamp(number("shadediffreach", 48f), 4f, 48f, 48f);
         shadeBodyLift = finiteClamp(number("shadebodylift", 0.25f), 0f, 2f, 0.25f);
@@ -659,7 +671,7 @@ public final class Tuning {
                 + " kgsharedoptics=" + kgSharedOptics + " popuplinegain=" + popupLineGain
                 + " kglinegain=" + lockscreenLineGain + " shadelinegain=" + shadeLineGain
                 + " popuplinebase=" + popupLineBase + " kglinebase=" + lockscreenLineBase + " shadelinebase=" + shadeLineBase
-                + " lockedshadetone=" + lockedShadeTone + " shadediffuse=" + shadeDiffuse + " shadediffreach=" + shadeDiffReach + " shadebodylift=" + shadeBodyLift
+                + " lockedshadetone=" + lockedShadeTone + " lockedshadepanel=" + lockedShadePanel + " shadediffuse=" + shadeDiffuse + " shadediffreach=" + shadeDiffReach + " shadebodylift=" + shadeBodyLift
                 + " energymode=" + energyMode + " energythreshold=" + energyThreshold + " energyhysteresis=" + energyHysteresis
                 + " energysurfaces=" + energySurfaces + " energycharging=" + energyCharging + " energysaver=" + energySaver;
     }

@@ -72,9 +72,34 @@ final class KeyguardMaterialHold {
         /** true: shown on the lock screen when the hold began; false: appeared in the expanded shade. */
         final boolean keyguard;
 
+        /**
+         * Round 10: the body colour (r, g, b, 0-1 sRGB) profile 1 presented at the origin, on the lock
+         * screen, before the panel moved the card (KeyguardReference.body over the lock wallpaper's
+         * colour under the card's rest rectangle); null when it could not be measured there.
+         */
+        float[] reference;
+
         Origin(String key, int session, String scene, int sourceY, boolean keyguard) {
             this.key = key; this.session = session; this.scene = scene; this.sourceY = sourceY; this.keyguard = keyguard;
         }
+    }
+
+    /**
+     * The reference of a card without one of its own (it appeared only in the expanded shade, or
+     * was not measured at its origin): the mean of the references measured on the lock screen in
+     * this session, or null. The destination never sets it: only origins do.
+     */
+    float[] sessionReference() {
+        float[] sum = new float[3];
+        int n = 0;
+        for (Origin o : origins.values()) {
+            if (o.session != session || o.reference == null || !o.keyguard) continue;
+            for (int i = 0; i < 3; i++) sum[i] += o.reference[i];
+            n++;
+        }
+        if (n == 0) return null;
+        for (int i = 0; i < 3; i++) sum[i] /= n;
+        return sum;
     }
 
     private int session = -1;
