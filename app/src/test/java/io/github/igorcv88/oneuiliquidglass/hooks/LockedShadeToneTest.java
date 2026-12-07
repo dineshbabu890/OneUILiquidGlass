@@ -41,7 +41,13 @@ public class LockedShadeToneTest {
     @Test public void aLockedOpeningMeasuresNothing() throws Exception {
         String src = new String(Files.readAllBytes(Paths.get(
                 "src/main/java/io/github/igorcv88/oneuiliquidglass/hooks/HeadsUpHooks.java")), "UTF-8");
-        assertFalse("no lock wallpaper grid is adopted", src.contains("LockWallpaperTone.grid("));
+        // No lock wallpaper grid is adopted as the opening's tone. Round 10 reads it once, for the
+        // origin reference only (referenceGrid), which never reaches the shade's grid or palette.
+        assertEquals(1, src.split("LockWallpaperTone\\.grid\\(", -1).length - 1);
+        assertTrue(src.contains("referenceGrid = io.github.igorcv88.oneuiliquidglass.glass.LockWallpaperTone.grid(scene, keyguardHold.session(), now);"));
+        for (String sink : new String[] {"adoptGrid(referenceGrid", "offerGrid(referenceGrid", "shadeGrid = referenceGrid",
+                "shadeGrid=referenceGrid", "updateShadeGrid(referenceGrid", "headerTone(referenceGrid"})
+            assertFalse(sink, src.contains(sink));
         assertFalse(src.contains("lockedOpenings"));
         assertTrue(src.contains("boolean adaptive = t.shadeAdaptive && barState != null && barState == Eligibility.BAR_SHADE;"));
         int begin = src.indexOf("        if (!adaptive) return;\n        ToneGrid current=ShadeTone.live();");
