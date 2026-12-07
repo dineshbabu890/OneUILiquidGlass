@@ -119,15 +119,37 @@ public final class BodyLiftTest {
         assertEquals(2f, NotificationEdgeLineGain.selectBodyLift(true, false, false, true, 9f), 0f);
     }
 
-    @Test public void shaderAddsBodyLightWithoutAlpha() {
+    @Test public void shaderAddsBodyLightPremultipliedOnlyOnThePremultipliedRoutes() {
         String s = LiquidGlassShader.SOURCE;
         assertTrue(s.contains("uniform float3 bodyLight;"));
-        assertTrue(s.contains("optics.rgb = min(optics.rgb + half3(bodyLight) * half(cover), half3(1.0));"));
-        // Added after the premultiplied-safe alpha, so it never raises alpha.
-        assertTrue(s.indexOf("optics.a = max(optics.a, litAlpha);") < s.indexOf("half3(bodyLight)"));
-        assertTrue(LiquidGlassShader.HDR_EDGE_SOURCE.contains("sdr * cover + bodyLight * cover"));
-        assertTrue(LiquidGlassShader.HDR_EDGE_SOURCE.contains("half(alpha * cover)"));
+        String add = "optics.rgb = min(optics.rgb + half3(bodyLight) * half(cover), half3(1.0));";
+        assertTrue(s.contains(add));
+        // The edge's premultiplied alpha comes first; after the body light, the premultiplied
+        // route (edgePremulSafe, P3 modes: the locked shade's mode 9) covers it again. Mode 0
+        // (sRGB, the approved unlocked shade) leaves alpha untouched.
+        int edgeAlpha = s.indexOf("optics.a = max(optics.a, litAlpha);");
+        int body = s.indexOf(add);
+        int cover = s.indexOf("optics.a = max(optics.a, max(max(optics.r, optics.g), optics.b));");
+        assertTrue(edgeAlpha >= 0 && edgeAlpha < body && body < cover);
+        assertTrue(s.substring(body, cover).contains("if (edgePremulSafe > 0.5)"));
+        String hdr = LiquidGlassShader.HDR_EDGE_SOURCE;
+        assertTrue(hdr.contains("sdr * cover + bodyLight * cover"));
+        assertTrue(hdr.contains("half(max(alpha * cover, bodyCover))"));
+        assertTrue(hdr.contains("float bodyCover = max(max(bodyLight.r, bodyLight.g), bodyLight.b) * cover;"));
         assertTrue(!LiquidGlassShader.REFRACT_SOURCE.contains("bodyLight"));
+    }
+
+    /**
+     * Window over blur, premultiplied SRC_OVER (SurfaceFlinger): with alpha raised to the light L,
+     * the card adds L (1 - B) over a backdrop B, never darker, and the backdrop's alpha share
+     * outside the light is unchanged.
+     */
+    @Test public void coveredBodyLightScreensTheBackdrop() {
+        for (float b : new float[] {0f, 0.3f, 0.63f, 1f}) for (float l : new float[] {0f, 0.0068f, 0.047f}) {
+            float out = l + b * (1f - l);
+            assertTrue(out >= b - 1e-6f);
+            assertEquals(l * (1f - b), out - b, 1e-6f);
+        }
     }
 
     @Test public void gridKeepsTheMeanColourOfEachBand() {

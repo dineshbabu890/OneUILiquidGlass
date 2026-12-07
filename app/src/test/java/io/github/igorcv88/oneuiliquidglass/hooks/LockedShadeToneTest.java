@@ -66,7 +66,7 @@ public class LockedShadeToneTest {
         int locked = src.indexOf("        if (locked) {\n            lockedOpenings = generation;");
         assertTrue(locked > 0);
         int wallpaper = src.indexOf("LockWallpaperTone.grid(scene, generation, now)", locked);
-        int prefetch = src.indexOf("prefetchShade(controller, generation);\n            return;\n        }", locked);
+        int prefetch = src.indexOf("prefetchShade(controller, generation);\n            if (Probe.trace) schedulePresentedProbe(generation);\n            return;\n        }", locked);
         int live = src.indexOf("ToneGrid current=ShadeTone.live();", locked);
         assertTrue(wallpaper > locked && prefetch > wallpaper && live > prefetch);
         // The shared live capture (an app behind the unlocked shade) stays BAR_SHADE only.

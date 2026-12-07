@@ -1440,6 +1440,45 @@ public final class HeadsUpHooks {
      * Its capture measures the wallpaper and feeds only the notification cards.
      */
     private int lockedOpenings = -1;
+    /** Settled after the native expansion (~150 ms) and the 120/360 ms body ramps. */
+    private static final long PRESENTED_PROBE_MS = 700L;
+    /**
+     * Trace only: the first glass card of a locked opening, captured below its window (what the
+     * blur receives) and as presented (PresentedProbe), against the band the body was computed
+     * from. Body rectangle: the drawn background (mActualHeight), inset 15 % so the rim, the edge
+     * light and most of the text stay out; p50 is the robust figure.
+     */
+    private void schedulePresentedProbe(int generation) {
+        View anchor = panelView == null ? null : panelView.get();
+        if (anchor == null) return;
+        anchor.postDelayed(() -> {
+            if (shadeOpens != generation || lockedOpenings != generation || barState == null
+                    || barState != Eligibility.BAR_SHADE_LOCKED) return;
+            for (State state : stateSnapshot()) {
+                View bg = state.background.get();
+                if (bg == null || !bg.isShown() || state.glass == null || !SURFACE_SHADE.equals(state.toneSurface)) continue;
+                int[] xy = new int[2];
+                bg.getLocationOnScreen(xy);
+                Object actual = Reflect.read(bg, "mActualHeight");
+                int h = actual instanceof Integer && (Integer) actual > 0 ? Math.min((Integer) actual, bg.getHeight()) : bg.getHeight();
+                int ix = bg.getWidth() * 15 / 100, iy = h * 15 / 100;
+                android.graphics.Rect body = new android.graphics.Rect(xy[0] + ix, xy[1] + iy, xy[0] + bg.getWidth() - ix, xy[1] + h - iy);
+                String card = "generation=" + generation + " viewId=" + Integer.toHexString(System.identityHashCode(bg))
+                        + " rect=" + body.toShortString() + " viewH=" + bg.getHeight() + " drawnH=" + h
+                        + " band{mean=" + state.fmt3(state.bodyMeanLuma) + " p90=" + state.fmt3(state.bodyBright)
+                        + " rgb=" + state.fmt3(state.bodyBackdrop[0]) + "/" + state.fmt3(state.bodyBackdrop[1]) + "/" + state.fmt3(state.bodyBackdrop[2])
+                        + " weight=" + state.fmt3(state.bodyWeight) + "} light=" + state.fmt3(state.glass.bodyLightLuma())
+                        + " alpha=" + state.fmt3(bg.getAlpha());
+                boolean started = io.github.igorcv88.oneuiliquidglass.glass.PresentedProbe.run(bg, body, (source, presented) ->
+                        Probe.log("BODY_PRESENTED", card + " source=" + source.describe() + " presented=" + presented.describe()
+                                + " presentedMinusSource=" + state.fmt3(presented.p50() - source.p50())
+                                + " bar=" + barState + " tFromOpen=" + (shadeOpenAt == 0 ? -1 : android.os.SystemClock.uptimeMillis() - shadeOpenAt)));
+                if (!started) Probe.log("BODY_PRESENTED", card + " state=notStarted");
+                return;
+            }
+            Probe.log("BODY_PRESENTED", "generation=" + generation + " state=noGlassCard");
+        }, PRESENTED_PROBE_MS);
+    }
     /** How the opening's grid was adopted (SHADE_PREFETCH state: shared-live, preopen, sample, wallpaper, ...). */
     private String shadeGridState;
     /** Bars whose expanded shade takes the measured tone: the unlocked shade, and the locked one. */
@@ -1487,6 +1526,7 @@ public final class HeadsUpHooks {
                     + io.github.igorcv88.oneuiliquidglass.glass.LockWallpaperTone.refusal(scene, now)
                     + " sceneNow=" + scene + " last={" + io.github.igorcv88.oneuiliquidglass.glass.LockWallpaperTone.describe(now) + "}");
             prefetchShade(controller, generation);
+            if (Probe.trace) schedulePresentedProbe(generation);
             return;
         }
         ToneGrid current=ShadeTone.live();

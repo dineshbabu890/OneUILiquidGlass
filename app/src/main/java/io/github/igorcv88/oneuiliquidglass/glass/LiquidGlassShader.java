@@ -42,8 +42,12 @@ package io.github.igorcv88.oneuiliquidglass.glass;
  * is absent); 0, the default and every other surface, leaves the output unchanged to the bit.</p>
  *
  * <p>bodyLight is the body brightness of shade cards ({@link BodyLift}): one colour of light added
- * to the whole body, never to alpha, so the backdrop's structure keeps its amplitude and the
- * card's opacity is unchanged. (0, 0, 0) outside a lifted shade card.</p>
+ * to the whole body, so the backdrop's structure keeps its amplitude. On the sRGB route (edge mode
+ * 0, the approved unlocked shade) alpha is untouched. On the premultiplied routes (P3 edge modes,
+ * the locked shade's mode 9, and the HDR edge) alpha is raised to the light it carries, as those
+ * routes do for the edge light: the light then screens the backdrop (L (1 - B)) instead of being
+ * left above alpha, where wide-gamut composition may drop it. (0, 0, 0) outside a lifted shade card,
+ * which leaves both programs unchanged to the bit.</p>
  *
  * <p>The legacy edge output uses additive RGB with independent shadow alpha, so light can be
  * nonzero where alpha is zero. That violates AGSL's premultiplied-alpha contract, and is under
@@ -245,6 +249,12 @@ public final class LiquidGlassShader {
             // Body brightness (BodyLift): light added over the whole body, never to alpha, after
             // the edge's own gain and alpha so neither changes it. 0 adds exactly nothing.
             optics.rgb = min(optics.rgb + half3(bodyLight) * half(cover), half3(1.0));
+            if (edgePremulSafe > 0.5) {
+                // The premultiplied route (P3 modes) keeps rgb <= alpha after the body light too:
+                // its light otherwise sits above alpha, the state this route exists to avoid. With
+                // bodyLight 0 the edge already satisfies it and this changes nothing.
+                optics.a = max(optics.a, max(max(optics.r, optics.g), optics.b));
+            }
             return optics;
         }
         """;
@@ -310,7 +320,10 @@ public final class LiquidGlassShader {
             // Body brightness as in SOURCE: added to the SDR light, outside the HDR shoulder and
             // without alpha. 0 (every surface but a lifted shade card) leaves this unchanged.
             float3 sdr = lit + spread * (1.0 - lit);
-            return half4(half3(min(sdr * cover + bodyLight * cover, float3(1.0))), half(alpha * cover));
+            // Premultiplied: alpha covers the body light (not the diffusion veil, unchanged). With
+            // bodyLight 0 this is max(alpha, 0) and changes nothing.
+            float bodyCover = max(max(bodyLight.r, bodyLight.g), bodyLight.b) * cover;
+            return half4(half3(min(sdr * cover + bodyLight * cover, float3(1.0))), half(max(alpha * cover, bodyCover)));
         }
         """;
 
