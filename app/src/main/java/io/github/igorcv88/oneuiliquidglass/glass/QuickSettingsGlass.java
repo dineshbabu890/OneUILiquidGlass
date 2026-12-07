@@ -89,7 +89,7 @@ public final class QuickSettingsGlass {
     }
 
     public static int fill(Kind kind, int nativeFill, QsScene.Tone scene, QsStyle s) {
-        int tone = fill(kind, nativeFill, scene, s.lightColor, s.lightFill);
+        int tone = kind == Kind.CONTAINER && scene != QsScene.Tone.LIGHT_SCENE ? s.darkContainerFill : fill(kind, nativeFill, scene, s.lightColor, s.lightFill);
         if (kind != Kind.CONTAINER || scene != QsScene.Tone.LIGHT_SCENE || s.lightGlassOpacity <= 0f)
             return tone;
         // Two independent films: the optical opacity is a white/colour wash, whereas the
