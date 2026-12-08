@@ -54,22 +54,49 @@ final class QsComposeGeometry {
         return Math.abs(x - inset) <= 1f && Math.abs(y - inset) <= 1f;
     }
 
-    static float alpha(Object node) {
-        float alpha = 1f;
-        Object coordinator = coordinator(node);
-        Object layout = Reflect.read(coordinator, "layoutNode");
-        if (Boolean.FALSE.equals(get(coordinator, "isAttached"))
-                || Boolean.FALSE.equals(get(layout, "isPlaced"))) return 0f;
-        for (int i = 0; coordinator != null && i < MAX_ANCESTORS; i++, coordinator = parent(coordinator)) {
+    static float alpha(Object node) { return new Traversal().alpha(node); }
+
+    static final class Traversal {
+        private final java.util.IdentityHashMap<Object, Float> parents = new java.util.IdentityHashMap<>();
+        private final java.util.IdentityHashMap<Object, Float> nodes = new java.util.IdentityHashMap<>();
+        int layersRead, cacheHits;
+
+        void reset() {
+            parents.clear();
+            nodes.clear();
+        }
+
+        float alpha(Object node) {
+            Float known = nodes.get(node);
+            if (known != null) { cacheHits++; return known; }
+            Object coordinator = coordinator(node);
+            Object layout = Reflect.read(coordinator, "layoutNode");
+            Object attached = get(coordinator, "isAttached$1");
+            if (attached == null) attached = get(coordinator, "isAttached");
+            float alpha = Boolean.FALSE.equals(attached)
+                    || Boolean.FALSE.equals(get(layout, "isPlaced")) ? 0f : chain(coordinator, 0);
+            alpha = Float.isFinite(alpha) ? Math.max(0f, Math.min(1f, alpha)) : 0f;
+            nodes.put(node, alpha);
+            return alpha;
+        }
+
+        private float chain(Object coordinator, int depth) {
+            if (coordinator == null) return 1f;
+            // A depth-limited partial value must never be reused by a shallower branch.
+            if (depth >= MAX_ANCESTORS) return Float.NaN;
+            Float known = parents.get(coordinator);
+            if (known != null) { cacheHits++; return known; }
+            layersRead++;
             Object layer = Reflect.read(coordinator, "layer");
             Object source = Reflect.read(layer, "graphicsLayer");
             if (source == null) source = Reflect.read(layer, "renderNode");
-            if (source == null) continue;
-            Object value = get(source, "getAlpha");
-            if (value instanceof Number) alpha *= ((Number) value).floatValue();
-            if (alpha <= 0f) return 0f;
+            Object value = Reflect.read(Reflect.read(source, "impl"), "alpha");
+            if (!(value instanceof Number)) value = get(source, "getAlpha");
+            float own = value instanceof Number ? ((Number) value).floatValue() : 1f;
+            float alpha = own <= 0f ? 0f : own * chain(parent(coordinator), depth + 1);
+            if (Float.isFinite(alpha)) parents.put(coordinator, alpha);
+            return alpha;
         }
-        return Float.isFinite(alpha) ? Math.max(0f, Math.min(1f, alpha)) : 0f;
     }
 
     static float roundedClip(Object node, int width, int height, Rect scratch) {
@@ -80,10 +107,11 @@ final class QsComposeGeometry {
             if (layer == null) continue;
             Object source = Reflect.read(layer, "graphicsLayer");
             if (source == null) source = Reflect.read(layer, "renderNode");
-            Object clip = get(source, "getClip");
+            Object clip = Reflect.read(source, "clip");
+            if (clip == null) clip = get(source, "getClip");
             if (clip == null) clip = get(source, "getClipToOutline");
             Object resolver = Reflect.read(layer, "outlineResolver");
-            if (clip == null) clip = Reflect.read(resolver, "isClipping");
+            if (clip == null) clip = Reflect.read(coordinator, "isClipping");
             if (!Boolean.TRUE.equals(clip)) continue;
             Object outline = get(resolver, "getOutline");
             if (outline == null) outline = Reflect.read(resolver, "cachedOutline");
@@ -93,6 +121,8 @@ final class QsComposeGeometry {
                     return shape.getRadius();
             }
             Object shape = get(source, "getOutline");
+            if (shape == null) shape = Reflect.read(layer, "outline");
+            if (shape == null) shape = Reflect.read(resolver, "outline");
             Object roundRect = Reflect.read(shape, "roundRect");
             if (roundRect == null || !aligned(number(roundRect, "left"), number(roundRect, "top"),
                     number(roundRect, "right"), number(roundRect, "bottom"), width, height)) continue;

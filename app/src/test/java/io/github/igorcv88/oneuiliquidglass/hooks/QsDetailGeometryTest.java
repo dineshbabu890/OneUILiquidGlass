@@ -61,6 +61,23 @@ public class QsDetailGeometryTest {
         public boolean isPlaced() { return placed; }
     }
 
+    @Test public void sharesAncestorsUntilTheNextTraversal() {
+        Node first = new Node(), second = new Node();
+        Coordinator parent = new Coordinator();
+        parent.layer.graphicsLayer.alpha = .5f;
+        first.coordinator.wrappedBy = parent;
+        second.coordinator.wrappedBy = parent;
+        QsComposeGeometry.Traversal traversal = new QsComposeGeometry.Traversal();
+        assertEquals(.5f, traversal.alpha(first), 0f);
+        assertEquals(.5f, traversal.alpha(second), 0f);
+        assertEquals(3, traversal.layersRead);
+        assertEquals(1, traversal.cacheHits);
+        parent.layer.graphicsLayer.alpha = 0f;
+        traversal.reset();
+        assertEquals(0f, traversal.alpha(first), 0f);
+        assertEquals(0f, traversal.alpha(second), 0f);
+    }
+
     private static StackTraceElement frame(String owner) {
         return new StackTraceElement(owner, "invoke", null, -1);
     }

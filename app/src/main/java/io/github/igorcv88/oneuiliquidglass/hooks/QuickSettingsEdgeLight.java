@@ -8,7 +8,6 @@ import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
@@ -62,7 +61,10 @@ final class QuickSettingsEdgeLight {
      * same veil on a RectangleShape, so a hash map would merge them all (and match any equal
      * background elsewhere in SystemUI).
      */
-    private final List<Spec> elements = new ArrayList<>();
+    private final WeakIdentityMap<Object, Spec> elements = new WeakIdentityMap<>();
+    private final QsComposeGeometry.Traversal traversal = new QsComposeGeometry.Traversal();
+    private boolean firstRegionObserved;
+    private long traversalSamples, traversalNanos, compatibleRebinds, parkedTags;
     /** Background nodes currently drawing one of those elements (Modifier.Node: identity equals). */
     private final Map<Object, Edge> nodes = new WeakHashMap<>();
     private WeakReference<View> host = new WeakReference<>(null);
@@ -184,7 +186,7 @@ final class QuickSettingsEdgeLight {
     }
 
     private final class Edge {
-        final Spec spec;
+        Spec spec;
         BackgroundBlurBridge bridge;
         int lastGeometryW = -1, lastGeometryH = -1, geometryReports;
         float lastGeometryRadius = -1f, lastGeometryTag = -1f;
@@ -193,10 +195,14 @@ final class QuickSettingsEdgeLight {
         float roundedDetailRadius = -1f;
         final Rect region = new Rect();
         final float[] regionRadii = new float[8];
-        boolean drawn;
+        boolean drawn, invalidTag;
         /** Report malformed Compose corner geometry at most once for this bound node. */
         boolean invalidCornerReported;
         Edge(Spec spec) { this.spec = spec; }
+        void park() {
+            if (bridge != null && bridge.drawable.getAlpha() != 0) bridge.drawable.setAlpha(0);
+        }
+
         void release() {
             if (bridge != null) {
                 bridge.release();
@@ -362,13 +368,13 @@ final class QuickSettingsEdgeLight {
         if (token == null) token = selected("unknown");
         if (!ready || shape == null && !QsDetailOwner.outer(token.role)) { coverage.stage(token, "fallback", "not-ready-or-shape"); return; }
         coverage.stage(token, "registered", "element=" + identity(element));
-        purge();
         if (elements.size() >= MAX_PENDING_ELEMENTS) {
-            elements.remove(0);
+            List<Object> keys = elements.keys();
+            if (!keys.isEmpty()) elements.remove(keys.get(0));
             if (diagnostic.count(QuickSettingsEdgeDiagnostics.Event.PENDING_EVICTED))
                 diagnostic.event(QuickSettingsEdgeDiagnostics.Event.PENDING_EVICTED, "limit=" + MAX_PENDING_ELEMENTS);
         }
-        elements.add(new Spec(element, shape, borderDp, outer, token));
+        elements.put(element, new Spec(element, shape, borderDp, outer, token));
         if (diagnostic.count(QuickSettingsEdgeDiagnostics.Event.ELEMENT))
             diagnostic.event(QuickSettingsEdgeDiagnostics.Event.ELEMENT, "element=" + identity(element));
     }
@@ -383,19 +389,6 @@ final class QuickSettingsEdgeLight {
         for (Object outline : popupNodes)
             if (QsComposeGeometry.surrounds(outline, node, width, height, inset)) return true;
         return false;
-    }
-
-    private void purge() {
-        for (Iterator<Spec> it = elements.iterator(); it.hasNext(); ) if (it.next().element.get() == null) it.remove();
-    }
-
-    /** The spec registered for this element, taken off the list: an element is applied to one node. */
-    private Spec take(Object element) {
-        for (Iterator<Spec> it = elements.iterator(); it.hasNext(); ) {
-            Spec s = it.next();
-            if (s.element.get() == element) { it.remove(); return s; }
-        }
-        return null;
     }
 
     /** SecQSPanelCompose.attachComposeView: the panel root and its expansion state. */
@@ -445,14 +438,14 @@ final class QuickSettingsEdgeLight {
         detailProbe.bind(element, node);
         if (popupElements.get(element) != null) popupNodes.add(node);
         else popupNodes.remove(node);
-        Spec s = elements.isEmpty() ? null : take(element);
+        Spec s = elements.remove(element);
         Edge e = nodes.get(node);
         // Compose can call update twice with the same element (typed and erased bridges).
         if (s == null && e != null && e.spec.element.get() == element) return;
         if (s == null) {
             // Ordinary Compose backgrounds are not QS candidates. Only diagnose misses while a QS
             // spec is pending or when this node previously belonged to us.
-            if ((!elements.isEmpty() || e != null)
+            if (e != null
                     && diagnostic.count(QuickSettingsEdgeDiagnostics.Event.ELEMENT_UNMATCHED))
                 diagnostic.event(QuickSettingsEdgeDiagnostics.Event.ELEMENT_UNMATCHED,
                         "element=" + identity(element) + " node=" + identity(node) + " pending=" + elements.size());
@@ -460,8 +453,13 @@ final class QuickSettingsEdgeLight {
             return;
         }
         if (e != null && e.spec == s) return;
-        if (e != null) releaseNode(e);
-        nodes.put(node, new Edge(s));
+        if (e != null && e.spec.token.role.equals(s.token.role)) {
+            e.spec = s;
+            compatibleRebinds++;
+        } else {
+            if (e != null) releaseNode(e);
+            nodes.put(node, new Edge(s));
+        }
         coverage.stage(s.token, "bound", "element=" + identity(element) + " node=" + identity(node));
         if (diagnostic.count(QuickSettingsEdgeDiagnostics.Event.BIND))
             diagnostic.event(QuickSettingsEdgeDiagnostics.Event.BIND,
@@ -498,11 +496,7 @@ final class QuickSettingsEdgeLight {
     private synchronized boolean draw(Object node, Object scope) {
         Edge e = nodes.isEmpty() ? null : nodes.get(node);
         detailProbe.draw(node, scope, getSize, host.get(), e != null);
-        if (e == null) {
-            if (!elements.isEmpty() && diagnostic.count(QuickSettingsEdgeDiagnostics.Event.UNBOUND_NODE))
-                diagnostic.event(QuickSettingsEdgeDiagnostics.Event.UNBOUND_NODE, "pending=" + elements.size());
-            return false;
-        }
+        if (e == null) return false;
         // The media artwork already occupies the container: an independent SF blur contour
         // would create a second, wide halo. Its AGSL hairline follows the artwork exactly.
         if (!usesCompositor(e.spec.token.role)) { e.release(); return false; }
@@ -510,7 +504,7 @@ final class QuickSettingsEdgeLight {
         View v = host.get();
         if (fadeHost.get() != v) fade();
         if (edgeFade <= 0f) { e.release(); return false; }
-        int nodeAlpha = edgeAlpha(edgeFade * QsComposeGeometry.alpha(node));
+        int nodeAlpha = edgeAlpha(edgeFade * traversal.alpha(node));
         if (nodeAlpha == 0) {
             if (e.bridge != null && e.bridge.drawable.getAlpha() != 0) e.bridge.drawable.setAlpha(0);
             e.roundedDetailRadius = -1f;
@@ -565,8 +559,12 @@ final class QuickSettingsEdgeLight {
                 if (diagnostic.count(QuickSettingsEdgeDiagnostics.Event.INVALID_RADIUS_TAG))
                     diagnostic.event(QuickSettingsEdgeDiagnostics.Event.INVALID_RADIUS_TAG,
                             "width=" + ow + " height=" + oh + " radius=" + radius + " tag=" + tag + " eligible=false");
-                e.release(); return false;
+                if (e.bridge != null && e.bridge.drawable.getAlpha() != 0) parkedTags++;
+                e.invalidTag = true;
+                e.park();
+                return false;
             }
+            e.invalidTag = false;
             Object canvas = contextCanvas.invoke(drawContext.invoke(scope));
             Object raw = nativeCanvas.getDeclaringClass().isInstance(canvas) ? nativeCanvas.get(canvas) : null;
             if (!(raw instanceof android.graphics.Canvas) || !((android.graphics.Canvas) raw).isHardwareAccelerated()) {
@@ -629,7 +627,10 @@ final class QuickSettingsEdgeLight {
                 if (diagnostic.count(QuickSettingsEdgeDiagnostics.Event.REGION_DRAWN))
                     diagnostic.event(QuickSettingsEdgeDiagnostics.Event.REGION_DRAWN, "alphaSent=" + e.bridge.drawable.getAlpha());
             }
-            observe(true);
+            if (!firstRegionObserved) {
+                firstRegionObserved = true;
+                observe(true);
+            }
             if (!logged) {
                 logged = true;
                 Probe.log("QS_EDGE_REGION", "size=" + ow + "x" + oh + " border=" + out + " radius=" + radius + " tag=" + tag
@@ -677,6 +678,16 @@ final class QuickSettingsEdgeLight {
      * expansion read run only for a snapshot (toggle, config callback, failure).
      */
     private void refresh(boolean snapshot) {
+        traversal.reset();
+        boolean sample = (++traversalSamples & 31) == 0;
+        long started = sample ? android.os.SystemClock.elapsedRealtimeNanos() : 0L;
+        try { refreshSurfaces(snapshot); }
+        finally {
+            if (sample) traversalNanos += android.os.SystemClock.elapsedRealtimeNanos() - started;
+        }
+    }
+
+    private void refreshSurfaces(boolean snapshot) {
         boolean sf = active();
         boolean on = enabled.getAsBoolean() && ready;
         if (!on && !snapshot) { closeRegions("disabled"); return; }
@@ -685,6 +696,7 @@ final class QuickSettingsEdgeLight {
         if (!now) { closeRegions("hidden-or-zero-fade"); observe(false); return; }
         if (!visible) {
             visible = true;
+            firstRegionObserved = false;
             coverage.begin();
             detailProbe.begin();
             shapeRefreshLogs = 0;
@@ -693,15 +705,15 @@ final class QuickSettingsEdgeLight {
                 e.spec.token.attempted = false; e.spec.token.drawn = false;
                 coverage.adopt(e.spec.token);
             }
-            for (Spec spec : elements) coverage.adopt(spec.token);
+            for (Spec spec : elements.valuesSnapshot()) coverage.adopt(spec.token);
             redrawNodes();
         }
         alpha = edgeAlpha(f);
         if (!sf || suppressed) releaseAll();
         else for (Map.Entry<Object, Edge> entry : nodes.entrySet()) {
             Edge e = entry.getValue();
-            if (e.bridge == null) continue;
-            int surfaceAlpha = edgeAlpha(f * QsComposeGeometry.alpha(entry.getKey()));
+            if (e.bridge == null || e.invalidTag) continue;
+            int surfaceAlpha = edgeAlpha(f * traversal.alpha(entry.getKey()));
             if (e.bridge.drawable.getAlpha() != surfaceAlpha) e.bridge.drawable.setAlpha(surfaceAlpha);
         }
         observe(false);
@@ -1067,9 +1079,11 @@ final class QuickSettingsEdgeLight {
             if (sent > 0) positive++;
             if (e.drawn && sent > 0 && edgeFade > 0f) drawn++;
         }
-        purge();
         diagnostic.summary(phase, "nodesActive=" + nodes.size()
                 + " pending=" + elements.size() + " regionsActive=" + regions
+                + " compatibleRebinds=" + compatibleRebinds + " parkedTags=" + parkedTags
+                + " composeLayersRead=" + traversal.layersRead + " alphaCacheHits=" + traversal.cacheHits
+                + " refreshCalls=" + traversalSamples + " refreshSampleNanos=" + traversalNanos
                 + " alphaPositive=" + positive + " visibleCandidates=" + drawn
                 + " alphaSentMin=" + (regions == 0 ? 0 : min) + " alphaSentMax=" + max
                 + " alphaCalculated=" + Math.round(255f * edgeFade)

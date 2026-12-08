@@ -49,7 +49,7 @@ public final class QuickSettingsEdgeLightTest {
     }
 
     /** Equal Compose values must remain independent; an equal unregistered value cannot bind. */
-    @Test public void elementsAreMatchedByIdentityAndRecompositionReleasesTheOldRegion() throws Exception {
+    @Test public void elementsAreMatchedByIdentityAndCompatibleRecompositionKeepsTheRegion() throws Exception {
         QuickSettingsEdgeLight edge = edge(true, true, true);
         Object a = new EqualElement(), b = new EqualElement();
         Object n1 = new Object(), n2 = new Object();
@@ -60,15 +60,16 @@ public final class QuickSettingsEdgeLightTest {
         call(edge, "bind", new Class<?>[]{Object.class, Object.class}, a, n1);
         call(edge, "bind", new Class<?>[]{Object.class, Object.class}, b, n2);
         assertEquals(2, nodes(edge).size());
-        assertEquals(0, ((List<?>) get(edge, "elements")).size());
+        assertEquals(0, ((WeakIdentityMap<?, ?>) get(edge, "elements")).size());
         BlurDrawable d = seed(edge, n1);
         Object replacement = new EqualElement();
         edge.element(replacement, new Object(), 1f);
         call(edge, "bind", new Class<?>[]{Object.class, Object.class}, replacement, n1);
-        assertReleased(d);
+        assertSame(d, ((BackgroundBlurBridge) get(nodes(edge).get(n1), "bridge")).drawable);
         assertEquals(2, nodes(edge).size());
         call(edge, "unbind", new Class<?>[]{Object.class}, n1);
         assertEquals(1, nodes(edge).size());
+        assertReleased(d);
         call(edge, "unbind", new Class<?>[]{Object.class}, n2);
         assertTrue(nodes(edge).isEmpty());
     }

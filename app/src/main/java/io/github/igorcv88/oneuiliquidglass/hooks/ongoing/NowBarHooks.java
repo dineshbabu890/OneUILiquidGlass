@@ -116,6 +116,7 @@ final class NowBarHooks {
         WeakReference<View> host = new WeakReference<>(null), container = new WeakReference<>(null), gradient = new WeakReference<>(null);
         ColorStateList nativeCardColor;
         final NativeRegionLease nativeRegion = new NativeRegionLease();
+        final ChargingProgressGlass charging = new ChargingProgressGlass();
         final NowBarIconLease icon = new NowBarIconLease();
         /** The expanded notification header inflates a separate AdaptiveIconDrawable. */
         final NowBarIconLease expandedIcon = new NowBarIconLease();
@@ -344,6 +345,7 @@ final class NowBarHooks {
         c.nativeRegion.sync(container, shown && c.host.get() != container);
         if (container != null && NativeShape.cardLike(container) && c.host.get() != container) cardTransparent(container, c, shown);
         if (card.getClass() != c.abi.ongoing) {
+            if (card.getClass() == c.abi.external) c.charging.sync(container, c.host.get(), shown);
             syncGradient(c, shown);
             return;
         }

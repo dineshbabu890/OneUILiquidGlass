@@ -36,37 +36,116 @@ public final class InstallerDialogGlass {
                 || (FRAGMENTS + "UninstallationFragment").equals(owner);
     }
 
+    private static final String ADMISSION = InstallerDialogGlass.class.getName() + ".admission";
+
     public static void install(Dialog dialog, String owner, View decor) {
-        if (!ownsFlow(owner) || dialog.getClass() != AlertDialog.class
-                || !decor.isAttachedToWindow() || !decor.isHardwareAccelerated()
-                || decor.getBackground() instanceof Material) return;
-        Drawable original = decor.getBackground();
-        if (!(original instanceof InsetDrawable)) return;
-        Drawable inner = ((InsetDrawable) original).getDrawable();
-        if (!(inner instanceof GradientDrawable)) return;
-        GradientDrawable fill = (GradientDrawable) inner;
-        if (fill.getShape() != GradientDrawable.RECTANGLE || fill.getCornerRadii() != null
-                || fill.getCornerRadius() <= 0f || fill.getColor() == null
-                || fill.getColor().isStateful() || !Tuning.quickToolsCompositorReady()) return;
-        ContentResolver resolver = decor.getContext().getContentResolver();
-        if (!enabled(resolver)) return;
-        Material material = null;
-        try {
-            material = new Material(decor, (InsetDrawable) original, fill, resolver);
-            decor.setBackground(material);
-            original.setCallback(material);
-            material.start();
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-            if (material != null) material.release();
-            Probe.error("INSTALLER_GLASS_FAILED", e);
+        if (!ownsFlow(owner) || dialog.getClass() != AlertDialog.class) {
+            Probe.log("INSTALLER_GLASS_ADMISSION", "reason=factory-owner-or-dialog-class");
+            return;
+        }
+        if (decor.getBackground() instanceof Material
+                || de.robv.android.xposed.XposedHelpers.getAdditionalInstanceField(decor, ADMISSION) != null) return;
+        Admission admission = new Admission(dialog, decor);
+        de.robv.android.xposed.XposedHelpers.setAdditionalInstanceField(decor, ADMISSION, admission);
+        admission.start();
+    }
+
+    private static final class Admission implements View.OnAttachStateChangeListener,
+            View.OnLayoutChangeListener, ViewTreeObserver.OnPreDrawListener {
+        final Dialog dialog;
+        final View decor;
+        ViewTreeObserver traversal;
+        String lastReason;
+        boolean stopped;
+
+        Admission(Dialog dialog, View decor) { this.dialog = dialog; this.decor = decor; }
+
+        void start() {
+            decor.addOnAttachStateChangeListener(this);
+            decor.addOnLayoutChangeListener(this);
+            if (decor.isAttachedToWindow()) watch();
+            else report("await-attach");
+        }
+
+        void watch() {
+            ViewTreeObserver current = decor.getViewTreeObserver();
+            if (current == traversal || !current.isAlive()) return;
+            if (traversal != null && traversal.isAlive()) traversal.removeOnPreDrawListener(this);
+            traversal = current;
+            traversal.addOnPreDrawListener(this);
+        }
+
+        void stop() {
+            if (stopped) return;
+            stopped = true;
+            if (traversal != null && traversal.isAlive()) traversal.removeOnPreDrawListener(this);
+            decor.removeOnLayoutChangeListener(this);
+            decor.removeOnAttachStateChangeListener(this);
+            de.robv.android.xposed.XposedHelpers.removeAdditionalInstanceField(decor, ADMISSION);
+        }
+
+        void report(String reason) {
+            if (reason.equals(lastReason)) return;
+            lastReason = reason;
+            Probe.log("INSTALLER_GLASS_ADMISSION", "reason=" + reason);
+        }
+
+        @Override public void onViewAttachedToWindow(View view) { watch(); }
+        @Override public void onViewDetachedFromWindow(View view) { report("closed"); stop(); }
+        @Override public void onLayoutChange(View v, int l, int t, int r, int b,
+                int oldL, int oldT, int oldR, int oldB) { if (!stopped) watch(); }
+
+        @Override public boolean onPreDraw() {
+            if (!dialog.isShowing()) { report("closed"); stop(); return true; }
+            if (!decor.isAttachedToWindow()) { report("await-attach"); return true; }
+            if (!decor.isHardwareAccelerated()) { report("await-hardware"); return true; }
+            if (decor.getWindowToken() == null) { report("await-token"); return true; }
+            Drawable original = decor.getBackground();
+            if (!(original instanceof InsetDrawable)) { report("await-inset-background"); return true; }
+            Drawable inner = ((InsetDrawable) original).getDrawable();
+            if (!(inner instanceof GradientDrawable)) { report("await-gradient"); return true; }
+            GradientDrawable fill = (GradientDrawable) inner;
+            if (fill.getBounds().isEmpty()) { report("await-layout"); return true; }
+            if (fill.getShape() != GradientDrawable.RECTANGLE || fill.getCornerRadii() != null
+                    || fill.getCornerRadius() <= 0f || fill.getColor() == null || fill.getColor().isStateful()) {
+                report("unsupported-gradient"); stop(); return true;
+            }
+            if (!Tuning.quickToolsCompositorReady()) {
+                report("compositor-unavailable"); stop(); return true;
+            }
+            ContentResolver resolver = decor.getContext().getContentResolver();
+            String config = configStatus(resolver);
+            if (!"enabled".equals(config)) { report(config); stop(); return true; }
+            Material material = null;
+            try {
+                material = new Material(decor, (InsetDrawable) original, fill, resolver);
+                stop();
+                decor.setBackground(material);
+                original.setCallback(material);
+                material.start();
+                report("installed");
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+                if (material != null) material.release();
+                report("blur-factory-or-background-failed");
+                stop();
+                Probe.error("INSTALLER_GLASS_FAILED", e);
+            }
+            return true;
         }
     }
 
     private static boolean enabled(ContentResolver resolver) {
+        return "enabled".equals(configStatus(resolver));
+    }
+
+    private static String configStatus(ContentResolver resolver) {
         try (Cursor cursor = resolver.query(Config.INSTALLER_CONFIG, null, null, null, null)) {
-            return cursor != null && cursor.moveToFirst() && cursor.getInt(0) == 1;
+            if (cursor == null || !cursor.moveToFirst()) return "config-empty";
+            return cursor.getInt(0) == 1 ? "enabled" : "master-off";
+        } catch (SecurityException e) {
+            return "config-denied";
         } catch (RuntimeException e) {
-            return false;
+            return "config-" + e.getClass().getSimpleName();
         }
     }
 

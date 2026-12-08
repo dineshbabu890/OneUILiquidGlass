@@ -259,7 +259,7 @@ public final class QuickSettingsHooks {
                         return;
                     }
                     Pending q = pending.get();
-                    if (q == null && enabled() && p.args.length >= 4 && p.args[0] instanceof Long
+                    if ((q == null || q.fillDone) && enabled() && p.args.length >= 4 && p.args[0] instanceof Long
                             && (Long) p.args[0] == 0x3d20314b00000000L && p.args[1] == null
                             && Float.valueOf(1f).equals(p.args[2]) && p.args[3] != null
                             && QsDetailOwner.RECTANGLE.equals(p.args[3].getClass().getName())) {
