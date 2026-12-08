@@ -453,3 +453,10 @@ Coleta `OULG_PR231_R12_20261207_214950` (build `8bb3ea6bd0`, que já inclui o R1
   - Ao fechar a central, o relógio desliza de volta e o mar escolheu `objectCapture` com 67% por 580 ms.
 - A escolha decidida na cena (`DepthCommit`, por cena, modo e máscara) só é substituída por uma medição feita sobre uma geometria inalterada há 200 ms. Quadros em movimento desenham a escolha decidida, e uma reverificação é agendada quando a geometria para. Diagnóstico em `CLOCK_DEPTH_MODE`: `atRest=`, `committed=` e `reason=heldAtRest(measured=…)`.
 - Limite: a cena que ainda não teve nenhuma medição em repouso depois de iniciar o SystemUI usa a medição corrente, como antes.
+
+### 14.1 Coleta R13 (`OULG_PR231_R12_20261207_2215112`, build `3ce8dcd43a`)
+
+- Obelisco: `atRest=true` com `subjectHidden=0% landscapeHidden=2%` no primeiro quadro acordado (`…525.478`, `…544.159`, `…554.450`), com decisão `committed=LANDSCAPE`, ou seja, atrás das árvores. Mar: `atRest=true committed=NONE` com 0% (`…548.177`), ou seja, na frente.
+- Causa: o despertar começa às vezes no mesmo quadro em que o relógio parou ao dormir. A geometria não mudou desde aquele quadro, e o "repouso" contava a partir dele.
+- Correção (R13b): toda mudança de fase (`CLOCK_PHASE`) encerra o repouso (`phaseEpoch`). O repouso passa a exigir 400 ms sem mudança de geometria.
+- Coleta: `tools/collect-lock-clock.sh` substitui o script com tempos automáticos. Cada etapa começa e termina com Enter, e `x` + Enter marca o momento do erro. O vídeo é opcional, só numa etapa iniciada e terminada pelo usuário, com no máximo 30 s em 540p. O log fica restrito a `OULG_CLOCK`, com limite de 24 MB.

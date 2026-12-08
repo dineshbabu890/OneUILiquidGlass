@@ -64,5 +64,9 @@ public class DepthCommitR13Test {
         assertTrue(src.contains("(last.settled() || !settled)) return last.clip();"));
         assertTrue(src.contains("DepthCommit.SETTLE_MS + 16L"));
         assertTrue(src.contains("DepthCommit.resolve(sceneKey, measuredKind, settled)"));
+        // R13b: a wake starting on the frame the previous sleep ended on is not "at rest".
+        assertTrue(src.contains("rest.epoch() != phaseEpoch"));
+        assertTrue(src.contains("phaseEpoch++;"));
+        assertEquals(400L, DepthCommit.SETTLE_MS);
     }
 }

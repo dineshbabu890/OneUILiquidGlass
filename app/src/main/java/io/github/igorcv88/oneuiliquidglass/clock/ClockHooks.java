@@ -927,6 +927,9 @@ public final class ClockHooks {
         private void phaseTrace(View owner, String phase, boolean isDozing, float amount, int displayState, String category) {
             String bucket = phase + "|" + isDozing + "|" + Math.round(amount * 4) + "|" + displayState + "|" + category;
             if (bucket.equals(phaseState.put(owner, bucket))) return;
+            // Round 13b: a phase change ends any rest; the frame a wake starts on can be the very
+            // frame the previous sleep ended on (R13 capture: "atRest=true" on the growing clock).
+            phaseEpoch++;
             String aodWallpaper = "?";
             try {
                 aodWallpaper = String.valueOf(android.provider.Settings.System.getInt(owner.getContext().getContentResolver(),
@@ -1035,7 +1038,8 @@ public final class ClockHooks {
                 String status, boolean settled) {}
         private final Map<View, Occlusion> ownerDepth = new WeakHashMap<>();
         /** Round 13: the geometry an owner was last measured at and since when (DepthCommit). */
-        private record Resting(String geometry, long since) {}
+        private record Resting(String geometry, long since, int epoch) {}
+        private int phaseEpoch;
         private final Map<View, Resting> ownerRest = new WeakHashMap<>();
         private record DepthReport(DepthSource.Mask mask, LandscapeExperiment experiment, boolean matte, boolean layer) {}
         private final Map<View, DepthReport> reportedDepth = new WeakHashMap<>();
@@ -1088,8 +1092,8 @@ public final class ClockHooks {
                     : frame.scene() + "|" + mode + "|" + DepthSource.hash(frame.identity());
             long now = android.os.SystemClock.uptimeMillis();
             Resting rest = ownerRest.get(owner);
-            if (rest == null || !rest.geometry().equals(geometry)) {
-                rest = new Resting(geometry, now);
+            if (rest == null || !rest.geometry().equals(geometry) || rest.epoch() != phaseEpoch) {
+                rest = new Resting(geometry, now, phaseEpoch);
                 ownerRest.put(owner, rest);
                 if (sceneKey != null) {
                     final List<TextView> recheck = slots;

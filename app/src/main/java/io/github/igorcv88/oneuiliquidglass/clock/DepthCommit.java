@@ -17,7 +17,7 @@ import java.util.Map;
 final class DepthCommit {
     enum Kind { NONE, SUBJECT, LANDSCAPE }
 
-    static final long SETTLE_MS = 200L;
+    static final long SETTLE_MS = 400L;
 
     private static final Map<String, Kind> COMMITTED = new HashMap<>();
 
