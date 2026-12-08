@@ -57,9 +57,16 @@ final class QsComposeGeometry {
     static float alpha(Object node) { return new Traversal().alpha(node); }
 
     static final class Traversal {
-        private final java.util.IdentityHashMap<Object, Float> parents = new java.util.IdentityHashMap<>();
+        private final java.util.IdentityHashMap<Object, AlphaPath> parents = new java.util.IdentityHashMap<>();
         private final java.util.IdentityHashMap<Object, Float> nodes = new java.util.IdentityHashMap<>();
-        int layersRead, cacheHits;
+        int layersRead, cacheHits, depthLimits;
+
+        private static final class AlphaPath {
+            final float alpha;
+            final int length;
+            AlphaPath(float alpha, int length) { this.alpha = alpha; this.length = length; }
+        }
+        private static final AlphaPath END = new AlphaPath(1f, 0);
 
         void reset() {
             parents.clear();
@@ -74,18 +81,17 @@ final class QsComposeGeometry {
             Object attached = get(coordinator, "isAttached$1");
             if (attached == null) attached = get(coordinator, "isAttached");
             float alpha = Boolean.FALSE.equals(attached)
-                    || Boolean.FALSE.equals(get(layout, "isPlaced")) ? 0f : chain(coordinator, 0);
+                    || Boolean.FALSE.equals(get(layout, "isPlaced")) ? 0f : chain(coordinator, 0).alpha;
             alpha = Float.isFinite(alpha) ? Math.max(0f, Math.min(1f, alpha)) : 0f;
             nodes.put(node, alpha);
             return alpha;
         }
 
-        private float chain(Object coordinator, int depth) {
-            if (coordinator == null) return 1f;
-            // A depth-limited partial value must never be reused by a shallower branch.
-            if (depth >= MAX_ANCESTORS) return Float.NaN;
-            Float known = parents.get(coordinator);
-            if (known != null) { cacheHits++; return known; }
+        private AlphaPath chain(Object coordinator, int depth) {
+            if (coordinator == null) return END;
+            if (depth >= MAX_ANCESTORS) { depthLimits++; return END; }
+            AlphaPath known = parents.get(coordinator);
+            if (known != null && known.length <= MAX_ANCESTORS - depth) { cacheHits++; return known; }
             layersRead++;
             Object layer = Reflect.read(coordinator, "layer");
             Object source = Reflect.read(layer, "graphicsLayer");
@@ -93,9 +99,11 @@ final class QsComposeGeometry {
             Object value = Reflect.read(Reflect.read(source, "impl"), "alpha");
             if (!(value instanceof Number)) value = get(source, "getAlpha");
             float own = value instanceof Number ? ((Number) value).floatValue() : 1f;
-            float alpha = own <= 0f ? 0f : own * chain(parent(coordinator), depth + 1);
-            if (Float.isFinite(alpha)) parents.put(coordinator, alpha);
-            return alpha;
+            int beforeLimit = depthLimits;
+            AlphaPath suffix = own <= 0f ? END : chain(parent(coordinator), depth + 1);
+            AlphaPath path = new AlphaPath(own * suffix.alpha, suffix.length + 1);
+            if (depthLimits == beforeLimit && Float.isFinite(path.alpha)) parents.put(coordinator, path);
+            return path;
         }
     }
 

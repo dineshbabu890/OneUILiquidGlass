@@ -2571,7 +2571,10 @@ public final class HeadsUpHooks {
                     bodyMeasured = true;
                     bodyMeanLuma = luma;
                     bodyBright = decision.bright >= 0f ? decision.bright : Float.NaN;
-                    if (bodyWeightOpen != shadeOpens || !decision.sameOptics(appliedShadeDecision)) {
+                    if (bodyWeightOpen != shadeOpens || appliedShadeDecision != null
+                            && (decision.config != appliedShadeDecision.config
+                            || decision.material.swap != appliedShadeDecision.material.swap
+                            || decision.material.light != appliedShadeDecision.material.light)) {
                         bodyWeightOpen = shadeOpens;
                         bodyWeight = Float.NaN;
                     }

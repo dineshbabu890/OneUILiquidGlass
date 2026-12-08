@@ -78,6 +78,25 @@ public class QsDetailGeometryTest {
         assertEquals(0f, traversal.alpha(second), 0f);
     }
 
+    @Test public void deepBranchKeepsItsBoundedAlphaAndDoesNotPolluteSiblingCache() {
+        Node deep = new Node(), shallow = new Node();
+        Coordinator tail = deep.coordinator;
+        for (int i = 0; i < 49; i++) {
+            tail.wrappedBy = new Coordinator();
+            tail = tail.wrappedBy;
+        }
+        tail.layer.graphicsLayer.alpha = 0f;
+        deep.coordinator.layer.graphicsLayer.alpha = .6f;
+        shallow.coordinator.wrappedBy = tail;
+        QsComposeGeometry.Traversal t = new QsComposeGeometry.Traversal();
+        assertEquals(.6f, t.alpha(deep), 0f);
+        assertEquals(1, t.depthLimits);
+        assertEquals(0f, t.alpha(shallow), 0f);
+        t.reset();
+        assertEquals(0f, t.alpha(shallow), 0f);
+        assertEquals(.6f, t.alpha(deep), 0f);
+    }
+
     private static StackTraceElement frame(String owner) {
         return new StackTraceElement(owner, "invoke", null, -1);
     }

@@ -65,6 +65,7 @@ final class QuickSettingsEdgeLight {
     private final QsComposeGeometry.Traversal traversal = new QsComposeGeometry.Traversal();
     private boolean firstRegionObserved;
     private long traversalSamples, traversalNanos, compatibleRebinds, parkedTags;
+    private long sfDrawCalls, sfDrawSampleNanos, agslDrawCalls, agslDrawSampleNanos;
     /** Background nodes currently drawing one of those elements (Modifier.Node: identity equals). */
     private final Map<Object, Edge> nodes = new WeakHashMap<>();
     private WeakReference<View> host = new WeakReference<>(null);
@@ -192,10 +193,10 @@ final class QuickSettingsEdgeLight {
         float lastGeometryRadius = -1f, lastGeometryTag = -1f;
         Object root;
         float tag = -1f;
-        float roundedDetailRadius = -1f;
+        final Rect clipBounds = new Rect();
         final Rect region = new Rect();
         final float[] regionRadii = new float[8];
-        boolean drawn, invalidTag;
+        boolean drawn, invalidTag, clipRetryPosted;
         /** Report malformed Compose corner geometry at most once for this bound node. */
         boolean invalidCornerReported;
         Edge(Spec spec) { this.spec = spec; }
@@ -497,6 +498,15 @@ final class QuickSettingsEdgeLight {
         Edge e = nodes.isEmpty() ? null : nodes.get(node);
         detailProbe.draw(node, scope, getSize, host.get(), e != null);
         if (e == null) return false;
+        boolean sample = (++sfDrawCalls & 63) == 0;
+        long started = sample ? android.os.SystemClock.elapsedRealtimeNanos() : 0L;
+        try { return drawBound(node, scope, e); }
+        finally {
+            if (sample) sfDrawSampleNanos += android.os.SystemClock.elapsedRealtimeNanos() - started;
+        }
+    }
+
+    private boolean drawBound(Object node, Object scope, Edge e) {
         // The media artwork already occupies the container: an independent SF blur contour
         // would create a second, wide halo. Its AGSL hairline follows the artwork exactly.
         if (!usesCompositor(e.spec.token.role)) { e.release(); return false; }
@@ -507,7 +517,6 @@ final class QuickSettingsEdgeLight {
         int nodeAlpha = edgeAlpha(edgeFade * traversal.alpha(node));
         if (nodeAlpha == 0) {
             if (e.bridge != null && e.bridge.drawable.getAlpha() != 0) e.bridge.drawable.setAlpha(0);
-            e.roundedDetailRadius = -1f;
             return false;
         }
         try {
@@ -526,9 +535,12 @@ final class QuickSettingsEdgeLight {
             Object shape = shapeOf(e);
             boolean outerDetail = QsDetailOwner.outer(e.spec.token.role);
             Object corner = shape == null ? null : topStart.get(shape);
-            float radius = outerDetail ? QsComposeGeometry.roundedClip(node, w, h, e.region)
-                    : corner == null ? -1f : (Float) toPx.invoke(corner, scope, outer);
-            e.roundedDetailRadius = outerDetail ? radius : -1f;
+            float radius = corner == null ? -1f : (Float) toPx.invoke(corner, scope, outer);
+            if (outerDetail || !(radius > out)) {
+                float clip = QsComposeGeometry.roundedClip(node, w, h, e.clipBounds);
+                if (clip > 0f) radius = clip + out;
+                else if (outerDetail) retryDetailClip(node, e, v);
+            }
             float[] envelope = QuickSettingsGlass.envelope(ow, oh, e.spec.outer);
             if (e.spec.outer < 1f) radius = Math.min(envelope[2]-envelope[0], envelope[3]-envelope[1])/2f;
             float requestedRadius = radius;
@@ -642,6 +654,18 @@ final class QuickSettingsEdgeLight {
             fail(ex);
             return false;
         }
+    }
+
+    private void retryDetailClip(Object node, Edge e, View hostView) {
+        if (e.clipRetryPosted || invalidateDraw == null) return;
+        e.clipRetryPosted = true;
+        hostView.postOnAnimation(() -> {
+            synchronized (QuickSettingsEdgeLight.this) {
+                if (nodes.get(node) != e || host.get() != hostView || invalidateDraw == null) return;
+                try { invalidateDraw.invoke(null, node); }
+                catch (ReflectiveOperationException | RuntimeException ex) { Probe.error("QS_DETAIL_REDRAW_FAILED", ex); }
+            }
+        });
     }
 
     private void fail(Throwable ex) {
@@ -839,6 +863,8 @@ final class QuickSettingsEdgeLight {
             coverage.stage(e.spec.token, "fallback", "disabled-or-shader"); return;
         }
         coverage.stage(e.spec.token, "attempt", rimOnlyOverlay ? "after-node-rim" : "drawContent");
+        boolean sample = (++agslDrawCalls & 63) == 0;
+        long started = sample ? android.os.SystemClock.elapsedRealtimeNanos() : 0L;
         try {
             long size = (Long) getSize.invoke(scope);
             float w = Float.intBitsToFloat((int) (size >>> 32)), h = Float.intBitsToFloat((int) size);
@@ -863,12 +889,16 @@ final class QuickSettingsEdgeLight {
             long outer = ((long) Float.floatToRawIntBits(w + 2 * out) << 32) | (Float.floatToRawIntBits(h + 2 * out) & 0xffffffffL);
             Object shape = shapeOf(e);
             boolean outerDetail = QsDetailOwner.outer(e.spec.token.role);
-            if (outerDetail && e.roundedDetailRadius <= 0f) return;
             Object corner = shape == null ? null : topStart.get(shape);
             // Raw inner corner as Compose resolves it (toPx on the outer box, minus the border
             // inset) is kept for the fail-closed diagnostic; only a valid outer request is
             // normalized against the outer bounds, so -4 stays -4 instead of a sentinel.
-            float requestedOuter = outerDetail ? e.roundedDetailRadius : corner == null ? Float.NaN : (Float) toPx.invoke(corner, scope, outer);
+            float requestedOuter = corner == null ? Float.NaN : (Float) toPx.invoke(corner, scope, outer);
+            if (outerDetail || !(requestedOuter > out)) {
+                float clip = QsComposeGeometry.roundedClip(node, Math.round(w), Math.round(h), e.clipBounds);
+                if (clip > 0f) requestedOuter = clip + out;
+                else if (outerDetail) { result(e.spec.token, false, "no-rounded-detail-clip"); return; }
+            }
             float rawRadius = corner == null && !outerDetail ? Math.min(w, h) / 2f : requestedOuter - out;
             float normalizedOuter = QuickSettingsGlass.opticalRadius(requestedOuter, w + 2 * out, h + 2 * out);
             float radius = corner == null || normalizedOuter < 0f ? rawRadius : normalizedOuter - out;
@@ -926,6 +956,8 @@ final class QuickSettingsEdgeLight {
         } catch (ReflectiveOperationException | RuntimeException | LinkageError ex) {
             result(e.spec.token, false, "geometry");
             if (Probe.trace) Probe.error("QS_OPTICS_FAILED", "geometry id=" + e.spec.token.id, ex);
+        } finally {
+            if (sample) agslDrawSampleNanos += android.os.SystemClock.elapsedRealtimeNanos() - started;
         }
     }
 
@@ -1083,7 +1115,10 @@ final class QuickSettingsEdgeLight {
                 + " pending=" + elements.size() + " regionsActive=" + regions
                 + " compatibleRebinds=" + compatibleRebinds + " parkedTags=" + parkedTags
                 + " composeLayersRead=" + traversal.layersRead + " alphaCacheHits=" + traversal.cacheHits
+                + " alphaDepthLimits=" + traversal.depthLimits
                 + " refreshCalls=" + traversalSamples + " refreshSampleNanos=" + traversalNanos
+                + " sfDrawCalls=" + sfDrawCalls + " sfDrawSampleNanos=" + sfDrawSampleNanos
+                + " agslDrawCalls=" + agslDrawCalls + " agslDrawSampleNanos=" + agslDrawSampleNanos
                 + " alphaPositive=" + positive + " visibleCandidates=" + drawn
                 + " alphaSentMin=" + (regions == 0 ? 0 : min) + " alphaSentMax=" + max
                 + " alphaCalculated=" + Math.round(255f * edgeFade)
