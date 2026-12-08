@@ -1216,8 +1216,9 @@ public final class HeadsUpHooks {
         if (!lockedOpening) {
             ShadeDecision previous = acceptedShadeDecision;
             if (accepted == null) {
-                accepted = ShadeTone.materialFor(whole, null, true);
-                shadePolicy.start(shadeSample(grid), accepted);
+                ShadePerceptualPolicy.Sample sample = shadeSample(grid);
+                accepted = ShadePerceptualPolicy.initial(sample, ShadeTone.materialFor(whole, null, true), shadeModel());
+                shadePolicy.start(sample, accepted);
             }
             scene = accepted.light;
             acceptedShadeDecision = new ShadeDecision(grid, 0, 0, Collections.emptySet(), whole, accepted);
@@ -1515,8 +1516,11 @@ public final class HeadsUpHooks {
                 adoptGrid(grid, source, light);
                 return;
             }
-            Material proposal = ShadeTone.materialFor(grid.whole(), current.lightBackdrop, true);
-            Material accepted = shadePolicy.offer(shadeSample(grid), proposal, shadeModel());
+            ShadePerceptualPolicy.Sample sample = shadeSample(grid);
+            ShadePerceptualPolicy.Model model = shadeModel();
+            Material proposal = ShadePerceptualPolicy.initial(sample,
+                    ShadeTone.materialFor(grid.whole(), current.lightBackdrop, true), model);
+            Material accepted = shadePolicy.offer(sample, proposal, model);
             if (accepted != null) adoptGrid(grid, "legibility", accepted.light, accepted);
             return;
         }
@@ -3030,6 +3034,8 @@ public final class HeadsUpHooks {
             // The premultiplied routes compensate the light against this card's measured backdrop
             // (MaterialResolver.exactLight); unmeasured, they assume DEFAULT_UNDER.
             glass.setMeasuredUnder(shade && bodyMeasured ? bodyBackdrop : null);
+            glass.setShadeBrightEdge(shade && appliedShadeDecision != null && !lockedShadeOpening()
+                    ? ShadePerceptualPolicy.brightEdge(bodyMeanLuma, bodyBright, tn.shadeCap) : 0f);
             if (ramp >= 0f && (shade || max > 0f)) {
                 View b = background.get();
                 Probe.log("BODY_LIFT", "viewId=" + (b == null ? "null" : Integer.toHexString(System.identityHashCode(b)))

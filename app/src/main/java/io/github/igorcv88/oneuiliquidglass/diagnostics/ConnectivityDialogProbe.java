@@ -17,8 +17,6 @@ import de.robv.android.xposed.XposedBridge;
 
 /** Window discovery restricted to the Settings activities launched by the two connectivity actions. */
 public final class ConnectivityDialogProbe {
-    private static final String BLUETOOTH = "com.samsung.settings.bluetooth.scandialog.LAUNCH";
-    private static final String WIFI = "com.android.settings.WIFI_DIALOG";
     private static boolean installed;
 
     private ConnectivityDialogProbe() {}
@@ -33,7 +31,9 @@ public final class ConnectivityDialogProbe {
                     Activity activity = (Activity) p.thisObject;
                     Intent intent = activity.getIntent();
                     String action = intent == null ? null : intent.getAction();
-                    if (!BLUETOOTH.equals(action) && !WIFI.equals(action)) return;
+                    String owner = activity.getClass().getName();
+                    if (!"com.samsung.android.settings.bluetooth.BluetoothScanDialog".equals(owner)
+                            && !"com.samsung.android.settings.wifi.WifiPickerDialog".equals(owner)) return;
                     Window window = activity.getWindow();
                     View decor = window == null ? null : window.peekDecorView();
                     if (decor == null) return;
@@ -53,6 +53,7 @@ public final class ConnectivityDialogProbe {
                     });
                 }
             });
+            Probe.log("CONNECTIVITY_DIALOG_HOOK", "installed=true");
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             Probe.error("CONNECTIVITY_DIALOG_DISCOVERY_FAILED", e);
         }

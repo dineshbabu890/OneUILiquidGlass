@@ -102,6 +102,27 @@ public final class ShadePerceptualPolicy {
         return new Material(veil, current.swap, current.light);
     }
 
+    public static Material initial(Sample sample, Material proposed, Model model) {
+        if (!proposed.swap || !proposed.light || !model.nativeLightInk) return proposed;
+        int lo = 0, hi = proposed.veil >>> 24;
+        while (lo < hi) {
+            int mid = (lo + hi) >>> 1;
+            Material candidate = new Material((mid << 24) | (proposed.veil & 0x00ffffff), true, true);
+            if (predictedLuma(sample, candidate, model, 0f) >= model.lift) hi = mid;
+            else lo = mid + 1;
+        }
+        return new Material((lo << 24) | (proposed.veil & 0x00ffffff), true, true);
+    }
+
+    public static float brightEdge(float mean, float bright, float cap) {
+        // The two reported light openings already approach the configured light-ink ceiling.
+        // Begin when the mean reaches that ceiling, then ramp over the observed highlight spread.
+        float width = BodyLift.HOLD;
+        float t = clamp((mean - cap + .01f) / width);
+        float highlights = clamp((bright - cap) / width);
+        return t * t * (3f - 2f * t) * highlights;
+    }
+
     static float predictedLuma(Sample sample, Material material, Model model, float weight) {
         boolean lightInk = model.nativeLightInk != material.swap;
         float shoulder = lightInk ? BodyLift.effectiveLuma(sample.mean, sample.bright) - sample.mean : 0f;
