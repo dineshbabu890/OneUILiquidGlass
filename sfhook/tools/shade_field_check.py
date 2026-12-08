@@ -14,7 +14,27 @@ import re
 import subprocess
 import tempfile
 
-import numpy as np
+import math
+
+
+def clip(v, lo, hi):
+    return min(max(v, lo), hi)
+
+
+def sign(v):
+    return (v > 0) - (v < 0)
+
+
+def linspace(a, b, n):
+    return [a + (b - a) * i / (n - 1) for i in range(n)]
+
+
+def svd2(a, b, c, d):
+    """Singular values (largest, smallest) and determinant of [[a, b], [c, d]] (no numpy on CI)."""
+    det = a * d - b * c
+    s1 = a * a + b * b + c * c + d * d
+    root = math.sqrt(max(s1 * s1 - 4 * det * det, 0.0))
+    return math.sqrt((s1 + root) / 2), math.sqrt(max((s1 - root) / 2, 0.0)), det
 
 root = Path(__file__).resolve().parents[1]
 
@@ -71,33 +91,34 @@ def check_text():
 def field(qx, qy, hs, r, band_f, a, l0):
     wx, wy = abs(qx) - (hs[0] - r), abs(qy) - (hs[1] - r)
     vx, vy = max(wx, 0.0), max(wy, 0.0)
-    l = np.hypot(vx, vy)
-    bevel = np.clip(r * 0.42, 16, 56)
+    l = math.hypot(vx, vy)
+    bevel = clip(r * 0.42, 16, 56)
     depth = r - l - min(max(wx, wy), 0.0)
-    band = np.clip(band_f * r, bevel, r)
+    band = clip(band_f * r, bevel, r)
     big_r = min(hs)
     sx, sy = -big_r * (qx / hs[0]) * l0, -big_r * (qy / hs[1]) * l0
     if l <= 0 or depth <= 0 or depth >= band:
         return sx, sy, depth
     t = 1 - depth / band
     g = a * band * t * t * (3 - 2 * t)
-    return sx - (vx / l) * np.sign(qx) * g, sy - (vy / l) * np.sign(qy) * g, depth
+    return sx - (vx / l) * sign(qx) * g, sy - (vy / l) * sign(qy) * g, depth
 
 
 def check_jacobian(hs, r, band_f, amp, l0):
     a = int(min(amp, (0.75 - l0) / 1.5) * 1e4) / 1e4
     h, smin, smax, dmin = 0.05, 9.0, 0.0, 9.0
-    for qx in np.linspace(-hs[0] + 0.2, hs[0] - 0.2, 241):
-        for qy in np.linspace(-hs[1] + 0.2, hs[1] - 0.2, 97):
+    for qx in linspace(-hs[0] + 0.2, hs[0] - 0.2, 241):
+        for qy in linspace(-hs[1] + 0.2, hs[1] - 0.2, 97):
             if field(qx, qy, hs, r, band_f, a, l0)[2] < 0.2:
                 continue  # outside the rounded outline: never drawn
 
             def m(x, y):
                 f = field(x, y, hs, r, band_f, a, l0)
-                return np.array([x + f[0], y + f[1]])
-            j = np.column_stack(((m(qx + h, qy) - m(qx - h, qy)) / (2 * h), (m(qx, qy + h) - m(qx, qy - h)) / (2 * h)))
-            sv = np.linalg.svd(j, compute_uv=False)
-            smin, smax, dmin = min(smin, sv[-1]), max(smax, sv[0]), min(dmin, np.linalg.det(j))
+                return x + f[0], y + f[1]
+            px, mx, py, my = m(qx + h, qy), m(qx - h, qy), m(qx, qy + h), m(qx, qy - h)
+            hi, lo, det = svd2((px[0] - mx[0]) / (2 * h), (py[0] - my[0]) / (2 * h),
+                               (px[1] - mx[1]) / (2 * h), (py[1] - my[1]) / (2 * h))
+            smin, smax, dmin = min(smin, lo), max(smax, hi), min(dmin, det)
     assert dmin > 0 and smin >= 0.249 and smax <= 1.001, (hs, r, band_f, amp, l0, dmin, smin, smax)
     return 1 / smin
 
