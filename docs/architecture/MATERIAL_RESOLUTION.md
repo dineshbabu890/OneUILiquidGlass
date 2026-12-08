@@ -441,3 +441,15 @@ Com isso, `samsungBody` (rota B `samsungBlur`) só vale no editor; no SystemUI a
 - Central sobre o bloqueio: `source=wallpaper` em todas as aberturas, peso 0,44–0,51 do brilho do corpo (média da foto 0,45–0,46) e `dim=0.08` do painel do Samsung.
 
 - Ajuste R12c: a base `wallpaper` lê a foto sem o blur e o dim do painel; o peso do Brilho do corpo nas aberturas sobre o bloqueio é multiplicado por 1,15 (limite 1), o que dá lift ~0,13–0,15 em vez de 0,11–0,13. Esse valor é empírico, vem do retorno físico ("muito pouca a diferença"), não de uma medição comparativa. A central desbloqueada não muda.
+
+## 14. Round 13: escolha automática do Depth medida com o relógio em repouso
+
+Coleta `OULG_PR231_R12_20261207_214950` (build `8bb3ea6bd0`, que já inclui o R12c):
+
+- As alturas estão resolvidas: todos os despertares aplicam 2,068 (`CLOCK_DEPTH_APPLIED result=MATCH`) e não houve nova medição.
+- A instabilidade restante está na escolha automática. Ela é medida a cada mudança de geometria dos dígitos. No primeiro pre-draw acordado, o relógio ainda está na altura de AOD, em crescimento (`CLOCK_VISUAL_COMPOSITION bounds=[150,320][1292,806]`, 486 px de altura contra 867 px em repouso):
+  - Mar/montanhas (`s9c13355f`): `none` com `landscapeHidden=0%`, ou seja, na frente das montanhas; 200–250 ms depois, `sky` com 7%.
+  - Obelisco (`scd08b64e`): `sky` com `landscapeHidden=4%`, ou seja, atrás das árvores; 220 ms depois, `objectCapture` com `subjectHidden=9%`.
+  - Ao fechar a central, o relógio desliza de volta e o mar escolheu `objectCapture` com 67% por 580 ms.
+- A escolha decidida na cena (`DepthCommit`, por cena, modo e máscara) só é substituída por uma medição feita sobre uma geometria inalterada há 200 ms. Quadros em movimento desenham a escolha decidida, e uma reverificação é agendada quando a geometria para. Diagnóstico em `CLOCK_DEPTH_MODE`: `atRest=`, `committed=` e `reason=heldAtRest(measured=…)`.
+- Limite: a cena que ainda não teve nenhuma medição em repouso depois de iniciar o SystemUI usa a medição corrente, como antes.

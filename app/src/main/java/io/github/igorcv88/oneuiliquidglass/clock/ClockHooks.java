@@ -1032,8 +1032,11 @@ public final class ClockHooks {
         }
 
         private record Occlusion(String geometry, DepthSource.Choices masks, int mode, DepthSource.Mask clip,
-                String status) {}
+                String status, boolean settled) {}
         private final Map<View, Occlusion> ownerDepth = new WeakHashMap<>();
+        /** Round 13: the geometry an owner was last measured at and since when (DepthCommit). */
+        private record Resting(String geometry, long since) {}
+        private final Map<View, Resting> ownerRest = new WeakHashMap<>();
         private record DepthReport(DepthSource.Mask mask, LandscapeExperiment experiment, boolean matte, boolean layer) {}
         private final Map<View, DepthReport> reportedDepth = new WeakHashMap<>();
         private final Map<View, DepthSource.Mask> appliedDepth = new WeakHashMap<>();
@@ -1080,9 +1083,23 @@ public final class ClockHooks {
             }
             boolean pendingForeground = mode == DepthSource.MODE_AUTO && DepthSource.pendingForeground(frame);
             String geometry = key.append("|foregroundPending=").append(pendingForeground).toString();
+            // Round 13: a scene's automatic choice is replaced only by a measurement at rest.
+            String sceneKey = frame == null ? null
+                    : frame.scene() + "|" + mode + "|" + DepthSource.hash(frame.identity());
+            long now = android.os.SystemClock.uptimeMillis();
+            Resting rest = ownerRest.get(owner);
+            if (rest == null || !rest.geometry().equals(geometry)) {
+                rest = new Resting(geometry, now);
+                ownerRest.put(owner, rest);
+                if (sceneKey != null) {
+                    final List<TextView> recheck = slots;
+                    owner.postDelayed(() -> { for (TextView v : recheck) v.invalidate(); }, DepthCommit.SETTLE_MS + 16L);
+                }
+            }
+            boolean settled = DepthCommit.settled(geometry, rest.geometry(), rest.since(), now);
             Occlusion last = ownerDepth.get(owner);
             if (last != null && last.mode() == mode && last.masks().equals(masks)
-                    && last.geometry().equals(geometry)) return last.clip();
+                    && last.geometry().equals(geometry) && (last.settled() || !settled)) return last.clip();
             if (last != null && ShadeOverLock.depthFrozen(ShadeOverLock.on, last.mode() == mode, last.masks().equals(masks))) return last.clip();
 
             // Record both candidates regardless of the requested mode. Manual selection is
@@ -1116,6 +1133,16 @@ public final class ClockHooks {
             long hidden = selected == subject ? areas[0] : areas[1];
             DepthSource.Mask clip = selected != null && (frame == null || hidden > 0)
                     && DepthMask.groupOccludes(hidden, areas[2]) ? selected : null;
+            DepthCommit.Kind measuredKind = pendingForeground ? null
+                    : clip == null ? DepthCommit.Kind.NONE : clip == subject ? DepthCommit.Kind.SUBJECT : DepthCommit.Kind.LANDSCAPE;
+            DepthCommit.Kind drawn = DepthCommit.resolve(sceneKey, measuredKind, settled);
+            boolean held = sceneKey != null && drawn != measuredKind;
+            if (held) {
+                DepthSource.Mask kept = drawn == DepthCommit.Kind.SUBJECT ? subject
+                        : drawn == DepthCommit.Kind.LANDSCAPE ? landscape : null;
+                if (drawn == null || drawn == DepthCommit.Kind.NONE || kept != null) clip = kept;
+                else held = false;
+            }
             String reason;
             if (selected != null) reason = clip != null ? "eligible" : hidden == 0 ? "noOverlap" : "legibility";
             else if (pendingForeground) reason = "foregroundPending";
@@ -1125,12 +1152,14 @@ public final class ClockHooks {
                     && areas[0] > areas[2] * .01 && !DepthMask.groupOccludes(areas[0], areas[2]))
                 reason = "foregroundLegibility";
             else reason = "noLegibleOverlap";
+            if (held) reason = "heldAtRest(measured=" + (measuredKind == null ? "pending" : measuredKind.name().toLowerCase(java.util.Locale.ROOT)) + "," + reason + ")";
             String status = "requested=" + DepthSource.modeName(mode)
                     + " effective=" + (clip == null ? "none" : clip.route()) + " reason=" + reason;
-            ownerDepth.put(owner, new Occlusion(geometry, masks, mode, clip, status));
+            ownerDepth.put(owner, new Occlusion(geometry, masks, mode, clip, status, settled));
             if (last == null || !last.masks().equals(masks) || !last.status().equals(status)) {
                 String coverage = " subjectHidden=" + percent(areas[0], areas[2])
-                        + "% landscapeHidden=" + percent(areas[1], areas[2]) + "% slots=" + slots.size();
+                        + "% landscapeHidden=" + percent(areas[1], areas[2]) + "% slots=" + slots.size()
+                        + " atRest=" + settled + " committed=" + DepthCommit.committed(sceneKey);
                 if (frame != null) {
                     trace("CLOCK_DEPTH_MODE", "key=" + DepthSource.hash(frame.identity()),
                             "scene=" + frame.scene() + " " + status + " sky=" + frame.skyStatus()
