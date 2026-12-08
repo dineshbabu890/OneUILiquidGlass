@@ -132,6 +132,14 @@ public class ShadeRefractRouteTest {
         assertTrue(Tuning.compiledShadeRefract("hu:0,kg:0,o:28,t:3,sr:1,rf:0"));
     }
 
+    @Test public void theRimIsReadFromTheCompiledState() {
+        assertTrue(Tuning.compiledShadeRim("hu:0,kg:0,hl:0.300,kl:0.000,o:29,t:3,sr:1,rf:0,rm:1"));
+        assertFalse(Tuning.compiledShadeRim("hu:0,kg:0,hl:0.300,kl:0.000,o:29,t:3,sr:1,rf:0,rm:0"));
+        assertFalse("optics 28 has no rim", Tuning.compiledShadeRim("hu:0,kg:0,hl:0.300,kl:0.000,o:28,t:3,sr:1,rf:0"));
+        assertFalse(Tuning.compiledShadeRim(null));
+        assertFalse(Tuning.compiledShadeRim("rm:10"));
+    }
+
     @Test public void theAutomaticRegionIsThePanelsOnTheNativePath() throws Exception {
         Tuning nat = tuning(config("sf.clear", "o:28,sr:1,rf:0"));
         assertEquals(40, SemBlurBridge.shadeRegionRadius(nat, 40));

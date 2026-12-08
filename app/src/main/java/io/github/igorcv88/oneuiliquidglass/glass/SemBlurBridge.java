@@ -266,6 +266,8 @@ public final class SemBlurBridge implements Backdrop {
     private String lastShape;
     /** The last shade refraction decision (SHADE_REFRACT_ROUTE is logged when it changes). */
     private String shadeRefract = "off", loggedShadeRefract;
+    /** Whether the last build tagged this region for the unlocked-shade refraction. */
+    public boolean shadeRefracting() { return "on".equals(shadeRefract); }
     /** Saturation, curve, x and y ranges that leave colors as they are (found on device). */
     static final String NEUTRAL_CURVE = "0,0,0,255,0,255";
     /**

@@ -22,6 +22,7 @@ final class ControlTitles {
             case "Barra de status sobre fundo colorido": return R.string.control_title_de327df14533;
             case "Blur da região refrativa": return R.string.control_title_f7e7d1c5c2d3;
             case "Borda aditiva (compatibilidade P3)": return R.string.control_title_fe0c016c9945;
+            case "Bordas longas": return R.string.control_title_7539e6503800;
             case "Brilho basal da linha": return R.string.control_title_591efde78abf;
             case "Brilho do corpo": return R.string.control_title_65415d4c502d;
             case "Brilho do vidro escuro": return R.string.control_title_bf8389203ea5;
@@ -120,6 +121,7 @@ final class ControlTitles {
             case "Limite para texto claro (lente)": return R.string.control_title_ef3825b141ca;
             case "Limite para texto escuro": return R.string.control_title_7c47b0e7e366;
             case "Limite para texto escuro (lente)": return R.string.control_title_f54ebdc65a97;
+            case "Luz da cor amostrada": return R.string.control_title_4938da593bff;
             case "Luz da linha externa": return R.string.control_title_5a234be298cb;
             case "Luz do compositor": return R.string.control_title_5280c141737c;
             case "Luz pela borda": return R.string.control_title_e5aac2df4c8e;

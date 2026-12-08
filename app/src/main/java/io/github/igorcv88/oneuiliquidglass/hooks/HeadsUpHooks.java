@@ -4048,9 +4048,6 @@ public final class HeadsUpHooks {
                     tn.popupLineGain, tn.lockscreenLineGain, tn.shadeLineGain));
             glass.setNotificationLineBase(NotificationEdgeLineGain.selectBase(!pill, popup, lock,
                     tn.popupLineBase, tn.lockscreenLineBase, tn.shadeLineBase));
-            // Shade cards tagged for profile 2 (sfrefract + shadetone 1) diffuse in the compositor.
-            glass.setEdgeDiffusion(NotificationEdgeLineGain.selectDiffusion(!pill, popup, lock,
-                    tn.sfRefract && tn.shadeTone, tn.shadeDiffuse), tn.shadeDiffReach);
             pushBodyLift();
             if (live && dark) fill = popup && !lightStyle ? tn.liveDarkFill << 24 : lock ? tn.kgDarkFill << 24 : 0;
             int tone = live && dark ? (popup ? (tn.liveDarkAlpha << 24 | 0xffffff) : lock ? (tn.kgDarkAlpha << 24 | 0xffffff)
@@ -4061,6 +4058,14 @@ public final class HeadsUpHooks {
             glass.setEdgeEnabled(feature("edge"));
             glass.setPressed(pressed);
             refreshLens();
+            // Shade cards tagged for profile 2 (sfrefract + shadetone 1) diffuse in the compositor; so
+            // does a card the shade refraction tagged while the compositor draws its rim (optics 29),
+            // read after refreshLens() so the admission it just decided is the one used.
+            boolean cardRefracting = compBridge != null ? compBridge.shadeRefracting()
+                    : semBridge != null && semBridge.shadeRefracting();
+            glass.setEdgeDiffusion(NotificationEdgeLineGain.selectDiffusion(!pill, popup, lock,
+                    NotificationEdgeLineGain.compositorShadeLight(tn.sfRefract, tn.shadeTone, tn.sfShadeRim, cardRefracting),
+                    tn.shadeDiffuse), tn.shadeDiffReach);
             // What the region actually shows for a veil of 0: the bridges replace the alpha when
             // debug.oulg.semalpha is set, and the ramp must start or end on that colour.
             int semAlpha = Tuning.get().semAlpha;

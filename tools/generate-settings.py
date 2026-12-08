@@ -13,7 +13,7 @@ for line in text.splitlines():
  if key=='sf.clear': default=''; domain='readonly'; desc='Último programa compilado: modos Clear Glass e clareamentos efetivos (hu:<modo>,kg:<modo>,hl:<lift>,kl:<lift>,o:<optics>,t:<trace>; só hu/kg = biblioteca anterior à rodada 8); ausente = desconhecido, não confirma ativação.'
  rows[key]=(default,domain,desc or domain)
 READONLY=('sf.optics','sf.clear','sf.qslight')
-assert len(rows)==238,len(rows)
+assert len(rows)==240,len(rows)
 # Literal bounds follow Tuning; native limits are deliberately conservative UI limits, not C clamps.
 bools=set('lockedshadetone livelens shadeblur sfrefract liveblur kgwinblur kgsharedoptics pillglass textswap headertone icontone popuptone popuplock orphandraw shadelocal panelnativegray perf trace sf.norewrite sf.kgfixedrim qs.tilelight qs.tiledark qs.hideoffdiscs'.split())
 ints=set('qs.edgeblur rimhz hz hzkg tint lensmaxage lenssettle lenstransition liveradius liveshaderadius semradius semradiuslens semalpha kgblurpath shadeblurpath hublurpath kgblurradius pillblur kgoptics huoptics livedarkalpha livedarkfill kgdarkalpha kgdarkfill shadescaleveil panelblurcap sf.taps sf.kgtaps edgepremul'.split())
@@ -41,13 +41,14 @@ titles.update({'sf.huclear':'Clear Glass no pop-up','sf.kgclear':'Clear Glass no
 # Unlocked-shade refraction (optics 26): oulg_fix_clear's sr* domains; the module's own switch and radius.
 bools.update(('shaderefract','shaderefractdiag'))
 ints.update(('shaderefractradius','sf.shaderefract','sf.srfilter'))
-native.update({'shaderefract':(0,1),'shaderefractdiag':(0,1),'srband':(.42,1),'sramp':(0,.5),'srbody':(0,.15),'sredge':(0,64),'srcore':(0,64),'srdim':(0,.3),'srlight':(0,2),'srfilter':(0,1)})
+native.update({'shaderefract':(0,1),'shaderefractdiag':(0,1),'srband':(.42,1),'sramp':(0,.5),'srbody':(0,.15),'sredge':(0,64),'srcore':(0,64),'srdim':(0,.3),'srlight':(0,2),'srfilter':(0,1),'srlong':(1,2.5),'srrim':(0,1.5)})
 titles.update({'shaderefract':'Refração na central desbloqueada','shaderefractdiag':'Diagnóstico da refração','shaderefractradius':'Blur da região refrativa',
                'sf.shaderefract':'Material refrativo da central','sf.srband':'Banda de refração da central',
                'sf.sramp':'Refração da borda da central','sf.srbody':'Refração do corpo da central',
                'sf.sredge':'Blur do contorno da central','sf.srcore':'Blur do miolo da central',
                'sf.srdim':'Continuidade com o painel','sf.srlight':'Luz do compositor na central',
-               'sf.srfilter':'Filtragem da refração da central'})
+               'sf.srfilter':'Filtragem da refração da central','sf.srlong':'Refração das bordas longas da central',
+               'sf.srrim':'Luz de borda da cor amostrada'})
 
 # Heads-up meniscus and clear material (oulg_fix_clear).
 native.update({'hcfold':(0,3),'hcsat':(.9,2),'hcscrim':(0,.6),'hcscrimmax':(0,.8),'hcadapt':(0,1),'kcfold':(0,3),'hclift':(0,2),'kclift':(0,2),'hcneutral':(0,1),'hckernel':(0,3),'hchlneutral':(0,1)})

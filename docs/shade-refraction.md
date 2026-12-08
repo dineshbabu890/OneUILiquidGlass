@@ -1,10 +1,12 @@
-# Unlocked Notification Shade: refractive material (stages A, A2 and A3)
+# Unlocked Notification Shade: refractive material (stages A, A2, A3 and B1)
 
 Status: experimental. Off by default and off in the compositor. Not approved physically: round A was
 rejected (refraction barely perceptible, shade lighting instability back). Stage A2 (section 7) fixes
 the causes found and adds an unambiguous execution proof. A2's round was not approved (no perceptible
 refraction without the diagnostic, loss of fluidity); stage A3 (section 8) replaces the filter with
-RenderEngine's own. Stage B is not started. Stacked on
+RenderEngine's own. A3's round (section 8.6) chose the automatic radius and found the refraction
+perceptible mainly at the ends; stage B1 (section 9) redistributes the field along the outline and adds
+an edge light taken from the sampled colour. Not approved physically. Stacked on
 PR #230 (`diag/qs-detail-system-dialogs` at `bbc49d6`). It does not change any global control, preset,
 `panelblurcap` (reference 40) or `paneldim` (0.08).
 
@@ -23,10 +25,11 @@ The audit covered `SemBlurBridge`, `BackgroundBlurBridge`, `GlassDrawable`, `Hea
   2. the panel background-blur region (`panelblurcap` 40), filled with `paneldim` color 0x14000000
   3. each card region
   4. SystemUI's card content and the module's illumination
-- **Backdrop source.** Card regions and the panel region sample the *same* input: the composited
-  layers below the Shade window, which is the live app. A card region does **not** read the panel
-  blur's output. Blur therefore does not accumulate between panel and cards. The panel's 0x14000000
-  fill is absent inside a card region; `srdim` (below) carries it over.
+- **Backdrop source.** *Corrected by A3's archive (section 8.6):* on this device a card region blurs an
+  input that already contains the panel region's blurred output, so the two blurs **accumulate**
+  (σ_eff² ≈ σ_panel² + σ_card²). The statement made here before A3, that cards and panel sample the
+  same unblurred input, was an assumption from AOSP's per-layer region order and is wrong for this
+  build. The panel's 0x14000000 fill is absent inside a card region; `srdim` (below) carries it over.
 - **Radius 0 and small radii.** Below a 10 px region radius, RenderEngine's Kawase path cross-fades
   the blurred texture with the unblurred input. That makes two image reads with a mix, so a rewritten
   sampler would refract only one of the two images. A region at 0 px contributes its shape and fill,
@@ -318,7 +321,8 @@ the request is confirmed by construction: the post-filter erases what the field 
   - native: the panel's own **settled** radius (`ShadePanelState.regionRadius`). Panel and card then
     sample the same blurred image at the same coordinate through the same filter: at zero
     displacement the card *is* the panel's pixel, and with RenderEngine's per-radius cache the cards
-    add no blur pass of their own. A settled panel whose radius still moves inside the settled share
+    add no blur pass of their own. *A3's archive disproved this (section 8.6): the card's 40 px blur is
+    applied over the panel's, σ_eff ≈ 33 px against the panel's ≈ 24.* A settled panel whose radius still moves inside the settled share
     (0.9 cap → cap at opening, the reverse at collapse) bumps the panel generation, so the cards
     follow it; below the share they hand back to the panel exactly as in A2.
   - disc: 12 px, as A2.
@@ -390,3 +394,184 @@ the automatic radius measures the texture's resolution at 40 px (resolution only
   share, hand-back, explicit radius, live switch to disc) and the filter parsing; `ControlMatrixTest`
   with the regenerated matrix; `lintDebug`; `assembleRelease`.
 - Not measurable on host: device GPU/SF cost, the RenderEngine cache, perceptibility.
+
+### 8.6 Result of round A3
+
+Archive `OULG_SHADE_REFRACT_A3_20261208_181619` (cf00939, v0.49.0, optics 28).
+
+- **Preferred configuration**: AUTO (card region at the panel's radius), `panelblurcap=40`,
+  `sf.srfilter=0`, `paneldim=0.08`, `shadelightglass=0.06`, `shadebodylift=0.10`. The disc (32 taps) is
+  not to come back.
+- **Perception**: refraction visible mainly at the lateral edges and the rounded ends; little at the
+  long top and bottom edges. Not yet the desired material.
+- **Cost** (user's numbers, two interleaved blocks): RenderEngine OFF 2.175/1.630, plain40 2.431/1.489,
+  AUTO 3.206/2.875, R12 3.496/3.084 ms; GPU p95 OFF 6/5, plain40 7/5, AUTO 6/7, R12 7/7 ms; missed
+  frames AUTO 34/687 (A2: 1494/2722). Not definitively approved.
+- **Stability**: A2's fixes held (170/890/42 admissions, no scale rejection). Not definitively
+  validated.
+- **Blur accumulates.** Row standard deviation of the red channel at y = 800, inside a card against the
+  panel beside it: OFF 59.4, AUTO 40.9, r24 48.9. With the dim gain 0.92 taken out, the card/panel
+  ratios are AUTO 0.75, r24 0.895, r12 ≈ 0.97. They fit σ_eff² = σ_40² + σ_r² with σ = 0.577 r + 0.5:
+  AUTO σ_eff ≈ 33 px against the panel's 23.6, r12 ≈ 24.7, r10 ≈ 24.4. The automatic radius is
+  therefore **not** the panel's filtering: it is about 1.4× its σ. The user's preference is AUTO, so
+  AUTO stays the default. `shaderefractradius=10` (live, no restart) is the radius whose result is
+  closest to the panel's own blur; it is offered only as an explicit comparison (section 9.4).
+- plain40 (card regions at 40 px, no field) against OFF costs little (+0.26 / −0.14 ms RenderEngine),
+  although plain40 already carries the cards' second 40 px blur. AUTO − plain40 (≈ +0.8 / +1.4 ms) is
+  then the tagged program itself: tag decode, field, one read, over ~2.3 Mpx.
+
+## 9. Stage B1: field distribution and edge light from the sampled colour (optics 29)
+
+Base: A3's result (section 8.6). Kept: AUTO, panel 40 px, native filter (one read per pixel), admission,
+`paneldim`, `shadelightglass`, `shadebodylift`, the other surfaces' profiles, the adaptive policy. Not
+started: the shade's spatial animation, contrast calibration.
+
+### 9.1 Audit of the field (`OULG_FS_CLEAR_FIELD_FMT`, profile 2)
+
+Instance at the defaults: `band = clamp(0.60 r, bevel, r)`, `bevel = clamp(0.42 r, 16, 56)`,
+`depth = r − |max(w, 0)| − min(max(w.x, w.y), 0)`, `s = −0.03 R q/hs − n · 0.30 · band · G(t)`,
+`G(t) = t²(3 − 2t)`, `t = 1 − depth/band`, `n = sign(q) · max(w,0)/|max(w,0)|`. Texture coordinate:
+`inverse(J) · s/hs` with `J` from the vertex position's screen derivatives: isotropic in px.
+
+Measured on the CPU twin (`sfhook/tools/shade_field_check.py`, and the analysis behind it), cards of
+A3's logs (r ≈ 107, tag 107.1–108):
+
+| card | long edge, outline | end apex, outline | reach | dome at the middle of a side |
+|---|---|---|---|---|
+| 1340×216 (pill) | 22.5 px | 22.5 px | 64 px band | 3.2 px |
+| 1340×387 (group) | 25.0 px | 25.1 px | 64 px band | 5.8 px |
+
+- **Normal**: correct on every segment (the straight edges' normal is the short axis, the arcs' is
+  radial). **Signed distance**: identical at equal depth on every segment. **Band**: 64 px on all of
+  them. **Amplitude**: 0.30 everywhere. **Aspect ratio** enters only through the dome (`R = min(hs)`).
+  **Local → texture**: isotropic. **Texture resolution**: 1/4 of the screen in both axes (A2's grid).
+  Straight/arc **junction**: C1 (the existing U4 check).
+- So the field does **not** treat the long edges differently. No error of normal or coordinates.
+- Synthetic gratings (period 96 px, contrast 1, blurred to σ_eff 33 px), mean |ΔI| in the 64 px band:
+
+  | backdrop | long edges | ends |
+  |---|---|---|
+  | horizontal lines | 0.030 | 0.007 |
+  | vertical lines | 0.004 | 0.032 |
+  | diagonal | 0.021 | 0.021 |
+
+  Each edge answers only to the structures that run along it, with the same strength. A3's captures
+  agree: over the same backdrop the deviation from OFF is 0.054 in the top band and 0.053 at the left
+  end, with the top band's change entirely in ∂I/∂y and the end's in ∂I/∂x.
+- **Why the long edges read as weak.** On an arc the displacement turns with the normal and bends every
+  structure that crosses the outline: a lens cue. On a straight edge it is normal to the edge, so it is
+  parallel to every structure that crosses it (those stay straight) and only compresses those that run
+  along it. Under σ_eff ≈ 33 px that compression is a smooth band parallel to the edge, indistinguishable
+  from shading. A uniform slab cannot do otherwise on a straight edge. Perceptibility there comes only
+  from a stronger and wider compression, and from the light and colour at the rim.
+
+### 9.2 Changes (compositor v0.50.0/51, optics 29)
+
+Both read at compile time: **userspace restart**. `srlong=1` plus `srrim=0` generate optics 28's GLSL
+byte for byte (checked). `sf.shaderefract=0` still generates optics 25's.
+
+- **`debug.oulg.sf.srlong`** (default **2.0**, range 1–2.5): the long straight edges of an elongated card
+  take G× the displacement of its ends.
+  - The band widens first (up to r), then the amplitude rises (up to the fold cap
+    `(0.75 − srbody)/1.5`).
+  - Weight `m = n_s² · smoothstep(1.25, 2.0, aspect)`, where `n_s` is the normal's component along the
+    short axis. m is 1 on the long straight edges and 0 at the ends' apex and on a group card's short
+    straight sides. It turns with the normal on the arcs and meets the straight edges with zero slope,
+    so the field stays continuous and C1.
+  - A card with aspect < 1.25 is unchanged.
+  - The ends and short sides keep optics 28's field exactly (checked).
+  - Outline displacement at G = 2:
+    - long edges 22.5 → 41.7 px (1340×216) and 25.0 → 44.3 px (1340×387);
+    - ends unchanged at 22.5 / 25.1 px.
+  - Horizontal-grating |ΔI| on the long edges 0.030 → 0.065. Ends unchanged.
+- **`debug.oulg.sf.srrim`** (default **0.5**, range 0–1.5, native filter only): light the glass
+  collects from what it shows.
+  - Three lines after the single read: `c.rgb *= max(min(1 + srrim·w·(a − L), a / max(c.rgb)), 1)`.
+  - `w = (1 − depth/(bevel/2))²` concentrates it in the outer ~22 px. `L` is luma.
+  - One factor for every channel, so hue and channel ratios are kept: no RGB contour, no added white,
+    no dispersion.
+  - Nothing is added on black (`c = 0`), and little on light backdrops (`a − L → 0`). White 0.95 at
+    the outline gains +0.024.
+  - The cap stops any channel from passing alpha, so nothing clips toward white.
+  - Still **one texture read**.
+  - Published as `rm:1` in `debug.oulg.sf.clear`.
+- **No double light**:
+  - With `rm:1`, a card that the refraction admitted (`shadeRefracting()` on its bridge) gets edge
+    diffusion 0 from the module. That diffusion is `shadediffuse` 0.10, a cool added light reaching
+    48 px, which A3's cards still drew because `shadetone=3`.
+  - A card that was not admitted keeps the module's diffusion, so the edge is never lit twice and never
+    left unlit.
+  - The decision is read after the same draw's admission (`refreshLens`).
+  - The module's hairline and glint (`shadeglint`) are unchanged; they are part of the approved look,
+    not a duplicate of the rim.
+- **Not changed**: `srband`, `sramp`, `srbody`, `paneldim`, `panelblurcap`, AUTO, admission and
+  dimming. Chromatic dispersion is not added: true dispersion needs three reads, and a fake one is an
+  artificial RGB contour. The colour influence at the rim comes from the real local colour.
+
+### 9.3 Limits
+
+- The long edges get stronger compression, not bending: physics on a straight edge. If that still
+  reads as shading, the next lever is the rim, not more displacement.
+- Fold check (CPU twin, every drawn pixel):
+  - at the defaults: det > 0, magnification ≤ 2.6×, tangential stretch ≤ 8 %;
+  - with A3's band and amplitude and G ≤ 2.5: ≤ 3.8× and ≤ 11 %;
+  - at the range's extremes (`sramp` 0.5 or `srbody` 0.15 with G 2–2.5): the arcs' shear on top of a
+    compression already at the cap gives up to 5.4× locally. det stays > 0, so nothing folds or
+    duplicates.
+- AUTO's σ_eff ≈ 33 px is 1.4× the panel's (section 8.6). At G = 2 the long edges' outline displacement
+  is ≈ 1.3 σ_eff. The ends stay at ≈ 0.6 σ_eff, which A3 already found perceptible.
+- Cost: about 15 ALU operations per pixel more for the weight and 6 for the rim, no extra read. Not
+  measured on the device.
+- `srrim` has no effect on the disc filter (`srfilter=1`), whose text stays A2's.
+
+### 9.4 Physical validation (manual)
+
+Install the APK of this PR, let the module install the v0.50.0 compositor, then restart the
+userspace once (as for A3). The module properties stay as in A3:
+`debug.oulg.shaderefract=1`, `shaderefractradius` 0 (AUTO), `panelblurcap=40`, `paneldim=0.08`.
+
+Check the active configuration at any time:
+
+    su -c 'getprop debug.oulg.sf.clear; getprop debug.oulg.sf.srlong; getprop debug.oulg.sf.srrim'
+
+Expected for B1: `...o:29,...,sr:1,rf:0,rm:1` with both properties empty (defaults 2.0 and 0.5).
+
+Configurations, each followed by the usual userspace restart. Each is reversible: clearing the
+property with `setprop ... ''` returns to the default.
+
+| configuration | commands | sf.clear |
+|---|---|---|
+| **B1** (default) | `su -c "setprop debug.oulg.sf.srlong ''; setprop debug.oulg.sf.srrim ''"` | `o:29 … rf:0,rm:1` |
+| A3 reference (optics 28's look) | `su -c 'setprop debug.oulg.sf.srlong 1; setprop debug.oulg.sf.srrim 0'` | `o:29 … rf:0,rm:0` |
+| field only | `su -c "setprop debug.oulg.sf.srlong ''; setprop debug.oulg.sf.srrim 0"` | `… rm:0` |
+| rim only | `su -c "setprop debug.oulg.sf.srlong 1; setprop debug.oulg.sf.srrim ''"` | `… rm:1` |
+
+Live, no restart (module):
+- `su -c 'setprop debug.oulg.shaderefractradius 10'` compares with the card blur closest to the
+  panel's (section 8.6).
+- `su -c 'setprop debug.oulg.shaderefractradius 0'` returns to AUTO.
+
+Stay in the app you choose; nothing is opened or switched for you. Optional collector, three manual
+stages (still / moving / free), each started and ended with Enter, read-only:
+
+    bash /storage/emulated/0/Download/collect-shade-refract-b1.sh
+
+It names its archive after the active configuration (`OULG_SHADE_B1_o29_long2.0_rim0.5_r0_...`) and
+saves it in Download. Stage 2 resets and dumps SystemUI's `gfxinfo` and SurfaceFlinger's `timestats`
+(passive). No automated benchmark this round.
+
+### 9.5 Checks run on host (B1)
+
+- `sfhook/tools/check.sh`:
+  - identity checks, plus `inactive_identity_check` with `srlong`/`srrim` in the off list, as ACTIVE
+    keys under `shaderefract=1`, and `srrim` inert under the disc;
+  - `shade_field_check.py`: `srlong=1 srrim=0` equals optics 28's field (literal from cf00939) and
+    body; default text; one read with the rim; per-edge displacement against 28; continuity along the
+    outline at depths 1–48 px; the Jacobian bounds above; the rim's hue, alpha, black and white
+    properties.
+- glslang: the shade fragments of both dumps under default, field only, rim only, extremes, disc,
+  `srlight` and the maximum-field configuration compile and link.
+- `live_check.sh`; `sfhook/build.sh` with NDK r29 (v0.50.0/51).
+- Unit tests: rim parsing, per-card diffusion handoff, registry domains, regenerated `CONTROL_MATRIX`;
+  `lintDebug`; `assembleRelease`.
+- Not measurable on host: perceptibility, device cost, stability over moving content.

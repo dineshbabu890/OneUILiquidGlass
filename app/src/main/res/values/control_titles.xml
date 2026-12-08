@@ -14,6 +14,7 @@
     <string name="control_title_de327df14533">Status bar on colored backgrounds</string>
     <string name="control_title_f7e7d1c5c2d3">Refractive region blur</string>
     <string name="control_title_fe0c016c9945">Additive edge (P3 compatibility)</string>
+    <string name="control_title_7539e6503800">Long edges</string>
     <string name="control_title_591efde78abf">Basal line brightness</string>
     <string name="control_title_65415d4c502d">Body brightness</string>
     <string name="control_title_bf8389203ea5">Dark glass brightness</string>
@@ -112,6 +113,7 @@
     <string name="control_title_ef3825b141ca">Light text limit (lens)</string>
     <string name="control_title_7c47b0e7e366">Dark text threshold</string>
     <string name="control_title_f54ebdc65a97">Dark text limit (lens)</string>
+    <string name="control_title_4938da593bff">Light from the sampled colour</string>
     <string name="control_title_5a234be298cb">Outer line brightness</string>
     <string name="control_title_5280c141737c">Compositor light</string>
     <string name="control_title_e5aac2df4c8e">Edge lighting</string>

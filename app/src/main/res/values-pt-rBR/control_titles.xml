@@ -14,6 +14,7 @@
     <string name="control_title_de327df14533">Barra de status sobre fundo colorido</string>
     <string name="control_title_f7e7d1c5c2d3">Blur da região refrativa</string>
     <string name="control_title_fe0c016c9945">Borda aditiva (compatibilidade P3)</string>
+    <string name="control_title_7539e6503800">Bordas longas</string>
     <string name="control_title_591efde78abf">Brilho basal da linha</string>
     <string name="control_title_65415d4c502d">Brilho do corpo</string>
     <string name="control_title_bf8389203ea5">Brilho do vidro escuro</string>
@@ -112,6 +113,7 @@
     <string name="control_title_ef3825b141ca">Limite para texto claro (lente)</string>
     <string name="control_title_7c47b0e7e366">Limite para texto escuro</string>
     <string name="control_title_f54ebdc65a97">Limite para texto escuro (lente)</string>
+    <string name="control_title_4938da593bff">Luz da cor amostrada</string>
     <string name="control_title_5a234be298cb">Luz da linha externa</string>
     <string name="control_title_5280c141737c">Luz do compositor</string>
     <string name="control_title_e5aac2df4c8e">Luz pela borda</string>

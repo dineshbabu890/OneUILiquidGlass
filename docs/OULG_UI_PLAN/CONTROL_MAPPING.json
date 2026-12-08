@@ -122,7 +122,7 @@
       "kernel": ["sf.hckernel", "sf.taps", "sf.ramp", "sf.kgtaps", "sf.kgramp", "sf.kgflatcap", "sf.kgcorecap", "sf.kggradient", "sf.kgblurexp"],
       "lens-profile": ["kgoptics", "huoptics"],
       "comparison": ["kgsharedoptics", "sf.kgfixedrim"],
-      "diagnostic": ["perf", "trace", "edgepremul", "sf.debug", "shaderefract", "shaderefractradius", "shaderefractdiag", "sf.shaderefract", "sf.srband", "sf.sramp", "sf.srbody", "sf.sredge", "sf.srcore", "sf.srdim", "sf.srlight", "sf.srfilter"]
+      "diagnostic": ["perf", "trace", "edgepremul", "sf.debug", "shaderefract", "shaderefractradius", "shaderefractdiag", "sf.shaderefract", "sf.srband", "sf.sramp", "sf.srbody", "sf.sredge", "sf.srcore", "sf.srdim", "sf.srlight", "sf.srfilter", "sf.srlong", "sf.srrim"]
     },
     "read_only": ["sfrefract", "sf.optics", "sf.clear", "sf.norewrite", "sf.qslight"],
     "legacy_hidden": ["qs.darkfill", "qs.darkcolor", "qs.idle", "qs.active", "qs.track", "qs.lightstyle"],

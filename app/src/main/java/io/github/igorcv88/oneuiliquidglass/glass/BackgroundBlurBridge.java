@@ -61,6 +61,8 @@ public final class BackgroundBlurBridge implements Backdrop {
     }
     /** Why this region does or does not carry the unlocked-shade refraction ("on" when it does). */
     public String shadeRefractReason() { return shadeRefract; }
+    /** Whether the last build tagged this region for the unlocked-shade refraction. */
+    public boolean shadeRefracting() { return "on".equals(shadeRefract); }
     private int lastPx, lastTint;
     private final float[] lastRadii = new float[8];
     private boolean built;

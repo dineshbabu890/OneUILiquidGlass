@@ -180,7 +180,7 @@ public final class ProductLayout {
         dest(Destination.DIAGNOSTIC,
                 "edgepremul", "perf", "sf.clear", "sf.debug", "sf.norewrite", "sf.optics",
                 "sf.qslight", "sf.shaderefract", "sf.sramp", "sf.srband", "sf.srbody", "sf.srcore",
-                "sf.srdim", "sf.sredge", "sf.srfilter", "sf.srlight", "sfrefract", "shaderefract",
+                "sf.srdim", "sf.sredge", "sf.srfilter", "sf.srlight", "sf.srlong", "sf.srrim", "sfrefract", "shaderefract",
                 "shaderefractdiag", "shaderefractradius", "trace");
         dest(Destination.ENERGY,
                 "energycharging", "energyhysteresis", "energymode", "energysaver", "energysurfaces", "energythreshold");
@@ -267,7 +267,7 @@ public final class ProductLayout {
             new Group("kernel", R.string.technical_group_kernel, "sf.hckernel", "sf.taps", "sf.ramp", "sf.kgtaps", "sf.kgramp", "sf.kgflatcap", "sf.kgcorecap", "sf.kggradient", "sf.kgblurexp"),
             new Group("lens-profile", R.string.technical_group_lens_profile, "kgoptics", "huoptics"),
             new Group("comparison", R.string.technical_group_comparison, "kgsharedoptics", "sf.kgfixedrim"),
-            new Group("diagnostic", R.string.technical_group_diagnostic, "perf", "trace", "edgepremul", "sf.debug", "shaderefract", "shaderefractradius", "shaderefractdiag", "sf.shaderefract", "sf.srband", "sf.sramp", "sf.srbody", "sf.sredge", "sf.srcore", "sf.srdim", "sf.srlight", "sf.srfilter")));
+            new Group("diagnostic", R.string.technical_group_diagnostic, "perf", "trace", "edgepremul", "sf.debug", "shaderefract", "shaderefractradius", "shaderefractdiag", "sf.shaderefract", "sf.srband", "sf.sramp", "sf.srbody", "sf.sredge", "sf.srcore", "sf.srdim", "sf.srlight", "sf.srfilter", "sf.srlong", "sf.srrim")));
 
     private ProductLayout() {}
 
