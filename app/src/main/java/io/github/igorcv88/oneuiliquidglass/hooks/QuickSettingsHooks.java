@@ -254,8 +254,21 @@ public final class QuickSettingsHooks {
                 @Override protected void beforeHookedMethod(MethodHookParam p) {
                     QsDetailProbe.Snapshot detail = edge.detailProbe.capture(p.args);
                     if (detail != null) p.setObjectExtra("qsDetailProbe", detail);
-                    if (clearDuplicateDetailFill(p.args)) return;
+                    if (clearDuplicateDetailFill(p.args)) {
+                        p.setObjectExtra("qsPopupOutline", Boolean.TRUE);
+                        return;
+                    }
                     Pending q = pending.get();
+                    if (q == null && enabled() && p.args.length >= 4 && p.args[0] instanceof Long
+                            && (Long) p.args[0] == 0x3d20314b00000000L && p.args[1] == null
+                            && Float.valueOf(1f).equals(p.args[2]) && p.args[3] != null
+                            && QsDetailOwner.RECTANGLE.equals(p.args[3].getClass().getName())) {
+                        String owner = QsDetailOwner.outerOwner(Thread.currentThread().getStackTrace());
+                        if (owner != null) {
+                            p.setObjectExtra("oulgOuterDetail", owner);
+                            return;
+                        }
+                    }
                     if(q!=null && q.discKind!=null && !q.discRegistered && p.args[0] instanceof Long
                             && ((Long)p.args[0]).longValue()==q.discPacked)
                         p.setObjectExtra("qsDiscPending",q);
@@ -288,6 +301,11 @@ public final class QuickSettingsHooks {
                         q.discRegistered=true;
                         discBackground.element(p.thisObject,q.discKind,q.nativeDiscFill,q.discModel);
                     }
+                    if (!p.hasThrowable() && p.getObjectExtra("qsPopupOutline") != null)
+                        edge.popupOutline(p.thisObject);
+                    Object outer = p.getObjectExtra("oulgOuterDetail");
+                    if (!p.hasThrowable() && outer instanceof String)
+                        edge.element(p.thisObject, null, 0f, 1f, edge.selected((String) outer));
                     Object q = p.getObjectExtra("oulgEdge");
                     if (q instanceof Pending) edge.element(p.thisObject, ((Pending) q).edgeShape, ((Pending) q).edgeBorder, ((Pending) q).outer, ((Pending) q).token);
                 }

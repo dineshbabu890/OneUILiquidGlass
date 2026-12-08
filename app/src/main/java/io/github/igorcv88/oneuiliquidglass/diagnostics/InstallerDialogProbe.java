@@ -18,13 +18,14 @@ import android.view.WindowManager;
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
 import io.github.igorcv88.oneuiliquidglass.hooks.Reflect;
+import io.github.igorcv88.oneuiliquidglass.hooks.InstallerDialogGlass;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.Arrays;
 import java.util.WeakHashMap;
 
-/** Read-only probe for the verified v2 package-installer factory, not all system dialogs. */
+/** Factory ownership, diagnostics and window-local installer material. */
 public final class InstallerDialogProbe {
     private static final String PACKAGE = "com.google.android.packageinstaller";
     private static final String FACTORY = "com.android.packageinstaller.v2.ui.UiUtil";
@@ -54,7 +55,7 @@ public final class InstallerDialogProbe {
             if (factory == null) { Probe.log("INSTALLER_DETAIL_ABI", "ready=false factory=missing"); return; }
             XposedBridge.hookMethod(factory, new XC_MethodHook() {
                 @Override protected void afterHookedMethod(MethodHookParam p) {
-                    if (!DetailProbeGate.enabled() || p.hasThrowable() || !(p.getResult() instanceof Dialog)) return;
+                    if (p.hasThrowable() || !(p.getResult() instanceof Dialog)) return;
                     try {
                         Dialog d = (Dialog)p.getResult();
                         String owner = "unknown";
@@ -65,13 +66,13 @@ public final class InstallerDialogProbe {
                             }
                         }
                         synchronized (dialogs) { dialogs.put(d, owner); }
-                        Probe.log("INSTALLER_DETAIL_FACTORY", "dialog=" + id(d) + " class=" + d.getClass().getName() + " owner=" + owner);
+                        if (DetailProbeGate.enabled()) Probe.log("INSTALLER_DETAIL_FACTORY", "dialog=" + id(d) + " class=" + d.getClass().getName() + " owner=" + owner);
                     } catch (RuntimeException | LinkageError ignored) { }
                 }
             });
             XposedBridge.hookMethod(Dialog.class.getDeclaredMethod("show"), new XC_MethodHook() {
                 @Override protected void afterHookedMethod(MethodHookParam p) {
-                    if (!DetailProbeGate.enabled() || p.hasThrowable()) return;
+                    if (p.hasThrowable()) return;
                     try {
                         Dialog d = (Dialog)p.thisObject;
                         String owner;
@@ -80,6 +81,8 @@ public final class InstallerDialogProbe {
                         Window w = d.getWindow();
                         View root = w == null ? null : w.peekDecorView();
                         if (root == null) return;
+                        InstallerDialogGlass.install(d, owner, root);
+                        if (!DetailProbeGate.enabled()) return;
                         WeakReference<Dialog> ref = new WeakReference<>(d);
                         for (long delay : new long[]{0L, 150L, 600L, 1500L})
                             root.postDelayed(() -> snapshot(ref, owner, delay), delay);

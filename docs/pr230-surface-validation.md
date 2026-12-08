@@ -1,0 +1,20 @@
+# PR 230 surface validation on DZIF
+
+The physical reference is 0.1.133-pr230+g2883cbff1e, compositor 0.46.0 and Optics 25. Evidence comes from OULG_PR230_PENDING_20261208_082929, OULG_PR230_LIVE_20261207_230818 and OULG_SHADE_FLICKER_20261208_074907.
+
+## Implementation
+
+- Shade keeps the shared geometry and capture decision. An identical optical result does not reset the body weight or emit another revision log. Geometry and capture changes still reach the sampler.
+- The Wi-Fi and Bluetooth capture shows a 4 px expansion on every side and a 144.807 px outer radius versus 140.807 px for AGSL. The line survives masks 4 and 2 and nearly disappears with mask 1. Profile 3 lights its submitted rounded boundary. The path now uses the inner bounds and corner only when a factory-owned DetailBG surrounds the candidate by the verified inset in Compose root coordinates. Profile 3, its refraction and its body are retained. No shader calibration changed.
+- QS optics read placement and alpha from the owning Compose layer chain, in addition to panel fade. A hidden live layer updates the region to zero alpha without rebuilding its bridge on reentry. Draw calls reuse the region rectangle and corner buffer, and unchanged AGSL results no longer notify the rim owner. The effect on frame times has not been measured.
+- Brightness and Sound external fills are recognized separately from sliders. A scene-owned rectangular node draws through the existing SF and AGSL paths only if the Compose layer exposes a matching rounded clip. A missing or incompatible layer ABI keeps the native fill.
+- Framework AlertDialogs returned by the verified installer factory use their own window region at the inset bounds. The original drawable remains the padding and outline delegate and is restored when the lease ends. The dialog's dim, window flags, and controls are untouched. A scoped config endpoint returns the master bit to the installer UID only.
+- Now Bar tries call and external-view cards only when they share the verified base ABI and own a descendant CardView. This route leaves call and custom charging content intact, including progress and icon treatment. The captured Now Brief identity is NOW_BRIEF_SUGGESTION_ON_NORMAL_KEY, viewStyle 8. SystemUI skipped its update while invisible, so the trace does not identify a concrete attached card for that flow.
+
+## Device checks still required
+
+1. Compare the new build with the physical reference on the same wallpaper, with discovery and isolation properties cleared. Record baseline frame statistics, open and close QS and both details, then record the same frame statistics again. Track the frame count and 30 ms or slower frames in the same interaction sequence. Use Android FrameTimeline or aggregate gfxinfo for SystemUI and keep detailed Compose probes off for the timing run.
+2. In the same QS pass check that main tile contours fade during submenu transitions and that the Wi-Fi and Bluetooth body still refracts. If the settled extra line persists, capture QS_EDGE_GEOMETRY once to determine whether alignedPopup was true. Check the Brightness and Sound outer glass and sliders in the same pass. A missing rounded-clip admission is a request for the layer ABI, not for another generic surface inventory.
+3. Open and cancel update and uninstall prompts for a disposable app. Check the inset edge, unchanged dim and resize behavior, and look for INSTALLER_GLASS_APPLIED. New install shares InstallationFragment and still needs its first physical check.
+4. Verify call and charging only to confirm the new bind and visual behavior. Keep the charging progress visible. A new call is unnecessary for proving the concrete card class. Capture an actual visible Now Brief instance only if its new suggestion card needs admission.
+5. The original WhatsApp Shade scenario is already physically verified on the preceding APK. A brief stable-open check suffices if validating this revision's deduplication. The dynamic scroll, removal and backdrop paths should still respond.

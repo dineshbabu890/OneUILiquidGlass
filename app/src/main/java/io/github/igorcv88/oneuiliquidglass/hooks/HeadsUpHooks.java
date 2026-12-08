@@ -134,6 +134,13 @@ public final class HeadsUpHooks {
             if (!hasColor) java.util.Arrays.fill(color, luma);
         }
 
+        boolean sameOptics(ShadeDecision other) {
+            return other != null && config == other.config && spatial() == other.spatial()
+                    && material.veil == other.material.veil && material.swap == other.material.swap
+                    && material.light == other.material.light && luma == other.luma
+                    && Float.compare(bright, other.bright) == 0 && java.util.Arrays.equals(color, other.color);
+        }
+
         boolean spatial() { return last > first; }
     }
 
@@ -150,7 +157,7 @@ public final class HeadsUpHooks {
                 && shadePalette != null && shadePalette.generation == shadeOpens
                 ? shadePalette.material : ShadeTone.materialFor(luma, shadeScene, true);
         ShadeDecision next = new ShadeDecision(grid, first, last, participants, luma, material);
-        if (Probe.trace) {
+        if (Probe.trace && !next.sameOptics(old)) {
             String reason = old == null ? "opening" : old.config != next.config ? "configuration"
                     : old.grid != grid ? "capture" : !old.participants.equals(participants) ? "membership" : "geometry";
             Probe.log("SHADE_OPTICAL_REVISION", "generation=" + shadeOpens + " capture=" + grid.takenAt
@@ -2564,7 +2571,7 @@ public final class HeadsUpHooks {
                     bodyMeasured = true;
                     bodyMeanLuma = luma;
                     bodyBright = decision.bright >= 0f ? decision.bright : Float.NaN;
-                    if (bodyWeightOpen != shadeOpens || decision != appliedShadeDecision) {
+                    if (bodyWeightOpen != shadeOpens || !decision.sameOptics(appliedShadeDecision)) {
                         bodyWeightOpen = shadeOpens;
                         bodyWeight = Float.NaN;
                     }
