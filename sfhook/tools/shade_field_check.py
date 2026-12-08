@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unlocked-shade refraction (optics 26, profile 2 with debug.oulg.sf.shaderefract=1).
+"""Unlocked-shade refraction (optics 27, profile 2 with debug.oulg.sf.shaderefract=1).
 
 1. The generated GLSL carries the field, the blur curve and the gain the properties ask for, with
    the amplitude capped at min(sramp, (0.75 - srbody) / 1.5) rounded down, and out-of-range values
@@ -8,6 +8,10 @@
    the sampling map x + F(x) has a positive determinant and singular values in [0.25, 1] at the
    defaults and at the extremes the range check admits: it never folds, never minifies, and
    magnifies at most 4x (1.92x at the defaults).
+3. Optics 27's strength channel: the module's three levels (SemBlurBridge.SHADE_LEVEL_FRACTION) decode,
+   through both decoders the rewrite emits (the vertex tag on the radius, the clip program on radius +
+   0.5) and through an fp16 copy of either, to profile 2 and to the level the generated fragment
+   shader splits at (no dim / the panel's dim / diagnostic), for every radius the module may send.
 """
 from pathlib import Path
 import re
@@ -64,7 +68,7 @@ def params(field, text):
     edge, core = map(float, re.search(r"oulg_br = mix\(([\d.]+), ([\d.]+), oulg_bw\)", field).groups())
     l0 = float(re.search(r"\(vec2\(([\d.]+)\)", field).group(1))
     amp = float(re.search(r"\(([\d.]+) \* band \* t \* t", field).group(1))
-    gain = float(re.search(r"c\.rgb \* ([\d.]+), 0\.0, 1\.0\)", text).group(1))
+    gain = float(re.search(r"c\.rgb \* \(oulg_sk >= 0\.3 \? ([\d.]+) : 1\.0\), 0\.0, 1\.0\)", text).group(1))
     return band, amp, l0, edge, core, gain
 
 
@@ -75,6 +79,12 @@ def check_text():
     assert params(field, text) == (0.60, 0.30, 0.03, 24.0, 44.0, 0.92), params(field, text)
     assert "oulg_pf > 1.5 ? oulg_shade(s, uv)" in text and "oulg_tone(texture(" not in text.split("oulg_sample")[1]
     assert "oulg_pf > 1.5 && oulg_pf < 2.5) return oulg_over" not in text, "srlight 0: no compositor light on profile 2"
+    # Optics 27: the branch records the decoded level and the displacement; the body applies the dim
+    # only at level >= 0.3 and the diagnostic only at >= 0.7.
+    assert "highp float oulg_sk;" in text and "highp vec2 oulg_sv;" in text
+    assert "oulg_sk = clamp((k - 0.1) / 1.1, 0.0, 1.0); oulg_sv = oulg_clear2(q, hs, r, k); return oulg_sv;" in text
+    assert "if (oulg_sk >= 0.7) {" in text and "textureSize(s, 0)" in text
+    assert text.count("oulg_sk >= 0.3 ?") == 1
     field, text = clear2(generate("shaderefract=1,srband=1,sramp=0.5,srbody=0.15,sredge=64,srcore=64,srdim=0.3"))
     band, amp, l0, edge, core, gain = params(field, text)
     assert (band, l0, edge, core, gain) == (1.0, 0.15, 64.0, 64.0, 0.70)
@@ -123,8 +133,54 @@ def check_jacobian(hs, r, band_f, amp, l0):
     return 1 / smin
 
 
+def fp16(v):
+    e = math.frexp(v)[1] - 1
+    ulp = 2.0 ** (e - 10)
+    return round(v / ulp) * ulp
+
+
+def check_levels(text):
+    """The module's levels through both decoders, highp and fp16, to the fragment shader's split."""
+    src = (root / "refract.h").read_text()
+    java = (root.parent / "app/src/main/java/io/github/igorcv88/oneuiliquidglass/glass/SemBlurBridge.java").read_text()
+    fractions = [float(x.rstrip("f")) for x in
+                 re.search(r"SHADE_LEVEL_FRACTION = \{([^}]*)\}", java).group(1).split(",")]
+    assert fractions == [0.0625, 0.125, 0.1875], fractions
+    splits = sorted(float(x) for x in re.findall(r"oulg_sk >= ([\d.]+)", text))
+    assert splits == [0.3, 0.7], splits
+    decoders = []
+    for call in re.findall(r'OULG_DECODE\("oulg_f", ([^)]*)\)', src):
+        args = [float(a.strip().strip('"')) for a in call.split(",")]
+        lo, hi, base = args[6:9]  # the third band returns 4.0 + k: profile 2
+        decoders.append((lo, hi, base))
+    assert len(decoders) == 2, decoders
+    # The vertex tag reads the radius itself; the clip program the radius + 0.5 (oulg_rph).
+    offsets = {0.04: 0.0, 0.54: 0.5}
+    checked = 0
+    for lo, hi, base in decoders:
+        shift = offsets[round(lo, 2)]
+        for r10 in range(431, 1275):
+            r = r10 / 10.0
+            for level, f in enumerate(fractions):
+                tag = math.floor(r) + f
+                if tag > r:
+                    tag -= 1.0
+                if tag <= 42.0:
+                    continue
+                for v in (tag + shift, fp16(tag + shift)):
+                    frac = v - math.floor(v)
+                    assert lo < frac < hi, (r, level, v, frac, lo, hi)
+                    sk = clip((frac - base) / 0.15, 0.0, 1.0)
+                    got = 2 if sk >= splits[1] else 1 if sk >= splits[0] else 0
+                    assert got == level, (r, level, v, sk)
+                    checked += 1
+    print(f"shade refraction levels: {checked} radius/level/precision cases decode to profile 2 and their level")
+
+
 def main():
     check_text()
+    _, text = clear2(generate("shaderefract=1"))
+    check_levels(text)
     cases = [((670, 108), 108, 0.60, 0.30, 0.03), ((400, 60), 58.2, 0.60, 0.30, 0.03), ((670, 300), 108, 0.60, 0.30, 0.03),
              ((670, 108), 107.17, 1.0, 0.5, 0.15), ((670, 108), 108, 0.42, 0.5, 0.0)]
     mags = [check_jacobian(*c) for c in cases]

@@ -200,7 +200,7 @@ static void publish_health(int rewrite) {
 // of this file and refract.h, both from build.sh: the same sources always give the same binary (an
 // APK update alone does not ask for a reinstall), and any change to them gives another id. A build
 // without the defines reports "unset". OULG_TRACE_VERSION names the lift trace this binary carries
-// (2: SF_LIFT_COMPILED/USE/BIND/BURST). Published as the SF_BUILD log line and the oulg_build file
+// (2: SF_LIFT_COMPILED/USE/BIND/BURST; 3: bit 4 marks the shade-refraction programs). Published as the SF_BUILD log line and the oulg_build file
 // (pid and start time, as oulg_health); no property, which SELinux may refuse surfaceflinger anyway.
 // A binary older than round 8 writes neither, so no oulg_build for the running pid is an old binary
 // and traceOn=0 a new one with the trace off.
@@ -210,7 +210,7 @@ static void publish_health(int rewrite) {
 #ifndef OULG_SRC_ID
 #define OULG_SRC_ID "unset"
 #endif
-#define OULG_TRACE_VERSION "2"
+#define OULG_TRACE_VERSION "3"
 #define OULG_BUILD_FILE "/data/misc/surfaceflinger/oulg_build"
 static void announce_build(void) {
     char id[PROP_VALUE_MAX];
@@ -669,10 +669,15 @@ static long long mono_ms(void) {
     struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
     return (long long) ts.tv_sec * 1000LL + ts.tv_nsec / 1000000LL;
 }
-/** bit 1: the heads-up lift (lift[0]) is compiled in; bit 2: the lockscreen lift (lift[1]). */
+/**
+ * bit 1: the heads-up lift (lift[0]) is compiled in; bit 2: the lockscreen lift (lift[1]); bit 4: the
+ * unlocked-shade refraction (optics 27, oulg_shade). A bind of a bit-4 program is RenderEngine choosing
+ * a program that can refract a profile-2 draw; which draw decoded profile 2 is decided on the GPU
+ * (debug.oulg.shaderefractdiag shows it on screen).
+ */
 static unsigned lift_bits(const char *frag, const struct oulg_clear *cl) {
-    if (!strstr(frag, "1.0 - pow(1.0 - clamp(rgb, 0.0, 1.0)")) return 0;
-    unsigned bits = 0;
+    unsigned bits = oulg_shade_on(cl) && strstr(frag, "oulg_shade(s, uv)") ? 4u : 0u;
+    if (!strstr(frag, "1.0 - pow(1.0 - clamp(rgb, 0.0, 1.0)")) return bits;
     if (cl->mode[0] != 0 && cl->lift[0] > 0.0f) bits |= 1;
     if (cl->mode[1] != 0 && cl->lift[1] > 0.0f && strstr(frag, "oulg_material_base")) bits |= 2;
     return bits;

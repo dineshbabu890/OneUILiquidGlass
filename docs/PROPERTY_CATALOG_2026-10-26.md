@@ -230,6 +230,7 @@ Observar que as propriedades `lightglass` e `shadelightglass` se aplicam a super
 | `sf.kccool` | 0.50 | Clear Glass bloqueio: matiz fria, mesmo significado de `sf.kgcool` (0–2) |
 | `shaderefract` | 0 | Central desbloqueada: refração do compositor nos cartões (experimental; só com sf.clear sr:1) |
 | `shaderefractradius` | 12 | Central desbloqueada refrativa: raio da região de blur em px (10–40; abaixo de 10 o RenderEngine mistura a imagem nítida) |
+| `shaderefractdiag` | 0 | Central desbloqueada refrativa: modo diagnóstico reversível (cartões refrativos mostram banda, grade da textura amostrada e deslocamento; só com sf.clear o≥27) |
 | `sf.shaderefract` | 0 | Central desbloqueada: perfil 2 como material refrativo (0 desligado, GLSL idêntico ao optics 25; 1 ligado) |
 | `sf.srband` | 0.60 | Central refrativa: largura da banda de refração (fração do raio do canto, 0.42–1) |
 | `sf.sramp` | 0.30 | Central refrativa: amplitude da refração da borda (0–0.5, limitada a (0.75 − corpo)/1.5) |

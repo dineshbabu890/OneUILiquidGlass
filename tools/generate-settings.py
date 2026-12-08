@@ -13,7 +13,7 @@ for line in text.splitlines():
  if key=='sf.clear': default=''; domain='readonly'; desc='Último programa compilado: modos Clear Glass e clareamentos efetivos (hu:<modo>,kg:<modo>,hl:<lift>,kl:<lift>,o:<optics>,t:<trace>; só hu/kg = biblioteca anterior à rodada 8); ausente = desconhecido, não confirma ativação.'
  rows[key]=(default,domain,desc or domain)
 READONLY=('sf.optics','sf.clear','sf.qslight')
-assert len(rows)==236,len(rows)
+assert len(rows)==237,len(rows)
 # Literal bounds follow Tuning; native limits are deliberately conservative UI limits, not C clamps.
 bools=set('lockedshadetone livelens shadeblur sfrefract liveblur kgwinblur kgsharedoptics pillglass textswap headertone icontone popuptone popuplock orphandraw shadelocal panelnativegray perf trace sf.norewrite sf.kgfixedrim qs.tilelight qs.tiledark qs.hideoffdiscs'.split())
 ints=set('qs.edgeblur rimhz hz hzkg tint lensmaxage lenssettle lenstransition liveradius liveshaderadius semradius semradiuslens semalpha kgblurpath shadeblurpath hublurpath kgblurradius pillblur kgoptics huoptics livedarkalpha livedarkfill kgdarkalpha kgdarkfill shadescaleveil panelblurcap sf.taps sf.kgtaps edgepremul'.split())
@@ -39,10 +39,10 @@ titles.update({'sf.huclear':'Clear Glass no pop-up','sf.kgclear':'Clear Glass no
                'sf.kcdim':'Escurecimento do Clear Glass','sf.kcknee':'Compressão de realces do Clear Glass',
                'sf.kcsat':'Saturação do Clear Glass','sf.kccool':'Matiz fria do Clear Glass'})
 # Unlocked-shade refraction (optics 26): oulg_fix_clear's sr* domains; the module's own switch and radius.
-bools.add('shaderefract')
+bools.update(('shaderefract','shaderefractdiag'))
 ints.update(('shaderefractradius','sf.shaderefract'))
-native.update({'shaderefract':(0,1),'srband':(.42,1),'sramp':(0,.5),'srbody':(0,.15),'sredge':(0,64),'srcore':(0,64),'srdim':(0,.3),'srlight':(0,2)})
-titles.update({'shaderefract':'Refração na central desbloqueada','shaderefractradius':'Blur da região refrativa',
+native.update({'shaderefract':(0,1),'shaderefractdiag':(0,1),'srband':(.42,1),'sramp':(0,.5),'srbody':(0,.15),'sredge':(0,64),'srcore':(0,64),'srdim':(0,.3),'srlight':(0,2)})
+titles.update({'shaderefract':'Refração na central desbloqueada','shaderefractdiag':'Diagnóstico da refração','shaderefractradius':'Blur da região refrativa',
                'sf.shaderefract':'Material refrativo da central','sf.srband':'Banda de refração da central',
                'sf.sramp':'Refração da borda da central','sf.srbody':'Refração do corpo da central',
                'sf.sredge':'Blur do contorno da central','sf.srcore':'Blur do miolo da central',
@@ -112,7 +112,7 @@ for key,(default,domain,desc) in rows.items():
  if key=='hufadecut': scope='headsup'
  if key.startswith('sf.hc'): scope='headsup'
  if key.startswith('sf.kc'): scope='keyguard'
- if key.startswith('sf.sr') or key in ('sf.shaderefract','shaderefract','shaderefractradius'): scope='shade'
+ if key.startswith('sf.sr') or key in ('sf.shaderefract','shaderefract','shaderefractradius','shaderefractdiag'): scope='shade'
  unit='px' if key.endswith('diffreach') else 'ms' if 'ms' in domain else 'Hz' if 'Hz' in domain else 'px' if 'px' in domain or sf and ('core' in key) else 'dp' if key=='headergap' else 'rad' if key=='sf.kgtilt' else ''
  advanced=sf or group in ('Captura','Diagnóstico') or key in ('semcurve','semshape','kgblurpath','shadeblurpath','hublurpath','kgwinblur','huoptics','kgsharedoptics')
  title=titles.get(key, desc.split(': ',1)[-1].split(';')[0])

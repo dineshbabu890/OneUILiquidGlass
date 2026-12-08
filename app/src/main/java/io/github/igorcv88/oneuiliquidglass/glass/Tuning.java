@@ -367,7 +367,7 @@ public final class Tuning {
      * Unlocked-shade refraction, experimental (debug.oulg.shaderefract, default off): unlocked Notification
      * Shade cards carry profile 2 with a blur region of {@link #shadeRefractRadius} px, which a
      * compositor compiled with debug.oulg.sf.shaderefract=1 draws as the refractive shade material
-     * (sfhook/refract.h, optics 26). Applied only while {@link #sfShadeRefract} confirms that build.
+     * (sfhook/refract.h, optics 27). Applied only while {@link #sfShadeRefract} confirms that build.
      */
     public final boolean shadeRefract;
     /**
@@ -376,6 +376,18 @@ public final class Tuning {
      * its crossfade with the sharp input. The compositor's disc adds the rest of the body's blur.
      */
     public final int shadeRefractRadius;
+    /**
+     * Diagnostic view of the unlocked-shade refraction (debug.oulg.shaderefractdiag, default off, live):
+     * admitted cards ask the compositor (optics 27) for the diagnostic level of profile 2's strength
+     * channel, which overlays the band, a grid of the sampled texture and the displacement. Reversible.
+     */
+    public final boolean shadeRefractDiag;
+    /**
+     * The compositor's profile-2 dim as configured (debug.oulg.sf.srdim, default 0.08): read only to
+     * report when it differs from paneldim, the dim it continues. The library compiles the value it saw
+     * at its start, so a later change shows here before it takes effect.
+     */
+    public final float sfShadeDim;
     /** Whether the compositor's last compiled program has the shade refraction (sr:1 in debug.oulg.sf.clear). */
     public final boolean sfShadeRefract;
     /**
@@ -551,6 +563,8 @@ public final class Tuning {
         sfOptics = Math.round(clamp(number("sf.optics", 0f), 0f, 1000f));
         shadeRefract = number("shaderefract", 0f) >= 1f;
         shadeRefractRadius = Math.round(finiteClamp(number("shaderefractradius", 12f), 10f, 40f, 12f));
+        shadeRefractDiag = number("shaderefractdiag", 0f) >= 1f;
+        sfShadeDim = finiteClamp(number("sf.srdim", 0.08f), 0f, 0.3f, 0.08f);
         sfShadeRefract = compiledShadeRefract(prop("sf.clear", ""));
         headerGap = clamp(number("headergap", 7f), 0f, 8f);
         energyMode = Math.round(clamp(number("energymode", 0f), 0f, 1f));
@@ -662,7 +676,7 @@ public final class Tuning {
         return "backdrop=" + backdrop + " profile=" + profile + " lens=" + lens + " rimhz=" + rimHz + " rimblur=" + rimBlur
                 + " refract=" + refract + " ior=" + ior + " blur=" + blur + " sat=" + saturation
                 + " disp=" + dispersion + " hz=" + hz + " hzkg=" + keyguardHz + " tint=" + tintAlpha
-                + " semradius=" + semRadius + " semradiuslens=" + semRadiusLens + " sflens=" + sfLens + " semcurve=" + semCurve + " semalpha=" + semAlpha + " semshape=" + semShape + " shadeblur=" + shadeBlur + " sfrefract=" + sfRefract + " live=" + live + " liveradius=" + liveRadius + " liveshaderadius=" + liveShadeRadius + " liveoptics=" + liveOptics + " livesheen=" + liveSheen + " liveglint=" + liveGlint + " shadeglint=" + shadeGlint + " livelens=" + liveLens + " lensmaxage=" + lensMaxAge + " lenssettle=" + lensSettle + " lensgate=" + lensGate + " lenstransition=" + lensTransition + " kgblurpath=" + kgBlurPath + " shadeblurpath=" + shadeBlurPath + " hublurpath=" + huBlurPath + " shadefadecut=" + shadeFadeCut + " hufadecut=" + huFadeCut + " kgblurradius=" + kgBlurRadius + " pillglass=" + pillGlass + " pillblur=" + pillBlur + " kgoptics=" + kgOptics + " huoptics=" + huOptics + " kglens=" + kgLens + " shadetone=" + shadeTone + " shadeveil=" + shadeVeil + " shadeadaptive=" + shadeAdaptive + " shadecap=" + shadeCap + " shadelift=" + shadeLift + " veilmax=" + veilMax + " stylelo=" + styleLo + " stylehi=" + styleHi + " lightglass=" + lightGlass + " lighttone=" + Integer.toHexString(lightTone) + " lightedge=" + lightEdge + " lightoutline=" + lightOutline + " shadelightglass=" + shadeLightGlass + " shadedarkglass=" + shadeDarkGlass + " livedarkalpha=" + liveDarkAlpha + " livedarkfill=" + liveDarkFill + " liverim=" + liveRim + " kgdarkalpha=" + kgDarkAlpha + " kgdarkfill=" + kgDarkFill + " kgrim=" + kgRim + " kgglint=" + kgGlint + " textswap=" + textSwap + " headertone=" + headerTone + " icontone=" + iconTone + " popuptone=" + popupTone + " popuplock=" + popupLock + " orphandraw=" + orphanDraw + " shadescaleveil=" + shadeScaleVeil + " shadelocal=" + shadeLocal + " paneldim=" + panelDim + " panelblurcap=" + panelBlurCap + " panelnativegray=" + panelNativeGray + " panelcolor=" + Integer.toHexString(panelColor) + " sfoptics=" + sfOptics + " shaderefract=" + shadeRefract + " shaderefractradius=" + shadeRefractRadius + " sfshaderefract=" + sfShadeRefract + " kgwinblur=" + kgWinBlur + " headergap=" + headerGap + " perf=" + perf + " trace=" + trace + " mediaart=" + mediaArt + " qsmediaart=" + qsMediaArt + " edgepremul=" + edgePremulMode
+                + " semradius=" + semRadius + " semradiuslens=" + semRadiusLens + " sflens=" + sfLens + " semcurve=" + semCurve + " semalpha=" + semAlpha + " semshape=" + semShape + " shadeblur=" + shadeBlur + " sfrefract=" + sfRefract + " live=" + live + " liveradius=" + liveRadius + " liveshaderadius=" + liveShadeRadius + " liveoptics=" + liveOptics + " livesheen=" + liveSheen + " liveglint=" + liveGlint + " shadeglint=" + shadeGlint + " livelens=" + liveLens + " lensmaxage=" + lensMaxAge + " lenssettle=" + lensSettle + " lensgate=" + lensGate + " lenstransition=" + lensTransition + " kgblurpath=" + kgBlurPath + " shadeblurpath=" + shadeBlurPath + " hublurpath=" + huBlurPath + " shadefadecut=" + shadeFadeCut + " hufadecut=" + huFadeCut + " kgblurradius=" + kgBlurRadius + " pillglass=" + pillGlass + " pillblur=" + pillBlur + " kgoptics=" + kgOptics + " huoptics=" + huOptics + " kglens=" + kgLens + " shadetone=" + shadeTone + " shadeveil=" + shadeVeil + " shadeadaptive=" + shadeAdaptive + " shadecap=" + shadeCap + " shadelift=" + shadeLift + " veilmax=" + veilMax + " stylelo=" + styleLo + " stylehi=" + styleHi + " lightglass=" + lightGlass + " lighttone=" + Integer.toHexString(lightTone) + " lightedge=" + lightEdge + " lightoutline=" + lightOutline + " shadelightglass=" + shadeLightGlass + " shadedarkglass=" + shadeDarkGlass + " livedarkalpha=" + liveDarkAlpha + " livedarkfill=" + liveDarkFill + " liverim=" + liveRim + " kgdarkalpha=" + kgDarkAlpha + " kgdarkfill=" + kgDarkFill + " kgrim=" + kgRim + " kgglint=" + kgGlint + " textswap=" + textSwap + " headertone=" + headerTone + " icontone=" + iconTone + " popuptone=" + popupTone + " popuplock=" + popupLock + " orphandraw=" + orphanDraw + " shadescaleveil=" + shadeScaleVeil + " shadelocal=" + shadeLocal + " paneldim=" + panelDim + " panelblurcap=" + panelBlurCap + " panelnativegray=" + panelNativeGray + " panelcolor=" + Integer.toHexString(panelColor) + " sfoptics=" + sfOptics + " shaderefract=" + shadeRefract + " shaderefractradius=" + shadeRefractRadius + " shaderefractdiag=" + shadeRefractDiag + " sfshaderefract=" + sfShadeRefract + " kgwinblur=" + kgWinBlur + " headergap=" + headerGap + " perf=" + perf + " trace=" + trace + " mediaart=" + mediaArt + " qsmediaart=" + qsMediaArt + " edgepremul=" + edgePremulMode
                 + " iconmode=" + iconMode + " iconcardsize=" + notificationIconScale
                 + " statusiconsize=" + statusIconScale + " statusmaxicons=" + statusMaxIcons
                 + " iconinkmode=" + notificationIconInkMode + " statusinkmode=" + statusIconInkMode
@@ -715,13 +729,26 @@ public final class Tuning {
 
     /**
      * Whether a debug.oulg.sf.clear state ("hu:0,kg:0,...,sr:1") reports the unlocked-shade refraction
-     * compiled. A library before optics 26 has no sr field: false, as for an absent or other value.
+     * compiled with the optics the module encodes for. A library before optics 26 has no sr field; one at
+     * optics 26 applied a fixed srdim to every card and ignored the strength channel that selects no dim,
+     * the panel's dim or the diagnostic view (optics 27): false for both, as for an absent or other value.
      */
     static boolean compiledShadeRefract(String state) {
         if (state == null) return false;
-        for (String part : state.split(",")) if (part.trim().equals("sr:1")) return true;
-        return false;
+        boolean sr = false;
+        int optics = -1;
+        for (String raw : state.split(",")) {
+            String part = raw.trim();
+            if (part.equals("sr:1")) sr = true;
+            else if (part.startsWith("o:")) {
+                try { optics = Integer.parseInt(part.substring(2).trim()); } catch (NumberFormatException e) { optics = -1; }
+            }
+        }
+        return sr && optics >= SHADE_REFRACT_OPTICS;
     }
+
+    /** The compositor optics whose profile-2 strength channel the module encodes (sfhook/refract.h). */
+    public static final int SHADE_REFRACT_OPTICS = 27;
 
     private static float number(String key, float fallback) {
         String v = prop(key, "");

@@ -26,12 +26,12 @@ public class SfBuildIdentityContractTest {
     }
 
     @Test public void opticsVersionIsBumped() throws Exception {
-        assertTrue(read("sfhook/refract.h").contains("#define OULG_OPTICS_VERSION \"26\""));
+        assertTrue(read("sfhook/refract.h").contains("#define OULG_OPTICS_VERSION \"27\""));
     }
 
     @Test public void buildIdentityIsAnnouncedAtLoadOutsideTheTraceGate() throws Exception {
         String c = read("sfhook/oulg_sf.c");
-        assertTrue(c.contains("#define OULG_TRACE_VERSION \"2\""));
+        assertTrue(c.contains("#define OULG_TRACE_VERSION \"3\""));
         assertTrue(c.contains("#define OULG_BUILD_FILE \"/data/misc/surfaceflinger/oulg_build\""));
         int ctor = c.indexOf("__attribute__((constructor)) static void loaded(void) {");
         int end = c.indexOf("\n}\n", ctor);
@@ -73,7 +73,7 @@ public class SfBuildIdentityContractTest {
         assertTrue(b.contains("SRC_ID=\"$(cat oulg_sf.c refract.h relocs.h health.h | sha256sum | cut -c 1-12)\""));
         assertTrue(b.contains("echo \"src_id=$SRC_ID\""));
         String v = read("sfhook/live/version.prop");
-        assertTrue(v.contains("version=v0.47.0") && v.contains("versionCode=48"));
+        assertTrue(v.contains("version=v0.48.0") && v.contains("versionCode=49"));
         String h = read("sfhook/live/oulg-live.sh");
         assertTrue(h.contains("out sf_build_current \"$build_current\""));
         assertTrue(h.contains("*\" pid=$p start=$start \"*) build_current=1"));

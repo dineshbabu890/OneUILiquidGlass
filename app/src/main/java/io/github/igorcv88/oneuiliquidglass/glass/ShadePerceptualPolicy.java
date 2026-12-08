@@ -6,6 +6,16 @@ public final class ShadePerceptualPolicy {
     static final float DEAD_BAND = .01f;
     // The existing idle cadence provides the confirmation interval, independent of touches.
     public static final long SAMPLE_MS = 900;
+    /**
+     * Stage A2: how much worse than the deficit the material in use was accepted with a sample must be
+     * before a repair is considered (luma). The device's dynamic backdrop (generations 14 and 15) crossed
+     * the dead band against an initial deficit nobody had validated, while the backdrop was getting
+     * darker, which is better for the light ink: mean 0.4586 to 0.4282, contrast 4.92 to 6.26 (veil 0 to
+     * 0x15); 0.4613 to 0.4502 (veil 0 to 0x22). Repairs now answer a relevant worsening, not a marginal
+     * crossing; an opening whose first material is already short of the target is the initial
+     * acquisition's question (stage C), not a revision's.
+     */
+    static final float RELEVANT = .03f;
     // The previous renderer used 24/255 as its largest direct (unanimated) veil change.
     private static final int SMALL_VEIL_STEP = 24;
 
@@ -28,13 +38,30 @@ public final class ShadePerceptualPolicy {
     private long pendingSince = -1;
     private int pendingDirection;
     private float bodyWeight;
+    /** The deficit (>= 0) the material in use was accepted with; a repair must beat it by RELEVANT. */
+    private float baseline;
 
-    public void start(Sample sample, Material material) {
+    /** Starts without a model: the accepted deficit is taken as none (any deficit above RELEVANT counts). */
+    public void start(Sample sample, Material material) { start(sample, material, null); }
+
+    /** Starts an opening; with a model, the first material's own deficit on its sample is the baseline. */
+    public void start(Sample sample, Material material, Model model) {
         reference = sample;
         current = material;
         seen = sample.captured;
         pendingSince = -1;
         bodyWeight = BodyLift.adaptiveWeight(sample.mean, sample.bright);
+        baseline = model == null || sample == null || !sample.valid() ? 0f : Math.max(0f, deficit(sample, material, model, bodyWeight));
+    }
+
+    /** The baseline deficit (for the trace and tests). */
+    public float baseline() { return baseline; }
+
+    /** How far the material's predicted body is on the wrong side of its ink's target (luma; <= 0: none). */
+    static float deficit(Sample sample, Material material, Model model, float weight) {
+        boolean lightInk = model.nativeLightInk != material.swap;
+        float usage = predictedLuma(sample, material, model, weight);
+        return lightInk ? usage - model.cap : model.lift - usage;
     }
 
     public long lastSeen() { return seen; }
@@ -48,7 +75,7 @@ public final class ShadePerceptualPolicy {
         float usage = predictedLuma(next, current, model, bodyWeight);
         float target = lightInk ? model.cap : model.lift;
         float deficit = lightInk ? usage - target : target - usage;
-        if (next.near(reference) || deficit <= DEAD_BAND) {
+        if (next.near(reference) || deficit <= DEAD_BAND || deficit - baseline <= RELEVANT) {
             pendingSince = -1;
             return null;
         }
@@ -77,6 +104,7 @@ public final class ShadePerceptualPolicy {
         current = accepted;
         reference = next;
         pendingSince = -1;
+        baseline = Math.max(0f, remaining);
         return accepted;
     }
 

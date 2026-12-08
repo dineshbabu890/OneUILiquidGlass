@@ -10,7 +10,7 @@ import java.util.Map;
 import org.junit.Test;
 
 /**
- * Unlocked-shade refraction (debug.oulg.shaderefract, optics 26): the module tags a shade card with
+ * Unlocked-shade refraction (debug.oulg.shaderefract, optics 27): the module tags a shade card with
  * profile 2 only when the compositor reports the material compiled (sr:1 in debug.oulg.sf.clear), on
  * the unlocked shade only, for an unscaled non-lens card of one reliable corner radius; the tone
  * tag is withheld once profile 2 means refraction, so no other surface refracts by accident.
@@ -48,13 +48,16 @@ public class ShadeRefractRouteTest {
     }
 
     @Test public void compiledStateIsReadFromTheClearMarkerOnly() {
-        assertTrue(Tuning.compiledShadeRefract("hu:0,kg:0,hl:0.300,kl:0.000,o:26,t:2,sr:1"));
-        assertFalse(Tuning.compiledShadeRefract("hu:0,kg:0,hl:0.300,kl:0.000,o:26,t:2,sr:0"));
+        assertTrue(Tuning.compiledShadeRefract("hu:0,kg:0,hl:0.300,kl:0.000,o:27,t:3,sr:1"));
+        assertFalse(Tuning.compiledShadeRefract("hu:0,kg:0,hl:0.300,kl:0.000,o:27,t:3,sr:0"));
         assertFalse("a library before optics 26 has no sr field", Tuning.compiledShadeRefract("hu:0,kg:0,hl:0.300,kl:0.000,o:25,t:2"));
         assertFalse(Tuning.compiledShadeRefract("hu:0,kg:0"));
         assertFalse(Tuning.compiledShadeRefract(""));
         assertFalse(Tuning.compiledShadeRefract(null));
         assertFalse(Tuning.compiledShadeRefract("sr:10"));
+        assertFalse("optics 26 ignores the strength channel", Tuning.compiledShadeRefract("hu:0,kg:0,hl:0.300,kl:0.000,o:26,t:2,sr:1"));
+        assertFalse("sr without an optics field", Tuning.compiledShadeRefract("sr:1"));
+        assertTrue(Tuning.compiledShadeRefract("o:28,sr:1"));
     }
 
     @Test public void offByDefaultAndTheRouteIsUnchanged() throws Exception {
@@ -71,11 +74,11 @@ public class ShadeRefractRouteTest {
                 tuning(config("sfrefract", "1", "shaderefract", "1", "sf.clear", "hu:0,kg:0,hl:0.300,kl:0.000,o:25,t:2")),
                 false, false, true, false, PILL));
         assertEquals("noCompositor", SemBlurBridge.shadeRefractReason(
-                tuning(config("shaderefract", "1", "sf.clear", "hu:0,kg:0,o:26,t:2,sr:1")), false, false, true, false, PILL));
+                tuning(config("shaderefract", "1", "sf.clear", "hu:0,kg:0,o:27,t:3,sr:1")), false, false, true, false, PILL));
     }
 
     @Test public void onlyTheUnlockedShadeAdmitsIt() throws Exception {
-        Tuning t = tuning(config("sfrefract", "1", "shaderefract", "1", "sf.clear", "hu:0,kg:0,o:26,t:2,sr:1"));
+        Tuning t = tuning(config("sfrefract", "1", "shaderefract", "1", "sf.clear", "hu:0,kg:0,o:27,t:3,sr:1"));
         {
             assertEquals("on", SemBlurBridge.shadeRefractReason(t, false, false, true, false, PILL));
             assertEquals("lens", SemBlurBridge.shadeRefractReason(t, true, false, true, false, PILL));
@@ -108,7 +111,7 @@ public class ShadeRefractRouteTest {
 
     @Test public void theToneTagIsWithheldOnceProfileTwoMeansRefraction() throws Exception {
         assertEquals(2, SemBlurBridge.toneProfile(tuning(config("sfrefract", "1", "shadetone", "1")), false));
-        Tuning t = tuning(config("sfrefract", "1", "shadetone", "1", "sf.clear", "hu:0,kg:0,o:26,t:2,sr:1"));
+        Tuning t = tuning(config("sfrefract", "1", "shadetone", "1", "sf.clear", "hu:0,kg:0,o:27,t:3,sr:1"));
         assertEquals(-1, SemBlurBridge.toneProfile(t, false));
         assertEquals(-1, SemBlurBridge.toneProfile(t, true));
     }

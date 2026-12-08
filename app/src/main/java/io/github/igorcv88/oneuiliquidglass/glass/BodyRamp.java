@@ -63,6 +63,15 @@ public final class BodyRamp {
     }
 
     public boolean known() { return known; }
+    /**
+     * Whether new inputs count as known: a measured backdrop with some lift, or with none once the ramp
+     * already holds a lift (stage A2). A lift that falls to 0 on a measured card then eases down over
+     * OPENING_MS / LATER_MS like any other change, instead of disappearing in one frame; an unmeasured
+     * card (native) still drops at once.
+     */
+    public static boolean known(boolean measured, float lift, boolean rampKnown) {
+        return measured && Float.isFinite(lift) && (lift > 0f || rampKnown);
+    }
     /** Whether the inputs are still moving: the owner must draw again. */
     public boolean easing(long now) { return known && progress(now) < 1f; }
     public float lift(long now) { return known ? value(LIFT, now) : 0f; }

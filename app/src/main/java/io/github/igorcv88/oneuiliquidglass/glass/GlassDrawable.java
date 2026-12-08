@@ -194,7 +194,7 @@ public final class GlassDrawable extends Drawable {
      * @return the ramp's duration for this change in ms (0: applied at once), or -1 when nothing changed
      */
     public float setBodyLift(float lift, float[] backdrop, float bright, boolean lightText, float cap, boolean opening) {
-        boolean known = backdrop != null && lift > 0f;
+        boolean known = BodyRamp.known(backdrop != null, lift, bodyRamp.known());
         long now = android.os.SystemClock.uptimeMillis();
         boolean visible = bodyDrawnAt != 0 && now - bodyDrawnAt < 100;
         boolean textChanged = bodyLightText != lightText || bodyCap != cap;

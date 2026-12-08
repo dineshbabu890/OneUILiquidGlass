@@ -1046,7 +1046,7 @@ public final class Controls {
                 .help("Desfoque no contorno externo dos pop-ups." + restart));
         put(c("sf.hccore", "Desfoque do centro").fmt(Format.PX).in(GLASS, STD).on(HU).step(1)
                 .help("Desfoque no centro dos pop-ups." + restart));
-        // Central desbloqueada refrativa (experimental, optics 26): controles técnicos, fora das páginas
+        // Central desbloqueada refrativa (experimental, optics 27): controles técnicos, fora das páginas
         // principais até a validação física.
         put(c("shaderefract", "Refração na central desbloqueada").fmt(Format.TOGGLE).in(TECH, TEC).on(SH)
                 .help("Experimental. Os cartões da central desbloqueada passam a refratar o fundo pelo"
@@ -1054,6 +1054,9 @@ public final class Controls {
         put(c("shaderefractradius", "Blur da região refrativa").fmt(Format.PX).in(TECH, TEC).on(SH).step(1)
                 .help("Blur que a região de cada cartão refrativo pede ao compositor. Abaixo de 10 px o"
                         + " compositor mistura a imagem nítida e a refração não é aplicada."));
+        put(c("shaderefractdiag", "Diagnóstico da refração").fmt(Format.TOGGLE).in(TECH, TEC).on(SH)
+                .help("Diagnóstico reversível: os cartões refrativos mostram a banda (vermelho), a grade da"
+                        + " textura amostrada (verde) e o deslocamento (azul). Desligue após a verificação."));
         put(c("sf.shaderefract", "Material refrativo da central").fmt(Format.CHOICE).in(TECH, TEC).on(SH)
                 .choice("0", "Desligado", "Central como antes")
                 .choice("1", "Ligado", "Exige reiniciar o userspace")
@@ -1069,7 +1072,7 @@ public final class Controls {
         put(c("sf.srcore", "Desfoque do centro").fmt(Format.PX).in(TECH, TEC).on(SH).step(1)
                 .help("Desfoque adicional no centro dos cartões refrativos." + restart));
         put(c("sf.srdim", "Continuidade com o painel").fmt(Format.PERCENT_1).in(TECH, TEC).on(SH)
-                .help("Escurecimento do corpo que acompanha o do painel ao redor (paneldim)." + restart));
+                .help("Escurecimento do corpo aplicado só enquanto o painel está escurecido (paneldim)." + restart));
         put(c("sf.srlight", "Luz do compositor").fmt(Format.GAIN).in(TECH, TEC).on(SH).step(.05)
                 .help("Luz de borda desenhada pelo compositor nos cartões refrativos; 0 deixa só a do módulo." + restart));
         put(c("sf.hcblurexp", "Transição do desfoque").fmt(Format.PLAIN).in(GLASS, ADV).on(HU).step(.05)

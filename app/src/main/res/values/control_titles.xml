@@ -66,6 +66,7 @@
     <string name="control_title_4e2ba476431f">Outline blur</string>
     <string name="control_title_9282a755a691">Per-card blur</string>
     <string name="control_title_e5517b83cfa7">Blur under the lens</string>
+    <string name="control_title_9423b90dcad6">Refraction diagnostic</string>
     <string name="control_title_5bca8258941f">Edge diffusion</string>
     <string name="control_title_5bd5be28b271">Edge diffusion (lens)</string>
     <string name="control_title_92dd3029d906">Light direction</string>
