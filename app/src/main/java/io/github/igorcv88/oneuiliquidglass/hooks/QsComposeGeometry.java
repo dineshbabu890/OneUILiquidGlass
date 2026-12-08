@@ -54,7 +54,23 @@ final class QsComposeGeometry {
         return Math.abs(x - inset) <= 1f && Math.abs(y - inset) <= 1f;
     }
 
-    static float alpha(Object node) { return new Traversal().alpha(node); }
+    static float alpha(Object node) {
+        float alpha = 1f;
+        Object coordinator = coordinator(node);
+        Object layout = Reflect.read(coordinator, "layoutNode");
+        if (Boolean.FALSE.equals(get(coordinator, "isAttached"))
+                || Boolean.FALSE.equals(get(layout, "isPlaced"))) return 0f;
+        for (int i = 0; coordinator != null && i < MAX_ANCESTORS; i++, coordinator = parent(coordinator)) {
+            Object layer = Reflect.read(coordinator, "layer");
+            Object source = Reflect.read(layer, "graphicsLayer");
+            if (source == null) source = Reflect.read(layer, "renderNode");
+            if (source == null) continue;
+            Object value = get(source, "getAlpha");
+            if (value instanceof Number) alpha *= ((Number) value).floatValue();
+            if (alpha <= 0f) return 0f;
+        }
+        return Float.isFinite(alpha) ? Math.max(0f, Math.min(1f, alpha)) : 0f;
+    }
 
     static final class Traversal {
         private final java.util.IdentityHashMap<Object, AlphaPath> parents = new java.util.IdentityHashMap<>();
@@ -128,6 +144,7 @@ final class QsComposeGeometry {
             if (clip == null) clip = get(source, "getClip");
             if (clip == null) clip = get(source, "getClipToOutline");
             Object resolver = Reflect.read(layer, "outlineResolver");
+            if (clip == null) clip = Reflect.read(resolver, "isClipping");
             if (clip == null) clip = Reflect.read(coordinator, "isClipping");
             if (!Boolean.TRUE.equals(clip)) continue;
             Object outline = get(resolver, "getOutline");

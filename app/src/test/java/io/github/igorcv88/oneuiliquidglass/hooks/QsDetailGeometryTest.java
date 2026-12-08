@@ -61,6 +61,18 @@ public class QsDetailGeometryTest {
         public boolean isPlaced() { return placed; }
     }
 
+    @Test public void detailDrawReadsCurrentAlphaEvenAfterTraversalCachedZero() {
+        Node node = new Node();
+        node.coordinator.layer.graphicsLayer.alpha = 0f;
+        QsComposeGeometry.Traversal traversal = new QsComposeGeometry.Traversal();
+        assertEquals(0f, traversal.alpha(node), 0f);
+        node.coordinator.layer.graphicsLayer.alpha = .75f;
+        assertEquals(.75f, QsComposeGeometry.alpha(node), 0f);
+        assertEquals(0f, traversal.alpha(node), 0f);
+        node.coordinator.layer.graphicsLayer.alpha = 0f;
+        assertEquals(0f, QsComposeGeometry.alpha(node), 0f);
+    }
+
     @Test public void sharesAncestorsUntilTheNextTraversal() {
         Node first = new Node(), second = new Node();
         Coordinator parent = new Coordinator();
