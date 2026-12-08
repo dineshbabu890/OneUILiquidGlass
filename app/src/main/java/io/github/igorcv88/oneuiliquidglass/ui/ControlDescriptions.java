@@ -39,6 +39,7 @@ final class ControlDescriptions {
             case "kgdarkfill": return R.string.control_description_kgdarkfill;
             case "kgglint": return R.string.control_description_kgglint;
             case "kglens": return R.string.control_description_kglens;
+            case "kglinebase": return R.string.control_description_kglinebase;
             case "kglinegain": return R.string.control_description_kglinegain;
             case "kgoptics": return R.string.control_description_kgoptics;
             case "kgrim": return R.string.control_description_kgrim;
@@ -63,6 +64,7 @@ final class ControlDescriptions {
             case "liverim": return R.string.control_description_liverim;
             case "liveshaderadius": return R.string.control_description_liveshaderadius;
             case "livesheen": return R.string.control_description_livesheen;
+            case "lockedshadetone": return R.string.control_description_lockedshadetone;
             case "mediaart": return R.string.control_description_mediaart;
             case "orphandraw": return R.string.control_description_orphandraw;
             case "panelblurcap": return R.string.control_description_panelblurcap;
@@ -72,6 +74,7 @@ final class ControlDescriptions {
             case "perf": return R.string.control_description_perf;
             case "pillblur": return R.string.control_description_pillblur;
             case "pillglass": return R.string.control_description_pillglass;
+            case "popuplinebase": return R.string.control_description_popuplinebase;
             case "popuplinegain": return R.string.control_description_popuplinegain;
             case "popuplock": return R.string.control_description_popuplock;
             case "popuptone": return R.string.control_description_popuptone;
@@ -141,6 +144,8 @@ final class ControlDescriptions {
             case "sf.hublur": return R.string.control_description_sf_hublur;
             case "sf.hubodylens": return R.string.control_description_sf_hubodylens;
             case "sf.huclear": return R.string.control_description_sf_huclear;
+            case "sf.hudiffreach": return R.string.control_description_sf_hudiffreach;
+            case "sf.hudiffuse": return R.string.control_description_sf_hudiffuse;
             case "sf.hulight": return R.string.control_description_sf_hulight;
             case "sf.hurefract": return R.string.control_description_sf_hurefract;
             case "sf.kcamp": return R.string.control_description_sf_kcamp;
@@ -168,6 +173,7 @@ final class ControlDescriptions {
             case "sf.kgcorecap": return R.string.control_description_sf_kgcorecap;
             case "sf.kgcoredim": return R.string.control_description_sf_kgcoredim;
             case "sf.kgdepth": return R.string.control_description_sf_kgdepth;
+            case "sf.kgdiffuse": return R.string.control_description_sf_kgdiffuse;
             case "sf.kgedgeblur": return R.string.control_description_sf_kgedgeblur;
             case "sf.kgfixedrim": return R.string.control_description_sf_kgfixedrim;
             case "sf.kgflat": return R.string.control_description_sf_kgflat;
@@ -193,6 +199,8 @@ final class ControlDescriptions {
             case "sf.qslight": return R.string.control_description_sf_qslight;
             case "sf.ramp": return R.string.control_description_sf_ramp;
             case "sf.shadecap": return R.string.control_description_sf_shadecap;
+            case "sf.shadediffreach": return R.string.control_description_sf_shadediffreach;
+            case "sf.shadediffuse": return R.string.control_description_sf_shadediffuse;
             case "sf.shadelift": return R.string.control_description_sf_shadelift;
             case "sf.shadelight": return R.string.control_description_sf_shadelight;
             case "sf.taps": return R.string.control_description_sf_taps;
@@ -200,12 +208,16 @@ final class ControlDescriptions {
             case "sfrefract": return R.string.control_description_sfrefract;
             case "shadeblur": return R.string.control_description_shadeblur;
             case "shadeblurpath": return R.string.control_description_shadeblurpath;
+            case "shadebodylift": return R.string.control_description_shadebodylift;
             case "shadecap": return R.string.control_description_shadecap;
             case "shadedarkglass": return R.string.control_description_shadedarkglass;
+            case "shadediffreach": return R.string.control_description_shadediffreach;
+            case "shadediffuse": return R.string.control_description_shadediffuse;
             case "shadefadecut": return R.string.control_description_shadefadecut;
             case "shadeglint": return R.string.control_description_shadeglint;
             case "shadelift": return R.string.control_description_shadelift;
             case "shadelightglass": return R.string.control_description_shadelightglass;
+            case "shadelinebase": return R.string.control_description_shadelinebase;
             case "shadelinegain": return R.string.control_description_shadelinegain;
             case "shadelocal": return R.string.control_description_shadelocal;
             case "shadescaleveil": return R.string.control_description_shadescaleveil;

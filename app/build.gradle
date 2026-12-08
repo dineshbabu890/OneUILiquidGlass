@@ -14,8 +14,16 @@ def gitRev = { String rev ->
 def buildCommit = (providers.environmentVariable('GITHUB_EVENT_NAME').getOrElse('') == 'pull_request'
         ? gitRev('HEAD^2') : null) ?: gitRev('HEAD') ?: 'unknown'
 def buildIdDir = layout.buildDirectory.dir('generated/oulgBuildId').get().asFile
+// Dev and PR builds ("0.1.0-dev", "0.1.131-pr217") carry the commit in the name for physical
+// validation; a release ("0.1.132") keeps the exact name the release workflow verifies.
+def oulgVersionName = releaseVersionName + (buildCommit == 'unknown' || !releaseVersionName.contains('-')
+        ? '' : '+g' + buildCommit.substring(0, 10))
 new File(buildIdDir, 'oulg').mkdirs()
 new File(buildIdDir, 'oulg/build-id.txt').text = buildCommit + '\n'
+// Round 10: the identity SystemUI compares between the code it loaded and the APK installed
+// (ModuleIdentity). The nonce is new on every build, so two builds of one commit still differ.
+new File(buildIdDir, 'oulg/build-info.txt').text = 'commit=' + buildCommit + '\nversionName=' + oulgVersionName +
+        '\nversionCode=' + releaseVersionCode + '\nnonce=' + UUID.randomUUID().toString() + '\n'
 android {
     namespace 'io.github.igorcv88.oneuiliquidglass'
     compileSdk 36
@@ -24,11 +32,9 @@ android {
         minSdk 33
         targetSdk 36
         versionCode releaseVersionCode
-        // Dev and PR builds ("0.1.0-dev", "0.1.131-pr217") carry the commit in the name for
-        // physical validation; a release ("0.1.132") keeps the exact name the release workflow
-        // verifies. Every build records its commit in oulg/build-id.txt.
-        versionName releaseVersionName + (buildCommit == 'unknown' || !releaseVersionName.contains('-')
-                ? '' : '+g' + buildCommit.substring(0, 10))
+        // Every build records its commit in oulg/build-id.txt and its full identity in
+        // oulg/build-info.txt.
+        versionName oulgVersionName
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     testOptions {

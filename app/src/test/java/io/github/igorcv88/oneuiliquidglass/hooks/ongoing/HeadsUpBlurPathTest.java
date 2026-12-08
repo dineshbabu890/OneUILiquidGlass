@@ -123,4 +123,33 @@ public class HeadsUpBlurPathTest {
         assertEquals(0, d.radius);
         assertFalse(d.isVisible());
     }
+
+    @Test public void wakeFrameTraceReportsTheRegionAsSent() throws Exception {
+        FakeBlurDrawable d = new FakeBlurDrawable();
+        BackgroundBlurBridge b = BackgroundBlurBridge.of(d);
+        b.update(40, 0x20102030, new float[8]);
+        b.parkForWake();
+        assertTrue(b.regionState(), b.regionState().startsWith("parked=true regionAlpha=0 px=-1/"));
+        b.resumeFromWake(.5f);
+        // The alpha the region carries is the fade alone (base 255), the radius the one requested.
+        assertTrue(b.regionState(), b.regionState().startsWith("parked=false regionAlpha=128 px=40/40 "));
+        // Round 8: the scale the card is drawn at and whether the tag fits it are in the trace.
+        assertTrue(b.regionState(), b.regionState().contains(" ancestorScale=1.0000 short=0 "));
+        assertTrue(b.regionState(), b.regionState().endsWith(" tagCapped=false tagSafe=true"));
+    }
+
+    /** Round 8: the wake trace reads uptime (the compositor's clock) and the scale reaches the bridge first. */
+    @Test public void wakeFrameUsesUptimeAndScaleReachesTheBridgeBeforeTheUntag() throws Exception {
+        java.nio.file.Path p = java.nio.file.Paths.get("").toAbsolutePath();
+        while (p != null && !java.nio.file.Files.isRegularFile(p.resolve("sfhook/oulg_sf.c"))) p = p.getParent();
+        assertNotNull(p);
+        String h = new String(java.nio.file.Files.readAllBytes(p.resolve(
+                "app/src/main/java/io/github/igorcv88/oneuiliquidglass/hooks/HeadsUpHooks.java")), java.nio.charset.StandardCharsets.UTF_8);
+        int scale = h.indexOf("compBridge.setAncestorScale(Math.min(sx, sy))");
+        int untag = h.indexOf("compBridge.setScaled(untag);");
+        assertTrue(scale > 0 && untag > scale && untag - scale < 400);
+        assertTrue(h.contains("\" frame=\" + wakeFrames + \" uptime=\" + now"));
+        assertFalse(h.contains("\" frame=\" + wakeFrames + \" t=\""));
+        assertTrue(h.contains("\"state=\" + next + \" uptime=\" + android.os.SystemClock.uptimeMillis()"));
+    }
 }

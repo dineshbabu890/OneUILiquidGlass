@@ -284,6 +284,7 @@ final class LockBackdropSource {
         if (kept != null && kept.engine == e && Objects.equals(kept.identity, id)) {
             frame = kept;
             reused++;
+            publishTone(kept);
             listener.backdropReused(kept);
             return kept;
         }
@@ -444,10 +445,41 @@ final class LockBackdropSource {
         }
     }
 
-    private record Produced(Bitmap bitmap, String route, String reason, float[] signature) {
+    private record Produced(Bitmap bitmap, String route, String reason, float[] signature, float[] rows) {
         Produced(Bitmap bitmap, String route, String reason) {
-            this(bitmap, route, reason, null);
+            this(bitmap, route, reason, null, null);
         }
+    }
+
+    /**
+     * The published texture's tone (its luma signature and mean sRGB per signature row), handed to
+     * the locked shade (LockWallpaperTone) with the scene it was made for: the same wallpaper the
+     * shade blurs, measured below SystemUI. Kept per bitmap like the signatures.
+     */
+    private final java.util.Map<Bitmap, float[][]> tones = new java.util.WeakHashMap<>();
+    private void publishTone(Frame f) {
+        float[][] tone = f == null ? null : tones.get(f.bitmap());
+        if (tone == null) return;
+        io.github.igorcv88.oneuiliquidglass.glass.LockWallpaperTone.publish(WallpaperScene.last(), f.route(),
+                tone[0], tone[1], SIG_W, SIG_H, f.height(), android.os.SystemClock.uptimeMillis());
+    }
+
+    /** Mean sRGB (0..1) per signature row (SIG_H rows x 3). */
+    static float[] rowColours(int[] px, int w, int h) {
+        float[] out = new float[SIG_H * 3];
+        int[] count = new int[SIG_H];
+        for (int y = 0; y < h; y++) {
+            int cy = Math.min(SIG_H - 1, y * SIG_H / h);
+            for (int x = 0; x < w; x++) {
+                int c = px[y * w + x];
+                out[3 * cy] += ((c >> 16) & 255) / 255f;
+                out[3 * cy + 1] += ((c >> 8) & 255) / 255f;
+                out[3 * cy + 2] += (c & 255) / 255f;
+            }
+            count[cy] += w;
+        }
+        for (int r = 0; r < SIG_H; r++) for (int k = 0; k < 3; k++) out[3 * r + k] = count[r] == 0 ? 0f : out[3 * r + k] / count[r];
+        return out;
     }
 
     /**
@@ -607,8 +639,10 @@ final class LockBackdropSource {
         }
         Frame next = new Frame(done.bitmap, size[0], size[1], token, done.route, e, identity(e));
         signatures.put(done.bitmap, done.signature);
+        if (done.signature != null && done.rows != null) tones.put(done.bitmap, new float[][] {done.signature, done.rows});
         // The previous texture may still be referenced by a recorded display list: never recycled.
         frame = next;
+        publishTone(next);
         recent.put(recentKey(e, next.identity, size[0], size[1]), next);
         published++;
         listener.backdropVerified(next, why, diff, true);
@@ -648,6 +682,7 @@ final class LockBackdropSource {
         int[] pixels = new int[t.x * t.y];
         soft.getPixels(pixels, 0, t.x, 0, 0, t.x, t.y);
         float[] signature = signature(pixels, t.x, t.y);
+        float[] rows = rowColours(pixels, t.x, t.y);
         audit(route, soft, signature, replay, seen, t, identity(e));
         float sigma = blur * TEXTURE_SCALE;
         if (sigma > 0f) BackdropBlur.gaussian(pixels, t.x, t.y, sigma);
@@ -659,7 +694,7 @@ final class LockBackdropSource {
             // Host JVM or a missing GPU: the software texture is still a valid shader input.
         }
         if (uploaded != null) soft.recycle();
-        return new Produced(uploaded != null ? uploaded : soft, route, null, signature);
+        return new Produced(uploaded != null ? uploaded : soft, route, null, signature, rows);
     }
 
     /** R19 luminance audit: the shown wallpaper against the original photo, once per scene (metadata only). */
@@ -756,6 +791,8 @@ final class LockBackdropSource {
             // The previous texture may still be referenced by a recorded display list: never recycle it.
             frame = published;
             if (produced.signature != null) signatures.put(produced.bitmap, produced.signature);
+            if (produced.signature != null && produced.rows != null) tones.put(produced.bitmap, new float[][] {produced.signature, produced.rows});
+            publishTone(published);
             recent.put(recentKey(e, published.identity, size[0], size[1]), published);
             lastReason = null;
             listener.backdropChanged(published);

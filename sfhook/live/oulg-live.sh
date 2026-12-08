@@ -126,6 +126,18 @@ status)
     out sf_optics "$(getprop debug.oulg.sf.optics)"
     # Clear Glass modes of the last compiled fragment program (hu:<m>,kg:<m>), not the requested ones.
     out sf_clear "$(getprop debug.oulg.sf.clear)"
+    # Build identity of the library the running compositor loaded (round 8). The file is written by
+    # the library at load and counts only when its pid and start time are this compositor's: absent
+    # or stale means a library older than round 8 (or none) is mapped; traceOn=0 a new one, trace off.
+    out bundled_src_id "$(prop src_id "$SRC/live.prop")"
+    out installed_src_id "$(prop src_id "$BIN/live.prop")"
+    build_current=0; build_line=""
+    if [ -n "$p" ] && [ -n "$start" ] && [ -f "$LIBDIR/oulg_build" ]; then
+        build_line="$(head -n 1 "$LIBDIR/oulg_build")"
+        case " $build_line " in *" pid=$p start=$start "*) build_current=1 ;; esac
+    fi
+    out sf_build_current "$build_current"
+    out sf_build_file "$build_line"
     out sfrefract "$(getprop debug.oulg.sfrefract)"
     # Repeat identity after maps/property reads: mixed observations cannot establish health.
     end_pid="$(sf_pid)"
@@ -193,7 +205,7 @@ setprops)
         name="${kv%%=*}"; value="${kv#*=}"
         [ "$name" != "$kv" ] || die 2 "malformed_$kv"
         case "$name" in
-            core|taps|ramp|hubloom|edgeblur|hublur|hubodylens|hurefract|kgcore|kgtaps|kgramp|kgsat|kgtone|kgrim|kgspec|kgflat|kglevel|kgcool|kgtilt|kgline|kgfixedrim|kgcorecap|kggradient|kgband|kgbodylens|kgblurexp|kgedgeblur|kgblur|kgrefract|kgflatcap|kgcoredim|kgglow|shadecap|shadelift|hulight|kglight|kgdepth|shadelight|qslens|qsbody|qsdepth|qslight|debug) ;;
+            core|taps|ramp|hubloom|edgeblur|hublur|hubodylens|hurefract|kgcore|kgtaps|kgramp|kgsat|kgtone|kgrim|kgspec|kgflat|kglevel|kgcool|kgtilt|kgline|kgfixedrim|kgcorecap|kggradient|kgband|kgbodylens|kgblurexp|kgedgeblur|kgblur|kgrefract|kgflatcap|kgcoredim|kgglow|shadecap|shadelift|hulight|kglight|kgdepth|shadelight|hudiffuse|hudiffreach|kgdiffuse|shadediffuse|shadediffreach|qslens|qsbody|qsdepth|qslight|debug) ;;
             # Clear Glass (refract.h): selection and parameters, read at shader compilation.
             huclear|kgclear|hcband|hcamp|hcbody|hcbody2|hcedge|hccore|hcblurexp|kcband|kcamp|kcbody|kcbody2|kcedge|kccore|kcblurexp|kcveil|kclevel|kcdim|kcknee|kcsat|kccool|hcfold|hcsat|hcscrim|hcscrimmax|hcadapt|kcfold|hclift|kclift|hcneutral|hckernel|hchlneutral) ;;
             *) die 2 "key_not_allowed_$name" ;;

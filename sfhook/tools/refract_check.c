@@ -74,6 +74,9 @@ int main(int argc, char **argv) {
         else if (!strcmp(kv, "hulight")) prof[0].light = v; else if (!strcmp(kv, "kglight")) prof[1].light = v;
         else if (!strcmp(kv, "kgdepth")) prof[1].lwidth = v;
         else if (!strcmp(kv, "shadelight")) prof[2].light = v;
+        else if (!strcmp(kv, "hudiffuse")) prof[0].diffuse = v; else if (!strcmp(kv, "hudiffreach")) prof[0].dreach = v;
+        else if (!strcmp(kv, "kgdiffuse")) prof[1].diffuse = v;
+        else if (!strcmp(kv, "shadediffuse")) prof[2].diffuse = v; else if (!strcmp(kv, "shadediffreach")) prof[2].dreach = v;
         // Clear Glass (debug.oulg.sf.huclear/kgclear and the hc*/kc* properties of oulg_sf.c).
         else if (!strcmp(kv, "huclear")) clear.mode[0] = (int) v;
         else if (!strcmp(kv, "kgclear")) clear.mode[1] = (int) v;

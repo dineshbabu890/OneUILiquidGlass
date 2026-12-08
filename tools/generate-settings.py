@@ -10,12 +10,12 @@ for line in text.splitlines():
  if key in rows: continue
  if key=='sf.optics': default='0'; domain='readonly'; desc='Indicador de versão; não comprova reescrita ou execução do shader.'
  # Clear Glass compiled-mode marker: absent means unknown, never "off" or "active".
- if key=='sf.clear': default=''; domain='readonly'; desc='Modos Clear Glass do último programa compilado (hu:<modo>,kg:<modo>); ausente = desconhecido, não confirma ativação.'
+ if key=='sf.clear': default=''; domain='readonly'; desc='Último programa compilado: modos Clear Glass e clareamentos efetivos (hu:<modo>,kg:<modo>,hl:<lift>,kl:<lift>,o:<optics>,t:<trace>; só hu/kg = biblioteca anterior à rodada 8); ausente = desconhecido, não confirma ativação.'
  rows[key]=(default,domain,desc or domain)
 READONLY=('sf.optics','sf.clear','sf.qslight')
-assert len(rows)==214,len(rows)
+assert len(rows)==226,len(rows)
 # Literal bounds follow Tuning; native limits are deliberately conservative UI limits, not C clamps.
-bools=set('livelens shadeblur sfrefract liveblur kgwinblur kgsharedoptics pillglass textswap headertone icontone popuptone popuplock orphandraw shadelocal panelnativegray perf trace sf.norewrite sf.kgfixedrim qs.tilelight qs.tiledark qs.hideoffdiscs'.split())
+bools=set('lockedshadetone livelens shadeblur sfrefract liveblur kgwinblur kgsharedoptics pillglass textswap headertone icontone popuptone popuplock orphandraw shadelocal panelnativegray perf trace sf.norewrite sf.kgfixedrim qs.tilelight qs.tiledark qs.hideoffdiscs'.split())
 ints=set('qs.edgeblur rimhz hz hzkg tint lensmaxage lenssettle lenstransition liveradius liveshaderadius semradius semradiuslens semalpha kgblurpath shadeblurpath hublurpath kgblurradius pillblur kgoptics huoptics livedarkalpha livedarkfill kgdarkalpha kgdarkfill shadescaleveil panelblurcap sf.taps sf.kgtaps edgepremul'.split())
 ints.update(('iconmode','statusmaxicons','iconinkmode','statusinkmode'))
 ints.update(('energymode','energythreshold','energyhysteresis','energysurfaces'))
@@ -23,6 +23,8 @@ bools.update(('energycharging','energysaver'))
 enums={'qs.lightstyle':'obsidian,light','backdrop':'auto,hybrid,capture,grid,off','profile':'lens,snell','lensgate':'directional,conservative','semcurve':'auto,spatial,dim,ultra,none','semshape':'auto,single,path,four,none','shadetone':'0,1,2,3','sf.debug':'0,1,2,5'}
 native={'core':(0,128),'taps':(1,64),'ramp':(.1,4),'hubloom':(0,2),'edgeblur':(0,48),'hublur':(0,2),'hubodylens':(0,.15),'hurefract':(0,1.2),'kgcore':(0,128),'kgtaps':(1,64),'kgramp':(.1,4),'kgsat':(0,2.5),'kgtone':(0,1),'kgrim':(0,2),'kgspec':(0,1),'kgflat':(0,1),'kglevel':(0,1),'kgcool':(0,1),'kgtilt':(0,3.141593),'kgline':(0,2),'kgcorecap':(0,128),'kgflatcap':(0,1),'kgcoredim':(0,1),'kgglow':(0,2),'kggradient':(0,1),'kgband':(0,1),'kgbodylens':(0,.15),'kgblurexp':(1,4),'kgedgeblur':(0,48),'kgblur':(0,2),'kgrefract':(0,1.2),'shadecap':(.2,1),'shadelift':(0,.8),'hulight':(0,1),'kglight':(0,1),'kgdepth':(1.5,48),'shadelight':(0,1),'qslens':(0,.5),'qsbody':(0,1),'qsdepth':(1.5,48),'qslight':(0,2)}
 native['kgfixedrim']=(0,1)
+# Edge diffusion (optics 22): refract.h oulg_fix_params domains.
+native.update({'hudiffuse':(0,1),'kgdiffuse':(0,1),'shadediffuse':(0,1),'hudiffreach':(1.5,48),'shadediffreach':(1.5,48)})
 # Clear Glass: the same domains oulg_fix_clear (sfhook/refract.h) accepts; modes are integers 0-2.
 ints.update(('sf.huclear','sf.kgclear','sf.hckernel'))
 native.update({'huclear':(0,2),'kgclear':(0,2),'kcveil':(0,.2),'kclevel':(.1,.85),'kcdim':(0,.3),'kcknee':(0,.6),'kcsat':(.9,1.3),'kccool':(0,2)})
@@ -46,7 +48,12 @@ for p,s in (('sf.hc','pop-up'),('sf.kc','bloqueio')):
                 p+'blurexp':f'Subida do blur do Clear Glass ({s})'})
 titles['shadedarkglass']='Opacidade escura da central'
 titles.update({'popuplinegain':'Luz da linha externa','kglinegain':'Luz da linha externa','shadelinegain':'Luz da linha externa'})
+titles.update({'popuplinebase':'Brilho basal da linha','kglinebase':'Brilho basal da linha','shadelinebase':'Brilho basal da linha'})
+titles.update({'shadediffuse':'Difusão da borda','shadediffreach':'Alcance da difusão','sf.hudiffuse':'Difusão da borda','sf.kgdiffuse':'Difusão da borda',
+               'sf.shadediffuse':'Difusão da borda (lente)','sf.hudiffreach':'Alcance da difusão','sf.shadediffreach':'Alcance da difusão (lente)'})
 titles['qs.hideoffdiscs']='Discos desligados sem fundo'
+titles['lockedshadetone']='Tom adaptativo sobre o bloqueio'
+titles['shadebodylift']='Brilho do corpo'
 titles['mediaart']='Opacidade da capa de mídia'
 titles['kgsharedoptics']='Óptica da Now Bar (comparação)'
 titles.update({'panelblurcap':'Limite de desfoque do fundo','panelnativegray':'Véu cinza da Samsung','panelcolor':'Cor do fundo da central',
@@ -85,8 +92,8 @@ for key,(default,domain,desc) in rows.items():
   if key=='kglens': lo,hi=-1,1.2
   if key=='liveradius': default='80'
   if key=='liveshaderadius': default='60'
- scope='shade' if key.startswith('qs.') else 'headsup' if key in ('popuplock','popuplinegain') else 'shade' if key=='orphandraw' else 'keyguard' if key.startswith(('kg','pill','sf.kg')) or key=='hzkg' else 'shade' if key.startswith(('shade','sf.shade','sf.qs')) or key in ('headertone','paneldim','panelblurcap','panelnativegray','panelcolor') else 'headsup' if key.startswith(('hu','sf.hu')) or key in ('liveglint','liverim','livedarkalpha','livedarkfill','sf.core','sf.taps','sf.ramp','sf.edgeblur') else 'all'
- group='Central de controle' if key.startswith('qs.') else 'Compositor' if sf else 'Diagnóstico' if key in ('sf.optics','sf.clear','trace','perf','edgepremul') else 'Captura' if key in 'backdrop profile lens refract rimhz rimblur ior blur sat disp hz hzkg tint livelens lensmaxage lenssettle lenstransition lensgate lensregiondiff'.split() else 'Cor e contraste' if key in 'shadetone shadecap shadelift veilmax stylelo stylehi lightglass lighttone shadelightglass livedarkalpha livedarkfill kgdarkalpha kgdarkfill textswap headertone icontone popuptone popuplock orphandraw shadescaleveil shadelocal paneldim panelnativegray panelcolor semcurve semalpha'.split() else 'Bordas e luz' if key in 'liveoptics livesheen liveglint shadeglint liverim kgrim kgglint lightedge lightoutline sflens kglens kgoptics huoptics kgsharedoptics popuplinegain kglinegain shadelinegain'.split() else 'Blur e material'
+ scope='shade' if key.startswith('qs.') else 'headsup' if key in ('popuplock','popuplinegain','popuplinebase') else 'shade' if key in ('orphandraw','lockedshadetone') else 'keyguard' if key.startswith(('kg','pill','sf.kg')) or key=='hzkg' else 'shade' if key.startswith(('shade','sf.shade','sf.qs')) or key in ('headertone','paneldim','panelblurcap','panelnativegray','panelcolor') else 'headsup' if key.startswith(('hu','sf.hu')) or key in ('liveglint','liverim','livedarkalpha','livedarkfill','sf.core','sf.taps','sf.ramp','sf.edgeblur') else 'all'
+ group='Central de controle' if key.startswith('qs.') else 'Compositor' if sf else 'Diagnóstico' if key in ('sf.optics','sf.clear','trace','perf','edgepremul') else 'Captura' if key in 'backdrop profile lens refract rimhz rimblur ior blur sat disp hz hzkg tint livelens lensmaxage lenssettle lenstransition lensgate lensregiondiff'.split() else 'Cor e contraste' if key in 'shadetone shadecap shadelift veilmax stylelo stylehi lightglass lighttone shadelightglass livedarkalpha livedarkfill kgdarkalpha kgdarkfill textswap headertone icontone popuptone popuplock orphandraw lockedshadetone shadescaleveil shadelocal paneldim panelnativegray panelcolor semcurve semalpha'.split() else 'Bordas e luz' if key in 'liveoptics livesheen liveglint shadeglint liverim kgrim kgglint lightedge lightoutline sflens kglens kgoptics huoptics kgsharedoptics popuplinegain kglinegain shadelinegain popuplinebase kglinebase shadelinebase shadediffuse shadediffreach'.split() else 'Blur e material'
  if key=='shadedarkglass': group='Cor e contraste'
  if key=='sf.qslight': group='Compositor'
  if key=='iconmode' or key.startswith(('icon','statusicon','statusmax','statusfixed','statuslight','statusdark')): group='Ícones'
@@ -95,7 +102,7 @@ for key,(default,domain,desc) in rows.items():
  if key=='hufadecut': scope='headsup'
  if key.startswith('sf.hc'): scope='headsup'
  if key.startswith('sf.kc'): scope='keyguard'
- unit='ms' if 'ms' in domain else 'Hz' if 'Hz' in domain else 'px' if 'px' in domain or sf and ('core' in key) else 'dp' if key=='headergap' else 'rad' if key=='sf.kgtilt' else ''
+ unit='px' if key.endswith('diffreach') else 'ms' if 'ms' in domain else 'Hz' if 'Hz' in domain else 'px' if 'px' in domain or sf and ('core' in key) else 'dp' if key=='headergap' else 'rad' if key=='sf.kgtilt' else ''
  advanced=sf or group in ('Captura','Diagnóstico') or key in ('semcurve','semshape','kgblurpath','shadeblurpath','hublurpath','kgwinblur','huoptics','kgsharedoptics')
  title=titles.get(key, desc.split(': ',1)[-1].split(';')[0])
  dependency='sfrefract=1' if sf or key in ('qs.edgeblur','sflens','kglens','kgoptics','huoptics','kgsharedoptics','semradiuslens') else 'liveblur=1;sfrefract=0;backdrop=auto' if key in ('livelens','liveradius','liveshaderadius','liveoptics','livesheen','liveglint','shadeglint','liverim','kgrim','kgglint','livedarkalpha','livedarkfill','kgdarkalpha','kgdarkfill') else 'backdrop=capture|hybrid|grid' if key in ('profile','lens','refract','ior','disp','blur','sat','hz','hzkg') else ''
@@ -103,7 +110,7 @@ for key,(default,domain,desc) in rows.items():
  if key=='shadedarkglass': strategy='MATERIAL'
  if key=='sf.qslight': dependency='sfrefract=1'; advanced=True
  if key=='sf.qslight': lo,hi=0,2  # Developer-only range; READONLY has no editable slider.
- lines.append('        add(new SettingSpec('+','.join([q(key),q(group),q(scope),q(title),q(desc), 'SettingSpec.Type.'+typ,q(default),str(lo),str(hi),'1' if typ=='INT' else '.05' if key=='mediaart' else '.01',q(unit),q(enums.get(key,'')),q(dependency),'true' if advanced else 'false',q(strategy)])+'));')
+ lines.append('        add(new SettingSpec('+','.join([q(key),q(group),q(scope),q(title),q(desc), 'SettingSpec.Type.'+typ,q(default),str(lo),str(hi),'1' if typ=='INT' else '.05' if key in ('mediaart','shadebodylift') else '.01',q(unit),q(enums.get(key,'')),q(dependency),'true' if advanced else 'false',q(strategy)])+'));')
 (out/'SettingsRegistry.java').write_text('''package io.github.igorcv88.oneuiliquidglass.config;
 import java.util.*;
 /** Generated from the audited catalogue by tools/generate-settings.py. */

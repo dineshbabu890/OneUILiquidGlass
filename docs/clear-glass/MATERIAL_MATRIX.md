@@ -69,4 +69,4 @@ Gerada por `MaterialMatrixTest` a partir de `Controls` e `GlassMaterial`. Não e
 
 ## Comuns do compositor que continuam valendo no Transparente
 
-`sf.hublur`, `sf.hurefract`, `sf.hubloom`, `sf.taps`, `sf.ramp`, `sf.kgblur`, `sf.kgrefract`, `sf.kgline`, `sf.kgfixedrim`, `sf.kgrim`, `sf.kgspec`, `sf.kgglow`, `sf.kgtilt`, `sf.kggradient`, `sf.kgband`, `sf.kgtaps`, `sf.kgramp`, `sf.hulight`, `sf.kglight`, `sf.kgdepth`, `sf.debug`
+`sf.hublur`, `sf.hurefract`, `sf.hubloom`, `sf.taps`, `sf.ramp`, `sf.kgblur`, `sf.kgrefract`, `sf.kgline`, `sf.kgfixedrim`, `sf.kgrim`, `sf.kgspec`, `sf.kgglow`, `sf.kgtilt`, `sf.kggradient`, `sf.kgband`, `sf.kgtaps`, `sf.kgramp`, `sf.hulight`, `sf.hudiffuse`, `sf.hudiffreach`, `sf.kglight`, `sf.kgdepth`, `sf.kgdiffuse`, `sf.debug`

@@ -70,11 +70,13 @@ public class ControlSheetApplicabilityTest {
         controller = Robolectric.buildActivity(MainActivity.class).setup();
         // The activity starts a real getprop read, which fails off a device and marks the reader
         // unavailable: put the test's read back (an unreadable system blocks the plan by design).
+        ActivityIo.drain(controller.get());
         observe(lastObserved);
         return controller.get();
     }
 
     private static Map<String, String> lastObserved = Collections.emptyMap();
+
 
     private static void collect(View v, List<View> out) {
         out.add(v);

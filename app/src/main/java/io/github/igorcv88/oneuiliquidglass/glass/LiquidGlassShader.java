@@ -24,6 +24,32 @@ package io.github.igorcv88.oneuiliquidglass.glass;
  * per-notification surface gain. Fresnel, glints, internal reflections, geometry and blur stay as
  * before. The compositor's native structural rim is independent.</p>
  *
+ * <p>notificationLineBase is the outer line's basal light, separate from that gain: a level that
+ * does not depend on the light direction, the uneven lit runs, the damped lower edge or the
+ * backdrop, added to the same narrow line profile. It is combined with the directional line as
+ * a screen (b + d (1 - b)), so where the directional light is already near its peak it adds
+ * almost nothing: the dark stretches of the contour gain definition while the lit runs, their
+ * direction and the reflections keep their values. 0 (the default) leaves the output unchanged
+ * to the bit. It works over black: nothing here samples the backdrop.</p>
+ *
+ * <p>diffuseGain / diffuseReach spread the edge light inward, as a thin slab carries light entering
+ * at its outline: an added cool light that is diffuseGain at the outline and falls as
+ * (1 - depth / reach)^2 to 0 at the reach (slope 0 there, so no step), stronger where the outline
+ * faces the light but never gone opposite. The reach is held under 0.9 of the corner radius and of
+ * the half size, where the outward normal (and so the facing) is continuous. It is screened like
+ * the basal light, independent of it and of the line gain, and scaled by the edge intensity
+ * (specular, decor). Only shade cards the compositor does not tag use it (their compositor light
+ * is absent); 0, the default and every other surface, leaves the output unchanged to the bit.</p>
+ *
+ * <p>bodyLight is the body brightness of shade cards ({@link BodyLift}): one colour of light added
+ * to the whole body, so the backdrop's structure keeps its amplitude. On the sRGB route (edge mode
+ * 0, the approved unlocked shade) alpha is untouched. On the premultiplied routes (P3 edge modes and
+ * the HDR edge) alpha is raised to cover the light, as those routes do for the edge light, and the
+ * light is raised by what that alpha takes from the colour under it (bodyUnder, chosen by
+ * {@link MaterialResolver#bodyUnder}): the screen gains the same light as on the sRGB route instead
+ * of L (1 - B). (0, 0, 0) outside a lifted shade card, which leaves both programs unchanged to the
+ * bit.</p>
+ *
  * <p>The legacy edge output uses additive RGB with independent shadow alpha, so light can be
  * nonzero where alpha is zero. That violates AGSL's premultiplied-alpha contract, and is under
  * investigation for wide-gamut hardware-composition losses. In DISPLAY_P3 notifications only,
@@ -50,6 +76,9 @@ public final class LiquidGlassShader {
         uniform float shadow;
         uniform float hairGain;
         uniform float notificationLineGain;
+        uniform float notificationLineBase;
+        uniform float diffuseGain;
+        uniform float diffuseReach;
         uniform float decor;
         uniform float live;
         uniform float sheen;
@@ -73,6 +102,13 @@ public final class LiquidGlassShader {
                               field(p + float2(0.0, 1.0), hs) - field(p - float2(0.0, 1.0), hs));
             float nl = length(n);
             return nl > 0.0001 ? n / nl : float2(0.0, -1.0);
+        }
+        // Edge diffusion: light entering at the outline spread inward (see the class comment).
+        float diffusion(float depth, float2 hs, float facing) {
+            float rmax = max(max(corners.x, corners.y), max(corners.z, corners.w));
+            float reach = max(min(diffuseReach, 0.9 * min(min(hs.x, hs.y), max(rmax, 1.0))), 1.5);
+            float x = clamp(depth / reach, 0.0, 1.0);
+            return diffuseGain * (0.55 + 0.45 * smoothstep(-0.35, 1.0, facing)) * (1.0 - x) * (1.0 - x);
         }
         // LSPosed-only cards: the compositor gives a live blur and no lens, so the glass has to read
         // from light alone. No term is uniform round the contour: a thin outline that is bright on
@@ -130,6 +166,13 @@ public final class LiquidGlassShader {
             // A slight QS-only reduction reserves visible contrast for the independent,
             // backdrop-sampled SurfaceFlinger edge light; all other surfaces are unchanged.
             added *= specular / 0.60 * decor * (qsDirectionalWrap > 0.5 ? 0.97 : 1.0);
+            // Basal line light: the same contour profile, no direction, combined as a screen.
+            float3 basal = cool * contour * notificationLineBase * hairGain * decor;
+            added = added + basal * (1.0 - clamp(added, 0.0, 1.0));
+            if (diffuseGain > 0.0) {
+                float3 spread = cool * diffusion(depth, hs, facing) * specular / 0.60 * decor;
+                added = added + spread * (1.0 - clamp(added, 0.0, 1.0));
+            }
             return half4(half3(clamp(added, 0.0, 1.0)), half(clamp(absorb * shadow / 0.26 * decor, 0.0, 1.0)));
         }
         half4 edge(float2 p, float2 hs, float d, float2 n) {
@@ -162,9 +205,17 @@ public final class LiquidGlassShader {
             float band = clamp(1.0 - depth / bandW, 0.0, 1.0);
             float lit = pow(max(facing, 0.0), 3.0) * band * runs;
             float back = pow(max(-facing, 0.0), 1.4) * band * runs * (1.0 - 0.82 * under * under);
-            float3 added = line * lineGain * specular * hairGain * notificationLineGain
+            float3 directional = line * lineGain * specular * hairGain * notificationLineGain;
+            // Basal line light: the same line profile without facing, runs or the lower-edge damping.
+            float3 basal = line * notificationLineBase * hairGain;
+            float3 added = directional + basal * (1.0 - clamp(directional, 0.0, 1.0))
                     + float3(1.0, 0.995, 0.98) * lit * 0.26 * specular * decor
                     + float3(0.95, 0.975, 1.0) * back * 0.10 * specular * decor;
+
+            if (diffuseGain > 0.0) {
+                float3 spread = float3(0.95, 0.975, 1.0) * diffusion(depth, hs, facing) * specular / 0.60 * decor;
+                added = added + spread * (1.0 - clamp(added, 0.0, 1.0));
+            }
 
             float t = clamp(depth / max(bevel, 1.0), 0.0, 1.0);
             float sw = clamp(bevel * 0.9, 4.0, 40.0);
@@ -177,6 +228,8 @@ public final class LiquidGlassShader {
     public static final String SOURCE = COMMON + """
         uniform float edgePremulSafe;
         uniform float edgeBrightness;
+        uniform float3 bodyLight;
+        uniform float3 bodyUnder;
         half4 main(float2 coord) {
             float2 hs = size * 0.5;
             float2 p = coord - origin - hs;
@@ -195,9 +248,40 @@ public final class LiquidGlassShader {
                 half litAlpha = max(max(optics.r, optics.g), optics.b);
                 optics.a = max(optics.a, litAlpha);
             }
+            float3 light = float3(bodyLight) * cover;
+            if (edgePremulSafe > 0.5 && max(max(light.r, light.g), light.b) > 0.0) {
+                // Premultiplied route (P3 modes): the body light must be covered by alpha, which
+                // takes U (A - a) of the colour under it away (MaterialResolver.exactLight). Add
+                // that back so the screen gains exactly the light the additive sRGB route adds:
+                // A = max(a, (E + L - U a) / (1 - U)) per channel, L' = L + U (A - a).
+                float a = float(optics.a);
+                float3 under = clamp(bodyUnder, 0.0, 0.95);
+                float3 fixedA = (float3(optics.rgb) + light - under * a) / (1.0 - under);
+                float coverA = max(a, max(max(fixedA.r, fixedA.g), fixedA.b));
+                optics.rgb = half3(min(float3(optics.rgb) + light + under * (coverA - a), float3(1.0)));
+                optics.a = half(min(coverA, 1.0));
+                return optics;
+            }
+            // Body brightness (BodyLift): light added over the whole body, never to alpha, after
+            // the edge's own gain and alpha so neither changes it. 0 adds exactly nothing.
+            optics.rgb = min(optics.rgb + half3(bodyLight) * half(cover), half3(1.0));
+            if (edgePremulSafe > 0.5) {
+                // The premultiplied route with no body light: the edge already satisfies
+                // rgb <= alpha and this changes nothing.
+                optics.a = max(optics.a, max(max(optics.r, optics.g), optics.b));
+            }
             return optics;
         }
         """;
+
+    /**
+     * The backdrops whose card edge the HDR path draws: the per-card blur region (PR #226) and the
+     * shade's shared panel blur (SharedBackdrop, the locked shade's cards included). Samsung's
+     * SemBlur bridge and the sampled lens keep the SDR edge.
+     */
+    static boolean hdrBackdrop(Backdrop b) {
+        return b instanceof BackgroundBlurBridge || b instanceof SharedBackdrop;
+    }
 
     /** Gain steps avoid rebuilding every notification on each frame of a display HDR ramp. */
     static float hdrEdgeGain(float ratio) {
@@ -206,9 +290,16 @@ public final class LiquidGlassShader {
         return Math.max(1.125f, Math.min(2.25f, Math.round(gain * 8f) / 8f));
     }
 
-    /** HDR notification edge in the SDR UI layer. Keep it color managed and premultiplied. */
+    /**
+     * The shared premultiplied notification edge in the SDR UI layer: HDR (hdrLightGain above 1:
+     * linear-light exposure and the far-side shoulder) and, at exposure 1, Display P3 SDR and the
+     * lock screen in every colour mode, where it reproduces the SDR edge. Colour managed,
+     * premultiplied, and composed exactly like the additive sRGB route over bodyUnder.
+     */
     static final String HDR_EDGE_SOURCE = COMMON + """
         uniform float hdrLightGain;
+        uniform float3 bodyLight;
+        uniform float3 bodyUnder;
         half4 main(float2 coord) {
             float2 hs = size * 0.5;
             float2 p = coord - origin - hs;
@@ -218,13 +309,24 @@ public final class LiquidGlassShader {
 
             float2 n = outward(p, hs);
             half4 optics = edge(p, hs, d, n);
+            // Edge diffusion is a body veil set in SDR (shadediffuse / shadediffreach): it is taken
+            // back out of the edge light (liveEdge screens it over the rest, a + s (1 - a), which
+            // inverts exactly), kept out of the HDR exposure and out of alpha, and screened back
+            // after it, so HDR changes neither its level nor the card's opacity. The basal line
+            // stays in the edge light and takes the exposure with the outline it belongs to.
+            float3 spread = float3(0.0);
+            if (live > 0.5 && diffuseGain > 0.0) {
+                float face = dot(n, -normalize(light + float2(0.0001, 0.0)));
+                spread = clamp(float3(0.95, 0.975, 1.0) * diffusion(max(-d, 0.0), hs, face) * specular / 0.60 * decor,
+                        0.0, 0.999);
+            }
+            float3 contourLight = clamp((float3(optics.rgb) - spread) / (1.0 - spread), 0.0, 1.0);
             // Boost the original contours and glints in linear light. This shoulder keeps
             // highlight differences within the drawable's SDR range instead of clipping them.
-            float3 linear = max(float3(0.0), toLinearSrgb(float3(optics.rgb)));
+            float3 linear = max(float3(0.0), toLinearSrgb(contourLight));
             float3 exposed = linear * hdrLightGain;
             float3 mapped = exposed / (1.0 + max(hdrLightGain - 1.0, 0.0) * linear);
             float3 lit = clamp(fromLinearSrgb(mapped), 0.0, 1.0);
-            float lightCoverage = max(max(lit.r, lit.g), lit.b);
 
             // Hairline contrast on the far side of the bevel, derived from the same light
             // direction as the specular edge. Do not draw a uniform black stroke.
@@ -233,9 +335,24 @@ public final class LiquidGlassShader {
             float depth = max(-d, 0.0);
             float offset = (depth - 2.5 * sigma) / (1.4 * sigma);
             float shoulder = exp(-offset * offset) * mix(0.12, 0.03, smoothstep(-0.5, 0.8, facing));
-            float absorption = clamp(max(float(optics.a), shoulder * hairGain * decor), 0.0, 1.0);
-            float alpha = lightCoverage + (1.0 - lightCoverage) * absorption;
-            return half4(half3(lit * cover), half(alpha * cover));
+            // The far-side shoulder belongs to the HDR exposure; at exposure 1 (Display P3 SDR, the
+            // lock screen) the program reproduces the SDR edge (mode 0) and adds none.
+            float hdrShoulder = hdrLightGain > 1.0 ? 1.0 : 0.0;
+            float absorption = clamp(max(float(optics.a), shoulder * hairGain * decor * hdrShoulder), 0.0, 1.0);
+            // Edge, diffusion and body brightness, all in SDR terms (the diffusion veil screened back
+            // after the exposure, the body light added as in SOURCE).
+            float3 sdr = lit + spread * (1.0 - lit);
+            float3 light = (sdr + bodyLight) * cover;
+            // Premultiplied and exact (MaterialResolver.exactLight): alpha covers every light it
+            // carries (rgb <= alpha, valid in every colour mode), and the light is raised by what
+            // that alpha takes from the colour under it, U (A - a), so the screen gains what the
+            // additive sRGB route adds over that colour: A = max(a, (E - U a) / (1 - U)) per
+            // channel, rgb = E + U (A - a).
+            float a = absorption * cover;
+            float3 under = clamp(bodyUnder, 0.0, 0.95);
+            float3 fixedA = (light - under * a) / (1.0 - under);
+            float coverA = max(a, max(max(fixedA.r, fixedA.g), fixedA.b));
+            return half4(half3(min(light + under * (coverA - a), float3(1.0))), half(min(coverA, 1.0)));
         }
         """;
 

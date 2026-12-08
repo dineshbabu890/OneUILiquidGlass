@@ -214,6 +214,47 @@
     "mediump vec4 oulg_over(mediump vec4 c, mediump vec4 g) {\n" \
     "  return vec4(c.rgb * (1.0 - g.a) + g.rgb * (g.a * c.a), c.a);\n" \
     "}\n"
+// Edge diffusion (optics 22, recalibrated in 23): oulg_glow with the inward veil exposed, (gain,
+// depth, floor, cap, k, reach). On profile 1 the veil is k x enter, a share of the light entering
+// at the outline, linear to the reach (lmax = sf.kgdepth): k = 0.18 reproduces oulg_glow, the
+// approved lock screen. Elsewhere (profiles 0 and 2) it is k x sqrt(u), added to the exponential
+// light and falling as (1 - d / reach)^2 so its slope is 0 where it ends. Optics 22 used k x enter
+// there too, but enter = min(gain u, cap) is the rim's light (hulight 0.40, lcap 0.28) after the
+// luma floor: over a dark backdrop (luma 0.25, u 0.17) it left k 0.35 at ~4/255 8 px inside,
+// below what the device showed (25 % / 35 % at 48 px looked like the original). sqrt(u) keeps the
+// backdrop response (black still adds nothing, brighter edges diffuse more, moving content moves
+// it) without the rim's gain and cap, so one unit means the same light on every backdrop and k
+// 0.20 is close to the shade's approved Java diffusion (0.10 x facing). The reach is capped at
+// 0.9 r like profile 1's (no seam on the medial axis). The veil v fills the headroom h = 0.60 -
+// lit softly (v h / (h + v)): optics 22's hard min() was never reached by k x enter, but k x
+// sqrt(u) reaches it on bright backdrops, and a hard ceiling there is a flat milky band whose
+// light no longer falls inward. The soft form is increasing in both lit and v, so the sum still
+// falls monotonically inward, stays below 0.60, and k = 0 reproduces oulg_glow. Emitted only
+// when a profile leaves its default.
+#define OULG_FS_GLOWD \
+    "mediump vec4 oulg_glowd(sampler2D s, highp vec2 uv, mediump float gain, highp float lmax, mediump float fl, mediump float cap, mediump float k, highp float dreach) {\n" \
+    "  mediump vec4 e = textureLod(s, uv + oulg_eo, 0.0);\n" \
+    "  mediump vec3 rgb = e.rgb / max(e.a, 1e-3);\n" \
+    "  mediump float u = clamp((dot(rgb, vec3(0.2126, 0.7152, 0.0722)) - fl) / (1.0 - fl), 0.0, 1.0);\n" \
+    "  highp float d = max(oulg_dp, 0.0);\n" \
+    "  mediump float enter = min(gain * u, cap);\n" \
+    "  highp float reach = min(dreach, max(1.5, 0.90 * oulg_rad));\n" \
+    "  highp float x = clamp(d / reach, 0.0, 1.0);\n" \
+    "  mediump float lit;\n" \
+    "  if (oulg_pf > 0.5 && oulg_pf < 1.5) {\n" \
+    "    highp float edgeDistance = d / 1.8;\n" \
+    "    mediump float rim = 1.10 * gain * u * exp(-0.5 * edgeDistance * edgeDistance);\n" \
+    "    lit = min(rim + k * enter * (1.0 - x), 0.60);\n" \
+    "  } else {\n" \
+    "    highp float lam = max(min(1.5 + (lmax - 1.5) * u * u, 0.25 * oulg_rad), 0.5);\n" \
+    "    lit = enter * exp(-d / lam) * (1.0 - smoothstep(2.5 * lam, 4.0 * lam, d));\n" \
+    "    mediump float v = k * sqrt(u) * (1.0 - x) * (1.0 - x);\n" \
+    "    mediump float h = max(0.60 - lit, 0.0);\n" \
+    "    lit += v * h / (h + v + 1e-4);\n" \
+    "  }\n" \
+    "  mediump float m = max(max(rgb.r, rgb.g), max(rgb.b, 1e-3));\n" \
+    "  return vec4(mix(vec3(1.0), clamp(rgb / m, 0.0, 1.0), 0.35), lit);\n" \
+    "}\n"
 // Diagnostic mode 2: display the actual backdrop luminance at the same outline coordinates read
 // by oulg_glow(), before premultiplied-alpha composition or the card's material. Green varies from
 // black (dark source) to bright green (light source). Compiled into the shader ONLY in mode 2.
@@ -227,6 +268,9 @@
 // is above 0: with every gain at 0 oulg_light is the identity and those profiles draw as in v0.26.
 #define OULG_FS_LIGHT_CASE_FMT \
     "  if (oulg_pf > %.1f && oulg_pf < %.1f) return oulg_over(c, oulg_glow(s, uv, %.3f, %.3f, %.3f, %.3f));\n"
+// The same case through oulg_glowd (k, reach appended), for a profile whose diffusion is not default.
+#define OULG_FS_LIGHT_CASE_D_FMT \
+    "  if (oulg_pf > %.1f && oulg_pf < %.1f) return oulg_over(c, oulg_glowd(s, uv, %.3f, %.3f, %.3f, %.3f, %.3f, %.3f));\n"
 // Profile 3, the Quick Settings container (gain, depth, floor, cap, body): Samsung's panel blur, the
 // module's veil and its basal rim are already there; the region adds what depends on the backdrop.
 //  - refraction (v0.27): the field's slab shift (profile 1's formula, own strength `lens`) over the
@@ -439,7 +483,8 @@
 struct oulg_profile { float core; int taps; float ramp; float sat; float tone; float rim; float spec; float cap; float lift;
                       float flat; float level; float cool; float tilt; float line; float ccap; float fcap; float cdim; float glow; float bloom; float gradient;
                       float band; float lensbody; float blurexp; float edge; float blur; float refract;
-                      float light; float lwidth; float lfloor; float lcap; float lens; float body; };
+                      float light; float lwidth; float lfloor; float lcap; float lens; float body;
+                      float diffuse; float dreach; };
 #define OULG_CORE_DEFAULT 56.0f
 #define OULG_HU_BLOOM_DEFAULT 0.0f
 // Heads-up edge blur (v0.24): 0 keeps the v0.7 curve, a radius of 0 up to 0.25 bevel then a C1
@@ -532,34 +577,54 @@ struct oulg_profile { float core; int taps; float ramp; float sat; float tone; f
 #define OULG_EDGE_LDEPTH_DEFAULT 12.0f
 #define OULG_EDGE_LFLOOR_DEFAULT 0.10f
 #define OULG_EDGE_LCAP_DEFAULT 0.28f
+// Edge diffusion (optics 22): the veil's opacity at the outline (0-1). Profile 1 already has it
+// (0.18 of the light entering, linear to sf.kgdepth, which stays its reach). Profiles 0 and 2 have
+// none by default (0); their veil is k x sqrt(u) of the edge backdrop (optics 23) and their reach
+// is `dreach`: 48 px on the heads-up (optics 23; it only matters once hudiffuse is set), 16 px on
+// profile 2. While every profile keeps its default intensity, the generated GLSL is byte for byte
+// that of optics 21.
+#define OULG_EDGE_DIFFUSE_DEFAULT 0.0f
+// Heads-up diffusion approved on the device (6/12, optics 23 calibration): 0.35 at 48 px.
+#define OULG_HU_DIFFUSE_DEFAULT 0.35f
+#define OULG_KG_DIFFUSE_DEFAULT 0.18f
+#define OULG_EDGE_DREACH_DEFAULT 16.0f
+#define OULG_HU_DREACH_DEFAULT 48.0f
 // Entry 2 only uses cap and lift (the shade has no lens or layered blur) and the edge light; entry 3
 // only the light, lens and body terms; the others ignore them.
 #define OULG_PROFILES 4
 // The optics this library implements, announced to the module (debug.oulg.sf.optics). 10: profile 3.
 // 11: profile 3 refraction and the edge light on every profile. 12: the library knows Clear Glass
 // (below); it does not mean Clear Glass is compiled: see debug.oulg.sf.clear.
-#define OULG_OPTICS_VERSION "21"
+// 22: per-profile edge diffusion (oulg_glowd); defaults generate the GLSL of 21.
+// 23: profiles 0/2 diffuse k x sqrt(u), independent of the rim's gain and cap (and emitted with
+//     their light at 0); heads-up reach default 48 px. Defaults still generate the GLSL of 21.
+// 24: the heads-up diffusion is on by default (sf.hudiffuse 0.35, physically approved): default
+//     GLSL now carries oulg_glowd for profile 0 only; the diffusion itself is that of 23.
+#define OULG_OPTICS_VERSION "25"
 static const struct oulg_profile OULG_PROFILES_DEFAULT[OULG_PROFILES] = {
     {OULG_CORE_DEFAULT, OULG_HU_TAPS_DEFAULT, OULG_HU_RAMP_DEFAULT, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 400.0f, 1.0f, 0.0f, 1.0f,
      OULG_HU_BLOOM_DEFAULT, 0.0f, 0.0f, OULG_HU_BODYLENS_DEFAULT, 1.0f, OULG_HU_EDGE_DEFAULT,
      OULG_GLOBAL_BLUR_DEFAULT, OULG_GLOBAL_REFRACT_DEFAULT,
-     OULG_HU_LIGHT_DEFAULT, OULG_EDGE_LDEPTH_DEFAULT, OULG_EDGE_LFLOOR_DEFAULT, OULG_EDGE_LCAP_DEFAULT, 0.0f, 0.0f},
+     OULG_HU_LIGHT_DEFAULT, OULG_EDGE_LDEPTH_DEFAULT, OULG_EDGE_LFLOOR_DEFAULT, OULG_EDGE_LCAP_DEFAULT, 0.0f, 0.0f,
+     OULG_HU_DIFFUSE_DEFAULT, OULG_HU_DREACH_DEFAULT},
     {OULG_KG_CORE_DEFAULT, OULG_KG_TAPS_DEFAULT, OULG_KG_RAMP_DEFAULT, OULG_KG_SAT_DEFAULT, OULG_KG_TONE_DEFAULT,
      OULG_KG_RIM_DEFAULT, OULG_KG_SPEC_DEFAULT, 0.0f, 0.0f,
      OULG_KG_FLAT_DEFAULT, OULG_KG_LEVEL_DEFAULT, OULG_KG_COOL_DEFAULT, OULG_KG_TILT_DEFAULT, OULG_KG_LINE_DEFAULT,
      OULG_KG_CCAP_DEFAULT, OULG_KG_FCAP_DEFAULT, OULG_KG_CDIM_DEFAULT, OULG_KG_GLOW_DEFAULT, 0.0f, OULG_KG_GRADIENT_DEFAULT,
      OULG_KG_BAND_DEFAULT, OULG_KG_LENSBODY_DEFAULT, OULG_KG_BLUREXP_DEFAULT, OULG_KG_EDGE_DEFAULT,
      OULG_GLOBAL_BLUR_DEFAULT, OULG_GLOBAL_REFRACT_DEFAULT,
-     OULG_KG_LIGHT_DEFAULT, OULG_KG_LDEPTH_DEFAULT, OULG_EDGE_LFLOOR_DEFAULT, OULG_EDGE_LCAP_DEFAULT, 0.0f, 0.0f},
+     OULG_KG_LIGHT_DEFAULT, OULG_KG_LDEPTH_DEFAULT, OULG_EDGE_LFLOOR_DEFAULT, OULG_EDGE_LCAP_DEFAULT, 0.0f, 0.0f,
+     OULG_KG_DIFFUSE_DEFAULT, OULG_EDGE_DREACH_DEFAULT},
     {0.0f, OULG_TAPS_DEFAULT, OULG_RAMP_DEFAULT, 1.0f, 0.0f, 0.0f, 0.0f, OULG_SHADE_CAP_DEFAULT, OULG_SHADE_LIFT_DEFAULT,
      0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 400.0f, 1.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f,
      OULG_GLOBAL_BLUR_DEFAULT, OULG_GLOBAL_REFRACT_DEFAULT,
-     OULG_SHADE_LIGHT_DEFAULT, OULG_EDGE_LDEPTH_DEFAULT, OULG_EDGE_LFLOOR_DEFAULT, OULG_EDGE_LCAP_DEFAULT, 0.0f, 0.0f},
+     OULG_SHADE_LIGHT_DEFAULT, OULG_EDGE_LDEPTH_DEFAULT, OULG_EDGE_LFLOOR_DEFAULT, OULG_EDGE_LCAP_DEFAULT, 0.0f, 0.0f,
+     OULG_EDGE_DIFFUSE_DEFAULT, OULG_EDGE_DREACH_DEFAULT},
     {0.0f, OULG_TAPS_DEFAULT, OULG_RAMP_DEFAULT, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
      0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 400.0f, 1.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f,
      OULG_GLOBAL_BLUR_DEFAULT, OULG_GLOBAL_REFRACT_DEFAULT,
      OULG_QS_LIGHT_DEFAULT, OULG_QS_LWIDTH_DEFAULT, OULG_QS_LFLOOR_DEFAULT, OULG_QS_LCAP_DEFAULT,
-     OULG_QS_LENS_DEFAULT, OULG_QS_BODY_DEFAULT},
+     OULG_QS_LENS_DEFAULT, OULG_QS_BODY_DEFAULT, OULG_EDGE_DIFFUSE_DEFAULT, OULG_EDGE_DREACH_DEFAULT},
 };
 // Opt-in A/B probe: 0 suppresses all structural highlights, 1 preserves them. Removing all three
 // was visually destructive on the S25 Ultra. This helper never changes the body or blur field.
@@ -712,6 +777,12 @@ static char *oulg_rewrite_vertex(const char *src, int full) {
 }
 
 // Out-of-range values fall back to the profile's defaults.
+// Profile i leaves its default edge diffusion (and so needs oulg_glowd). Profile 1's veil is a share
+// of its rim light (no light, no veil); the others' does not depend on the light gain (optics 23),
+// so sf.hulight / sf.shadelight 0 no longer switches their diffusion off.
+static int oulg_diffused(const struct oulg_profile *p, int i) {
+    return i == 1 ? p[i].light > 0.0f && p[i].diffuse != OULG_KG_DIFFUSE_DEFAULT : p[i].diffuse > 0.0f;
+}
 static void oulg_fix_params(struct oulg_profile p[OULG_PROFILES]) {
     for (int i = 0; i < OULG_PROFILES; i++) {
         const struct oulg_profile *d = &OULG_PROFILES_DEFAULT[i];
@@ -747,6 +818,8 @@ static void oulg_fix_params(struct oulg_profile p[OULG_PROFILES]) {
         if (!(p[i].lcap >= 0.0f && p[i].lcap <= 1.0f)) p[i].lcap = d->lcap;
         if (!(p[i].lens >= 0.0f && p[i].lens <= 0.5f)) p[i].lens = d->lens;  // the slab's fold-free bound
         if (!(p[i].body >= 0.0f && p[i].body <= 1.0f)) p[i].body = d->body;
+        if (!(p[i].diffuse >= 0.0f && p[i].diffuse <= 1.0f)) p[i].diffuse = d->diffuse;
+        if (!(p[i].dreach >= 1.5f && p[i].dreach <= 48.0f)) p[i].dreach = d->dreach;
     }
 }
 
@@ -1282,11 +1355,17 @@ static int oulg_lib_into(char *out, size_t cap, int external, int debug, const s
     if (!external && !oulg_append(out, cap, &at, OULG_FS_TONE_FMT, (double) p[2].cap, (double) p[2].lift)) return 0;
     if (!external) {
         if (!oulg_append(out, cap, &at, "%s", OULG_FS_GLOW)) return 0;
+        if ((oulg_diffused(p, 0) || oulg_diffused(p, 1) || oulg_diffused(p, 2)) && !oulg_append(out, cap, &at, "%s", OULG_FS_GLOWD)) return 0;
         if (debug == 2 && !oulg_append(out, cap, &at, "%s", OULG_FS_KG_LUMA_PROBE)) return 0;
         if (!oulg_append(out, cap, &at, "%s", "mediump vec4 oulg_light(sampler2D s, highp vec2 uv, mediump vec4 c) {\n")) return 0;
-        for (int i = 0; i < 3; i++)
-            if (p[i].light > 0.0f && !oulg_append(out, cap, &at, OULG_FS_LIGHT_CASE_FMT, i - 0.5, i + 0.5, (double) p[i].light,
-                                                  (double) p[i].lwidth, (double) p[i].lfloor, (double) p[i].lcap)) return 0;
+        for (int i = 0; i < 3; i++) {
+            if (oulg_diffused(p, i)) {
+                if (!oulg_append(out, cap, &at, OULG_FS_LIGHT_CASE_D_FMT, i - 0.5, i + 0.5, (double) p[i].light, (double) p[i].lwidth,
+                                 (double) p[i].lfloor, (double) p[i].lcap, (double) p[i].diffuse,
+                                 (double) (i == 1 ? p[i].lwidth : p[i].dreach))) return 0;
+            } else if (p[i].light > 0.0f && !oulg_append(out, cap, &at, OULG_FS_LIGHT_CASE_FMT, i - 0.5, i + 0.5, (double) p[i].light,
+                                                         (double) p[i].lwidth, (double) p[i].lfloor, (double) p[i].lcap)) return 0;
+        }
         if (!oulg_append(out, cap, &at, "%s", "  return c;\n}\n")) return 0;
         if (!oulg_append(out, cap, &at, OULG_FS_EDGE_FMT, (double) p[3].light, (double) p[3].lwidth, (double) p[3].lfloor,
                          (double) p[3].lcap, p[3].lens > 0.0f ? (double) p[3].body : 0.0)) return 0;
@@ -1339,11 +1418,14 @@ static int oulg_lib(char *out, size_t cap, int external, int debug, const struct
     return ok;
 }
 
-// Library capacity: optics 11's fixed 16 KiB while no clear variant or field map is compiled (so the
-// production text and its limit are unchanged); twice that otherwise (sfhook/tools/clear_check.c
-// measures the headroom of every combination).
-static size_t oulg_lib_cap(int debug, const struct oulg_clear *cl) {
-    return oulg_clear_on(cl, 0) || oulg_clear_on(cl, 1) || debug >= 3 ? 32768 : 16384;
+// Library capacity: optics 11's fixed 16 KiB while no clear variant, field map or edge diffusion is
+// compiled (so the optics-21 text and its limit are unchanged); twice that otherwise
+// (sfhook/tools/clear_check.c measures the headroom of every combination). Optics 24: the heads-up
+// diffusion is on by default, and oulg_glowd took the plain library to 12.4-12.8 KiB, past the 25 %
+// headroom of 16 KiB; the 32 KiB buffer is the one the clear libraries already run with.
+static size_t oulg_lib_cap(int debug, const struct oulg_clear *cl, const struct oulg_profile p[OULG_PROFILES]) {
+    return oulg_clear_on(cl, 0) || oulg_clear_on(cl, 1) || debug >= 3
+            || oulg_diffused(p, 0) || oulg_diffused(p, 1) || oulg_diffused(p, 2) ? 32768 : 16384;
 }
 
 // Diagnostic mode 5, the composition probe (docs/clear-glass/HU_ALPHA_PROBE.md). The optics are
@@ -1480,7 +1562,7 @@ static char *oulg_rewrite_fragment_cl(const char *src, int debug, const struct o
     if (!u) return NULL;
     u = oulg_insert_after(u, 1, "void main() {\n", block);
     int libDebug = debug == OULG_DEBUG_PROBE ? 0 : debug;
-    size_t libCap = oulg_lib_cap(libDebug, &cl);
+    size_t libCap = oulg_lib_cap(libDebug, &cl, p);
     char *lib = malloc(libCap);
     if (!lib || !oulg_lib(lib, libCap, external, libDebug, p, &cl)) { free(lib); free(u); return NULL; }
     char *v = oulg_insert_after(u, 1, OULG_FS_DECL_AT, OULG_FS_DECL);
@@ -1682,7 +1764,7 @@ static char *oulg_rewrite_clip_cl(const char *src, int debug, const struct oulg_
     (void)coverage_offset;
 #endif
     int libDebug = debug == OULG_DEBUG_PROBE ? 0 : debug;
-    size_t libCap = oulg_lib_cap(libDebug, &cl);
+    size_t libCap = oulg_lib_cap(libDebug, &cl, p);
     char *lib = malloc(libCap);
     if (!lib || !oulg_lib(lib, libCap, external, libDebug, p, &cl)) { free(lib); free(u); return NULL; }
     char *out = oulg_insert_before(u, 1, "void main() {\n", lib);
