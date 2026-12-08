@@ -58,6 +58,27 @@ public final class CardBasis {
         return open == currentOpen && at > 0 && now - at <= FRESH_MS;
     }
 
+    /** Intersects drawn rows with the visible viewport. */
+    public static boolean clip(int[] rows, int first, int last) {
+        rows[0] = Math.max(rows[0], first);
+        rows[1] = Math.min(rows[1], last);
+        return rows[1] > rows[0];
+    }
+
+    /** Motion of the visible envelope, including height and clipping changes. */
+    public static final class Geometry {
+        private final Tracker top = new Tracker();
+        private final Tracker bottom = new Tracker();
+
+        public boolean observe(int opening, int first, int last, long now) {
+            boolean topStill = top.observe(opening, first, now);
+            boolean bottomStill = bottom.observe(opening, last, now);
+            return last > first && topStill && bottomStill;
+        }
+
+        public long left(long now) { return Math.max(top.left(now), bottom.left(now)); }
+    }
+
     /** One card's motion within an opening. */
     public static final class Tracker {
         private int open = Integer.MIN_VALUE;

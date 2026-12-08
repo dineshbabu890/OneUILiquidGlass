@@ -29,6 +29,7 @@ import io.github.igorcv88.oneuiliquidglass.diagnostics.WindowSurvey;
 import io.github.igorcv88.oneuiliquidglass.diagnostics.P3DisplayProbe;
 import io.github.igorcv88.oneuiliquidglass.glass.Backdrop;
 import io.github.igorcv88.oneuiliquidglass.glass.BackdropMotion;
+import io.github.igorcv88.oneuiliquidglass.glass.CardBasis;
 import io.github.igorcv88.oneuiliquidglass.glass.BackgroundBlurBridge;
 import io.github.igorcv88.oneuiliquidglass.glass.MaterialResolver;
 import io.github.igorcv88.oneuiliquidglass.diagnostics.LiveRenderProbe;
@@ -68,10 +69,100 @@ public final class HeadsUpHooks {
         WeakReference<State> ref = states.get(view);
         return ref == null ? null : ref.get();
     }
-    /** The stack's drawn rows (CardBasis), computed once per frame time and opening. */
-    private long stackRowsAt = -1;
-    private int stackRowsOpen = -1;
-    private final int[] stackRowsValue = new int[2];
+    private long shadeStackFrame = Long.MIN_VALUE;
+    private int shadeStackOpening = -1;
+    private final CardBasis.Geometry shadeStackGeometry = new CardBasis.Geometry();
+    private ShadeDecision shadeStackDecision;
+    private final int[] shadeStackLocation = new int[2];
+    private final android.graphics.Rect shadeStackClip = new android.graphics.Rect();
+
+    private static boolean inNotificationStack(View row) {
+        if (row == null) return false;
+        for (ViewParent parent = row.getParent(); parent != null; parent = parent.getParent()) {
+            if (parent.getClass().getName().equals(
+                    "com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayout")) return true;
+        }
+        return false;
+    }
+
+    private ShadeDecision sharedShadeDecision(View anchor, ToneGrid grid) {
+        long frame;
+        try { frame = android.view.Choreographer.getInstance().getFrameTimeNanos(); }
+        catch (IllegalStateException outsideFrame) { frame = anchor.getDrawingTime() * 1_000_000L; }
+        if (shadeStackOpening == shadeOpens && shadeStackFrame == frame) return shadeStackDecision;
+        if (shadeStackOpening != shadeOpens) {
+            shadeStackOpening = shadeOpens;
+            shadeStackDecision = null;
+        }
+        shadeStackFrame = frame;
+        int[] rows = new int[2], band = new int[2];
+        java.util.Set<Integer> participants = new java.util.TreeSet<>();
+        for (State state : stateSnapshot()) {
+            View background = state.background.get();
+            View card = state.row.get();
+            if (state.pill || background == null || background.getWindowToken() != anchor.getWindowToken()
+                    || !inNotificationStack(card) || !state.shadeRows(background, shadeStackLocation, shadeStackClip, band)) continue;
+            if (CardBasis.union(rows, band[0], band[1])) {
+                participants.add(System.identityHashCode(card));
+            }
+        }
+        long now = android.os.SystemClock.uptimeMillis();
+        boolean ready = shadeStackGeometry.observe(shadeOpens, rows[0], rows[1], now);
+        if (!ready && rows[1] > rows[0]) anchor.postInvalidateDelayed(shadeStackGeometry.left(now));
+        shadeStackDecision = reviseShade(shadeStackDecision, grid, ready, rows, participants);
+        return shadeStackDecision;
+    }
+
+    private static final class ShadeDecision {
+        final ToneGrid grid;
+        final int first, last, config;
+        final java.util.Set<Integer> participants;
+        final float luma, bright;
+        final float[] color = new float[3];
+        final Material material;
+
+        ShadeDecision(ToneGrid grid, int first, int last, java.util.Set<Integer> participants, float luma, Material material) {
+            this.grid = grid;
+            this.first = first;
+            this.last = last;
+            this.participants = participants;
+            this.luma = luma;
+            this.material = material;
+            config = Tuning.generation;
+            boolean spatial = last > first;
+            bright = spatial ? grid.bright(first, last) : grid.wholeBright();
+            boolean hasColor = spatial ? grid.color(first, last, color) : grid.wholeColor(color);
+            if (!hasColor) java.util.Arrays.fill(color, luma);
+        }
+
+        boolean spatial() { return last > first; }
+    }
+
+    private ShadeDecision reviseShade(ShadeDecision old, ToneGrid grid, boolean ready, int[] rows,
+            java.util.Set<Integer> participants) {
+        if (!ready && old != null) return old;
+        int first = ready ? rows[0] : 0;
+        int last = ready ? rows[1] : 0;
+        if (old != null && old.grid == grid && old.config == Tuning.generation
+                && old.first == first && old.last == last && old.participants.equals(participants)) return old;
+        float luma = ready ? grid.luma(first, last) : grid.whole();
+        if (luma < 0f || !Float.isFinite(luma)) return old;
+        Material material = !ready && !Tuning.get().shadeLocal
+                && shadePalette != null && shadePalette.generation == shadeOpens
+                ? shadePalette.material : ShadeTone.materialFor(luma, shadeScene, true);
+        ShadeDecision next = new ShadeDecision(grid, first, last, participants, luma, material);
+        if (Probe.trace) {
+            String reason = old == null ? "opening" : old.config != next.config ? "configuration"
+                    : old.grid != grid ? "capture" : !old.participants.equals(participants) ? "membership" : "geometry";
+            Probe.log("SHADE_OPTICAL_REVISION", "generation=" + shadeOpens + " capture=" + grid.takenAt
+                    + " rows=" + first + "-" + last + " participants=" + participants
+                    + " reason=" + reason + " source=" + (ready ? "spatial" : "whole")
+                    + " oldLuma=" + (old == null ? Float.NaN : old.luma) + " luma=" + luma
+                    + " oldStyle=" + (old == null ? "none" : old.material.style()) + " style=" + material.style());
+        }
+        return next;
+    }
+
     private java.util.List<State> stateSnapshot() {
         java.util.List<State> snapshot = new ArrayList<>();
         for (WeakReference<State> ref : states.valuesSnapshot()) {
@@ -2432,16 +2523,9 @@ public final class HeadsUpHooks {
             float luma;
             String source;
             ToneGrid grid = shadeGrid;
+            ShadeDecision decision = null;
             if (grid != null && grid.generation == shadeOpens) {
                 v.getLocationOnScreen(toneXy);
-                // Round 8 (CardBasis, alternatives C and B): colour, luminance class, veil, text
-                // side, the lift's colour and its weight all come from one set of rows, the rows the
-                // backgrounds draw. shadelocal 0 (default): those of the whole visible stack, so the
-                // cards of an opening share one material as with the whole-screen reading (a card
-                // under a white cloud was veiled darker than the rest, 26/10); 1: the card's own.
-                // A card in motion commits nothing: on an opening the whole capture stands in until
-                // it is still, and once read it keeps that reading while it moves again.
-                long now = android.os.SystemClock.uptimeMillis();
                 if (LockedShadeTone.wallpaperBasis(lockedShadeOpening())) {
                     // Round 12: over the lock screen the backdrop is the wallpaper. One basis for
                     // the opening, the whole of it: a card, or a stack grown by a new arrival, over
@@ -2451,28 +2535,40 @@ public final class HeadsUpHooks {
                     if (luma < 0f) return;
                     source = "wallpaper";
                     measureBody(grid, luma, 0, 0);
-                    if (Probe.trace) materialBasis(v, grid);
+                        if (Probe.trace) materialBasis(v, grid);
                 } else {
-                cardRows(v, toneXy[1], bandRows);
-                boolean still = basisTracker.observe(shadeOpens, bandRows[0], now);
-                bandOpen = shadeOpens; bandAt = now; bandStill = still;
-                if (!still) postBasisSettle(v, basisTracker.left(now));
-                if (still && stackRows(now, basisRows)) {
-                    luma = grid.luma(basisRows[0], basisRows[1]);
-                    if (luma < 0f) return;
-                    source = "card";
-                    basisTracker.commit();
-                    measureBody(grid, luma, basisRows[0], basisRows[1]);
-                } else if (basisTracker.committed()) {
-                    // Settled once in this opening, moving now: the material and the body hold.
-                    luma = toneLuma;
-                    source = "card";
-                } else {
-                    luma = grid.whole();
-                    if (luma < 0f) return;
-                    source = "grid";
-                    measureBody(grid, luma, 0, 0);
-                }
+                    if (Tuning.get().shadeLocal) {
+                        if (localShadeOpening != shadeOpens) {
+                            localShadeOpening = shadeOpens;
+                            localShadeDecision = null;
+                        }
+                        long now = android.os.SystemClock.uptimeMillis();
+                        boolean visible = shadeRows(v, toneXy, localShadeClip, bandRows);
+                        bandStill = localShadeGeometry.observe(shadeOpens,
+                                visible ? bandRows[0] : 0, visible ? bandRows[1] : 0, now);
+                        if (visible && !bandStill) postBasisSettle(v, localShadeGeometry.left(now));
+                        localShadeDecision = reviseShade(localShadeDecision, grid, bandStill, bandRows,
+                                Collections.singleton(System.identityHashCode(row.get())));
+                        decision = localShadeDecision;
+                    } else {
+                        localShadeOpening = -1;
+                        localShadeDecision = null;
+                        decision = sharedShadeDecision(v, grid);
+                        bandStill = decision != null && decision.spatial();
+                    }
+                    if (decision == null) return;
+                    luma = decision.luma;
+                    source = decision.spatial() ? "card" : "grid";
+                    basisRows[0] = decision.first;
+                    basisRows[1] = decision.last;
+                    System.arraycopy(decision.color, 0, bodyBackdrop, 0, bodyBackdrop.length);
+                    bodyMeasured = true;
+                    bodyMeanLuma = luma;
+                    bodyBright = decision.bright >= 0f ? decision.bright : Float.NaN;
+                    if (bodyWeightOpen != shadeOpens || decision != appliedShadeDecision) {
+                        bodyWeightOpen = shadeOpens;
+                        bodyWeight = Float.NaN;
+                    }
                 if (Probe.trace) materialBasis(v, grid);
                 }
             } else if (first && shadePalette != null && shadePalette.generation == shadeOpens) {
@@ -2492,14 +2588,15 @@ public final class HeadsUpHooks {
             }
             boolean changedSource = !source.equals(toneSource);
             boolean changedSurface = !SURFACE_SHADE.equals(toneSurface);
-            if (!Float.isNaN(luma)) toneLuma = luma;
             if (newOpening) shadeCards++;
             toneOpen = shadeOpens; toneSurface = SURFACE_SHADE; toneSource = source;
             appliedShadePalette = shadePalette;
             // The shade slot may hold an older veil than the one the pop-up slot had.
             if (changedSurface) pushToneVeil();
-            if (source.equals("native")) setNative(); else if (!Float.isNaN(luma)) setTone(luma, changedSource);
+            if (source.equals("native")) setNative();
+            else if (!Float.isNaN(luma)) setTone(luma, changedSource, decision == null ? null : decision.material);
             else setForeground(swapped);
+            appliedShadeDecision = decision;
             pushBodyLift();
             if (changedSource && grid != null && source.equals("grid")) v.getLocationOnScreen(toneXy);
             if (changedSource) logTone("SHADE_TONE_APPLY", v, source, luma, Float.isFinite(bodyBright) ? bodyBright : -1f,
@@ -2508,38 +2605,21 @@ public final class HeadsUpHooks {
                     + (grid != null && !source.equals("heldPalette") && !source.equals("native") ? " age=" + (android.os.SystemClock.uptimeMillis() - grid.takenAt) : ""));
             firstVisible(v);
         }
-        /** CardBasis: this card's motion, its drawn rows, the stack's rows read last, the luma applied. */
-        final io.github.igorcv88.oneuiliquidglass.glass.CardBasis.Tracker basisTracker = new io.github.igorcv88.oneuiliquidglass.glass.CardBasis.Tracker();
+        final CardBasis.Geometry localShadeGeometry = new CardBasis.Geometry();
+        final android.graphics.Rect localShadeClip = new android.graphics.Rect();
         final int[] bandRows = new int[2], basisRows = new int[2];
-        int bandOpen = -1;
-        long bandAt;
+        int localShadeOpening = -1;
+        ShadeDecision localShadeDecision, appliedShadeDecision;
         boolean bandStill;
-        float toneLuma = Float.NaN;
-        /** The rows this card's background draws on screen (CardBasis.drawnRows). */
-        void cardRows(View v, int y, int[] out) {
-            io.github.igorcv88.oneuiliquidglass.glass.CardBasis.drawnRows(y, v.getHeight(), intField(v, "mActualHeight", v.getHeight()),
-                    intField(v, "mClipTopAmount", 0), intField(v, "mClipBottomAmount", 0), out);
-        }
-        /**
-         * The rows the material is read from: this card's own (shadelocal 1), or the union of the
-         * drawn rows of every card of this opening that is still and was seen within FRESH_MS.
-         */
-        boolean stackRows(long now, int[] out) {
-            out[0] = 0; out[1] = 0;
-            if (Tuning.get().shadeLocal) return io.github.igorcv88.oneuiliquidglass.glass.CardBasis.union(out, bandRows[0], bandRows[1]);
-            // One walk of the cards per frame time and opening, shared by every card drawn in it.
-            if (stackRowsAt != now || stackRowsOpen != shadeOpens) {
-                stackRowsAt = now; stackRowsOpen = shadeOpens;
-                stackRowsValue[0] = 0; stackRowsValue[1] = 0;
-                for (State st : stateSnapshot()) {
-                    if (!st.bandStill || !io.github.igorcv88.oneuiliquidglass.glass.CardBasis.fresh(st.bandOpen, st.bandAt, shadeOpens, now)) continue;
-                    io.github.igorcv88.oneuiliquidglass.glass.CardBasis.union(stackRowsValue, st.bandRows[0], st.bandRows[1]);
-                }
-            }
-            // This card is part of the stack even when the walk ran before it settled.
-            out[0] = stackRowsValue[0]; out[1] = stackRowsValue[1];
-            if (bandStill) io.github.igorcv88.oneuiliquidglass.glass.CardBasis.union(out, bandRows[0], bandRows[1]);
-            return out[1] > out[0];
+
+        boolean shadeRows(View v, int[] xy, android.graphics.Rect clip, int[] out) {
+            if (!v.isAttachedToWindow() || !v.isShown() || shownAlpha(v) <= 0.01f
+                    || !v.getLocalVisibleRect(clip)) return false;
+            v.getLocationOnScreen(xy);
+            CardBasis.drawnRows(xy[1], v.getHeight(),
+                    intField(v, "mActualHeight", v.getHeight()), intField(v, "mClipTopAmount", 0),
+                    intField(v, "mClipBottomAmount", 0), out);
+            return CardBasis.clip(out, xy[1] + clip.top, xy[1] + clip.bottom);
         }
         final Runnable basisSettle = this::basisSettled;
         boolean basisPosted;
@@ -2571,7 +2651,7 @@ public final class HeadsUpHooks {
             int viewH = v.getHeight();
             int actual = intField(v, "mActualHeight", viewH), clipTop = intField(v, "mClipTopAmount", 0), clipBottom = intField(v, "mClipBottomAmount", 0);
             int[] rows = new int[2];
-            io.github.igorcv88.oneuiliquidglass.glass.CardBasis.drawnRows(y, viewH, actual, clipTop, clipBottom, rows);
+            CardBasis.drawnRows(y, viewH, actual, clipTop, clipBottom, rows);
             int d0 = rows[0], d1 = rows[1];
             Tuning tn = Tuning.get();
             boolean lightText = io.github.igorcv88.oneuiliquidglass.glass.ShadeTone.lightText();
@@ -2723,12 +2803,16 @@ public final class HeadsUpHooks {
          * between the two looks.
          */
         void setTone(float luma, boolean transition) {
+            setTone(luma, transition, null);
+        }
+
+        void setTone(float luma, boolean transition, Material decision) {
             boolean shade = SURFACE_SHADE.equals(toneSurface);
             // The opening's palette is the whole capture's reading; a card read on its drawn rows
             // (source "card", CardBasis) takes the material of that reading instead.
-            boolean palette = shade && shadePalette != null && shadePalette.generation == shadeOpens
+            boolean palette = decision == null && shade && shadePalette != null && shadePalette.generation == shadeOpens
                     && !Tuning.get().shadeLocal && !"card".equals(toneSource);
-            io.github.igorcv88.oneuiliquidglass.glass.Material m = palette
+            Material m = decision != null ? decision : palette
                     ? shadePalette.material : ShadeTone.materialFor(luma, shade ? shadeScene : popupScene, shade);
             if (shade) decidedLightSwap = m.swap && m.light;
             // The native dark shade does not swap text, and therefore never selected DARK_GLASS.
