@@ -315,6 +315,7 @@ public final class LiveSurfaceHooks {
             // 17/11, docs/clear-glass/LIVE_HU_PARITY.md).
             if (surface == LiveSurface.CARD) region.useLensRadius();
             if (surface == LiveSurface.NOWBAR) region.useNowBarProfileTag();
+            if (surface == LiveSurface.TOAST) region.setPill(true);
             return region;
         }
         @Override public boolean enabled(View host) {
