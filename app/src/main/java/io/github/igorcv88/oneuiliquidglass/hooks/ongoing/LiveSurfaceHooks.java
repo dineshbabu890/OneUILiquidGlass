@@ -316,6 +316,7 @@ public final class LiveSurfaceHooks {
             if (surface == LiveSurface.CARD) region.useLensRadius();
             if (surface == LiveSurface.NOWBAR) region.useNowBarProfileTag();
             if (surface == LiveSurface.TOAST) region.setPill(true);
+            if (surface == LiveSurface.TOAST) region.setPill(true);
             return region;
         }
         @Override public boolean enabled(View host) {
