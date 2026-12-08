@@ -62,6 +62,7 @@ final class QuickSettingsEdgeLight {
      * background elsewhere in SystemUI).
      */
     private final WeakIdentityMap<Object, Spec> elements = new WeakIdentityMap<>();
+    private final WeakIdentityMap<Object, Spec> knownElements = new WeakIdentityMap<>();
     private final QsComposeGeometry.Traversal traversal = new QsComposeGeometry.Traversal();
     private boolean firstRegionObserved;
     private long traversalSamples, traversalNanos, compatibleRebinds, parkedTags;
@@ -102,7 +103,7 @@ final class QuickSettingsEdgeLight {
     private boolean contentBoundary;
     private static final class DrawFrame {
         final Object node, scope;
-        boolean consumed;
+        boolean consumed, nativeFillSuppressed;
         DrawFrame(Object node, Object scope) { this.node=node; this.scope=scope; }
     }
     private float ancestorAlpha, edgeFade;
@@ -312,6 +313,8 @@ final class QuickSettingsEdgeLight {
                             try {
                                 p.setObjectExtra("qsNativeColor", color.getLong(p.thisObject));
                                 color.setLong(p.thisObject, 0x00ffffff00000000L);
+                                DrawFrame frame = drawing.get();
+                                if (frame != null) frame.nativeFillSuppressed = true;
                             } catch (IllegalAccessException ignored) { }
                         }
                     }
@@ -401,7 +404,7 @@ final class QuickSettingsEdgeLight {
         if (old != view) {
             unwatch(old);
             closeRegions("host-replaced");
-            nodes.clear(); elements.clear();
+            nodes.clear(); elements.clear(); knownElements.clear();
             hostGeneration++;
         }
         host = new WeakReference<>(view instanceof View ? (View) view : null);
@@ -441,6 +444,17 @@ final class QuickSettingsEdgeLight {
         else popupNodes.remove(node);
         Spec s = elements.remove(element);
         Edge e = nodes.get(node);
+        if (s != null) {
+            knownElements.put(element, s);
+        } else if (e == null || e.spec.element.get() != element) {
+            Spec prior = knownElements.get(element);
+            if (prior != null) {
+                QsOpticsCoverage.Token token = selected(prior.token.role);
+                token.box = prior.token.box;
+                s = new Spec(element, prior.shape, prior.border, prior.outer, token);
+                coverage.stage(token, "registered", "known-element-remount");
+            }
+        }
         // Compose can call update twice with the same element (typed and erased bridges).
         if (s == null && e != null && e.spec.element.get() == element) return;
         if (s == null) {
@@ -855,6 +869,9 @@ final class QuickSettingsEdgeLight {
         boolean dragging;
         synchronized (this) { e = nodes.isEmpty() ? null : nodes.get(node); dragging = suppressed; }
         if (e == null) return;
+        DrawFrame frame = drawing.get();
+        if (QsDetailOwner.BRIGHTNESS_ROLE.equals(e.spec.token.role)
+                && frame != null && frame.node == node && !frame.nativeFillSuppressed) return;
         // A slider drag: Samsung fades every other capsule, and their light goes with their
         // compositor regions (suppress) instead of relying on the layer alpha alone. The dragged
         // slider's container keeps its optics. Not a failure: the outline state is left as it is.

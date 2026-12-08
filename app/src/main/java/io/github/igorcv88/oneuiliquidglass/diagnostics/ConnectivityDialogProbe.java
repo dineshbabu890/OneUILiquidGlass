@@ -41,6 +41,11 @@ public final class ConnectivityDialogProbe {
                     if (!observer.isAlive()) return;
                     observer.addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
                         @Override public boolean onPreDraw() {
+                            if (activity.isFinishing()) {
+                                if (observer.isAlive()) observer.removeOnPreDrawListener(this);
+                                return true;
+                            }
+                            if (decor.getWidth() <= 0 || decor.getHeight() <= 0 || !decor.isAttachedToWindow()) return true;
                             if (observer.isAlive()) observer.removeOnPreDrawListener(this);
                             report(activity, window, decor, action);
                             return true;
@@ -74,6 +79,24 @@ public final class ConnectivityDialogProbe {
                 + " clip=" + decor.getClipToOutline() + " background="
                 + (background == null ? "none" : background.getClass().getName()) + " fill="
                 + (fill == null ? "none" : fill.getClass().getName()) + " content="
-                + (panel == null ? "none" : panel.getClass().getName()) + shape);
+                + (panel == null ? "none" : panel.getClass().getName()) + shape + " surfaces=" + surfaces(decor, 0, new int[]{18}));
+    }
+    private static String surfaces(View view, int depth, int[] budget) {
+        if (depth > 5 || budget[0]-- <= 0 || view.getWidth() <= 0 || view.getHeight() <= 0) return "";
+        Drawable bg = view.getBackground();
+        String out = "";
+        if (bg != null) {
+            Outline outline = new Outline();
+            bg.getOutline(outline);
+            Rect bounds = new Rect();
+            out = view.getClass().getSimpleName() + "/" + bg.getClass().getSimpleName() + "/"
+                    + view.getWidth() + "x" + view.getHeight() + "/" + view.getClipToOutline()
+                    + (outline.getRect(bounds) ? "/" + bounds.toShortString() + "/r" + outline.getRadius() : "") + ";";
+        }
+        if (view instanceof android.view.ViewGroup group) {
+            for (int i = 0; i < group.getChildCount() && budget[0] > 0; i++)
+                out += surfaces(group.getChildAt(i), depth + 1, budget);
+        }
+        return out;
     }
 }

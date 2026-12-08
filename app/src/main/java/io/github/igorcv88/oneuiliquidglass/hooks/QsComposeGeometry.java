@@ -59,6 +59,8 @@ final class QsComposeGeometry {
     static final class Traversal {
         private final java.util.IdentityHashMap<Object, AlphaPath> parents = new java.util.IdentityHashMap<>();
         private final java.util.IdentityHashMap<Object, Float> nodes = new java.util.IdentityHashMap<>();
+        private final java.util.IdentityHashMap<Object, AlphaLink> links = new java.util.IdentityHashMap<>();
+        private record AlphaLink(Object parent, float own) {}
         int layersRead, cacheHits, depthLimits;
 
         private static final class AlphaPath {
@@ -71,6 +73,7 @@ final class QsComposeGeometry {
         void reset() {
             parents.clear();
             nodes.clear();
+            links.clear();
         }
 
         float alpha(Object node) {
@@ -92,15 +95,21 @@ final class QsComposeGeometry {
             if (depth >= MAX_ANCESTORS) { depthLimits++; return END; }
             AlphaPath known = parents.get(coordinator);
             if (known != null && known.length <= MAX_ANCESTORS - depth) { cacheHits++; return known; }
-            layersRead++;
-            Object layer = Reflect.read(coordinator, "layer");
-            Object source = Reflect.read(layer, "graphicsLayer");
-            if (source == null) source = Reflect.read(layer, "renderNode");
-            Object value = Reflect.read(Reflect.read(source, "impl"), "alpha");
-            if (!(value instanceof Number)) value = get(source, "getAlpha");
-            float own = value instanceof Number ? ((Number) value).floatValue() : 1f;
+            AlphaLink link = links.get(coordinator);
+            if (link == null) {
+                layersRead++;
+                Object layer = Reflect.read(coordinator, "layer");
+                Object source = Reflect.read(layer, "graphicsLayer");
+                if (source == null) source = Reflect.read(layer, "renderNode");
+                Object value = Reflect.read(Reflect.read(source, "impl"), "alpha");
+                if (!(value instanceof Number)) value = get(source, "getAlpha");
+                float own = value instanceof Number ? ((Number) value).floatValue() : 1f;
+                link = new AlphaLink(parent(coordinator), own);
+                links.put(coordinator, link);
+            }
+            float own = link.own;
             int beforeLimit = depthLimits;
-            AlphaPath suffix = own <= 0f ? END : chain(parent(coordinator), depth + 1);
+            AlphaPath suffix = own <= 0f ? END : chain(link.parent, depth + 1);
             AlphaPath path = new AlphaPath(own * suffix.alpha, suffix.length + 1);
             if (depthLimits == beforeLimit && Float.isFinite(path.alpha)) parents.put(coordinator, path);
             return path;
