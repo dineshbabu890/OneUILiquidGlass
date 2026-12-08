@@ -16,6 +16,7 @@
 #include <stdlib.h>
 #include <math.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 #include <link.h>
 #include <sys/mman.h>
@@ -63,7 +64,18 @@ static void *resolve(const char *name, void *ours) {
 // entries already point here and are left alone. RELRO pages are made writable only for the write,
 // never executable.
 struct got_hook { const char *name; void *ours; void **real; int patched; };
-static struct got_hook hooks[2];
+static struct got_hook hooks[4];
+static int hook_count = 2;
+static int lift_trace;
+static void oulg_attach_shader(GLuint program, GLuint shader);
+static void oulg_use_program(GLuint program);
+struct oulg_clear;
+static unsigned lift_bits(const char *frag, const struct oulg_clear *cl);
+static void lift_note_shader(GLuint shader, unsigned bits, const struct oulg_clear *cl);
+typedef void (*AttachFn)(GLuint, GLuint);
+typedef void (*UseProgramFn)(GLuint);
+static AttachFn real_attach;
+static UseProgramFn real_use_program;
 /** Entries replaced in surfaceflinger's own executable, where DZIF's RenderEngine imports both. */
 static int main_patched;
 /** Pages whose protection could not be put back after a write (left writable). */
@@ -116,7 +128,7 @@ static void patch_reloc(uint64_t r_offset, uint64_t r_info, void *arg) {
     uint32_t sym = ELF64_R_SYM(r_info);
     if (!sym) return;
     const char *name = c->strtab + c->symtab[sym].st_name;
-    for (int h = 0; h < 2; h++) {
+    for (int h = 0; h < hook_count; h++) {
         if (strcmp(name, hooks[h].name) != 0) continue;
         void **slot = (void **) (c->info->dlpi_addr + r_offset);
         if (*slot == hooks[h].ours) continue;
@@ -184,13 +196,52 @@ static void publish_health(int rewrite) {
     }
     pthread_mutex_unlock(&health_lock);
 }
+// Build identity (round 8). OULG_LIB_VERSION is live/version.prop's version and OULG_SRC_ID a hash
+// of this file and refract.h, both from build.sh: the same sources always give the same binary (an
+// APK update alone does not ask for a reinstall), and any change to them gives another id. A build
+// without the defines reports "unset". OULG_TRACE_VERSION names the lift trace this binary carries
+// (2: SF_LIFT_COMPILED/USE/BIND/BURST). Published as the SF_BUILD log line and the oulg_build file
+// (pid and start time, as oulg_health); no property, which SELinux may refuse surfaceflinger anyway.
+// A binary older than round 8 writes neither, so no oulg_build for the running pid is an old binary
+// and traceOn=0 a new one with the trace off.
+#ifndef OULG_LIB_VERSION
+#define OULG_LIB_VERSION "unset"
+#endif
+#ifndef OULG_SRC_ID
+#define OULG_SRC_ID "unset"
+#endif
+#define OULG_TRACE_VERSION "2"
+#define OULG_BUILD_FILE "/data/misc/surfaceflinger/oulg_build"
+static void announce_build(void) {
+    char id[PROP_VALUE_MAX];
+    snprintf(id, sizeof id, "%s/o%s/t%s/%s/%d", OULG_LIB_VERSION, OULG_OPTICS_VERSION, OULG_TRACE_VERSION, OULG_SRC_ID, lift_trace);
+    int written = 0;
+    char tmp[128]; snprintf(tmp, sizeof tmp, "%s.%d.tmp", OULG_BUILD_FILE, getpid());
+    FILE *f = fopen(tmp, "w");
+    if (f) {
+        fprintf(f, "pid=%d start=%llu version=%s optics=%s trace=%s src=%s traceOn=%d\n", getpid(), oulg_start(getpid()),
+                OULG_LIB_VERSION, OULG_OPTICS_VERSION, OULG_TRACE_VERSION, OULG_SRC_ID, lift_trace);
+        written = fclose(f) == 0 && rename(tmp, OULG_BUILD_FILE) == 0;
+    }
+    __android_log_print(ANDROID_LOG_INFO, TAG, "SF_BUILD id=%s version=%s optics=%s trace=%s src=%s traceOn=%d pid=%d file=%d",
+                        id, OULG_LIB_VERSION, OULG_OPTICS_VERSION, OULG_TRACE_VERSION, OULG_SRC_ID, lift_trace, getpid(), written);
+}
 __attribute__((constructor)) static void loaded(void) {
     __android_log_print(ANDROID_LOG_INFO, TAG, "LOADED pid=%d", getpid());
     hooks[0] = (struct got_hook) { "glShaderSource", (void *) glShaderSource, (void **) &real_shader_source, 0 };
     hooks[1] = (struct got_hook) { "eglGetProcAddress", (void *) eglGetProcAddress, (void **) &real_get_proc, 0 };
+    char trace[PROP_VALUE_MAX] = "";
+    lift_trace = __system_property_get("debug.oulg.trace", trace) > 0 && strcmp(trace, "1") == 0;
+    if (lift_trace) {
+        hooks[2] = (struct got_hook) { "glAttachShader", (void *) oulg_attach_shader, (void **) &real_attach, 0 };
+        hooks[3] = (struct got_hook) { "glUseProgram", (void *) oulg_use_program, (void **) &real_use_program, 0 };
+        hook_count = 4;
+    }
     dl_iterate_phdr(patch_object, NULL);
     // Objects loaded later are not walked. On DZIF the executable itself imports both functions
     // (dzif-port.md), and it is loaded before the entry point; main=0 means that did not hold.
+    if (lift_trace)
+        __android_log_print(ANDROID_LOG_INFO, TAG, "SF_LIFT_TRACE on glAttachShader=%d glUseProgram=%d", hooks[2].patched, hooks[3].patched);
     __android_log_print(main_patched && !prot_failed ? ANDROID_LOG_INFO : ANDROID_LOG_WARN, TAG, "GOT_DONE glShaderSource=%d eglGetProcAddress=%d main=%d protfail=%d",
                         hooks[0].patched, hooks[1].patched, main_patched, prot_failed);
     char exe[256];
@@ -198,6 +249,7 @@ __attribute__((constructor)) static void loaded(void) {
     if (exe_len > 0) { exe[exe_len] = 0; health_target = !strcmp(exe, "/system/bin/surfaceflinger"); }
     health_got = main_patched > 0 && !prot_failed && hooks[0].patched > 0 && hooks[1].patched > 0;
     publish_health(0);
+    if (health_target) announce_build();
 }
 
 static uint64_t fnv1a(const char *s, size_t n) {
@@ -307,7 +359,10 @@ static float prop_float(const char *name, float fallback) {
 // white edge), the rest OULG_QS_* in refract.h. The edge
 // light of profiles 0-2: debug.oulg.sf.hulight, .kglight and .shadelight (gain; 0 restores v0.26
 // exactly). KG additionally controls only the faint inward light veil's maximum reach with
-// .kgdepth (px), leaving the bright, local backdrop-reactive rim independent. Which
+// .kgdepth (px), leaving the bright, local backdrop-reactive rim independent; .kgdiffuse is that
+// veil's opacity as a share of the entering light (0.18 = approved). Edge diffusion of profiles 0 and 2 (0 = none): .hudiffuse/.hudiffreach
+// and .shadediffuse/.shadediffreach (opacity at the outline times sqrt of the edge backdrop's
+// luma above the floor, optics 23; reach in px, heads-up default 48). Which
 // profile a card gets travels in its tag, set live by the module.
 // .kggradient (0..1, default 1) enables the continuous glass/body transition;
 // .kggradient=0 with .kgcorecap=62 restores the v0.21 lockscreen reference.
@@ -325,6 +380,8 @@ static void layered_blur(struct oulg_profile p[OULG_PROFILES]) {
     p[0].blur = prop_float("debug.oulg.sf.hublur", OULG_GLOBAL_BLUR_DEFAULT);
     p[0].refract = prop_float("debug.oulg.sf.hurefract", OULG_GLOBAL_REFRACT_DEFAULT);
     p[0].light = prop_float("debug.oulg.sf.hulight", OULG_HU_LIGHT_DEFAULT);
+    p[0].diffuse = prop_float("debug.oulg.sf.hudiffuse", OULG_HU_DIFFUSE_DEFAULT);
+    p[0].dreach = prop_float("debug.oulg.sf.hudiffreach", OULG_HU_DREACH_DEFAULT);
     // Every field first: those without a property (the edge light's depth, floor and cap) must not be
     // left to the stack.
     p[1] = OULG_PROFILES_DEFAULT[1];
@@ -353,6 +410,7 @@ static void layered_blur(struct oulg_profile p[OULG_PROFILES]) {
     p[1].refract = prop_float("debug.oulg.sf.kgrefract", OULG_GLOBAL_REFRACT_DEFAULT);
     p[1].light = prop_float("debug.oulg.sf.kglight", OULG_KG_LIGHT_DEFAULT);
     p[1].lwidth = prop_float("debug.oulg.sf.kgdepth", OULG_KG_LDEPTH_DEFAULT);
+    p[1].diffuse = prop_float("debug.oulg.sf.kgdiffuse", OULG_KG_DIFFUSE_DEFAULT);
     // The Fresnel/contour/specular are also the lens's depth cues. Removing all three on device
     // flattened the keyguard card; preserve them by default, with 0 as an isolated A/B probe.
     oulg_kg_fixed_rim(&p[1], prop_float("debug.oulg.sf.kgfixedrim", 1.0f));
@@ -360,6 +418,8 @@ static void layered_blur(struct oulg_profile p[OULG_PROFILES]) {
     p[2].cap = prop_float("debug.oulg.sf.shadecap", OULG_SHADE_CAP_DEFAULT);
     p[2].lift = prop_float("debug.oulg.sf.shadelift", OULG_SHADE_LIFT_DEFAULT);
     p[2].light = prop_float("debug.oulg.sf.shadelight", OULG_SHADE_LIGHT_DEFAULT);
+    p[2].diffuse = prop_float("debug.oulg.sf.shadediffuse", OULG_EDGE_DIFFUSE_DEFAULT);
+    p[2].dreach = prop_float("debug.oulg.sf.shadediffreach", OULG_EDGE_DREACH_DEFAULT);
     p[3] = OULG_PROFILES_DEFAULT[3];
     p[3].lens = prop_float("debug.oulg.sf.qslens", OULG_QS_LENS_DEFAULT);
     p[3].lwidth = prop_float("debug.oulg.sf.qsdepth", OULG_QS_LWIDTH_DEFAULT);
@@ -427,17 +487,22 @@ static void announce_clear(const struct oulg_clear *c, const struct oulg_profile
     if (changed) { clear_published = *c; clear_published_any = 1; }
     pthread_mutex_unlock(&clear_lock);
     if (!changed) return;
-    char state[32];
-    snprintf(state, sizeof state, "hu:%d,kg:%d", c->mode[0], c->mode[1]);
+    // Round 8: the lifts each family was compiled with (0 when the family emits none), the optics
+    // and trace versions. A binary before round 8 publishes only "hu:<m>,kg:<m>".
+    double hl = oulg_hu_material_on(c) && c->lift[0] > 0.0f ? (double) c->lift[0] : 0.0;
+    double kl = oulg_clear_on(c, 1) && c->lift[1] > 0.0f ? (double) c->lift[1] : 0.0;
+    char state[PROP_VALUE_MAX];
+    snprintf(state, sizeof state, "hu:%d,kg:%d,hl:%.3f,kl:%.3f,o:%s,t:%s", c->mode[0], c->mode[1], hl, kl,
+             OULG_OPTICS_VERSION, OULG_TRACE_VERSION);
     int rc = __system_property_set("debug.oulg.sf.clear", state);
     __android_log_print(ANDROID_LOG_INFO, TAG,
-        "CLEAR_OPTICS version=%s hu=%d kg=%d published=%d"
+        "CLEAR_OPTICS version=%s state=%s hu=%d kg=%d published=%d"
         " hc=band:%.3f,amp:%.4f,body:%.4f,body2:%.4f,edge:%.2f,core:%.2f,blurexp:%.3f,refract:%.3f,blur:%.3f"
         " kc=band:%.3f,amp:%.4f,body:%.4f,body2:%.4f,edge:%.2f,core:%.2f,blurexp:%.3f,refract:%.3f,blur:%.3f"
         " kcmat=veil:%.3f,level:%.3f,dim:%.3f,knee:%.3f,sat:%.3f,cool:%.3f"
         " hcmat=fold:%.3f,cap:%.4f,sat:%.3f,scrim:%.3f,scrimmax:%.3f,adapt:%.3f,lift:%.3f,neutral:%.3f,kernel:%d,hlneutral:%.3f"
         " kcmen=fold:%.3f,cap:%.4f,lift:%.3f",
-        OULG_OPTICS_VERSION, c->mode[0], c->mode[1], rc == 0,
+        OULG_OPTICS_VERSION, state, c->mode[0], c->mode[1], rc == 0,
         (double) c->band[0], oulg_clear_acap(c, 0, p[0].refract), (double) c->body[0], (double) c->body2[0],
         (double) c->edge[0], (double) c->core[0], (double) c->blurexp[0], (double) p[0].refract, (double) p[0].blur,
         (double) c->band[1], oulg_clear_acap(c, 1, p[1].refract), (double) c->body[1], (double) c->body2[1],
@@ -549,6 +614,7 @@ void glShaderSource(GLuint shader, GLsizei count, const GLchar *const *strings, 
                         getpid(), oulg_start(getpid()), health_got, ok, qs_recognized, qs_compiled, (double)profiles[3].light);
                 pthread_mutex_unlock(&health_lock);
             }
+            if (ok && lift_trace) lift_note_shader(shader, lift_bits(frag, &clear), &clear);
             free(frag);
             used = ok;
             if (ok) {
@@ -564,6 +630,87 @@ void glShaderSource(GLuint shader, GLsizei count, const GLchar *const *strings, 
     free(joined);
 }
 
+// Lift trace (debug.oulg.trace=1 when this library loads; off, nothing below is patched or run).
+// glShaderSource proves that a program was compiled with the lift; it cannot show that the program
+// ran. With the trace, glAttachShader maps the rewritten fragment shaders that carry a lift onto
+// their programs, and glUseProgram logs SF_LIFT_USE when such a program is bound after a quiet
+// interval (>= 120 ms), with CLOCK_MONOTONIC milliseconds (SystemClock.uptimeMillis in SystemUI),
+// SF_LIFT_BIND for each of the burst's next LIFT_EACH binds, then SF_LIFT_BURST with the bind count
+// when the burst ends. Scope: a bind is a draw call of
+// that program, not proof that a tagged card was in it; per-profile selection happens on the GPU.
+#define LIFT_MAX 64
+#define LIFT_EACH 8
+static GLuint lift_shader[LIFT_MAX], lift_program[LIFT_MAX];
+static unsigned lift_shader_bits[LIFT_MAX], lift_program_bits[LIFT_MAX];
+static int lift_shaders, lift_programs;
+static pthread_mutex_t lift_lock = PTHREAD_MUTEX_INITIALIZER;
+static long long lift_last_ms = -1, lift_burst_start;
+static unsigned lift_burst_binds, lift_burst_bits;
+static long long mono_ms(void) {
+    struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long long) ts.tv_sec * 1000LL + ts.tv_nsec / 1000000LL;
+}
+/** bit 1: the heads-up lift (lift[0]) is compiled in; bit 2: the lockscreen lift (lift[1]). */
+static unsigned lift_bits(const char *frag, const struct oulg_clear *cl) {
+    if (!strstr(frag, "1.0 - pow(1.0 - clamp(rgb, 0.0, 1.0)")) return 0;
+    unsigned bits = 0;
+    if (cl->mode[0] != 0 && cl->lift[0] > 0.0f) bits |= 1;
+    if (cl->mode[1] != 0 && cl->lift[1] > 0.0f && strstr(frag, "oulg_material_base")) bits |= 2;
+    return bits;
+}
+static void lift_note_shader(GLuint shader, unsigned bits, const struct oulg_clear *cl) {
+    if (!lift_trace || !bits) return;
+    pthread_mutex_lock(&lift_lock);
+    int i = 0;
+    while (i < lift_shaders && lift_shader[i] != shader) i++;
+    if (i == lift_shaders && lift_shaders < LIFT_MAX) lift_shaders++;
+    if (i < LIFT_MAX) { lift_shader[i] = shader; lift_shader_bits[i] = bits; }
+    pthread_mutex_unlock(&lift_lock);
+    __android_log_print(ANDROID_LOG_INFO, TAG, "SF_LIFT_COMPILED shader=%u bits=%u hl=%.3f kl=%.3f t=%lld",
+                        shader, bits, (double) cl->lift[0], (double) cl->lift[1], mono_ms());
+}
+static void oulg_attach_shader(GLuint program, GLuint shader) {
+    if (real_attach) real_attach(program, shader);
+    pthread_mutex_lock(&lift_lock);
+    for (int i = 0; i < lift_shaders; i++) {
+        if (lift_shader[i] != shader) continue;
+        int j = 0;
+        while (j < lift_programs && lift_program[j] != program) j++;
+        if (j == lift_programs && lift_programs < LIFT_MAX) lift_programs++;
+        if (j < LIFT_MAX) { lift_program[j] = program; lift_program_bits[j] = lift_shader_bits[i]; }
+        break;
+    }
+    pthread_mutex_unlock(&lift_lock);
+}
+static void oulg_use_program(GLuint program) {
+    if (real_use_program) real_use_program(program);
+    unsigned bits = 0;
+    pthread_mutex_lock(&lift_lock);
+    for (int j = 0; j < lift_programs; j++) if (lift_program[j] == program) { bits = lift_program_bits[j]; break; }
+    long long now = bits ? mono_ms() : 0;
+    long long ended_start = 0; unsigned ended_binds = 0, ended_bits = 0; int began = 0;
+    if (bits) {
+        if (lift_last_ms < 0 || now - lift_last_ms >= 120) {
+            if (lift_last_ms >= 0) { ended_start = lift_burst_start; ended_binds = lift_burst_binds; ended_bits = lift_burst_bits; }
+            lift_burst_start = now; lift_burst_binds = 0; lift_burst_bits = 0; began = 1;
+        }
+        lift_burst_binds++; lift_burst_bits |= bits;
+        lift_last_ms = now;
+    }
+    long long last = lift_last_ms;
+    unsigned binds_now = lift_burst_binds;
+    pthread_mutex_unlock(&lift_lock);
+    if (!bits) return;
+    if (ended_binds)
+        __android_log_print(ANDROID_LOG_INFO, TAG, "SF_LIFT_BURST start=%lld end<=%lld binds=%u bits=%u",
+                            ended_start, last, ended_binds, ended_bits);
+    if (began)
+        __android_log_print(ANDROID_LOG_INFO, TAG, "SF_LIFT_USE program=%u bits=%u t=%lld scope=program-bind", program, bits, now);
+    // The first binds of a burst one by one (the wake's first visible frames), then only the count.
+    else if (binds_now <= LIFT_EACH)
+        __android_log_print(ANDROID_LOG_INFO, TAG, "SF_LIFT_BIND n=%u program=%u bits=%u t=%lld", binds_now, program, bits, now);
+}
+
 // The first names asked of eglGetProcAddress, logged: a renderer that never asks (Vulkan) or that
 // asks only for extensions (core GL taken by address) shows here.
 static int procs_logged;
@@ -571,5 +718,13 @@ __eglMustCastToProperFunctionPointerType eglGetProcAddress(const char *name) {
     if (procs_logged < 24 && name) { procs_logged++; __android_log_print(ANDROID_LOG_INFO, TAG, "PROC %s", name); }
     if (!real_get_proc) real_get_proc = (GetProcFn) resolve("eglGetProcAddress", (void *) eglGetProcAddress);
     if (name && strcmp(name, "glShaderSource") == 0) return (__eglMustCastToProperFunctionPointerType) glShaderSource;
+    if (lift_trace && name && strcmp(name, "glAttachShader") == 0) {
+        if (!real_attach) real_attach = (AttachFn) (real_get_proc ? real_get_proc(name) : NULL);
+        return real_attach ? (__eglMustCastToProperFunctionPointerType) oulg_attach_shader : NULL;
+    }
+    if (lift_trace && name && strcmp(name, "glUseProgram") == 0) {
+        if (!real_use_program) real_use_program = (UseProgramFn) (real_get_proc ? real_get_proc(name) : NULL);
+        return real_use_program ? (__eglMustCastToProperFunctionPointerType) oulg_use_program : NULL;
+    }
     return real_get_proc ? real_get_proc(name) : NULL;
 }

@@ -268,6 +268,31 @@ public final class Tuning {
     /** Notification-only outer line: preserves the geometry and independent Fresnel/specular light. */
     public final float popupLineGain, lockscreenLineGain, shadeLineGain;
     /**
+     * Basal light of the same notification outer line (debug.oulg.popuplinebase, kglinebase,
+     * shadelinebase; 0-0.40, default 0): a level that ignores the light direction, the lit runs and
+     * the backdrop, screened over the directional line in LiquidGlassShader. Live.
+     */
+    public final float popupLineBase, lockscreenLineBase, shadeLineBase;
+    /**
+     * Edge diffusion of shade cards drawn by the Java edge alone (debug.oulg.shadediffuse, 0-0.30,
+     * default 0.10; shadediffreach, 4-48 px, default 48; physically approved). Live. Cards the compositor tags (sfrefract
+     * with shadetone 1) take sf.shadediffuse instead.
+     */
+    public final float shadeDiffuse, shadeDiffReach;
+    /**
+     * Body brightness of shade cards, locked and unlocked (debug.oulg.shadebodylift, 0-2 in 0.05,
+     * approved default 0.25; 0 turns it off): sf.kclift's curve 1 - (1 - c)^(1 + lift) applied to the
+     * card's measured mean body and added as light without alpha (BodyLift). Live. Needs the
+     * measured backdrop of shadetone 3 (and lockedshadetone over the lock screen).
+     */
+    public final float shadeBodyLift;
+    /**
+     * The expanded shade over the lock screen takes the unlocked shade's measured tone (veil, light
+     * glass, outline, text) from its own capture of the wallpaper (debug.oulg.lockedshadetone,
+     * default on). Off restores the native locked shade. Live.
+     */
+    public final boolean lockedShadeTone;
+    /**
      * Lockscreen cards, dark theme, LSPosed-only mode: region white alpha (debug.oulg.kgdarkalpha,
      * 0-255, default 20), black fill alpha (kgdarkfill, default 5), outer-line gain (kgrim, default
      * 2) and corner glint (kgglint, default 0.10). 28 / 0 / 1 / 1 is the look before 25/10 evening.
@@ -466,6 +491,13 @@ public final class Tuning {
         popupLineGain = clamp(number("popuplinegain", 1.30f), 0.50f, 1.50f);
         lockscreenLineGain = clamp(number("kglinegain", 0.80f), 0.50f, 1.50f);
         shadeLineGain = clamp(number("shadelinegain", 1.30f), 0.50f, 1.50f);
+        popupLineBase = lineBase(number("popuplinebase", 0f));
+        lockscreenLineBase = lineBase(number("kglinebase", 0f));
+        shadeLineBase = lineBase(number("shadelinebase", 0f));
+        lockedShadeTone = number("lockedshadetone", 1f) >= 1f;
+        shadeDiffuse = finiteClamp(number("shadediffuse", 0.10f), 0f, 0.30f, 0.10f);
+        shadeDiffReach = finiteClamp(number("shadediffreach", 48f), 4f, 48f, 48f);
+        shadeBodyLift = finiteClamp(number("shadebodylift", 0.25f), 0f, 2f, 0.25f);
         kgDarkAlpha = Math.round(clamp(number("kgdarkalpha", 20f), 0f, 255f));
         kgDarkFill = Math.round(clamp(number("kgdarkfill", 5f), 0f, 255f));
         kgRim = clamp(number("kgrim", 2f), 0f, 4f);
@@ -519,6 +551,16 @@ public final class Tuning {
         edgePremulMode = Math.max(0, Math.min(4, Math.round(number("edgepremul", 0f))));
         edgePremulSafe = edgePremulMode > 0;
         semShape = shape.equals("single") || shape.equals("path") || shape.equals("four") || shape.equals("none") ? shape : "auto";
+    }
+
+    /** clamp(value, lo, hi), or the fallback when the value is not finite. */
+    static float finiteClamp(float value, float lo, float hi, float fallback) {
+        return Float.isFinite(value) ? clamp(value, lo, hi) : fallback;
+    }
+
+    /** Basal outer-line light: 0-0.40, anything not finite is the default 0. */
+    static float lineBase(float value) {
+        return Float.isFinite(value) ? clamp(value, 0f, 0.40f) : 0f;
     }
 
     /** See {@link #live}. */
@@ -614,6 +656,8 @@ public final class Tuning {
                 + " statusdarkink=" + Integer.toHexString(statusIconDarkInk)
                 + " kgsharedoptics=" + kgSharedOptics + " popuplinegain=" + popupLineGain
                 + " kglinegain=" + lockscreenLineGain + " shadelinegain=" + shadeLineGain
+                + " popuplinebase=" + popupLineBase + " kglinebase=" + lockscreenLineBase + " shadelinebase=" + shadeLineBase
+                + " lockedshadetone=" + lockedShadeTone + " shadediffuse=" + shadeDiffuse + " shadediffreach=" + shadeDiffReach + " shadebodylift=" + shadeBodyLift
                 + " energymode=" + energyMode + " energythreshold=" + energyThreshold + " energyhysteresis=" + energyHysteresis
                 + " energysurfaces=" + energySurfaces + " energycharging=" + energyCharging + " energysaver=" + energySaver;
     }

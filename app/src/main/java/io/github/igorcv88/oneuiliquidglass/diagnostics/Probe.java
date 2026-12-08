@@ -47,6 +47,15 @@ public final class Probe {
             return (String) props.getMethod("get", String.class).invoke(null, key);
         } catch (ReflectiveOperationException | RuntimeException ignored) { return "unknown"; }
     }
+    /**
+     * What the compositor last announced (round 8): the optics version and the extended
+     * debug.oulg.sf.clear (lifts compiled, optics and trace versions; a library before round 8 has
+     * only hu/kg there). Announced, not proof that the running program carries it: the helper's
+     * status (sf_build_current, oulg_build) identifies the library the compositor loaded.
+     */
+    public static String sfIdentity() {
+        return "sfOptics=" + prop("debug.oulg.sf.optics") + " sfClear=" + prop("debug.oulg.sf.clear");
+    }
     public static void firmware() {
         log("PROCESS", "model=" + Build.MODEL + " sdk=" + Build.VERSION.SDK_INT + " oneui=" + prop("ro.build.version.oneui") + " fingerprint=" + Build.FINGERPRINT);
     }

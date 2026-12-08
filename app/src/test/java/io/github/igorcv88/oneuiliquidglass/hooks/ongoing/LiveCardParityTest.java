@@ -25,6 +25,14 @@ public class LiveCardParityTest {
         assertTrue("the pop-up's contour is stronger than the old live default", Tuning.get().popupLineGain > 1f);
     }
 
+    @Test public void cardTakesThePopupBasalLineDefaultZero() {
+        LiveGlassDrawable card = new LiveGlassDrawable(new FakeBlurDrawable(), new float[8], null, LiveSurface.CARD.spec, 3f);
+        assertEquals(0f, card.edgeLineBaseForTest(), 0f);
+        card.setEdgeLineBase(LiveGlass.cardLineBase());
+        assertEquals(Tuning.get().popupLineBase, card.edgeLineBaseForTest(), 0f);
+        assertEquals("default keeps the approved line", 0f, Tuning.get().popupLineBase, 0f);
+    }
+
     @Test public void cardRegionTakesTheHeadsUpRadius() {
         Tuning t = Tuning.get();
         assertEquals(t.semRadiusLens, BackgroundBlurBridge.lensPx(t.kgBlurRadius, t.semRadiusLens, true));

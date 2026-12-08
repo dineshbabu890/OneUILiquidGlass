@@ -11,6 +11,8 @@ final class ControlTitles {
             case "Abaulamento do centro": return R.string.control_title_bc1a08456f6f;
             case "Ajustar relógio e data": return R.string.control_title_4d394670dffa;
             case "Ajustar ícone pequeno": return R.string.control_title_5e2c27528f46;
+            case "Alcance da difusão": return R.string.control_title_8ad6fe1bee91;
+            case "Alcance da difusão (lente)": return R.string.control_title_518f3cab69b3;
             case "Alcance da luz": return R.string.control_title_46d2388cabed;
             case "Alcance da luz dinâmica": return R.string.control_title_1a9d1f6ff979;
             case "Amostras do bloqueio": return R.string.control_title_9cbee42ce9d4;
@@ -19,6 +21,8 @@ final class ControlTitles {
             case "Barra de status sobre fundo claro": return R.string.control_title_2c9365fef254;
             case "Barra de status sobre fundo colorido": return R.string.control_title_de327df14533;
             case "Borda aditiva (compatibilidade P3)": return R.string.control_title_fe0c016c9945;
+            case "Brilho basal da linha": return R.string.control_title_591efde78abf;
+            case "Brilho do corpo": return R.string.control_title_65415d4c502d;
             case "Brilho do vidro escuro": return R.string.control_title_bf8389203ea5;
             case "Brilho especular": return R.string.control_title_f40464148fea;
             case "Brilho no topo": return R.string.control_title_6953361f458b;
@@ -67,6 +71,8 @@ final class ControlTitles {
             case "Desfoque no contorno": return R.string.control_title_4e2ba476431f;
             case "Desfoque próprio por cartão": return R.string.control_title_9282a755a691;
             case "Desfoque sob a lente": return R.string.control_title_e5517b83cfa7;
+            case "Difusão da borda": return R.string.control_title_5bca8258941f;
+            case "Difusão da borda (lente)": return R.string.control_title_5bd5be28b271;
             case "Direção da luz": return R.string.control_title_92dd3029d906;
             case "Disco desligado (descontinuado)": return R.string.control_title_9b27ff6cf3af;
             case "Disco desligado · fundo claro": return R.string.control_title_fefc59fff2e9;
@@ -165,6 +171,7 @@ final class ControlTitles {
             case "Teto do desfoque interno": return R.string.control_title_936eb873bedb;
             case "Texto adaptativo": return R.string.control_title_68e6ea868975;
             case "Tinta de diagnóstico": return R.string.control_title_06a0b9a00436;
+            case "Tom adaptativo sobre o bloqueio": return R.string.control_title_f2b287ea9c49;
             case "Tom certo desde o primeiro quadro": return R.string.control_title_b98043d927cc;
             case "Tom frio": return R.string.control_title_61165f0bc955;
             case "Tom frio do vidro": return R.string.control_title_efea127499d4;

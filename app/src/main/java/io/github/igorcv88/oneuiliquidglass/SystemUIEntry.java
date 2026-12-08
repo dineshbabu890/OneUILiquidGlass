@@ -1,6 +1,7 @@
 package io.github.igorcv88.oneuiliquidglass;
 
 import de.robv.android.xposed.IXposedHookLoadPackage;
+import de.robv.android.xposed.IXposedHookZygoteInit;
 import de.robv.android.xposed.XSharedPreferences;
 import de.robv.android.xposed.callbacks.XC_LoadPackage;
 import io.github.igorcv88.oneuiliquidglass.clock.ClockHooks;
@@ -11,8 +12,12 @@ import io.github.igorcv88.oneuiliquidglass.hooks.KeyboardHooks;
 import io.github.igorcv88.oneuiliquidglass.hooks.OhoHooks;
 import io.github.igorcv88.oneuiliquidglass.hooks.VolumeHooks;
 
-public final class SystemUIEntry implements IXposedHookLoadPackage {
+public final class SystemUIEntry implements IXposedHookLoadPackage, IXposedHookZygoteInit {
     private static boolean installed;
+    /** The APK path LSPosed loaded this code from (round 10: compared with the installed one). */
+    @Override public void initZygote(StartupParam param) {
+        io.github.igorcv88.oneuiliquidglass.diagnostics.ModuleIdentity.modulePath(param == null ? null : param.modulePath);
+    }
     @Override public void handleLoadPackage(XC_LoadPackage.LoadPackageParam p) {
         if (KeyboardHooks.PACKAGE.equals(p.packageName)
                 && p.packageName.equals(p.processName)) {
@@ -38,6 +43,7 @@ public final class SystemUIEntry implements IXposedHookLoadPackage {
         synchronized (SystemUIEntry.class) { if (installed) return; installed = true; }
         try {
             Probe.firmware();
+            io.github.igorcv88.oneuiliquidglass.diagnostics.ModuleIdentity.report(p.processName, Config.PACKAGE);
             XSharedPreferences prefs = new XSharedPreferences(Config.PACKAGE, Config.PREFS);
             prefs.reload();
             boolean readable = prefs.getFile().canRead();
