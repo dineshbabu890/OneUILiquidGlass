@@ -18,6 +18,7 @@ final class ControlOptions {
             case "Alpha da região controlado pelo módulo": return R.string.control_option_d885925b9c29;
             case "Alpha e programa codificados sobre o vidro": return R.string.control_option_d64a750613b8;
             case "Aparência original": return R.string.control_option_0c4e291a7b4b;
+            case "Ausente": return R.string.control_option_84a2c2c80251;
             case "Automática": return R.string.control_option_20ec175d596a;
             case "Automático": return R.string.control_option_c9c992be184b;
             case "B-spline e disco de 32 amostras": return R.string.control_option_47f510d1aac1;
@@ -27,6 +28,7 @@ final class ControlOptions {
             case "Captura completa": return R.string.control_option_78c9135a6847;
             case "Captura só a faixa da borda": return R.string.control_option_5f086ed5c78c;
             case "Central como antes": return R.string.control_option_c5be2153cc65;
+            case "Compilado": return R.string.control_option_f1bf2bf2dccf;
             case "Contorno": return R.string.control_option_4e1de10ed349;
             case "Cor fixa personalizada": return R.string.control_option_308ef5ac8d40;
             case "Cores independentes para fundo claro e escuro": return R.string.control_option_e03b6581feae;
@@ -80,10 +82,12 @@ final class ControlOptions {
             case "Na view (Samsung)": return R.string.control_option_dbc4a5cb54f2;
             case "Nativa": return R.string.control_option_08349a4c4fd2;
             case "Nativo": return R.string.control_option_fffb17e84d35;
+            case "Nenhum programa contém o diagnóstico": return R.string.control_option_57fe6a552020;
             case "Nenhuma": return R.string.control_option_761716310a91;
             case "Neutra sob a lente, herdada nos demais": return R.string.control_option_f78db5410a48;
             case "No cartão": return R.string.control_option_9935aac96730;
             case "Nunca": return R.string.control_option_f951a9952b5c;
+            case "O diagnóstico da refração pode ser ligado": return R.string.control_option_ef36d1e67ab2;
             case "O mesmo material dos pop-ups": return R.string.control_option_31310ebb3669;
             case "O vidro nunca é suspenso pela bateria": return R.string.control_option_cca95c2218a9;
             case "Original": return R.string.control_option_c0a8060f3b11;

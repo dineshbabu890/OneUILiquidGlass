@@ -1084,6 +1084,10 @@ public final class Controls {
                 .help("Quanto as bordas retas longas dos cartões refratam em relação às extremidades; 1 mantém o campo anterior." + restart));
         put(c("sf.srrim", "Luz da cor amostrada").fmt(Format.GAIN).in(TECH, TEC).on(SH).step(.05)
                 .help("Luz de borda tirada da cor que o vidro mostra; substitui a difusão do módulo nos cartões refratados. 0 desliga." + restart));
+        put(c("sf.srdiag", "Diagnóstico compilado").fmt(Format.CHOICE).in(TECH, TEC).on(SH)
+                .choice("0", "Ausente", "Nenhum programa contém o diagnóstico")
+                .choice("1", "Compilado", "O diagnóstico da refração pode ser ligado")
+                .help("Se o compositor compila a visualização diagnóstica da refração. Ausente, nenhuma tag a desenha." + restart));
         put(c("sf.hcblurexp", "Transição do desfoque").fmt(Format.PLAIN).in(GLASS, ADV).on(HU).step(.05)
                 .help("Com que rapidez o desfoque do pop-up sobe do contorno ao centro." + restart));
         put(c("sf.hcadapt", "Desfoque adaptativo").fmt(Format.PERCENT_1).in(GLASS, STD).on(HU).step(.05)

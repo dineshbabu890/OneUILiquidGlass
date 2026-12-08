@@ -89,6 +89,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(kv, "srfilter")) clear.sfilter = (int) v;
         else if (!strcmp(kv, "srlong")) clear.slong = v;
         else if (!strcmp(kv, "srrim")) clear.srim = v;
+        else if (!strcmp(kv, "srdiag")) clear.sdiag = (int) v;
         else if (kv[0] == 'h' && kv[1] == 'c') clear_key(&clear, 0, kv + 2, v);
         else if (kv[0] == 'k' && kv[1] == 'c') clear_key(&clear, 1, kv + 2, v);
     }

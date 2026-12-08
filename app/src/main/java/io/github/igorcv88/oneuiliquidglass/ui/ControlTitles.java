@@ -75,6 +75,7 @@ final class ControlTitles {
             case "Desfoque no contorno": return R.string.control_title_4e2ba476431f;
             case "Desfoque próprio por cartão": return R.string.control_title_9282a755a691;
             case "Desfoque sob a lente": return R.string.control_title_e5517b83cfa7;
+            case "Diagnóstico compilado": return R.string.control_title_9da9b5bce386;
             case "Diagnóstico da refração": return R.string.control_title_9423b90dcad6;
             case "Difusão da borda": return R.string.control_title_5bca8258941f;
             case "Difusão da borda (lente)": return R.string.control_title_5bd5be28b271;

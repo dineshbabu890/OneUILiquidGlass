@@ -150,4 +150,28 @@ public class ShadeRefractRouteTest {
         Tuning fixed = tuning(config("sf.clear", "o:28,sr:1,rf:0", "shaderefractradius", "24"));
         assertEquals(24, SemBlurBridge.shadeRegionRadius(fixed, 40));
     }
+
+    /**
+     * PR 233 final round: with shaderefractdiag off the module never sends the diagnostic level, in any
+     * panel state; the two levels it does send keep their fraction under 1/16-exact radii (fp16) and
+     * stay under the shader's 0.7 split. A tag that a scaled region distorts is the compositor's to
+     * refuse (refract.h compiles no diagnostic without debug.oulg.sf.srdiag=1, shade_field_check.py).
+     */
+    @Test public void theDiagnosticLevelIsNeverSentWithTheDiagnosticOff() throws Exception {
+        Tuning off = tuning(config("shaderefractdiag", "0"));
+        Tuning on = tuning(config("shaderefractdiag", "1"));
+        for (boolean dimmed : new boolean[]{false, true}) {
+            assertTrue(SemBlurBridge.shadeLevel(off, dimmed) != SemBlurBridge.SHADE_LEVEL_DIAG);
+            assertEquals(SemBlurBridge.SHADE_LEVEL_DIAG, SemBlurBridge.shadeLevel(on, dimmed));
+        }
+        for (int level : new int[]{SemBlurBridge.SHADE_LEVEL_PLAIN, SemBlurBridge.SHADE_LEVEL_DIM}) {
+            for (float r = 43f; r < 128f; r += 0.37f) {
+                float tag = SemBlurBridge.shadeTag(r, level);
+                float frac = tag - (float) Math.floor(tag);
+                float s = (frac - 0.05f) / 0.15f;
+                assertTrue(r + " " + level + " " + s, s < 0.7f);
+                assertTrue(tag <= r && r - tag < 1f);
+            }
+        }
+    }
 }

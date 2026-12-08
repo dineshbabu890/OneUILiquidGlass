@@ -230,7 +230,7 @@ Observar que as propriedades `lightglass` e `shadelightglass` se aplicam a super
 | `sf.kccool` | 0.50 | Clear Glass bloqueio: matiz fria, mesmo significado de `sf.kgcool` (0–2) |
 | `shaderefract` | 0 | Central desbloqueada: refração do compositor nos cartões (experimental; só com sf.clear sr:1) |
 | `shaderefractradius` | 0 | Central desbloqueada refrativa: raio da região de blur em px (0–40; 0 = automático: no filtro nativo o raio do painel, no filtro de disco 12; 1–9 sobem para 10, abaixo de 10 o RenderEngine mistura a imagem nítida) |
-| `shaderefractdiag` | 0 | Central desbloqueada refrativa: modo diagnóstico reversível (cartões refrativos mostram banda, grade da textura amostrada e deslocamento; só com sf.clear o≥27) |
+| `shaderefractdiag` | 0 | Central desbloqueada refrativa: modo diagnóstico reversível (cartões refrativos mostram banda, grade da textura amostrada e deslocamento; só com sf.clear o≥27 e sf.srdiag=1) |
 | `sf.shaderefract` | 0 | Central desbloqueada: perfil 2 como material refrativo (0 desligado, GLSL idêntico ao optics 25; 1 ligado) |
 | `sf.srband` | 0.60 | Central refrativa: largura da banda de refração (fração do raio do canto, 0.42–1) |
 | `sf.sramp` | 0.30 | Central refrativa: amplitude da refração da borda (0–0.5, limitada a (0.75 − corpo)/1.5) |
@@ -242,6 +242,7 @@ Observar que as propriedades `lightglass` e `shadelightglass` se aplicam a super
 | `sf.srfilter` | 0 | Central refrativa: filtragem (optics 28; 0 nativa = uma leitura da textura já filtrada pelo RenderEngine; 1 = disco do optics 27, B-spline + 32 amostras; exige reiniciar o userspace) |
 | `sf.srlong` | 2.0 | Central refrativa: ganho das bordas longas (optics 29; 1–2,5; deslocamento das bordas retas longas de um cartão alongado em relação ao das extremidades, contínuo nos arcos; 1 = campo do optics 28; exige reiniciar o userspace) |
 | `sf.srrim` | 0.5 | Central refrativa: luz de borda a partir da cor amostrada (optics 29, só filtragem nativa; 0–1,5; 0 = nenhuma; com >0 o cartão refratado deixa de receber a difusão de borda do módulo; exige reiniciar o userspace) |
+| `sf.srdiag` | 0 | Central refrativa: compila a visualização diagnóstica (0 = ausente de todo programa, nenhuma tag a seleciona; 1 = presente, selecionada por shaderefractdiag; exige reiniciar o userspace) |
 | `sf.clear` | ausente = desconhecido | R, marcador `hu:<modo>,kg:<modo>` dos modos do último programa compilado; **indicador, não slider**; ausência não confirma nem nega ativação |
 | `sf.optics` | 9 anunciado pela lib | R, handshake; já listado em Java |
 

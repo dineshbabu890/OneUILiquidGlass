@@ -50,6 +50,8 @@ public final class ShadePerceptualPolicy {
         current = material;
         seen = sample.captured;
         pendingSince = -1;
+        pendingSeverity = 0f;
+        last = null;
         bodyWeight = BodyLift.adaptiveWeight(sample.mean, sample.bright);
         baseline = model == null || sample == null || !sample.valid() ? 0f : Math.max(0f, deficit(sample, material, model, bodyWeight));
     }
@@ -67,44 +69,186 @@ public final class ShadePerceptualPolicy {
     public long lastSeen() { return seen; }
     public float bodyWeight() { return bodyWeight; }
 
-    /** Returns a new material only after a sustained deficit against the material in use. */
+    /**
+     * Final round of PR 233: how much worse than its baseline (luma) the material in use must be for its
+     * ink to be taken as lost; at this severity the confirmation shrinks to EXTREME_CONFIRM_MS. On the
+     * validated configuration native light ink over the device's light backdrop (0.64) predicts 0.137
+     * past shadecap, and dark ink on light glass over its dark one (0.07) 0.239 short of shadelift: both
+     * are past EXTREME. A worsening up to PERSISTENT (native ink over 0.57, for one) keeps the SAMPLE_MS
+     * confirmation of the earlier rounds; between the two the confirmation shortens linearly.
+     */
+    static final float PERSISTENT = .05f, EXTREME = .12f;
+    /** The confirmation of a worsening at or beyond EXTREME: two consistent samples this far apart. */
+    static final long EXTREME_CONFIRM_MS = 300;
+    /** A correction that is no longer needed is removed only after this long without need. */
+    static final long RELAX_CONFIRM_MS = 2 * SAMPLE_MS;
+    /** Shortest sampling interval asked for while a change is pending (the shared preview runs at 8 Hz). */
+    static final long MIN_SAMPLE_MS = 100;
+    /** Veil alpha (0-255) a correction must exceed what the sample needs by before it is removed. */
+    static final int RELAX_VEIL_STEP = 8;
+
+    /** One sample's evaluation (SHADE_POLICY_SAMPLE): never per frame, one per offered sample. */
+    public record Trace(long captured, float mean, float bright, float referenceMean, float deficit,
+                        float baseline, String decision, String reason, String confirm, long pendingMs,
+                        long confirmMs, String from, String to) {
+        public String describe() {
+            return "captured=" + captured + " luma=" + f(mean) + " p90=" + f(bright) + " ref=" + f(referenceMean)
+                    + " deficit=" + f(deficit) + " baseline=" + f(baseline) + " decision=" + decision
+                    + " reason=" + reason + " confirm=" + confirm + " pendingMs=" + pendingMs
+                    + " confirmMs=" + confirmMs + " from=" + from + " to=" + to;
+        }
+        private static String f(float v) {
+            return Float.isFinite(v) ? String.format(java.util.Locale.ROOT, "%.4f", v) : "nan";
+        }
+    }
+
+    private static final int WORSE_LIGHT = 1, WORSE_DARK = -1, RELAX = 2;
+    private float pendingSeverity;
+    private Trace last;
+
+    /** The last offered sample's evaluation (null before the first). */
+    public Trace lastTrace() { return last; }
+
+    /** Confirmation time for a worsening of {@code severity} beyond the baseline (luma). */
+    static long confirmMs(float severity) {
+        if (severity <= PERSISTENT) return SAMPLE_MS;
+        if (severity >= EXTREME) return EXTREME_CONFIRM_MS;
+        float t = (severity - PERSISTENT) / (EXTREME - PERSISTENT);
+        return Math.round(SAMPLE_MS + t * (EXTREME_CONFIRM_MS - SAMPLE_MS));
+    }
+
+    /**
+     * When the next sample should be taken: SAMPLE_MS while nothing is pending, a third of the pending
+     * confirmation (at least MIN_SAMPLE_MS) while a change waits for it.
+     */
+    public long nextSampleMs() {
+        if (pendingSince < 0) return SAMPLE_MS;
+        long confirm = pendingDirection == RELAX ? RELAX_CONFIRM_MS : confirmMs(pendingSeverity);
+        return Math.max(MIN_SAMPLE_MS, Math.min(SAMPLE_MS, confirm / 3));
+    }
+
+    /** Whether a change is waiting for confirmation. */
+    public boolean pending() { return pendingSince >= 0; }
+
+    /**
+     * Returns a new material only after a confirmed change: a worsening against the material in use
+     * (confirmed over {@link #confirmMs}, shorter as the deficit grows), or a correction that is no
+     * longer needed ({@code alternative}, the opening's own choice for this sample, legible with less
+     * correction, confirmed over RELAX_CONFIRM_MS). A contrary sample cancels a pending change.
+     */
     public Material offer(Sample next, Material alternative, Model model) {
-        if (reference == null || next == null || !next.valid() || next.captured <= seen) return null;
+        return offer(next, alternative, alternative, model);
+    }
+
+    /**
+     * As {@link #offer(Sample, Material, Model)}, with {@code opposite}: the material of the other ink
+     * for this sample, whatever the opening's style hysteresis (stylelo/stylehi) says. A worsening that
+     * a small veil step cannot repair takes the other ink when it is legible: the hysteresis kept
+     * native light ink over a 0.61 backdrop and the repair darkened it with a 0x30 black veil (replay of
+     * the device's gen 94), the global darkening this round must not bring back.
+     */
+    public Material offer(Sample next, Material alternative, Material opposite, Model model) {
+        if (reference == null || next == null || !next.valid() || next.captured <= seen) {
+            if (next != null) last = new Trace(next.captured, next.mean, next.bright,
+                    reference == null ? Float.NaN : reference.mean, Float.NaN, baseline, "hold",
+                    reference == null ? "notStarted" : !next.valid() ? "invalid" : "stale", "none", -1, -1,
+                    current == null ? "none" : current.style(), "none");
+            return null;
+        }
         seen = next.captured;
         boolean lightInk = model.nativeLightInk != current.swap;
         float usage = predictedLuma(next, current, model, bodyWeight);
         float target = lightInk ? model.cap : model.lift;
         float deficit = lightInk ? usage - target : target - usage;
-        if (next.near(reference) || deficit <= DEAD_BAND || deficit - baseline <= RELEVANT) {
-            pendingSince = -1;
-            return null;
-        }
-        int direction = lightInk ? 1 : -1;
+        String reason = null;
+        if (next.near(reference)) reason = "nearReference";
+        else if (deficit <= DEAD_BAND) reason = "deadBand";
+        else if (deficit - baseline <= RELEVANT) reason = "belowBaseline";
+        if (reason != null) return relaxOrHold(next, alternative, model, deficit, reason);
+        float severity = deficit - baseline;
+        int direction = lightInk ? WORSE_LIGHT : WORSE_DARK;
         if (pendingSince < 0 || direction != pendingDirection) {
+            String was = pendingSince < 0 ? "start" : "restart";
             pendingSince = next.captured;
             pendingDirection = direction;
-            return null;
+            pendingSeverity = severity;
+            return trace(next, deficit, "pending", "worse", was, alternative, null);
         }
-        if (next.captured - pendingSince < SAMPLE_MS) return null;
+        pendingSeverity = Math.min(pendingSeverity, severity);
+        long confirm = confirmMs(pendingSeverity);
+        if (next.captured - pendingSince < confirm)
+            return trace(next, deficit, "pending", "worse", "waiting", alternative, null);
         Material repair = repair(next, model, lightInk, target);
         int step = Math.abs((repair.veil >>> 24) - (current.veil >>> 24));
-        boolean switchesInk = alternative.swap != current.swap;
-        boolean alternativeLightInk = model.nativeLightInk != alternative.swap;
-        float alternativeLuma = predictedLuma(next, alternative, model, bodyWeight);
-        boolean alternativeLegible = alternativeLightInk
-                ? alternativeLuma <= model.cap : alternativeLuma >= model.lift;
+        Material other = alternative.swap != current.swap ? alternative : opposite;
+        boolean switchesInk = other.swap != current.swap;
+        boolean otherLightInk = model.nativeLightInk != other.swap;
+        float otherLuma = predictedLuma(next, other, model, bodyWeight);
+        boolean otherLegible = otherLightInk ? otherLuma <= model.cap : otherLuma >= model.lift;
         float repairedLuma = predictedLuma(next, repair, model, bodyWeight);
         boolean needsMore = lightInk ? repairedLuma > target + DEAD_BAND : repairedLuma < target - DEAD_BAND;
-        Material accepted = (step > SMALL_VEIL_STEP || needsMore) && switchesInk && alternativeLegible
-                ? alternative : repair;
+        Material accepted = (step > SMALL_VEIL_STEP || needsMore) && switchesInk && otherLegible
+                ? other : repair;
         float result = predictedLuma(next, accepted, model, bodyWeight);
         boolean acceptedLightInk = model.nativeLightInk != accepted.swap;
         float remaining = acceptedLightInk ? result - model.cap : model.lift - result;
-        if (deficit - remaining <= DEAD_BAND) return null;
+        if (deficit - remaining <= DEAD_BAND) {
+            pendingSince = -1;
+            return trace(next, deficit, "hold", "noGain", "cancelled", alternative, null);
+        }
+        return accept(next, deficit, accepted, remaining, "worse", alternative);
+    }
+
+    /** No worsening: remove a correction the sample no longer needs, after RELAX_CONFIRM_MS. */
+    private Material relaxOrHold(Sample next, Material alternative, Model model, float deficit, String reason) {
+        boolean sameInk = alternative.swap == current.swap;
+        int have = current.veil >>> 24, want = alternative.veil >>> 24;
+        boolean sameColour = have == 0 || want == 0 || (current.veil & 0x00ffffff) == (alternative.veil & 0x00ffffff);
+        boolean lighter = sameInk && sameColour && have - want > RELAX_VEIL_STEP;
+        float altDeficit = Float.NaN;
+        if (lighter) {
+            boolean altLightInk = model.nativeLightInk != alternative.swap;
+            float luma = predictedLuma(next, alternative, model, bodyWeight);
+            altDeficit = altLightInk ? luma - model.cap : model.lift - luma;
+            lighter = altDeficit <= 0f;
+        }
+        if (!lighter) {
+            String was = pendingSince < 0 ? "none" : "cancelled";
+            pendingSince = -1;
+            return trace(next, deficit, "hold", reason, was, alternative, null);
+        }
+        if (pendingSince < 0 || pendingDirection != RELAX) {
+            String was = pendingSince < 0 ? "start" : "restart";
+            pendingSince = next.captured;
+            pendingDirection = RELAX;
+            return trace(next, deficit, "pending", "relax", was, alternative, null);
+        }
+        if (next.captured - pendingSince < RELAX_CONFIRM_MS)
+            return trace(next, deficit, "pending", "relax", "waiting", alternative, null);
+        return accept(next, deficit, alternative, Math.max(0f, altDeficit), "relax", alternative);
+    }
+
+    private Material accept(Sample next, float deficit, Material accepted, float remaining, String reason,
+                            Material alternative) {
+        String from = current.style() + "/" + Integer.toHexString(current.veil);
+        long pendingMs = next.captured - pendingSince;
+        long confirm = pendingDirection == RELAX ? RELAX_CONFIRM_MS : confirmMs(pendingSeverity);
         current = accepted;
         reference = next;
         pendingSince = -1;
         baseline = Math.max(0f, remaining);
+        last = new Trace(next.captured, next.mean, next.bright, next.mean, deficit, baseline, "accept", reason,
+                "confirmed", pendingMs, confirm, from, accepted.style() + "/" + Integer.toHexString(accepted.veil));
+        return accepted;
+    }
+
+    private Material trace(Sample next, float deficit, String decision, String reason, String confirm,
+                           Material alternative, Material accepted) {
+        long pendingMs = pendingSince < 0 ? -1 : next.captured - pendingSince;
+        long confirmMs = pendingSince < 0 ? -1 : pendingDirection == RELAX ? RELAX_CONFIRM_MS : confirmMs(pendingSeverity);
+        last = new Trace(next.captured, next.mean, next.bright, reference.mean, deficit, baseline, decision, reason,
+                confirm, pendingMs, confirmMs, current.style() + "/" + Integer.toHexString(current.veil),
+                alternative == null ? "none" : alternative.style() + "/" + Integer.toHexString(alternative.veil));
         return accepted;
     }
 

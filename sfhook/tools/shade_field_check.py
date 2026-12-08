@@ -98,6 +98,11 @@ A2_SHADE = """mediump vec4 oulg_shade(sampler2D s, highp vec2 uv) {
 """
 
 
+# PR 233 final round: the diagnostic block, compiled in only with srdiag=1.
+DIAG_BLOCK = A2_SHADE[A2_SHADE.index("  if (oulg_sk >= 0.7) {\n"):A2_SHADE.index("  return vec4(clamp(")]
+A2_SHADE_PLAIN = A2_SHADE.replace(DIAG_BLOCK, "")
+
+
 def shade_fn(text):
     m = re.search(r"mediump vec4 oulg_shade\(sampler2D s, highp vec2 uv\) \{\n.*?\n\}\n", text, re.S)
     assert m, "no oulg_shade"
@@ -105,7 +110,7 @@ def shade_fn(text):
 
 
 def check_filter():
-    _, native = clear2(generate("shaderefract=1,srrim=0"))
+    _, native = clear2(generate("shaderefract=1,srrim=0,srdiag=1"))
     fn = shade_fn(native)
     assert fn.count("textureLod(") == 1 and "oulg_bspline" not in fn and "oulg_disc" not in fn, fn
     assert "  mediump vec4 c = textureLod(s, uv, 0.0);\n" in fn
@@ -113,10 +118,12 @@ def check_filter():
     assert fn.replace("  mediump vec4 c = textureLod(s, uv, 0.0);\n", "") == A2_SHADE.replace(
         "  mediump vec4 c = oulg_bspline(s, uv);\n  if (oulg_br >= 0.5) c = mix(c, oulg_disc2(s, uv), clamp(oulg_br / 6.0, 0.0, 1.0));\n", ""), \
         "native: same diagnostic and gain as optics 27"
-    _, disc = clear2(generate("shaderefract=1,srfilter=1"))
+    _, disc = clear2(generate("shaderefract=1,srfilter=1,srdiag=1"))
     assert shade_fn(disc) == A2_SHADE, shade_fn(disc)
+    _, plain = clear2(generate("shaderefract=1,srfilter=1"))
+    assert shade_fn(plain) == A2_SHADE_PLAIN, "srdiag 0: optics 27's oulg_shade without the diagnostic"
     assert "mediump vec4 oulg_disc2(" in disc and "i < 32;" in disc.split("oulg_disc2(")[1]
-    _, bad = clear2(generate("shaderefract=1,srfilter=7,srrim=0"))
+    _, bad = clear2(generate("shaderefract=1,srfilter=7,srrim=0,srdiag=1"))
     assert shade_fn(bad) == fn, "an invalid filter falls back to native"
     # Everything outside oulg_shade/oulg_disc2 is the same text in both modes.
     strip = lambda t: re.sub(r"mediump vec4 oulg_disc2\(.*?\n\}\n", "", t.replace(shade_fn(t), ""), flags=re.S)
@@ -133,10 +140,10 @@ def check_text():
     assert "oulg_pf > 1.5 && oulg_pf < 2.5) return oulg_over" not in text, "srlight 0: no compositor light on profile 2"
     # Optics 27: the branch records the decoded level and the displacement; the body applies the dim
     # only at level >= 0.3 and the diagnostic only at >= 0.7.
-    assert "highp float oulg_sk;" in text and "highp vec2 oulg_sv;" in text
+    assert "highp float oulg_sk = 0.0;" in text and "highp vec2 oulg_sv = vec2(0.0);" in text
     assert "oulg_sk = clamp((k - 0.1) / 1.1, 0.0, 1.0); oulg_sv = oulg_clear2(q, hs, r, k); return oulg_sv;" in text
-    assert "if (oulg_sk >= 0.7) {" in text and "textureSize(s, 0)" in text
     assert text.count("oulg_sk >= 0.3 ?") == 1
+    check_diag()
     field, text = clear2(generate("shaderefract=1,srband=1,sramp=0.5,srbody=0.15,sredge=64,srcore=64,srdim=0.3"))
     band, amp, l0, edge, core, gain = params(field, text)
     assert (band, l0, edge, core, gain) == (1.0, 0.15, 64.0, 64.0, 0.70)
@@ -148,6 +155,26 @@ def check_text():
     _, text = clear2(generate("shaderefract=1,srlight=0.3"))
     assert "oulg_pf > 1.5 && oulg_pf < 2.5) return oulg_over(c, oulg_glow(s, uv, 0.300" in text
     print("shade refraction: GLSL parameters, amplitude cap, fallbacks and light ownership passed")
+
+
+def check_diag():
+    """PR 233 final round: no normal program can draw the diagnostic, whatever a tag decodes to."""
+    grid = ("oulg_sk >= 0.7", "length(oulg_jx * ts)", "dg * c.a", "fract(uv * ts")
+    for cfg in ("shaderefract=1", "shaderefract=1,srrim=0", "shaderefract=1,srfilter=1",
+                "shaderefract=1,srlong=1,srrim=0", "shaderefract=1,srdiag=0", "shaderefract=1,srdiag=7",
+                "shaderefract=0,srdiag=1", "shaderefract=1,shaderefractdiag=1"):
+        for t in generate(cfg):
+            hit = [g for g in grid if g in t]
+            assert not hit, f"{cfg}: diagnostic text in a normal program: {hit} " + (t[max(0, t.find(hit[0]) - 300):t.find(hit[0]) + 60] if hit else "")
+    on = [t for t in generate("shaderefract=1,srdiag=1") if "oulg_shade(" in t]
+    assert on and all(t.count("if (oulg_sk >= 0.7) {") == 1 and "length(oulg_jx * ts)" in t for t in on)
+    # The two variants differ only by the diagnostic block.
+    _, plain = clear2(generate("shaderefract=1"))
+    _, diag = clear2(generate("shaderefract=1,srdiag=1"))
+    assert diag.replace(DIAG_BLOCK, "", 1) == plain, "srdiag changes only the diagnostic block"
+    # Every level the module sends decodes to s < 0.7 except the diagnostic; with srdiag 0 even that
+    # one falls through to the gain branch: s >= 0.3 -> 1 - srdim, never a grid.
+    print("shade diagnostic: absent from every normal program (8 configurations); srdiag=1 adds only its block")
 
 
 def smoothstep(a, b, x):
@@ -316,7 +343,7 @@ def check_b1_text():
     assert rimless == shade_fn(t28), "the rim adds three lines to the native body, nothing else"
     # Under the disc filter (optics 27's chain) there is no rim: its body stays A2's.
     _, disc = clear2(generate("shaderefract=1,srfilter=1"))
-    assert shade_fn(disc) == A2_SHADE and "oulg_rw" not in disc
+    assert shade_fn(disc) == A2_SHADE_PLAIN and "oulg_rw" not in disc
     # srlong alone keeps the body of 28; srrim alone keeps 28's distribution (G = 1).
     _, lo = clear2(generate("shaderefract=1,srrim=0"))
     assert shade_fn(lo) == shade_fn(t28) and "oulg_rw" not in lo
@@ -372,13 +399,40 @@ def check_levels(text):
                     assert got == level, (r, level, v, sk)
                     checked += 1
     print(f"shade refraction levels: {checked} radius/level/precision cases decode to profile 2 and their level")
+    return decoders, offsets, splits
+
+
+def check_scaled(decoders, offsets, splits):
+    """PR 233 final round: a tagged corner radius scaled with the card (the launch collapse reached
+    scale 0.9187 on the device) loses its fraction. Count how many scaled tags of each level decode to
+    profile 2 at the diagnostic level: the reason the diagnostic must not be compiled into normal programs."""
+    fractions = [0.0625, 0.125, 0.1875]
+    total = diag = 0
+    for lo, hi, base in decoders[:1]:
+        for r10 in range(431, 1275, 7):
+            r = r10 / 10.0
+            for f in fractions[:2]:
+                tag = math.floor(r) + f
+                if tag > r:
+                    tag -= 1.0
+                if tag <= 42.0:
+                    continue
+                for s1000 in range(850, 1000, 3):
+                    v = tag * s1000 / 1000.0
+                    frac = v - math.floor(v)
+                    total += 1
+                    if lo < frac < hi and clip((frac - base) / 0.15, 0.0, 1.0) >= splits[1]:
+                        diag += 1
+    assert diag > 0, "a scaled non-diagnostic tag can decode to the diagnostic level"
+    print(f"shade refraction scaled tags: {diag}/{total} non-diagnostic tags scaled by 0.85-1.0 decode to the "
+          f"diagnostic level; with srdiag 0 those programs have no diagnostic to draw")
 
 
 def main():
     check_text()
     check_filter()
-    _, text = clear2(generate("shaderefract=1"))
-    check_levels(text)
+    _, text = clear2(generate("shaderefract=1,srdiag=1"))
+    check_scaled(*check_levels(text))
     cases = [((670, 108), 108, 0.60, 0.30, 0.03), ((400, 60), 58.2, 0.60, 0.30, 0.03), ((670, 300), 108, 0.60, 0.30, 0.03),
              ((670, 108), 107.17, 1.0, 0.5, 0.15), ((670, 108), 108, 0.42, 0.5, 0.0)]
     mags = [check_jacobian(*c)[0] for c in cases]

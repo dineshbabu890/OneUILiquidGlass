@@ -489,6 +489,9 @@ static void clear_params(struct oulg_clear *c) {
     // colour, native path; 0 = none). Read at compile: restart.
     c->slong = prop_float("debug.oulg.sf.srlong", c->slong);
     c->srim = prop_float("debug.oulg.sf.srrim", c->srim);
+    // PR 233 final round: .srdiag 1 compiles the shade diagnostic in (refract.h OULG_SHADE_DIAG); 0
+    // (default) leaves it out of every program, so no tag can select it. Read at compile: restart.
+    c->sdiag = (int) prop_float("debug.oulg.sf.srdiag", 0.0f);
     oulg_fix_clear(c);
 }
 
@@ -535,12 +538,12 @@ static void announce_clear(const struct oulg_clear *c, const struct oulg_profile
     if (oulg_shade_on(c))
         __android_log_print(ANDROID_LOG_INFO, TAG,
             "SHADE_REFRACT_OPTICS version=%s mode=%d band=%.3f amp=%.4f ampEffective=%.4f body=%.4f edge=%.2f core=%.2f"
-            " blurexp=2.000 filter=%s taps=%d reads=%d gain=%.4f light=%.3f diffuse=0.000 long=%.3f rim=%.3f"
+            " blurexp=2.000 filter=%s taps=%d reads=%d gain=%.4f light=%.3f diffuse=0.000 long=%.3f rim=%.3f diag=%d"
             " published=%d scope=compiled-not-drawn",
             OULG_OPTICS_VERSION, c->smode, (double) c->sband, (double) c->samp, oulg_shade_acap(c), (double) c->sbody,
             (double) c->sedge, (double) c->score, c->sfilter == 0 ? "native" : "disc", c->sfilter == 0 ? 0 : OULG_SHADE_TAPS,
             oulg_shade_reads(c), 1.0 - (double) c->sdim, (double) c->slight, (double) c->slong,
-            oulg_shade_rim(c) ? (double) c->srim : 0.0, rc == 0);
+            oulg_shade_rim(c) ? (double) c->srim : 0.0, c->sdiag, rc == 0);
 }
 
 // Tells the module that this library's optics are live (debug.oulg.sf.optics = OULG_OPTICS_VERSION)

@@ -575,3 +575,181 @@ saves it in Download. Stage 2 resets and dumps SystemUI's `gfxinfo` and SurfaceF
 - Unit tests: rim parsing, per-card diffusion handoff, registry domains, regenerated `CONTROL_MATRIX`;
   `lintDebug`; `assembleRelease`.
 - Not measurable on host: perceptibility, device cost, stability over moving content.
+
+## 10. PR 233 final round: contrast while the shade is open, and the grid on app launch
+
+Base: B1 as approved on the device (compositor v0.50.0/51, optics 29). The validated values stay:
+`panelblurcap=36`, `paneldim=0.17`, `shadelightglass=0.05`, `shadebodylift=0.15`,
+`shadelinegain=1.23`, `shadediffuse=0.10`, `shadediffreach=48`, `shaderefract=true`,
+`shaderefractradius=0`, `sfshadefilter=0`, `sfshaderim=true`, `shaderefractdiag=false`; compositor
+defaults `srlong=2.0`, `srrim=0.5`. Optics stays 29. The compositor build moves to v0.50.1/52 only
+because the generated GLSL of the diagnostic changes (10.3).
+
+### 10.1 What the archive shows (`OULG_SHADE_B1_FINAL_20261208_200153`)
+
+- Gen 93 opened at luma 0.140, native, swap=false (4123 ms). Gen 94 opened at luma 0.640, light,
+  swap=true (7793 ms). Each logged only its opening `SHADE_OPTICAL_REVISION reason=shared-commit`.
+  The log has no in-session revision, no `SHADE_RESAMPLE` and no `PANEL_SCENE_COMMIT`.
+- `03_contrast.mp4` at 5 fps (whole-frame luma): in gen 94 the backdrop stays at 0.64 for 2.6 s,
+  goes dark for about 1.2 s, light for 1.2 s, dark for 0.6 s, then light. The cards keep light
+  glass with dark text throughout, so the text is illegible during the dark phases. Gen 93 shows
+  the mirror case.
+- `BACKDROP_EVENT` (task moved / focus changed) precedes each switch. `CAPTURE_STATS` (120 captures,
+  0 failures, 4.8 Hz) is cumulative and does not show delivery to the shade controller.
+- The grid: with `shaderefractdiag=false`, the tapped card's region during the gen-94 collapse
+  (20:03:00.24, region 5169cfd, scale 0.9187) goes `reason=panel profile=-1`, then
+  `reason=surface profile=-1 regionPx=0`, then `reason=lens profile=0 regionPx=12`, tag 107.611.
+
+### 10.2 Contrast: causes and changes
+
+The log cannot say which gate refused each sample, because nothing was traced per sample. The
+replay below uses the device's tuning and the timeline from the video. It shows that the earlier
+design could not have reacted even if every sample had arrived:
+
+- **Confirmation longer than the phases.** `offer()` needed two consecutive samples with a deficit
+  at least SAMPLE_MS (900 ms) apart, on a 900 ms cadence: 0.9–1.8 s after the change. Any recovered
+  sample in between reset it. The dark phases lasted 1.2 s and 0.6 s.
+- **Task changes ignored.** `backdropChanged()` resampled at once only for a locked opening. The
+  unlocked shade waited for its next 900 ms tick.
+- **The ink proposal carried the opening's hysteresis.** The other-ink candidate came from
+  `materialFor(luma, current.lightBackdrop)`, inside stylelo/stylehi. Back on 0.61 after the native
+  switch, the hysteresis kept native light ink, and the repair laid a 0x30 black veil (darkening)
+  instead of returning to light glass.
+- No relief path. A correction (a veil added to repair a deficit) was never removed once the
+  backdrop no longer needed it.
+
+Changes (`ShadePerceptualPolicy`, `HeadsUpHooks`, `ShadeTone`, `VeilMath`). DEAD_BAND 0.01,
+RELEVANT 0.03 and SAMPLE_MS 900 are unchanged.
+
+| change in the backdrop | behaviour |
+|---|---|
+| small oscillation (within DEAD_BAND, or deficit within RELEVANT of the baseline) | no intervention; any pending change is cancelled |
+| transient (a contrary sample before the confirmation ends) | seen (`decision=pending`), then cancelled (`confirm=cancelled`) |
+| relevant and persistent (severity ≤ PERSISTENT 0.05) | confirmed after SAMPLE_MS, as before |
+| extreme, loss of legibility (severity ≥ EXTREME 0.12) | confirmed after EXTREME_CONFIRM_MS 300 ms; linear between the two |
+| correction no longer needed | removed after RELAX_CONFIRM_MS (1800 ms) without need, if the opening's own choice for the sample is legible with at least RELAX_VEIL_STEP (8/255) less veil |
+
+- Severity is the deficit above the baseline, in predicted body luma. On the validated tuning, light
+  ink on native glass over 0.64 predicts 0.137 above shadecap, and dark ink on light glass over 0.07
+  predicts 0.239 below shadelift. Both are extreme.
+- Confirmation runs on capture timestamps, never on the number of samples. Extra samples cannot
+  shorten it.
+- Sampling: SAMPLE_MS while nothing is pending. While a change is pending, a third of its
+  confirmation (at least 100 ms). After a task change, BURST_RESAMPLE_MS (100 ms) for
+  BackdropEvents.BURST_MS (600 ms), now for the unlocked shade too. Most of these reads are the
+  8 Hz preview already running (`ShadeTone.live()`), otherwise a 1/8-scale one-shot capture.
+  Nothing is added to the per-frame drawing.
+- A worsening that a veil step of at most 24/255 cannot repair takes the other ink when it is
+  legible. The other ink comes from `ShadeTone.oppositeFor`, which bypasses the style hysteresis.
+  Dark↔light changes the material both ways while the shade stays open, and the ink follows the
+  backdrop, not the first capture.
+- Per-sample trace (with `debug.oulg.trace`), one line per offered sample and never per frame:
+
+      SHADE_POLICY_SAMPLE generation=… source=shared-resample age=… captured=… luma=… p90=… ref=…
+        deficit=… baseline=… decision=hold|pending|accept reason=nearReference|deadBand|
+        belowBaseline|worse|relax|noGain|stale|invalid confirm=none|start|restart|waiting|cancelled|
+        confirmed pendingMs=… confirmMs=… from=<style/veil> to=<proposal or accepted>
+
+Transition (decision separated from application):
+
+- The policy decides. The card applies the decision in one ramp of REVISION_RAMP_MS (360 ms,
+  `BodyRamp.LATER_MS`), so the veil, the body lift's ease and the text swap stay together. The
+  opening's own ramp stays at 180 ms.
+- The text and icon swap and the glass's light style (outline, edge) change at the veil's midpoint,
+  as for any shade decision since #80. The light style is still a step at that point, not a ramp.
+- Light glass stays at `shadelightglass` 0.05 (`initial()` lowers its frost when the backdrop is
+  already light enough). A switch to native over a dark backdrop removes the light glass rather than
+  adding white. Nothing raises the white intensity.
+- The panel dim (`paneldim` 0.17, the window's blur colour) is decided with the opening's first
+  material and held for the whole opening. Switching it mid-session would be an unanimated jump of
+  the whole panel: `panelDim()` sets the blur info once, and turning it off never took effect before
+  SystemUI set its blur again.
+- The compositor side (field, rim, chromatic influence, outline) is untouched.
+
+### 10.3 The grid on app launch
+
+- Every normal shade program contained the `oulg_sk >= 0.7` block: green lines every 16 texels,
+  blue = displacement, red = band. It was selected only by the tag's fraction (level 2 = 0.1875).
+- While a tapped card collapses into its app, its blur region is scaled with it (0.9187 in the log),
+  and the corner radius loses its fraction. `shade_field_check.py` counts 649 of 12,100
+  non-diagnostic tags (radii 43–127, scale 0.85–1.0) that decode as profile 2 at the diagnostic
+  level. A stale level or an uninitialised `oulg_sk` could do the same.
+- Fix: the block is compiled in only with `debug.oulg.sf.srdiag=1`, read at compile time (default 0,
+  restart required). Without it, no program contains the grid, so no tag can draw one. A tag that
+  decodes to level 2 then falls into the gain branch (1 − srdim).
+- `oulg_sk` and `oulg_sv` are now initialised (0), so a program whose `oulg_shift` did not run for
+  profile 2 reads the plain body.
+- `shaderefractdiag` stays the per-card selector. It now needs `sf.srdiag=1` as well.
+- The approved refraction and the native animations are unchanged. The `panel → surface → lens`
+  route change during the collapse is not altered.
+- Residual: a scaled region can still decode as another profile's refraction or light for the frames
+  of the collapse, as it could before. No such artefact was reported.
+
+### 10.4 `srdim` vs `paneldim` (documented, not changed)
+
+- `paneldim` (module) is the alpha of the colour SystemUI's blur draws over the panel (`panelcolor`
+  0 = black), applied by `panelBlur()`. With 0.17 the panel is the blur × 0.83.
+- `srdim` (compositor, default 0.08) is a gain on the refracting card's body (× (1 − srdim)), applied
+  only when the tag asks for the dim level, that is while the panel carries the module's dim.
+- The two were equal when `paneldim` was 0.08 (A3). At the validated 0.17 the card's body is about
+  11 % brighter than the panel around it (0.92 / 0.83). `SHADE_REFRACT_DIM_MISMATCH` reports it.
+- The physical result was approved as is, so neither value changes. Matching them would be
+  `setprop debug.oulg.sf.srdim 0.17` plus a restart.
+
+### 10.5 Precedence of ConfigClient over debug properties
+
+- Module properties (`Tuning.prop`): a ConfigClient value wins. `debug.oulg.<key>` is read only when
+  ConfigClient has none.
+- Compositor properties (`debug.oulg.sf.*`) are read by SurfaceFlinger at compile time, never from
+  ConfigClient. The app writes them only through the helper (`SfLive.setprops`, an explicit apply
+  followed by a restart). A later manual `setprop` is what the next compile reads.
+- The validated values above are therefore the module's ConfigClient values plus the compositor's
+  defaults. This round sets none of them.
+
+### 10.6 Physical validation (short, manual)
+
+1. Install the APK of this PR and let the module install compositor v0.50.1. Restart the userspace
+   once, as in earlier rounds. Expect `sf.clear` `…o:29,…,sr:1,rf:0,rm:1` and
+   `debug.oulg.sf.srdiag` empty.
+2. Keep `debug.oulg.trace=1` so the per-sample trace is logged.
+3. Optional collector, two manual stages (contrast, opening a notification), read-only:
+
+       bash /storage/emulated/0/Download/collect-shade-final.sh
+
+   - Contrast: with the shade open, make the backdrop go dark→light, light→dark, a short flash and
+     back, by hand.
+   - Opening: tap a notification and let its app open, two or three times.
+
+### 10.7 Checks run on host
+
+- `sfhook/tools/check.sh`, which includes:
+  - `shade_field_check.py`: no diagnostic text in any normal program (8 configurations); `srdiag=1`
+    adds only its block; scaled-tag count; optics-27/28 identities with the block separated;
+  - `inactive_identity_check.sh`: `srdiag` inert without `shaderefract`, ACTIVE with it, invalid
+    value falls back.
+- glslang: default, `srdiag=1`, disc and rimless variants compile and link.
+- `live_check.sh`; `sfhook/build.sh` with NDK r29 (v0.50.1/52).
+- Unit tests:
+  - `ShadeAdaptationReplayTest`: stable dark, stable light, dark→light, light→dark, gen 94's
+    alternation at 12 sampling phases, extreme vs relevant latency, transients, oscillations at
+    stylelo/stylehi/shadecap/shadelift, removal of a correction no longer needed, a brief darkening
+    that removes nothing, the per-sample trace, idle cadence and unchanged constants;
+  - `ShadeRevisionTransitionTest`: ramp length, midpoint swap, cadence, task changes, trace, panel dim
+    held;
+  - `ShadeRefractRouteTest`: the diagnostic level is never sent with the diagnostic off, and the sent
+    levels stay below 0.7 at every radius;
+  - existing `ShadePerceptualPolicyTest` unchanged;
+  - `CONTROL_MATRIX` regenerated; `lintDebug`; `assembleRelease`.
+
+### 10.8 Integration after physical approval (not before)
+
+- PR 233 is stacked on PR 230 (head `bbc49d6`). Merging 233 merges into 230's branch, not into
+  main.
+- After approval: merge 230's branch into main preserving ancestry (no squash of the approved
+  history), with 233 included.
+- In conflicts, the Brightness/Sound implementation of the approved 233 build wins.
+- Keep the open Wi-Fi/Bluetooth items.
+- Then start the Quick Settings continuation branch from the updated main. If 230 has nothing left
+  after that, open a continuation PR for its remaining items.
+- Heads-up is not touched in this round. Propagating these perceptual criteria to it is a later
+  item.

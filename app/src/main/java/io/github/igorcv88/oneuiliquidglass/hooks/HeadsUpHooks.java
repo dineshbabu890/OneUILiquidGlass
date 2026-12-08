@@ -1286,8 +1286,13 @@ public final class HeadsUpHooks {
         // Rows bound or shown after the capture (a group minimised meanwhile) get the same pass.
         if (anchor != null) for (long delay : new long[] { 300, 1000 })
             anchor.postDelayed(() -> { if (gen == shadeOpens) orphanTone(); }, delay);
-        panelDim(shadeConfigEnabled() && Tuning.get().textSwap && shadeSwap());
-        scheduleResample(RESAMPLE_MS);
+        // Final round of PR 233: the panel dim (debug.oulg.paneldim) is the window's, decided with the
+        // opening's first material and held for the opening. An in-session revision changes the cards
+        // only: switching the whole panel's colour mid-session is an unanimated jump (panelDim sets the
+        // blur info once), and switching it off never took effect before SystemUI set its blur again.
+        if (!"legibility".equals(state))
+            panelDim(shadeConfigEnabled() && Tuning.get().textSwap && shadeSwap());
+        scheduleResample(lockedOpening ? RESAMPLE_MS : unlockedResampleInterval(now));
     }
     /**
      * In-session resampling (SHADE_RESAMPLE). The opening's capture decides the first tone; while the
@@ -1307,6 +1312,15 @@ public final class HeadsUpHooks {
     /** Right after a task change the backdrop is still settling: sample this often for BackdropEvents.BURST_MS. */
     static final long BURST_RESAMPLE_MS = 100;
     /**
+     * Final round of PR 233: the unlocked shade samples on the policy's clock (SAMPLE_MS idle, faster only
+     * while a change awaits confirmation) and, after a task change, at BURST_RESAMPLE_MS for
+     * BackdropEvents.BURST_MS. More samples never shorten a confirmation: the policy confirms on the
+     * captures' timestamps (ShadePerceptualPolicy.confirmMs), not on how many samples arrived.
+     */
+    private long unlockedResampleInterval(long now) {
+        return BackdropEvents.burst(now) ? BURST_RESAMPLE_MS : shadePolicy.nextSampleMs();
+    }
+    /**
      * Another task came to the front or the stack changed (BackdropEvents): the open shade captures
      * now, and every shown pop-up measures on its next frame, instead of waiting for their periodic
      * samples. Main thread.
@@ -1321,8 +1335,9 @@ public final class HeadsUpHooks {
             main.removeCallbacks(p3PopupTick);
             if (!p3PopupQueryInFlight) main.post(p3PopupTick);
         }
-        if (lockedOpenings == shadeOpens && Boolean.TRUE.equals(shadeExpanded)
-                && shadeGrid != null && resampleCancel == null) {
+        // Final round of PR 233: the unlocked shade samples at once too (gen 94 of the device log
+        // ignored every task change while its backdrop alternated under a fixed material).
+        if (Boolean.TRUE.equals(shadeExpanded) && shadeGrid != null && resampleCancel == null) {
             main.removeCallbacks(resample);
             resampleShade();
         }
@@ -1366,7 +1381,7 @@ public final class HeadsUpHooks {
             long now=android.os.SystemClock.uptimeMillis();
             offerGrid(shared.forGeneration(shadeOpens),now-shared.takenAt);
             boolean pending=sceneGate.pending()||headerInk.pending()||shadeHeaderGate.pending();
-            long idle = locked ? resampleInterval(now) : ShadePerceptualPolicy.SAMPLE_MS;
+            long idle = locked ? resampleInterval(now) : unlockedResampleInterval(now);
             scheduleResample(locked && pending ? Math.max(CONFIRM_MS, Math.min(idle,
                     sceneGate.pending() ? sceneGate.confirmIn(now) : CONFIRM_MS)) : idle);
             return;
@@ -1389,7 +1404,7 @@ public final class HeadsUpHooks {
             try { if (grid.takenAt >= shadeGrid.takenAt) offerGrid(grid, now - requested); }
             catch (RuntimeException | LinkageError e) { Probe.error("SHADE_RESAMPLE_FAILED", e); return; }
             boolean pending = sceneGate.pending() || headerInk.pending() || shadeHeaderGate.pending();
-            long idle = locked ? resampleInterval(now) : ShadePerceptualPolicy.SAMPLE_MS;
+            long idle = locked ? resampleInterval(now) : unlockedResampleInterval(now);
             scheduleResample(locked && pending ? Math.max(CONFIRM_MS, Math.min(idle, sceneGate.pending() ? sceneGate.confirmIn(now) : CONFIRM_MS)) : idle);
         });
         // A capture that cannot be taken answers synchronously: nothing is in flight then.
@@ -1566,7 +1581,13 @@ public final class HeadsUpHooks {
             ShadePerceptualPolicy.Model model = shadeModel();
             Material proposal = ShadePerceptualPolicy.initial(sample,
                     ShadeTone.materialFor(grid.whole(), current.lightBackdrop, true), model);
-            Material accepted = shadePolicy.offer(sample, proposal, model);
+            Material opposite = ShadePerceptualPolicy.initial(sample,
+                    ShadeTone.oppositeFor(grid.whole(), current.material, true), model);
+            Material accepted = shadePolicy.offer(sample, proposal, opposite, model);
+            ShadePerceptualPolicy.Trace trace = shadePolicy.lastTrace();
+            if (Probe.trace && trace != null) Probe.log("SHADE_POLICY_SAMPLE", "generation=" + shadeOpens
+                    + " source=" + source + " age=" + (android.os.SystemClock.uptimeMillis() - grid.takenAt)
+                    + " " + trace.describe());
             if (accepted != null) adoptGrid(grid, "legibility", accepted.light, accepted);
             return;
         }
@@ -2260,6 +2281,13 @@ public final class HeadsUpHooks {
     private static final long SETTLE_MS = 300;
     /** How long a card's shade veil takes to move to a new measurement. */
     private static final long VEIL_RAMP_MS = 180;
+    /**
+     * Final round of PR 233: an in-session revision of the open shade's material (the policy's decision,
+     * not the opening's first) ramps over BodyRamp.LATER_MS, the body lift's own ease on a settled
+     * surface, so the veil, the body and the text swap at the veil's midpoint move together instead of
+     * the veil finishing in half the body's time.
+     */
+    static final long REVISION_RAMP_MS = (long) io.github.igorcv88.oneuiliquidglass.glass.BodyRamp.LATER_MS;
     /** How often a shown pop-up measures the backdrop under it again (the app may scroll or change). */
     // A stationary heads-up still needs to notice a background app switch promptly. One second
     // missed the white -> dark change even when the outward direction happened immediately.
@@ -2889,7 +2917,10 @@ public final class HeadsUpHooks {
             }
             if (m.swap != swapped) { pendingSwap = m.swap; pendingLight = swapLight; }
             else { setForeground(m.swap); setLightStyle(swapLight); }
-            boolean ramped = applyMeasuredVeil(veil);
+            // Only the policy's in-session revision ("legibility"); the opening's own commit keeps VEIL_RAMP_MS.
+            boolean revision = shade && decision != null && transition && !lockedShadeOpening()
+                    && "legibility".equals(shadeGridState);
+            boolean ramped = applyMeasuredVeil(veil, revision ? REVISION_RAMP_MS : VEIL_RAMP_MS);
             // The text moves with the start of the veil, not its midpoint: a decided change of side
             // shows at once (the ramp's midpoint held white text over a white app ~100 ms longer).
             // The glass's own light style (bright outline, stronger thickness shadow) still waits
@@ -3147,7 +3178,7 @@ public final class HeadsUpHooks {
          * veil (theme change) still applies at once.
          */
         /** Returns whether a visible ramp started (false: applied at once). */
-        boolean applyMeasuredVeil(int veil) {
+        boolean applyMeasuredVeil(int veil, long duration) {
             int from = measuredVeil;
             measuredVeil = veil;
             if (veilRamp != null) { veilRamp.cancel(); veilRamp = null; }
@@ -3172,7 +3203,7 @@ public final class HeadsUpHooks {
                 pushToneVeil(); invalidate(); flushLightStyle(); return false;
             }
             android.animation.ValueAnimator a = android.animation.ValueAnimator.ofArgb(ends[0], ends[1]);
-            a.setDuration(VEIL_RAMP_MS);
+            a.setDuration(duration);
             a.addUpdateListener(an -> {
                 pushToneVeil((Integer) an.getAnimatedValue(), true);
                 if (an.getAnimatedFraction() >= 0.5f) { flushPendingSwap(); flushLightStyle(); }

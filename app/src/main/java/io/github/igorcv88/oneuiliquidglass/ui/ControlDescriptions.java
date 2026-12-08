@@ -208,6 +208,7 @@ final class ControlDescriptions {
             case "sf.srband": return R.string.control_description_sf_srband;
             case "sf.srbody": return R.string.control_description_sf_srbody;
             case "sf.srcore": return R.string.control_description_sf_srcore;
+            case "sf.srdiag": return R.string.control_description_sf_srdiag;
             case "sf.srdim": return R.string.control_description_sf_srdim;
             case "sf.sredge": return R.string.control_description_sf_sredge;
             case "sf.srfilter": return R.string.control_description_sf_srfilter;

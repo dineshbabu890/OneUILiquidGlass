@@ -10,6 +10,7 @@
     <string name="control_option_d885925b9c29">Region alpha owned by the module</string>
     <string name="control_option_d64a750613b8">Alpha and program encoded over the glass</string>
     <string name="control_option_0c4e291a7b4b">The original look</string>
+    <string name="control_option_84a2c2c80251">Absent</string>
     <string name="control_option_20ec175d596a">Automatic</string>
     <string name="control_option_c9c992be184b">Automatic</string>
     <string name="control_option_47f510d1aac1">B-spline and a 32-tap disc</string>
@@ -19,6 +20,7 @@
     <string name="control_option_78c9135a6847">Full capture</string>
     <string name="control_option_5f086ed5c78c">Capture only the edge strip</string>
     <string name="control_option_c5be2153cc65">Shade as before</string>
+    <string name="control_option_f1bf2bf2dccf">Compiled</string>
     <string name="control_option_4e1de10ed349">Outline</string>
     <string name="control_option_308ef5ac8d40">Custom fixed color</string>
     <string name="control_option_e03b6581feae">Separate colors for light and dark backgrounds</string>
@@ -72,10 +74,12 @@
     <string name="control_option_dbc4a5cb54f2">On the view (Samsung)</string>
     <string name="control_option_08349a4c4fd2">Native</string>
     <string name="control_option_fffb17e84d35">Native</string>
+    <string name="control_option_57fe6a552020">No program contains the diagnostic</string>
     <string name="control_option_761716310a91">None</string>
     <string name="control_option_f78db5410a48">Neutral under the lens; inherited elsewhere</string>
     <string name="control_option_9935aac96730">On the card</string>
     <string name="control_option_f951a9952b5c">Never</string>
+    <string name="control_option_ef36d1e67ab2">The refraction diagnostic can be turned on</string>
     <string name="control_option_31310ebb3669">Same material as pop-ups</string>
     <string name="control_option_cca95c2218a9">The glass is never paused by the battery</string>
     <string name="control_option_c0a8060f3b11">Original</string>
