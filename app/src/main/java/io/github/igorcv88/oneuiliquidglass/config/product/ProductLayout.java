@@ -180,8 +180,8 @@ public final class ProductLayout {
         dest(Destination.DIAGNOSTIC,
                 "edgepremul", "perf", "sf.clear", "sf.debug", "sf.norewrite", "sf.optics",
                 "sf.qslight", "sf.shaderefract", "sf.sramp", "sf.srband", "sf.srbody", "sf.srcore",
-                "sf.srdim", "sf.sredge", "sf.srfilter", "sf.srlight", "sf.srlong", "sf.srrim", "sfrefract", "shaderefract",
-                "shaderefractdiag", "shaderefractradius", "trace");
+                "sf.srdim", "sf.sredge", "sf.srfilter", "sf.srlight", "sf.srlong", "sf.srrim",
+                "sfrefract", "shaderefract", "shaderefractdiag", "shaderefractradius", "trace");
         dest(Destination.ENERGY,
                 "energycharging", "energyhysteresis", "energymode", "energysaver", "energysurfaces", "energythreshold");
         dest(Destination.ICONS,
