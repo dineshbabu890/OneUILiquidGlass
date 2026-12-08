@@ -103,6 +103,7 @@ final class QuickSettingsEdgeLight {
         DrawFrame(Object node, Object scope) { this.node=node; this.scope=scope; }
     }
     private float ancestorAlpha, edgeFade;
+    private WeakReference<View> fadeHost = new WeakReference<>(null);
     private boolean shown, scaled;
     /**
      * A slider is being dragged: Samsung fades every other control with a Compose layer alpha,
@@ -505,14 +506,16 @@ final class QuickSettingsEdgeLight {
         // The media artwork already occupies the container: an independent SF blur contour
         // would create a second, wide halo. Its AGSL hairline follows the artwork exactly.
         if (!usesCompositor(e.spec.token.role)) { e.release(); return false; }
-        if (!active() || suppressed || edgeFade <= 0f) { e.release(); return false; }
+        if (!active() || suppressed) { e.release(); return false; }
+        View v = host.get();
+        if (fadeHost.get() != v) fade();
+        if (edgeFade <= 0f) { e.release(); return false; }
         int nodeAlpha = edgeAlpha(edgeFade * QsComposeGeometry.alpha(node));
         if (nodeAlpha == 0) {
             if (e.bridge != null && e.bridge.drawable.getAlpha() != 0) e.bridge.drawable.setAlpha(0);
             e.roundedDetailRadius = -1f;
             return false;
         }
-        View v = host.get();
         try {
             long size = (Long) getSize.invoke(scope);
             int w = Math.round(Float.intBitsToFloat((int) (size >>> 32))), h = Math.round(Float.intBitsToFloat((int) size));
@@ -720,6 +723,7 @@ final class QuickSettingsEdgeLight {
 
     private float fade() {
         View v = host.get();
+        if (fadeHost.get() != v) fadeHost = new WeakReference<>(v);
         shown = v != null && v.isShown();
         scaled = false;
         ancestorAlpha = 0f;
@@ -800,8 +804,8 @@ final class QuickSettingsEdgeLight {
     void onOptics(OpticsResult r) { opticsResult = r == null ? (t, d, s) -> {} : r; }
 
     private void result(QsOpticsCoverage.Token token, boolean drawn, String reason) {
-        if (drawn ? token.drawn : !token.drawn && reason.equals(token.fallback)) return;
-        coverage.stage(token, drawn ? "drawn" : "fallback", reason);
+        if (drawn ? !token.drawn : token.drawn || !reason.equals(token.fallback))
+            coverage.stage(token, drawn ? "drawn" : "fallback", reason);
         try { opticsResult.drawn(token, drawn, coverage.session()); }
         catch (RuntimeException | LinkageError ex) { Probe.error("QS_RIM_OWNER_FAILED", ex); }
     }

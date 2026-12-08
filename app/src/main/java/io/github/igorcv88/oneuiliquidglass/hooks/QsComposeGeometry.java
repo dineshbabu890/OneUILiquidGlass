@@ -18,16 +18,19 @@ final class QsComposeGeometry {
         return Reflect.read(coordinator, "wrappedBy");
     }
 
-    private static final ClassValue<Method> LOCAL_TO_ROOT = new ClassValue<Method>() {
-        @Override protected Method computeValue(Class<?> type) {
-            for (Method method : type.getMethods()) {
+    private static final java.util.concurrent.ConcurrentHashMap<Class<?>, java.util.Optional<Method>> LOCAL_TO_ROOT =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static Method localToRoot(Class<?> type) {
+        return LOCAL_TO_ROOT.computeIfAbsent(type, key -> {
+            for (Method method : key.getMethods()) {
                 if (method.getName().startsWith("localToRoot-") && method.getReturnType() == long.class
                         && method.getParameterCount() == 1 && method.getParameterTypes()[0] == long.class)
-                    return method;
+                    return java.util.Optional.of(method);
             }
-            return null;
-        }
-    };
+            return java.util.Optional.empty();
+        }).orElse(null);
+    }
 
     static boolean surrounds(Object outlineNode, Object innerNode, int width, int height, int inset) {
         Object outside = coordinator(outlineNode), inside = coordinator(innerNode);
@@ -37,7 +40,7 @@ final class QsComposeGeometry {
         long packed = (Long) size;
         if ((int) (packed >>> 32) != width + 2 * inset || (int) packed != height + 2 * inset) return false;
         try {
-            Method outer = LOCAL_TO_ROOT.get(outside.getClass()), inner = LOCAL_TO_ROOT.get(inside.getClass());
+            Method outer = localToRoot(outside.getClass()), inner = localToRoot(inside.getClass());
             if (outer == null || inner == null) return false;
             long a = (Long) outer.invoke(outside, 0L), b = (Long) inner.invoke(inside, 0L);
             return alignedInset(Float.intBitsToFloat((int) (b >>> 32)) - Float.intBitsToFloat((int) (a >>> 32)),

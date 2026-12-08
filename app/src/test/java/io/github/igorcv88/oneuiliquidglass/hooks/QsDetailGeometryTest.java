@@ -31,6 +31,36 @@ public class QsDetailGeometryTest {
         assertFalse(InstallerDialogGlass.ownsFlow("unknown"));
     }
 
+    @Test public void hiddenComposeAncestorFadesWithoutDroppingItsNode() {
+        Node node = new Node();
+        node.coordinator.wrappedBy = new Coordinator();
+        node.coordinator.layer.graphicsLayer.alpha = .5f;
+        node.coordinator.wrappedBy.layer.graphicsLayer.alpha = .4f;
+        assertEquals(.2f, QsComposeGeometry.alpha(node), .0001f);
+        node.coordinator.wrappedBy.layer.graphicsLayer.alpha = 0f;
+        assertEquals(0f, QsComposeGeometry.alpha(node), 0f);
+        node.coordinator.wrappedBy.layer.graphicsLayer.alpha = 1f;
+        assertEquals(.5f, QsComposeGeometry.alpha(node), 0f);
+        node.coordinator.layoutNode.placed = false;
+        assertEquals(0f, QsComposeGeometry.alpha(node), 0f);
+    }
+
+    static final class Node { final Coordinator coordinator = new Coordinator(); }
+    static final class Coordinator {
+        final Layer layer = new Layer();
+        final Layout layoutNode = new Layout();
+        Coordinator wrappedBy;
+    }
+    static final class Layer { final Graphics graphicsLayer = new Graphics(); }
+    static final class Graphics {
+        float alpha = 1f;
+        public float getAlpha() { return alpha; }
+    }
+    static final class Layout {
+        boolean placed = true;
+        public boolean isPlaced() { return placed; }
+    }
+
     private static StackTraceElement frame(String owner) {
         return new StackTraceElement(owner, "invoke", null, -1);
     }
