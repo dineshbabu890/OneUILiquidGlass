@@ -1,0 +1,115 @@
+package io.github.igorcv88.oneuiliquidglass.glass;
+
+import static org.junit.Assert.*;
+
+import io.github.igorcv88.oneuiliquidglass.config.ConfigClient;
+import java.lang.reflect.Field;
+import java.lang.reflect.Constructor;
+import java.util.HashMap;
+import java.util.Map;
+import org.junit.Test;
+
+/**
+ * Unlocked-shade refraction (debug.oulg.shaderefract, optics 26): the module tags a shade card with
+ * profile 2 only when the compositor reports the material compiled (sr:1 in debug.oulg.sf.clear), on
+ * the unlocked shade only, for an unscaled non-lens card of one reliable corner radius; the tone
+ * tag is withheld once profile 2 means refraction, so no other surface refracts by accident.
+ */
+public class ShadeRefractRouteTest {
+    private static final float[] PILL = {108, 108, 108, 108, 108, 108, 108, 108};
+
+    private static Field field(Class<?> c, String name) throws Exception {
+        Field f = c.getDeclaredField(name);
+        f.setAccessible(true);
+        return f;
+    }
+
+    /**
+     * A Tuning built from {@code config} alone. The constructor is used directly: Tuning.get() and
+     * refresh() read SystemClock, which the plain JVM test runtime does not provide.
+     */
+    private static Tuning tuning(Map<String, String> config) throws Exception {
+        Field current = field(ConfigClient.class, "current");
+        Object previous = current.get(null);
+        try {
+            current.set(null, config);
+            Constructor<Tuning> c = Tuning.class.getDeclaredConstructor();
+            c.setAccessible(true);
+            return c.newInstance();
+        } finally {
+            current.set(null, previous);
+        }
+    }
+
+    private static Map<String, String> config(String... kv) {
+        Map<String, String> m = new HashMap<>();
+        for (int i = 0; i < kv.length; i += 2) m.put(kv[i], kv[i + 1]);
+        return m;
+    }
+
+    @Test public void compiledStateIsReadFromTheClearMarkerOnly() {
+        assertTrue(Tuning.compiledShadeRefract("hu:0,kg:0,hl:0.300,kl:0.000,o:26,t:2,sr:1"));
+        assertFalse(Tuning.compiledShadeRefract("hu:0,kg:0,hl:0.300,kl:0.000,o:26,t:2,sr:0"));
+        assertFalse("a library before optics 26 has no sr field", Tuning.compiledShadeRefract("hu:0,kg:0,hl:0.300,kl:0.000,o:25,t:2"));
+        assertFalse(Tuning.compiledShadeRefract("hu:0,kg:0"));
+        assertFalse(Tuning.compiledShadeRefract(""));
+        assertFalse(Tuning.compiledShadeRefract(null));
+        assertFalse(Tuning.compiledShadeRefract("sr:10"));
+    }
+
+    @Test public void offByDefaultAndTheRouteIsUnchanged() throws Exception {
+        Tuning t = tuning(config("sfrefract", "1"));
+        assertFalse(t.shadeRefract);
+        assertEquals(12, t.shadeRefractRadius);
+        assertFalse(t.sfShadeRefract);
+        assertEquals("off", SemBlurBridge.shadeRefractReason(t, false, false, true, false, PILL));
+        assertEquals(-1, SemBlurBridge.toneProfile(t, false));
+    }
+
+    @Test public void requestedButNotCompiledKeepsTheUntaggedRegion() throws Exception {
+        assertEquals("notCompiled", SemBlurBridge.shadeRefractReason(
+                tuning(config("sfrefract", "1", "shaderefract", "1", "sf.clear", "hu:0,kg:0,hl:0.300,kl:0.000,o:25,t:2")),
+                false, false, true, false, PILL));
+        assertEquals("noCompositor", SemBlurBridge.shadeRefractReason(
+                tuning(config("shaderefract", "1", "sf.clear", "hu:0,kg:0,o:26,t:2,sr:1")), false, false, true, false, PILL));
+    }
+
+    @Test public void onlyTheUnlockedShadeAdmitsIt() throws Exception {
+        Tuning t = tuning(config("sfrefract", "1", "shaderefract", "1", "sf.clear", "hu:0,kg:0,o:26,t:2,sr:1"));
+        {
+            assertEquals("on", SemBlurBridge.shadeRefractReason(t, false, false, true, false, PILL));
+            assertEquals("lens", SemBlurBridge.shadeRefractReason(t, true, false, true, false, PILL));
+            assertEquals("keyguard", SemBlurBridge.shadeRefractReason(t, false, true, true, false, PILL));
+            // The expanded locked shade reports keyguard=false (round 11): the surface flag excludes it.
+            assertEquals("surface", SemBlurBridge.shadeRefractReason(t, false, false, false, false, PILL));
+            assertEquals("scaled", SemBlurBridge.shadeRefractReason(t, false, false, true, true, PILL));
+            assertEquals("shape", SemBlurBridge.shadeRefractReason(t, false, false, true, false,
+                    new float[] {108, 108, 108, 108, 20, 20, 20, 20}));
+            assertEquals("radius", SemBlurBridge.shadeRefractReason(t, false, false, true, false,
+                    new float[] {40, 40, 40, 40, 40, 40, 40, 40}));
+            assertEquals("radius", SemBlurBridge.shadeRefractReason(t, false, false, true, false,
+                    new float[] {130, 130, 130, 130, 130, 130, 130, 130}));
+        }
+    }
+
+    @Test public void theTagCarriesProfileTwoWithinItsBand() {
+        float tag = SemBlurBridge.sfTag(108f, 1.0f, 2);
+        float f = tag - (float) Math.floor(tag);
+        assertTrue(tag <= 108f && tag > 106.8f);
+        assertTrue(f > 0.04f && f < 0.21f);
+    }
+
+    @Test public void theToneTagIsWithheldOnceProfileTwoMeansRefraction() throws Exception {
+        assertEquals(2, SemBlurBridge.toneProfile(tuning(config("sfrefract", "1", "shadetone", "1")), false));
+        Tuning t = tuning(config("sfrefract", "1", "shadetone", "1", "sf.clear", "hu:0,kg:0,o:26,t:2,sr:1"));
+        assertEquals(-1, SemBlurBridge.toneProfile(t, false));
+        assertEquals(-1, SemBlurBridge.toneProfile(t, true));
+    }
+
+    @Test public void radiusStaysWhereRenderEngineDrawsOneBlurredTexture() throws Exception {
+        assertEquals(10, tuning(config("shaderefractradius", "4")).shadeRefractRadius);
+        assertEquals(40, tuning(config("shaderefractradius", "99")).shadeRefractRadius);
+        assertEquals(12, tuning(config("shaderefractradius", "NaN")).shadeRefractRadius);
+        assertEquals(16, tuning(config("shaderefractradius", "16")).shadeRefractRadius);
+    }
+}

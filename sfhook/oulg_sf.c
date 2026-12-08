@@ -471,6 +471,17 @@ static void clear_params(struct oulg_clear *c) {
     c->scrimmax = prop_float("debug.oulg.sf.hcscrimmax", c->scrimmax);
     c->adapt = prop_float("debug.oulg.sf.hcadapt", c->adapt);
     c->kernel = (int) prop_float("debug.oulg.sf.hckernel", (float) c->kernel);
+    // Unlocked-shade refraction (optics 26, refract.h): .shaderefract 1 makes profile 2 the
+    // refractive shade material; .srband .sramp .srbody (field), .sredge .srcore (extra blur, px),
+    // .srdim (body gain 1 - dim) and .srlight (compositor edge light, 0 = the module's light only).
+    c->smode = (int) prop_float("debug.oulg.sf.shaderefract", 0.0f);
+    c->sband = prop_float("debug.oulg.sf.srband", c->sband);
+    c->samp = prop_float("debug.oulg.sf.sramp", c->samp);
+    c->sbody = prop_float("debug.oulg.sf.srbody", c->sbody);
+    c->sedge = prop_float("debug.oulg.sf.sredge", c->sedge);
+    c->score = prop_float("debug.oulg.sf.srcore", c->score);
+    c->sdim = prop_float("debug.oulg.sf.srdim", c->sdim);
+    c->slight = prop_float("debug.oulg.sf.srlight", c->slight);
     oulg_fix_clear(c);
 }
 
@@ -492,8 +503,10 @@ static void announce_clear(const struct oulg_clear *c, const struct oulg_profile
     double hl = oulg_hu_material_on(c) && c->lift[0] > 0.0f ? (double) c->lift[0] : 0.0;
     double kl = oulg_clear_on(c, 1) && c->lift[1] > 0.0f ? (double) c->lift[1] : 0.0;
     char state[PROP_VALUE_MAX];
-    snprintf(state, sizeof state, "hu:%d,kg:%d,hl:%.3f,kl:%.3f,o:%s,t:%s", c->mode[0], c->mode[1], hl, kl,
-             OULG_OPTICS_VERSION, OULG_TRACE_VERSION);
+    // Optics 26 appends sr:<mode>, the unlocked-shade refraction this program family was compiled with;
+    // the module tags shade cards for it only after reading sr:1 here.
+    snprintf(state, sizeof state, "hu:%d,kg:%d,hl:%.3f,kl:%.3f,o:%s,t:%s,sr:%d", c->mode[0], c->mode[1], hl, kl,
+             OULG_OPTICS_VERSION, OULG_TRACE_VERSION, c->smode);
     int rc = __system_property_set("debug.oulg.sf.clear", state);
     __android_log_print(ANDROID_LOG_INFO, TAG,
         "CLEAR_OPTICS version=%s state=%s hu=%d kg=%d published=%d"
@@ -510,6 +523,12 @@ static void announce_clear(const struct oulg_clear *c, const struct oulg_profile
         (double) c->veil, (double) c->level, (double) c->dim, (double) c->knee, (double) c->sat, (double) c->cool,
         (double) c->fold[0], oulg_meniscus_cap(c, 0, p[0].refract), (double) c->hsat, (double) c->scrim, (double) c->scrimmax, (double) c->adapt,
         (double) c->lift[0], (double) c->neutral, c->kernel, (double) c->hlneutral, (double) c->fold[1], oulg_meniscus_cap(c, 1, p[1].refract), (double) c->lift[1]);
+    if (oulg_shade_on(c))
+        __android_log_print(ANDROID_LOG_INFO, TAG,
+            "SHADE_REFRACT_OPTICS version=%s mode=%d band=%.3f amp=%.4f ampEffective=%.4f body=%.4f edge=%.2f core=%.2f"
+            " blurexp=2.000 taps=%d gain=%.4f light=%.3f diffuse=0.000 published=%d scope=compiled-not-drawn",
+            OULG_OPTICS_VERSION, c->smode, (double) c->sband, (double) c->samp, oulg_shade_acap(c), (double) c->sbody,
+            (double) c->sedge, (double) c->score, OULG_SHADE_TAPS, 1.0 - (double) c->sdim, (double) c->slight, rc == 0);
 }
 
 // Tells the module that this library's optics are live (debug.oulg.sf.optics = OULG_OPTICS_VERSION)

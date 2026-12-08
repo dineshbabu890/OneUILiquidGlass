@@ -17,6 +17,7 @@
     <string name="control_option_d0fa36e64388">Native artwork</string>
     <string name="control_option_78c9135a6847">Full capture</string>
     <string name="control_option_5f086ed5c78c">Capture only the edge strip</string>
+    <string name="control_option_c5be2153cc65">Shade as before</string>
     <string name="control_option_4e1de10ed349">Outline</string>
     <string name="control_option_308ef5ac8d40">Custom fixed color</string>
     <string name="control_option_e03b6581feae">Separate colors for light and dark backgrounds</string>
@@ -26,6 +27,7 @@
     <string name="control_option_89ae8ea817ed">From the start</string>
     <string name="control_option_9c6166ed846c">Broader blur and more vivid colors</string>
     <string name="control_option_164bf4ddd36b">Off</string>
+    <string name="control_option_442c83287c7d">Off</string>
     <string name="control_option_2bfe9e53781b">Reference discs, approved up to version 0.30</string>
     <string name="control_option_ed7c90e94c1f">Custom two-color palette</string>
     <string name="control_option_408f8a407d99">Choose one color for light backgrounds and another for colored ones</string>
@@ -50,6 +52,7 @@
     <string name="control_option_9be0dc635d59">Limited slope, without folds</string>
     <string name="control_option_a7431bcd75a7">Lens during most of the slide</string>
     <string name="control_option_c908bfdb54ef">Smooth lens</string>
+    <string name="control_option_45a84ec51636">On</string>
     <string name="control_option_18f5e7ca18f6">Edge luminance</string>
     <string name="control_option_580a7b605fb0">Safer, but hides more often</string>
     <string name="control_option_d0d686e5e4d9">Preserves the current system-controlled color</string>

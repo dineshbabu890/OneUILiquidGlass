@@ -195,6 +195,14 @@
     <string name="control_description_sf_shadediffuse">Share of the light entering shade card outlines that spreads inward (0-1), for shade cards tagged by the compositor (lens tone map). 0 keeps the approved appearance. Applied after a compositor restart. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_shadelift">Sets the minimum brightness under dark text in the shade lens tone map. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_shadelight">Adjusts light entering shade card edges from the background. Changes apply after userspace restarts.</string>
+    <string name="control_description_sf_shaderefract">Compiles the refractive material for unlocked Notification Shade cards. Off, the compositor program is unchanged. Changes apply after userspace restarts.</string>
+    <string name="control_description_sf_sramp">How far the backdrop shifts at the edge of shade cards. Capped so the glass never folds. Changes apply after userspace restarts.</string>
+    <string name="control_description_sf_srband">How far the edge refraction reaches into shade cards, as a share of the corner radius. Changes apply after userspace restarts.</string>
+    <string name="control_description_sf_srbody">Gentle magnification of the backdrop across the whole shade card. Changes apply after userspace restarts.</string>
+    <string name="control_description_sf_srcore">Extra blur in the middle of refracting shade cards, on top of the region\'s own blur. Changes apply after userspace restarts.</string>
+    <string name="control_description_sf_srdim">Darkens the card body like the panel blur around it (paneldim), so the card continues the panel. Changes apply after userspace restarts.</string>
+    <string name="control_description_sf_sredge">Extra blur at the outline of refracting shade cards, on top of the region\'s own blur. Changes apply after userspace restarts.</string>
+    <string name="control_description_sf_srlight">Edge light drawn by the compositor on refracting shade cards; 0 leaves only the module\'s own light. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_taps">Sets the samples per pixel for inner pop-up blur; higher values cost more GPU time. Changes apply after userspace restarts.</string>
     <string name="control_description_sflens">Adjusts edge refraction on pop-ups when the dynamic lens is active.</string>
     <string name="control_description_sfrefract">Indicates whether the injector enabled the dynamic lens.</string>
@@ -212,6 +220,8 @@
     <string name="control_description_shadelinebase">Adds a uniform floor of brightness to the outer hairline of notification shade cards, the same on every side, so dark parts of the outline do not disappear. Independent of light direction and of the line light gain. 0 keeps the approved appearance.</string>
     <string name="control_description_shadelinegain">Fine-tunes only the outer hairline light on notification shade cards; default 1.30x. Does not change the fill, internal highlights, blur, or Now Bar.</string>
     <string name="control_description_shadelocal">Measures the background behind each card instead of the whole screen.</string>
+    <string name="control_description_shaderefract">Experimental: unlocked Notification Shade cards refract the content behind them through the compositor. Applies only once the refractive shade material is compiled (sf.shaderefract).</string>
+    <string name="control_description_shaderefractradius">Blur radius each refracting shade card asks the compositor for. Below 10 px the compositor mixes in the sharp image and the refraction is not applied.</string>
     <string name="control_description_shadescaleveil">Adjusts the fallback contrast veil while a shade card is resized.</string>
     <string name="control_description_shadetone">Selects how notification shade cards protect text contrast.</string>
     <string name="control_description_statusdarkink">Used over dark or colored backgrounds when the status bar uses two custom colors.</string>

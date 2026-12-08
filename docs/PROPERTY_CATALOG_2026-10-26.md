@@ -228,6 +228,16 @@ Observar que as propriedades `lightglass` e `shadelightglass` se aplicam a super
 | `sf.kcknee` | 0 | Clear Glass bloqueio: compressão dos realces (0–0.6) |
 | `sf.kcsat` | 1 | Clear Glass bloqueio: saturação do corpo (0.9–1.3) |
 | `sf.kccool` | 0.50 | Clear Glass bloqueio: matiz fria, mesmo significado de `sf.kgcool` (0–2) |
+| `shaderefract` | 0 | Central desbloqueada: refração do compositor nos cartões (experimental; só com sf.clear sr:1) |
+| `shaderefractradius` | 12 | Central desbloqueada refrativa: raio da região de blur em px (10–40; abaixo de 10 o RenderEngine mistura a imagem nítida) |
+| `sf.shaderefract` | 0 | Central desbloqueada: perfil 2 como material refrativo (0 desligado, GLSL idêntico ao optics 25; 1 ligado) |
+| `sf.srband` | 0.60 | Central refrativa: largura da banda de refração (fração do raio do canto, 0.42–1) |
+| `sf.sramp` | 0.30 | Central refrativa: amplitude da refração da borda (0–0.5, limitada a (0.75 − corpo)/1.5) |
+| `sf.srbody` | 0.03 | Central refrativa: refração do corpo, domo paraxial (0–0.15) |
+| `sf.sredge` | 24 | Central refrativa: blur adicional no contorno em px (0–64, no máximo o do miolo) |
+| `sf.srcore` | 44 | Central refrativa: blur adicional depois da banda em px (0–64) |
+| `sf.srdim` | 0.08 | Central refrativa: escurecimento do corpo que continua a cor do painel (0–0.3; paneldim aprovado 0.08) |
+| `sf.srlight` | 0 | Central refrativa: luz de borda do compositor (0–2; 0 = só a iluminação do módulo) |
 | `sf.clear` | ausente = desconhecido | R, marcador `hu:<modo>,kg:<modo>` dos modos do último programa compilado; **indicador, não slider**; ausência não confirma nem nega ativação |
 | `sf.optics` | 9 anunciado pela lib | R, handshake; já listado em Java |
 

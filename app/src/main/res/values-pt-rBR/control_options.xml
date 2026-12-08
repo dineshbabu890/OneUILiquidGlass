@@ -17,6 +17,7 @@
     <string name="control_option_d0fa36e64388">Capa nativa</string>
     <string name="control_option_78c9135a6847">Captura completa</string>
     <string name="control_option_5f086ed5c78c">Captura só a faixa da borda</string>
+    <string name="control_option_c5be2153cc65">Central como antes</string>
     <string name="control_option_4e1de10ed349">Contorno</string>
     <string name="control_option_308ef5ac8d40">Cor fixa personalizada</string>
     <string name="control_option_e03b6581feae">Cores independentes para fundo claro e escuro</string>
@@ -26,6 +27,7 @@
     <string name="control_option_89ae8ea817ed">Desde o início</string>
     <string name="control_option_9c6166ed846c">Desfoque mais largo e cores mais vivas</string>
     <string name="control_option_164bf4ddd36b">Desligada</string>
+    <string name="control_option_442c83287c7d">Desligado</string>
     <string name="control_option_2bfe9e53781b">Discos de referência, aprovados até a versão 0.30</string>
     <string name="control_option_ed7c90e94c1f">Duas cores personalizadas</string>
     <string name="control_option_408f8a407d99">Escolhe uma cor para fundo claro e outra para colorido</string>
@@ -50,6 +52,7 @@
     <string name="control_option_9be0dc635d59">Inclinação limitada, sem dobras</string>
     <string name="control_option_a7431bcd75a7">Lente durante a maior parte do deslize</string>
     <string name="control_option_c908bfdb54ef">Lente suave</string>
+    <string name="control_option_45a84ec51636">Ligado</string>
     <string name="control_option_18f5e7ca18f6">Luminância da borda</string>
     <string name="control_option_580a7b605fb0">Mais seguro, some com mais frequência</string>
     <string name="control_option_d0d686e5e4d9">Mantém a cor automática atual do sistema</string>

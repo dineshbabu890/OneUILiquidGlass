@@ -195,6 +195,14 @@
     <string name="control_description_sf_shadediffuse">Parte da luz que entra pelo contorno dos cartões da central que se espalha para dentro (0–1), para cartões marcados pelo compositor (mapa de tons da lente). 0 mantém a aparência aprovada. Aplicado depois de reiniciar o compositor. As mudanças são aplicadas após reiniciar o userspace.</string>
     <string name="control_description_sf_shadelift">Define o brilho mínimo sob texto escuro no mapa de tons da lente na central. As mudanças são aplicadas após reiniciar o userspace.</string>
     <string name="control_description_sf_shadelight">Ajusta a luz do fundo que entra pelas bordas dos cartões da central. As mudanças são aplicadas após reiniciar o userspace.</string>
+    <string name="control_description_sf_shaderefract">Compila o material refrativo dos cartões da central desbloqueada. Desligado, o programa do compositor fica inalterado. As mudanças são aplicadas após reiniciar o userspace.</string>
+    <string name="control_description_sf_sramp">Quanto o fundo se desloca na borda dos cartões da central. Limitado para o vidro nunca dobrar a imagem. As mudanças são aplicadas após reiniciar o userspace.</string>
+    <string name="control_description_sf_srband">Quanto a refração da borda avança para dentro dos cartões da central, em fração do raio do canto. As mudanças são aplicadas após reiniciar o userspace.</string>
+    <string name="control_description_sf_srbody">Ampliação discreta do fundo em todo o cartão da central. As mudanças são aplicadas após reiniciar o userspace.</string>
+    <string name="control_description_sf_srcore">Desfoque adicional no centro dos cartões refrativos, somado ao da região. As mudanças são aplicadas após reiniciar o userspace.</string>
+    <string name="control_description_sf_srdim">Escurece o corpo do cartão como o desfoque do painel ao redor (paneldim), para o cartão continuar o painel. As mudanças são aplicadas após reiniciar o userspace.</string>
+    <string name="control_description_sf_sredge">Desfoque adicional no contorno dos cartões refrativos, somado ao da região. As mudanças são aplicadas após reiniciar o userspace.</string>
+    <string name="control_description_sf_srlight">Luz de borda desenhada pelo compositor nos cartões refrativos; 0 deixa só a luz do módulo. As mudanças são aplicadas após reiniciar o userspace.</string>
     <string name="control_description_sf_taps">Define as amostras por pixel do desfoque interno do pop-up; valores maiores custam mais GPU. As mudanças são aplicadas após reiniciar o userspace.</string>
     <string name="control_description_sflens">Ajusta a refração da borda dos pop-ups quando a lente dinâmica está ativa.</string>
     <string name="control_description_sfrefract">Indica se o injetor ativou a lente dinâmica.</string>
@@ -212,6 +220,8 @@
     <string name="control_description_shadelinebase">Soma um piso uniforme de brilho à linha externa dos cartões da central, igual em todos os lados, para as partes escuras do contorno não sumirem. Independente da direção da luz e do ganho da linha. 0 mantém a aparência aprovada.</string>
     <string name="control_description_shadelinegain">Ajusta somente a luz da linha externa dos cartões da central; padrão 1,30x. Não altera preenchimento, reflexos internos, blur ou Now Bar.</string>
     <string name="control_description_shadelocal">Mede o fundo atrás de cada cartão em vez da tela inteira.</string>
+    <string name="control_description_shaderefract">Experimental: os cartões da central desbloqueada refratam o conteúdo atrás deles pelo compositor. Só vale com o material refrativo da central compilado (sf.shaderefract).</string>
+    <string name="control_description_shaderefractradius">Raio de blur que cada cartão refrativo da central pede ao compositor. Abaixo de 10 px o compositor mistura a imagem nítida e a refração não é aplicada.</string>
     <string name="control_description_shadescaleveil">Ajusta o véu de contraste usado enquanto um cartão da central muda de tamanho.</string>
     <string name="control_description_shadetone">Seleciona como os cartões da central protegem o contraste do texto.</string>
     <string name="control_description_statusdarkink">Usada sobre fundos escuros ou coloridos quando a barra de status usa duas cores personalizadas.</string>

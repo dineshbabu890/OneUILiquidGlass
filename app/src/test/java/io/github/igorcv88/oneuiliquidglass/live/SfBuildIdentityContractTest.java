@@ -26,7 +26,7 @@ public class SfBuildIdentityContractTest {
     }
 
     @Test public void opticsVersionIsBumped() throws Exception {
-        assertTrue(read("sfhook/refract.h").contains("#define OULG_OPTICS_VERSION \"25\""));
+        assertTrue(read("sfhook/refract.h").contains("#define OULG_OPTICS_VERSION \"26\""));
     }
 
     @Test public void buildIdentityIsAnnouncedAtLoadOutsideTheTraceGate() throws Exception {
@@ -51,7 +51,7 @@ public class SfBuildIdentityContractTest {
 
     @Test public void clearMarkerCarriesTheCompiledLiftsAndVersions() throws Exception {
         String c = read("sfhook/oulg_sf.c");
-        assertTrue(c.contains("\"hu:%d,kg:%d,hl:%.3f,kl:%.3f,o:%s,t:%s\""));
+        assertTrue(c.contains("\"hu:%d,kg:%d,hl:%.3f,kl:%.3f,o:%s,t:%s,sr:%d\""));
         assertTrue(c.contains("char state[PROP_VALUE_MAX];"));
         // The lifts reported are the ones the rewrite emits: hl under the heads-up material,
         // kl under the lockscreen clear lens (refract.h).
@@ -73,7 +73,7 @@ public class SfBuildIdentityContractTest {
         assertTrue(b.contains("SRC_ID=\"$(cat oulg_sf.c refract.h relocs.h health.h | sha256sum | cut -c 1-12)\""));
         assertTrue(b.contains("echo \"src_id=$SRC_ID\""));
         String v = read("sfhook/live/version.prop");
-        assertTrue(v.contains("version=v0.46.0") && v.contains("versionCode=47"));
+        assertTrue(v.contains("version=v0.47.0") && v.contains("versionCode=48"));
         String h = read("sfhook/live/oulg-live.sh");
         assertTrue(h.contains("out sf_build_current \"$build_current\""));
         assertTrue(h.contains("*\" pid=$p start=$start \"*) build_current=1"));

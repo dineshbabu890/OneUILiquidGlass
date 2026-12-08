@@ -23,6 +23,17 @@ public final class BackgroundBlurBridge implements Backdrop {
      */
     private final boolean lensMode;
     private boolean lens = true;
+    /** The last unlocked-shade refraction decision; SHADE_REFRACT_ROUTE is logged when it changes. */
+    private String shadeRefract = "off", loggedShadeRefract;
+    /** Whether the card is a row of the expanded shade of an unlocked device (the refraction's only surface). */
+    private boolean unlockedShade;
+    public void setUnlockedShade(boolean on) throws ReflectiveOperationException {
+        if (unlockedShade == on) return;
+        unlockedShade = on;
+        if (built && Tuning.get().shadeRefract) update(lastPx, lastTint, lastRadii);
+    }
+    /** Why this region does or does not carry the unlocked-shade refraction ("on" when it does). */
+    public String shadeRefractReason() { return shadeRefract; }
     private int lastPx, lastTint;
     private final float[] lastRadii = new float[8];
     private boolean built;
@@ -148,11 +159,23 @@ public final class BackgroundBlurBridge implements Backdrop {
             int lensPx = lensPx(t.kgBlurRadius, t.semRadiusLens, headsUpLensRoute);
             // LSPosed-only: no lens to leave backdrop detail for, so one full blur everywhere.
             px = t.live ? t.livePx(lens, keyguard) : lens && lensPx >= 0 ? lensPx : t.semRadius >= 0 ? t.semRadius : GlassSpec.SAMSUNG_RADIUS;
+            // Unlocked-shade refraction (debug.oulg.shaderefract): a region the compositor can refract,
+            // tagged profile 2; anything else keeps the untagged region as before.
+            shadeRefract = pill || nowBar ? "pill" : SemBlurBridge.shadeRefractReason(lens, keyguard, unlockedShade, scaled, radii);
+            boolean refract = shadeRefract.equals("on");
+            if (refract) px = t.shadeRefractRadius;
             // The same veil as the Samsung path (semalpha over the Samsung tone).
             if (t.semAlpha >= 0) tint = (tint & 0x00ffffff) | (t.semAlpha << 24);
             if (pill) px = t.pillBlur;
-            int profile = pill || (scaled && !lens) ? -1 : SemBlurBridge.tagProfile(lens, keyguard);
+            int profile = refract ? 2 : pill || (scaled && !lens) ? -1 : SemBlurBridge.tagProfile(lens, keyguard);
             tagSent = profile;
+            if (!shadeRefract.equals(loggedShadeRefract) && (!shadeRefract.equals("off") || loggedShadeRefract != null)) {
+                loggedShadeRefract = shadeRefract;
+                Probe.log("SHADE_REFRACT_ROUTE", "path=drawable region=" + Integer.toHexString(System.identityHashCode(drawable))
+                        + " requested=" + t.shadeRefract + " compiled=" + t.sfShadeRefract + " admitted=" + refract
+                        + " reason=" + shadeRefract + " profile=" + profile + " regionPx=" + px + " radius=" + radii[0]
+                        + " tag=" + (refract ? SemBlurBridge.cornerTag(radii[0], 2) : radii[0]));
+            }
             // Live draws the measured pop-up veil. The SF lens route keeps Samsung's native tint.
             int veil = pill ? 0 : lens ? (!keyguard && t.live && t.popupTone && (popupVeil >>> 24) > 0 ? popupVeil : 0)
                     : SemBlurBridge.shadeVeil(lens, keyguard, scaled, toneVeil);
@@ -342,7 +365,7 @@ public final class BackgroundBlurBridge implements Backdrop {
     public void setScaled(boolean on) throws ReflectiveOperationException {
         if (scaled == on) return;
         scaled = on;
-        if (lens || !lensMode || SemBlurBridge.tagProfile(false, keyguard) < 0) return;
+        if (lens || !lensMode || (SemBlurBridge.tagProfile(false, keyguard) < 0 && !SemBlurBridge.shadeRefractSurface(lens, keyguard))) return;
         if (built) update(lastPx, lastTint, lastRadii);
     }
     /**

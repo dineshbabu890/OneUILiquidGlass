@@ -4167,13 +4167,18 @@ public final class HeadsUpHooks {
                             + " compositorOwns=" + compositorOwns);
                 }
             }
+            // Unlocked-shade refraction (debug.oulg.shaderefract) is limited to the expanded shade of an
+            // unlocked device: the raw bar state, not surfaceBar(), which also reports the shade for the
+            // expanded locked shade (round 11), a protected surface; heads-up cards are lens cards.
+            boolean unlockedShade = !pill && barState != null && barState == Eligibility.BAR_SHADE
+                    && Boolean.TRUE.equals(shadeExpanded) && !Boolean.TRUE.equals(Reflect.bool(r, "isHeadsUpState", "mIsHeadsUp"));
             if (compBridge != null) {
-                try { compBridge.setOptics(kgSurface, lens); }
+                try { compBridge.setUnlockedShade(unlockedShade); compBridge.setOptics(kgSurface, lens); }
                 catch (ReflectiveOperationException | RuntimeException e) { Probe.error("BLUR_DRAWABLE_LENS_FAILED", e); }
                 return;
             }
             if (semBridge == null) return;
-            try { semBridge.setOptics(kgSurface, lens); }
+            try { semBridge.setUnlockedShade(unlockedShade); semBridge.setOptics(kgSurface, lens); }
             catch (ReflectiveOperationException | RuntimeException e) { Probe.error("SEM_BLUR_LENS_FAILED", e); }
         }
         void release() {

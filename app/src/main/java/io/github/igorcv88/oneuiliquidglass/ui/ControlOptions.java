@@ -25,6 +25,7 @@ final class ControlOptions {
             case "Capa nativa": return R.string.control_option_d0fa36e64388;
             case "Captura completa": return R.string.control_option_78c9135a6847;
             case "Captura só a faixa da borda": return R.string.control_option_5f086ed5c78c;
+            case "Central como antes": return R.string.control_option_c5be2153cc65;
             case "Contorno": return R.string.control_option_4e1de10ed349;
             case "Cor fixa personalizada": return R.string.control_option_308ef5ac8d40;
             case "Cores independentes para fundo claro e escuro": return R.string.control_option_e03b6581feae;
@@ -34,6 +35,7 @@ final class ControlOptions {
             case "Desde o início": return R.string.control_option_89ae8ea817ed;
             case "Desfoque mais largo e cores mais vivas": return R.string.control_option_9c6166ed846c;
             case "Desligada": return R.string.control_option_164bf4ddd36b;
+            case "Desligado": return R.string.control_option_442c83287c7d;
             case "Discos de referência, aprovados até a versão 0.30": return R.string.control_option_2bfe9e53781b;
             case "Duas cores personalizadas": return R.string.control_option_ed7c90e94c1f;
             case "Escolhe uma cor para fundo claro e outra para colorido": return R.string.control_option_408f8a407d99;
@@ -58,6 +60,7 @@ final class ControlOptions {
             case "Inclinação limitada, sem dobras": return R.string.control_option_9be0dc635d59;
             case "Lente durante a maior parte do deslize": return R.string.control_option_a7431bcd75a7;
             case "Lente suave": return R.string.control_option_c908bfdb54ef;
+            case "Ligado": return R.string.control_option_45a84ec51636;
             case "Luminância da borda": return R.string.control_option_18f5e7ca18f6;
             case "Mais seguro, some com mais frequência": return R.string.control_option_580a7b605fb0;
             case "Mantém a cor automática atual do sistema": return R.string.control_option_d0d686e5e4d9;

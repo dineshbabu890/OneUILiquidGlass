@@ -20,6 +20,7 @@ final class ControlTitles {
             case "Ampliação do corpo": return R.string.control_title_718b171c1c40;
             case "Barra de status sobre fundo claro": return R.string.control_title_2c9365fef254;
             case "Barra de status sobre fundo colorido": return R.string.control_title_de327df14533;
+            case "Blur da região refrativa": return R.string.control_title_f7e7d1c5c2d3;
             case "Borda aditiva (compatibilidade P3)": return R.string.control_title_fe0c016c9945;
             case "Brilho basal da linha": return R.string.control_title_591efde78abf;
             case "Brilho do corpo": return R.string.control_title_65415d4c502d;
@@ -29,6 +30,7 @@ final class ControlTitles {
             case "Clareamento": return R.string.control_title_2e1203abba9d;
             case "Compressão de realces": return R.string.control_title_d4ce8bbac89b;
             case "Contenção de brilho": return R.string.control_title_9c77baea15a5;
+            case "Continuidade com o painel": return R.string.control_title_f27592dd4c90;
             case "Contorno": return R.string.control_title_4e1de10ed349;
             case "Contorno fixo (comparação)": return R.string.control_title_34c73e681838;
             case "Contorno no vidro claro": return R.string.control_title_f6b5fd505d01;
@@ -63,6 +65,7 @@ final class ControlTitles {
             case "Desfoque de toda a lente": return R.string.control_title_73cc5c7294e6;
             case "Desfoque do bloqueio com a lente": return R.string.control_title_3f0437688241;
             case "Desfoque do centro": return R.string.control_title_ddc008a84d95;
+            case "Desfoque do contorno": return R.string.control_title_1c9371e0a6c3;
             case "Desfoque do fundo da central": return R.string.control_title_f27ba480c2b4;
             case "Desfoque do pop-up com a lente": return R.string.control_title_e533dec3633d;
             case "Desfoque do resumo": return R.string.control_title_bbd07c14d31f;
@@ -104,6 +107,7 @@ final class ControlTitles {
             case "Iluminação da lente · fundo claro": return R.string.control_title_299d27ac14f1;
             case "Intensidade das bordas": return R.string.control_title_f944b46f4340;
             case "Largura da borda curva": return R.string.control_title_b85fac5e135b;
+            case "Largura da borda refrativa": return R.string.control_title_b9974976e0ec;
             case "Largura da transição óptica": return R.string.control_title_ebe06a05f094;
             case "Largura do brilho do aro": return R.string.control_title_97edb54dcb0f;
             case "Lente dinâmica": return R.string.control_title_5aaf82f5a308;
@@ -115,12 +119,14 @@ final class ControlTitles {
             case "Limite para texto escuro": return R.string.control_title_7c47b0e7e366;
             case "Limite para texto escuro (lente)": return R.string.control_title_f54ebdc65a97;
             case "Luz da linha externa": return R.string.control_title_5a234be298cb;
+            case "Luz do compositor": return R.string.control_title_5280c141737c;
             case "Luz pela borda": return R.string.control_title_e5aac2df4c8e;
             case "Luz pela borda (lente)": return R.string.control_title_256e11955fd8;
             case "Manter o vidro carregando": return R.string.control_title_55329dc58a03;
             case "Material da lente no bloqueio": return R.string.control_title_924efb059063;
             case "Material da lente no pop-up": return R.string.control_title_c60839297a14;
             case "Material do vidro": return R.string.control_title_0222fce643b7;
+            case "Material refrativo da central": return R.string.control_title_64480744c76e;
             case "Medir cada cartão": return R.string.control_title_8172137d462a;
             case "Medir tempo dos ganchos": return R.string.control_title_27e402875dc0;
             case "Menisco": return R.string.control_title_ef36f310bad0;
@@ -157,6 +163,8 @@ final class ControlTitles {
             case "Refração da borda": return R.string.control_title_6bd11abbf6ae;
             case "Refração de toda a lente": return R.string.control_title_aecfbcfc899f;
             case "Refração difusa do miolo": return R.string.control_title_2b4b1681d963;
+            case "Refração do corpo": return R.string.control_title_1db72759be2a;
+            case "Refração na central desbloqueada": return R.string.control_title_be7cd201f98f;
             case "Registro detalhado de janelas": return R.string.control_title_28658f422c8a;
             case "Retomar acima do limite em": return R.string.control_title_371a620e4d49;
             case "Saturação": return R.string.control_title_23907232c21c;

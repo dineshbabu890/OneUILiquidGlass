@@ -105,5 +105,8 @@
   "Nunca": "Never",
   "O vidro nunca é suspenso pela bateria": "The glass is never paused by the battery",
   "Abaixo do limite": "Below the limit",
-  "Suspende o vidro nas superfícies escolhidas com bateria baixa": "Pauses the glass on the chosen surfaces when the battery is low"
+  "Suspende o vidro nas superfícies escolhidas com bateria baixa": "Pauses the glass on the chosen surfaces when the battery is low",
+  "Central como antes": "Shade as before",
+  "Desligado": "Off",
+  "Ligado": "On"
 }
