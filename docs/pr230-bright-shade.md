@@ -10,7 +10,7 @@ Available controls remain shadelightglass, shadebodylift, shadecap, shadelift, s
 
 ## QS and connectivity limits
 
-The current QS trace confirms a coverage gap and heavy coordinator work. 92/305 frames were janky. The 24 invalid-tag events do not establish the settled 1312x1372 failure, and zero compatible rebinds rules out claiming reuse savings. The available evidence does not identify the missing draw or the duplicate Brightness fill owner. Sound remains the physical positive control.
+The current QS trace confirms a coverage gap and heavy coordinator work. 92/305 frames were janky. The 24 invalid-tag events do not establish the settled 1312x1372 failure, and zero compatible rebinds rules out claiming reuse savings. For a geometrically verified popup, a draw following cached zero opacity checks current Compose state before deciding whether to park the region. This replaces neither real hidden opacity nor the a0598c933b inset math. Brightness trace records the exact node color submitted during the suppression hook, with its token. The available evidence does not identify the missing draw or the duplicate fill owner. Sound remains the physical positive control.
 
 The connectivity probe recognizes the confirmed BluetoothScanDialog and WifiPickerDialog classes even when the intent action is absent. It logs installation and still waits for a laid-out window. The Settings APK and a proven background owner are unavailable for a safe material binding. Heads-up adaptation remains an independent follow-up.
 

@@ -64,6 +64,7 @@ final class QuickSettingsEdgeLight {
     private final WeakIdentityMap<Object, Spec> elements = new WeakIdentityMap<>();
     private final WeakIdentityMap<Object, Spec> knownElements = new WeakIdentityMap<>();
     private final QsComposeGeometry.Traversal traversal = new QsComposeGeometry.Traversal();
+    private final QsComposeGeometry.Traversal popupDrawTraversal = new QsComposeGeometry.Traversal();
     private boolean firstRegionObserved;
     private long traversalSamples, traversalNanos, compatibleRebinds, parkedTags;
     private long sfDrawCalls, sfDrawSampleNanos, agslDrawCalls, agslDrawSampleNanos;
@@ -197,7 +198,7 @@ final class QuickSettingsEdgeLight {
         final Rect clipBounds = new Rect();
         final Rect region = new Rect();
         final float[] regionRadii = new float[8];
-        boolean drawn, invalidTag, clipRetryPosted;
+        boolean drawn, invalidTag, clipRetryPosted, brightnessFillReported, recoveredDrawAlpha;
         /** Report malformed Compose corner geometry at most once for this bound node. */
         boolean invalidCornerReported;
         Edge(Spec spec) { this.spec = spec; }
@@ -315,6 +316,14 @@ final class QuickSettingsEdgeLight {
                                 color.setLong(p.thisObject, 0x00ffffff00000000L);
                                 DrawFrame frame = drawing.get();
                                 if (frame != null) frame.nativeFillSuppressed = true;
+                                Edge edge = nodes.get(p.thisObject);
+                                if (Probe.trace && edge != null && !edge.brightnessFillReported
+                                        && QsDetailOwner.BRIGHTNESS_ROLE.equals(edge.spec.token.role)) {
+                                    edge.brightnessFillReported = true;
+                                    Probe.log("QS_BRIGHTNESS_FILL_DRAW", "id=" + edge.spec.token.id
+                                            + " native=0x" + Long.toHexString((Long) p.getObjectExtra("qsNativeColor"))
+                                            + " submitted=0x" + Long.toHexString(color.getLong(p.thisObject)));
+                                }
                             } catch (IllegalAccessException ignored) { }
                         }
                     }
@@ -529,8 +538,8 @@ final class QuickSettingsEdgeLight {
         if (fadeHost.get() != v) fade();
         if (edgeFade <= 0f) { e.release(); return false; }
         int nodeAlpha = edgeAlpha(edgeFade * traversal.alpha(node));
-        if (nodeAlpha == 0) {
-            if (e.bridge != null && e.bridge.drawable.getAlpha() != 0) e.bridge.drawable.setAlpha(0);
+        if (nodeAlpha == 0 && (!"container".equals(e.spec.token.role) || popupNodes.isEmpty())) {
+            e.park();
             return false;
         }
         try {
@@ -544,6 +553,18 @@ final class QuickSettingsEdgeLight {
             // Samsung pads the background's box by the outline width (Compose rounds it to px).
             int out = QuickSettingsGlass.edgeOutset(e.spec.border, (Float) getDensity.invoke(scope));
             boolean alignPopup = popupInset(node, e, w, h, out);
+            if (nodeAlpha == 0 && alignPopup) {
+                popupDrawTraversal.reset();
+                nodeAlpha = edgeAlpha(edgeFade * popupDrawTraversal.alpha(node));
+                if (nodeAlpha != 0 && !e.recoveredDrawAlpha) {
+                    e.recoveredDrawAlpha = true;
+                    Probe.log("QS_DRAW_ALPHA_RECOVERED", "id=" + e.spec.token.id + " alpha=" + nodeAlpha);
+                }
+            }
+            if (nodeAlpha == 0) {
+                e.park();
+                return false;
+            }
             int ow = w + 2 * out, oh = h + 2 * out;
             long outer = ((long) Float.floatToRawIntBits(ow) << 32) | (Float.floatToRawIntBits(oh) & 0xffffffffL);
             Object shape = shapeOf(e);
