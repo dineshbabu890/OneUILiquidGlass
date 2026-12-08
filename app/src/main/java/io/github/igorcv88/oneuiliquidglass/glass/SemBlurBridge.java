@@ -219,7 +219,7 @@ public final class SemBlurBridge implements Backdrop {
         int blur = t.semRadius >= 0 ? t.semRadius : GlassSpec.SAMSUNG_RADIUS;
         if (t.sfRefract && lens && t.semRadiusLens >= 0) blur = t.semRadiusLens;
         shadeRefract = samsungAdmission(shadeRefractReason(lens, keyguard, unlockedShade, scaled, radii), tagsShape(radii));
-        if (shadeRefract.equals("on")) blur = t.shadeRefractRadius;
+        if (shadeRefract.equals("on")) blur = shadeRegionRadius(t, ShadePanelState.SHADE.regionRadius());
         radius.invoke(b, blur);
         String shape = applyShape(b, t.semShape, radii);
         if (Probe.trace && geometryReports < 8 && (geometryReports == 0
@@ -236,13 +236,13 @@ public final class SemBlurBridge implements Backdrop {
         }
         lastPx = px; lastTint = tint; System.arraycopy(radii, 0, lastRadii, 0, 8); built = true;
         int level = shadeRefract.equals("on") ? shadeLevel(t, ShadePanelState.SHADE.dimmed()) : -1;
-        String routeKey = shadeRefract + "/" + level;
+        String routeKey = shadeRefract + "/" + level + "/" + (shadeRefract.equals("on") ? blur : -1);
         if (!routeKey.equals(loggedShadeRefract) && (!shadeRefract.equals("off") || loggedShadeRefract != null)) {
             loggedShadeRefract = routeKey;
             Probe.log("SHADE_REFRACT_ROUTE", "path=samsung view=" + Integer.toHexString(System.identityHashCode(host))
                     + " requested=" + t.shadeRefract + " compiled=" + t.sfShadeRefract + " optics=" + t.sfOptics
                     + " admitted=" + shadeRefract.equals("on")
-                    + " reason=" + shadeRefract + " profile=" + tagSent + " level=" + level + " diag=" + t.shadeRefractDiag
+                    + " reason=" + shadeRefract + " profile=" + tagSent + " level=" + level + " diag=" + t.shadeRefractDiag + " filter=" + t.sfShadeFilter
                     + " regionPx=" + blur + " radius=" + radii[0]
                     + " tag=" + (shadeRefract.equals("on") ? geometrySingleCorner : radii[0])
                     + " " + ShadePanelState.SHADE.describe() + " srdim=" + t.sfShadeDim + " paneldim=" + t.panelDim
@@ -400,6 +400,21 @@ public final class SemBlurBridge implements Backdrop {
      * holds it exactly: the level survives every program the tag reaches.
      */
     static final float[] SHADE_LEVEL_FRACTION = {0.0625f, 0.125f, 0.1875f};
+    /** The disc path's region radius when shaderefractradius is automatic (optics 27's default). */
+    static final int SHADE_DISC_REGION = 12;
+    /**
+     * The blur-region radius of a refracting card. shaderefractradius > 0: that value (10-40). Automatic
+     * (0): on the native path (sf.srfilter 0) the panel's settled radius, so the card samples the same
+     * blurred image as the panel around it (equal filtering by construction, and RenderEngine can draw
+     * both from one blur of the layer), never below 10 (RenderEngine's crossfade); the disc path keeps
+     * 12 px plus its compositor disc. panelRadius -1 (no settled panel; the card is then not admitted
+     * anyway) falls back to 12.
+     */
+    static int shadeRegionRadius(Tuning t, int panelRadius) {
+        if (t.shadeRefractRadius > 0) return t.shadeRefractRadius;
+        if (t.sfShadeFilter != 0 || panelRadius <= 0) return SHADE_DISC_REGION;
+        return Math.max(10, panelRadius);
+    }
     /** The tagged radius of a level: the largest floor(r) + fraction not above r (at most 1 px off). */
     static float shadeTag(float radius, int level) {
         if (radius <= 42f) return radius;

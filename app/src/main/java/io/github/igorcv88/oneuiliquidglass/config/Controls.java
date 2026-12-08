@@ -1052,8 +1052,9 @@ public final class Controls {
                 .help("Experimental. Os cartões da central desbloqueada passam a refratar o fundo pelo"
                         + " compositor; só entra em vigor com o material refrativo compilado (sf.shaderefract)."));
         put(c("shaderefractradius", "Blur da região refrativa").fmt(Format.PX).in(TECH, TEC).on(SH).step(1)
-                .help("Blur que a região de cada cartão refrativo pede ao compositor. Abaixo de 10 px o"
-                        + " compositor mistura a imagem nítida e a refração não é aplicada."));
+                .help("Blur que a região de cada cartão refrativo pede ao compositor. 0: automático (no filtro"
+                        + " nativo, o mesmo raio do painel; no de disco, 12 px). Abaixo de 10 px o compositor"
+                        + " mistura a imagem nítida e a refração não é aplicada."));
         put(c("shaderefractdiag", "Diagnóstico da refração").fmt(Format.TOGGLE).in(TECH, TEC).on(SH)
                 .help("Diagnóstico reversível: os cartões refrativos mostram a banda (vermelho), a grade da"
                         + " textura amostrada (verde) e o deslocamento (azul). Desligue após a verificação."));
@@ -1075,6 +1076,10 @@ public final class Controls {
                 .help("Escurecimento do corpo aplicado só enquanto o painel está escurecido (paneldim)." + restart));
         put(c("sf.srlight", "Luz do compositor").fmt(Format.GAIN).in(TECH, TEC).on(SH).step(.05)
                 .help("Luz de borda desenhada pelo compositor nos cartões refrativos; 0 deixa só a do módulo." + restart));
+        put(c("sf.srfilter", "Filtragem da refração").fmt(Format.CHOICE).in(TECH, TEC).on(SH)
+                .choice("0", "Nativa", "Uma leitura do blur do próprio painel")
+                .choice("1", "Disco (A2)", "B-spline e disco de 32 amostras")
+                .help("Como o compositor filtra o fundo refratado dos cartões da central." + restart));
         put(c("sf.hcblurexp", "Transição do desfoque").fmt(Format.PLAIN).in(GLASS, ADV).on(HU).step(.05)
                 .help("Com que rapidez o desfoque do pop-up sobe do contorno ao centro." + restart));
         put(c("sf.hcadapt", "Desfoque adaptativo").fmt(Format.PERCENT_1).in(GLASS, STD).on(HU).step(.05)

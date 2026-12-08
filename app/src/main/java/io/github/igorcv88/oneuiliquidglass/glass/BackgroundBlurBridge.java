@@ -29,7 +29,7 @@ public final class BackgroundBlurBridge implements Backdrop {
     private boolean unlockedShade;
     /** Whether the last build admitted the refraction, the level its tag carried (-1: none) and the panel state it saw. */
     private boolean refractShown;
-    private int shadeLevelSent = -1, panelGeneration = -1;
+    private int shadeLevelSent = -1, panelGeneration = -1, refractPx = -1;
     /** Whether a pre-draw has reported the ancestor scale yet (a row's first build precedes it). */
     private boolean scaleKnown;
     /** A card the shade refraction could take: rebuilt on scale, size and panel changes. */
@@ -43,8 +43,10 @@ public final class BackgroundBlurBridge implements Backdrop {
      */
     public boolean refreshShadePanel() throws ReflectiveOperationException {
         if (!built || wakeParked || !shadeCandidate()) return false;
+        Tuning t = Tuning.get();
         if (panelGeneration == ShadePanelState.SHADE.generation() && (!refractShown
-                || shadeLevelSent == SemBlurBridge.shadeLevel(Tuning.get(), ShadePanelState.SHADE.dimmed()))) return false;
+                || (shadeLevelSent == SemBlurBridge.shadeLevel(t, ShadePanelState.SHADE.dimmed())
+                    && refractPx == SemBlurBridge.shadeRegionRadius(t, ShadePanelState.SHADE.regionRadius())))) return false;
         update(lastPx, lastTint, lastRadii);
         return true;
     }
@@ -196,7 +198,8 @@ public final class BackgroundBlurBridge implements Backdrop {
             shadeRefract = pill || nowBar ? "pill" : SemBlurBridge.shadeRefractReason(t, lens, keyguard, unlockedShade,
                     shadePending, ShadePanelState.SHADE.settled(), false, shadeCap, radii);
             boolean refract = shadeRefract.equals("on");
-            if (refract) px = t.shadeRefractRadius;
+            if (refract) px = SemBlurBridge.shadeRegionRadius(t, ShadePanelState.SHADE.regionRadius());
+            refractPx = refract ? px : -1;
             // The card leaves or takes the refraction in one step: the region radius goes straight between
             // semradius and shaderefractradius. A 200 ms ramp from 0 passed through 1-9 px, where
             // RenderEngine crossfades in the sharp backdrop (the flash of A1).
@@ -249,13 +252,13 @@ public final class BackgroundBlurBridge implements Backdrop {
             }
             // A whole-pixel radius cannot fall in a tag band by accident.
             if (pill) { tl = (float) Math.floor(tl); tr = (float) Math.floor(tr); bl = (float) Math.floor(bl); br = (float) Math.floor(br); }
-            String routeKey = shadeRefract + "/" + shadeLevelSent + "/" + tagCapped;
+            String routeKey = shadeRefract + "/" + shadeLevelSent + "/" + tagCapped + "/" + (refract ? px : -1);
             if (!routeKey.equals(loggedShadeRefract) && (!shadeRefract.equals("off") || loggedShadeRefract != null)) {
                 loggedShadeRefract = routeKey;
                 Probe.log("SHADE_REFRACT_ROUTE", "path=drawable region=" + Integer.toHexString(System.identityHashCode(drawable))
                         + " requested=" + t.shadeRefract + " compiled=" + t.sfShadeRefract + " optics=" + t.sfOptics
                         + " admitted=" + refract + " reason=" + shadeRefract + " profile=" + profile
-                        + " level=" + shadeLevelSent + " diag=" + t.shadeRefractDiag
+                        + " level=" + shadeLevelSent + " diag=" + t.shadeRefractDiag + " filter=" + t.sfShadeFilter
                         + " regionPx=" + px + " shownPx=" + shownPx + " rampSkipped=" + (refractSwitch && shownPx != px)
                         + " radius=" + radii[0] + " tag=" + tl
                         + " cap=" + (Float.isInfinite(shadeCap) ? "none" : String.format(java.util.Locale.ROOT, "%.1f", shadeCap))
@@ -269,7 +272,9 @@ public final class BackgroundBlurBridge implements Backdrop {
         }
         drawable.setVisible(true, false);
         lastRequestedPx = px;
-        applyRadius(px, lensMode && refractSwitch);
+        // A refracting card also steps (never eases) between region radii: on the native path it follows
+        // the panel's own radius, and a 200 ms ease would hold it off the panel's blurred image.
+        applyRadius(px, lensMode && (refractSwitch || refractShown));
         lastRequestedTint = tint;
         color.invoke(drawable, tint);
         // API order: top-left, top-right, bottom-left, bottom-right.

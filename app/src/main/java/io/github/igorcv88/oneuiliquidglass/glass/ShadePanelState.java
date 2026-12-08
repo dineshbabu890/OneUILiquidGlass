@@ -16,6 +16,11 @@ package io.github.igorcv88.oneuiliquidglass.glass;
  * (luminance-gated, PANEL_DIM), 0 otherwise. The refracting card's body takes 1 - srdim only in the
  * first case (profile 2's strength channel, optics 27), never on panels that are not dimmed.
  *
+ * <p>Optics 28 (native path, debug.oulg.sf.srfilter 0): a refracting card's region takes the panel's own
+ * settled radius ({@link #regionRadius}). Panel and cards are blur regions of the same layer
+ * (VRI-NotificationShade, A2's dumpsys), so with equal radii RenderEngine can draw both from one blurred
+ * image, and the card at zero displacement is the panel's pixel.
+ *
  * <p>Pure state with an injected clock; HeadsUpHooks feeds it from every blur SystemUI sets on the
  * shade window and polls it once the radius stops moving.
  */
@@ -28,7 +33,7 @@ public final class ShadePanelState {
     /** The one shade panel of SystemUI's process. */
     public static final ShadePanelState SHADE = new ShadePanelState();
 
-    private int applied = -1, cap = -1;
+    private int applied = -1, cap = -1, settledRadius = -1;
     private long changedAt;
     private boolean expanded, dimmed, settled;
     private float dimAlpha;
@@ -53,7 +58,7 @@ public final class ShadePanelState {
 
     /** The shade closed: nothing to match until the next panel blur. */
     public synchronized boolean reset() {
-        applied = -1; changedAt = 0; expanded = false; dimAlpha = 0f;
+        applied = -1; changedAt = 0; expanded = false; dimAlpha = 0f; settledRadius = -1;
         boolean changed = settled || dimmed;
         settled = false; dimmed = false;
         if (changed) generation++;
@@ -63,8 +68,11 @@ public final class ShadePanelState {
     private boolean refresh(long now) {
         boolean s = expanded && settled(applied, cap, now - changedAt);
         boolean d = expanded && dimAlpha > 0f;
-        boolean changed = s != settled || d != dimmed;
-        settled = s; dimmed = d;
+        // Optics 28: a card on the native path takes the panel's own radius (regionRadius), so a settled
+        // panel whose radius still moves (0.9 cap up to the cap) rebuilds the cards that follow it.
+        int r = s ? applied : -1;
+        boolean changed = s != settled || d != dimmed || r != settledRadius;
+        settled = s; dimmed = d; settledRadius = r;
         if (changed) generation++;
         return changed;
     }
@@ -84,6 +92,8 @@ public final class ShadePanelState {
     public synchronized float dimAlpha() { return dimmed ? dimAlpha : 0f; }
     public synchronized int appliedRadius() { return applied; }
     public synchronized int cap() { return cap; }
+    /** The panel's radius while settled (the one a native-path card must equal to share its blur), else -1. */
+    public synchronized int regionRadius() { return settled ? settledRadius : -1; }
     /** Whether a poll may still change the settle: blur on and not yet settled. */
     public synchronized boolean pending() { return expanded && !settled && applied > 0; }
     public int generation() { return generation; }

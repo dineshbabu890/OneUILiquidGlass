@@ -12,6 +12,7 @@
     <string name="control_option_0c4e291a7b4b">Aparência original</string>
     <string name="control_option_20ec175d596a">Automática</string>
     <string name="control_option_c9c992be184b">Automático</string>
+    <string name="control_option_47f510d1aac1">B-spline e disco de 32 amostras</string>
     <string name="control_option_ea8c83e1957a">Caminho antigo; pode atrasar</string>
     <string name="control_option_9509268a5e8b">Caminho antigo; pode deixar rastro</string>
     <string name="control_option_d0fa36e64388">Capa nativa</string>
@@ -28,6 +29,7 @@
     <string name="control_option_9c6166ed846c">Desfoque mais largo e cores mais vivas</string>
     <string name="control_option_164bf4ddd36b">Desligada</string>
     <string name="control_option_442c83287c7d">Desligado</string>
+    <string name="control_option_799e64d189b1">Disco (A2)</string>
     <string name="control_option_2bfe9e53781b">Discos de referência, aprovados até a versão 0.30</string>
     <string name="control_option_ed7c90e94c1f">Duas cores personalizadas</string>
     <string name="control_option_408f8a407d99">Escolhe uma cor para fundo claro e outra para colorido</string>
@@ -68,6 +70,7 @@
     <string name="control_option_3b1d364412af">Modelo de Snell com índice de refração</string>
     <string name="control_option_fb3c8b03b40e">Na view</string>
     <string name="control_option_dbc4a5cb54f2">Na view (Samsung)</string>
+    <string name="control_option_08349a4c4fd2">Nativa</string>
     <string name="control_option_fffb17e84d35">Nativo</string>
     <string name="control_option_761716310a91">Nenhuma</string>
     <string name="control_option_f78db5410a48">Neutra sob a lente, herdada nos demais</string>
@@ -107,6 +110,7 @@
     <string name="control_option_84a1c49268ae">Trata aplicativos comuns só quando o ícone exibido corresponde ao original</string>
     <string name="control_option_50050d5b621c">Ultra</string>
     <string name="control_option_fa23538ab231">Uma cor para todos os fundos</string>
+    <string name="control_option_addbf1db699d">Uma leitura do blur do próprio painel</string>
     <string name="control_option_d20532b2986d">Vidro padrão sem captura</string>
     <string name="control_option_d7f8ab68ea2b">Véu fixo</string>
 </resources>

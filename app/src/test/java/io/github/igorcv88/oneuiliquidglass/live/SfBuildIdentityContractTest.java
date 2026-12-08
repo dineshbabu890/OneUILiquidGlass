@@ -26,7 +26,7 @@ public class SfBuildIdentityContractTest {
     }
 
     @Test public void opticsVersionIsBumped() throws Exception {
-        assertTrue(read("sfhook/refract.h").contains("#define OULG_OPTICS_VERSION \"27\""));
+        assertTrue(read("sfhook/refract.h").contains("#define OULG_OPTICS_VERSION \"28\""));
     }
 
     @Test public void buildIdentityIsAnnouncedAtLoadOutsideTheTraceGate() throws Exception {
@@ -51,7 +51,7 @@ public class SfBuildIdentityContractTest {
 
     @Test public void clearMarkerCarriesTheCompiledLiftsAndVersions() throws Exception {
         String c = read("sfhook/oulg_sf.c");
-        assertTrue(c.contains("\"hu:%d,kg:%d,hl:%.3f,kl:%.3f,o:%s,t:%s,sr:%d\""));
+        assertTrue(c.contains("\"hu:%d,kg:%d,hl:%.3f,kl:%.3f,o:%s,t:%s,sr:%d,rf:%d\""));
         assertTrue(c.contains("char state[PROP_VALUE_MAX];"));
         // The lifts reported are the ones the rewrite emits: hl under the heads-up material,
         // kl under the lockscreen clear lens (refract.h).
@@ -62,6 +62,7 @@ public class SfBuildIdentityContractTest {
         assertTrue(r.contains("(cl->lift[1] <= 0.0f || oulg_append(out, cap, at, OULG_FS_LIFT_FMT"));
         // Worst case fits a property value (91 chars).
         assertTrue("hu:2,kg:2,hl:2.000,kl:2.000,o:25,t:2".length() < 92);
+        assertTrue("hu:2,kg:2,hl:2.000,kl:2.000,o:28,t:3,sr:1,rf:1".length() < 92);
     }
 
     @Test public void buildCompilesASourceIdNotTheCommit() throws Exception {
@@ -73,7 +74,7 @@ public class SfBuildIdentityContractTest {
         assertTrue(b.contains("SRC_ID=\"$(cat oulg_sf.c refract.h relocs.h health.h | sha256sum | cut -c 1-12)\""));
         assertTrue(b.contains("echo \"src_id=$SRC_ID\""));
         String v = read("sfhook/live/version.prop");
-        assertTrue(v.contains("version=v0.48.0") && v.contains("versionCode=49"));
+        assertTrue(v.contains("version=v0.49.0") && v.contains("versionCode=50"));
         String h = read("sfhook/live/oulg-live.sh");
         assertTrue(h.contains("out sf_build_current \"$build_current\""));
         assertTrue(h.contains("*\" pid=$p start=$start \"*) build_current=1"));

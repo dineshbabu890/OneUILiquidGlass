@@ -371,11 +371,19 @@ public final class Tuning {
      */
     public final boolean shadeRefract;
     /**
-     * Region blur radius of a refracted shade card (debug.oulg.shaderefractradius, 10-40, default 12):
-     * at 10 px or more RenderEngine draws one blurred texture, which the rewrite refracts, instead of
-     * its crossfade with the sharp input. The compositor's disc adds the rest of the body's blur.
+     * Region blur radius of a refracted shade card (debug.oulg.shaderefractradius, 0 or 10-40, live).
+     * 0 (default, optics 28): automatic, see {@link SemBlurBridge#shadeRegionRadius}: the native path
+     * (sf.srfilter 0) takes the panel's own settled radius, the disc path (sf.srfilter 1) 12 px. 1-9 is
+     * raised to 10: at 10 px or more RenderEngine draws one blurred texture, which the rewrite refracts,
+     * instead of its crossfade with the sharp input.
      */
     public final int shadeRefractRadius;
+    /**
+     * The compositor's shade filter as compiled (rf:<n> in debug.oulg.sf.clear): 0 native (one sample
+     * of RenderEngine's own blurred texture, optics 28), 1 the optics-27 B-spline + 32-tap disc. A
+     * library that publishes no rf (optics 27) has only the disc: 1.
+     */
+    public final int sfShadeFilter;
     /**
      * Diagnostic view of the unlocked-shade refraction (debug.oulg.shaderefractdiag, default off, live):
      * admitted cards ask the compositor (optics 27) for the diagnostic level of profile 2's strength
@@ -562,10 +570,11 @@ public final class Tuning {
         shadeScaleVeil = Math.round(Math.max(0f, Math.min(255f, number("shadescaleveil", 115f))));
         sfOptics = Math.round(clamp(number("sf.optics", 0f), 0f, 1000f));
         shadeRefract = number("shaderefract", 0f) >= 1f;
-        shadeRefractRadius = Math.round(finiteClamp(number("shaderefractradius", 12f), 10f, 40f, 12f));
+        shadeRefractRadius = refractRadius(number("shaderefractradius", 0f));
         shadeRefractDiag = number("shaderefractdiag", 0f) >= 1f;
         sfShadeDim = finiteClamp(number("sf.srdim", 0.08f), 0f, 0.3f, 0.08f);
         sfShadeRefract = compiledShadeRefract(prop("sf.clear", ""));
+        sfShadeFilter = compiledShadeFilter(prop("sf.clear", ""));
         headerGap = clamp(number("headergap", 7f), 0f, 8f);
         energyMode = Math.round(clamp(number("energymode", 0f), 0f, 1f));
         energyThreshold = Math.round(clamp(number("energythreshold", 20f), 5f, 50f));
@@ -676,7 +685,7 @@ public final class Tuning {
         return "backdrop=" + backdrop + " profile=" + profile + " lens=" + lens + " rimhz=" + rimHz + " rimblur=" + rimBlur
                 + " refract=" + refract + " ior=" + ior + " blur=" + blur + " sat=" + saturation
                 + " disp=" + dispersion + " hz=" + hz + " hzkg=" + keyguardHz + " tint=" + tintAlpha
-                + " semradius=" + semRadius + " semradiuslens=" + semRadiusLens + " sflens=" + sfLens + " semcurve=" + semCurve + " semalpha=" + semAlpha + " semshape=" + semShape + " shadeblur=" + shadeBlur + " sfrefract=" + sfRefract + " live=" + live + " liveradius=" + liveRadius + " liveshaderadius=" + liveShadeRadius + " liveoptics=" + liveOptics + " livesheen=" + liveSheen + " liveglint=" + liveGlint + " shadeglint=" + shadeGlint + " livelens=" + liveLens + " lensmaxage=" + lensMaxAge + " lenssettle=" + lensSettle + " lensgate=" + lensGate + " lenstransition=" + lensTransition + " kgblurpath=" + kgBlurPath + " shadeblurpath=" + shadeBlurPath + " hublurpath=" + huBlurPath + " shadefadecut=" + shadeFadeCut + " hufadecut=" + huFadeCut + " kgblurradius=" + kgBlurRadius + " pillglass=" + pillGlass + " pillblur=" + pillBlur + " kgoptics=" + kgOptics + " huoptics=" + huOptics + " kglens=" + kgLens + " shadetone=" + shadeTone + " shadeveil=" + shadeVeil + " shadeadaptive=" + shadeAdaptive + " shadecap=" + shadeCap + " shadelift=" + shadeLift + " veilmax=" + veilMax + " stylelo=" + styleLo + " stylehi=" + styleHi + " lightglass=" + lightGlass + " lighttone=" + Integer.toHexString(lightTone) + " lightedge=" + lightEdge + " lightoutline=" + lightOutline + " shadelightglass=" + shadeLightGlass + " shadedarkglass=" + shadeDarkGlass + " livedarkalpha=" + liveDarkAlpha + " livedarkfill=" + liveDarkFill + " liverim=" + liveRim + " kgdarkalpha=" + kgDarkAlpha + " kgdarkfill=" + kgDarkFill + " kgrim=" + kgRim + " kgglint=" + kgGlint + " textswap=" + textSwap + " headertone=" + headerTone + " icontone=" + iconTone + " popuptone=" + popupTone + " popuplock=" + popupLock + " orphandraw=" + orphanDraw + " shadescaleveil=" + shadeScaleVeil + " shadelocal=" + shadeLocal + " paneldim=" + panelDim + " panelblurcap=" + panelBlurCap + " panelnativegray=" + panelNativeGray + " panelcolor=" + Integer.toHexString(panelColor) + " sfoptics=" + sfOptics + " shaderefract=" + shadeRefract + " shaderefractradius=" + shadeRefractRadius + " shaderefractdiag=" + shadeRefractDiag + " sfshaderefract=" + sfShadeRefract + " kgwinblur=" + kgWinBlur + " headergap=" + headerGap + " perf=" + perf + " trace=" + trace + " mediaart=" + mediaArt + " qsmediaart=" + qsMediaArt + " edgepremul=" + edgePremulMode
+                + " semradius=" + semRadius + " semradiuslens=" + semRadiusLens + " sflens=" + sfLens + " semcurve=" + semCurve + " semalpha=" + semAlpha + " semshape=" + semShape + " shadeblur=" + shadeBlur + " sfrefract=" + sfRefract + " live=" + live + " liveradius=" + liveRadius + " liveshaderadius=" + liveShadeRadius + " liveoptics=" + liveOptics + " livesheen=" + liveSheen + " liveglint=" + liveGlint + " shadeglint=" + shadeGlint + " livelens=" + liveLens + " lensmaxage=" + lensMaxAge + " lenssettle=" + lensSettle + " lensgate=" + lensGate + " lenstransition=" + lensTransition + " kgblurpath=" + kgBlurPath + " shadeblurpath=" + shadeBlurPath + " hublurpath=" + huBlurPath + " shadefadecut=" + shadeFadeCut + " hufadecut=" + huFadeCut + " kgblurradius=" + kgBlurRadius + " pillglass=" + pillGlass + " pillblur=" + pillBlur + " kgoptics=" + kgOptics + " huoptics=" + huOptics + " kglens=" + kgLens + " shadetone=" + shadeTone + " shadeveil=" + shadeVeil + " shadeadaptive=" + shadeAdaptive + " shadecap=" + shadeCap + " shadelift=" + shadeLift + " veilmax=" + veilMax + " stylelo=" + styleLo + " stylehi=" + styleHi + " lightglass=" + lightGlass + " lighttone=" + Integer.toHexString(lightTone) + " lightedge=" + lightEdge + " lightoutline=" + lightOutline + " shadelightglass=" + shadeLightGlass + " shadedarkglass=" + shadeDarkGlass + " livedarkalpha=" + liveDarkAlpha + " livedarkfill=" + liveDarkFill + " liverim=" + liveRim + " kgdarkalpha=" + kgDarkAlpha + " kgdarkfill=" + kgDarkFill + " kgrim=" + kgRim + " kgglint=" + kgGlint + " textswap=" + textSwap + " headertone=" + headerTone + " icontone=" + iconTone + " popuptone=" + popupTone + " popuplock=" + popupLock + " orphandraw=" + orphanDraw + " shadescaleveil=" + shadeScaleVeil + " shadelocal=" + shadeLocal + " paneldim=" + panelDim + " panelblurcap=" + panelBlurCap + " panelnativegray=" + panelNativeGray + " panelcolor=" + Integer.toHexString(panelColor) + " sfoptics=" + sfOptics + " shaderefract=" + shadeRefract + " shaderefractradius=" + shadeRefractRadius + " sfshadefilter=" + sfShadeFilter + " shaderefractdiag=" + shadeRefractDiag + " sfshaderefract=" + sfShadeRefract + " kgwinblur=" + kgWinBlur + " headergap=" + headerGap + " perf=" + perf + " trace=" + trace + " mediaart=" + mediaArt + " qsmediaart=" + qsMediaArt + " edgepremul=" + edgePremulMode
                 + " iconmode=" + iconMode + " iconcardsize=" + notificationIconScale
                 + " statusiconsize=" + statusIconScale + " statusmaxicons=" + statusMaxIcons
                 + " iconinkmode=" + notificationIconInkMode + " statusinkmode=" + statusIconInkMode
@@ -745,6 +754,22 @@ public final class Tuning {
             }
         }
         return sr && optics >= SHADE_REFRACT_OPTICS;
+    }
+
+    /** shaderefractradius: 0 (or invalid) automatic, 1-9 raised to 10, at most 40. */
+    static int refractRadius(float v) {
+        if (Float.isNaN(v) || Float.isInfinite(v) || v < 0.5f) return 0;
+        return Math.round(Math.max(10f, Math.min(40f, v)));
+    }
+
+    /** The shade filter in a debug.oulg.sf.clear state: rf:0 native, anything else (or none) the disc, 1. */
+    static int compiledShadeFilter(String state) {
+        if (state == null) return 1;
+        for (String raw : state.split(",")) {
+            String part = raw.trim();
+            if (part.equals("rf:0")) return 0;
+        }
+        return 1;
     }
 
     /** The compositor optics whose profile-2 strength channel the module encodes (sfhook/refract.h). */

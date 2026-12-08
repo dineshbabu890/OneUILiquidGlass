@@ -168,6 +168,67 @@ public class ShadeRefractContinuityTest {
         assertEquals(12, d.radius());
     }
 
+    /**
+     * Optics 28, native filter (rf:0) with the automatic region radius: the card takes the panel's own
+     * settled radius, follows it while it moves inside the settled share, and still never passes
+     * through the 1-9 px crossfade.
+     */
+    @Test public void theNativePathTakesThePanelsRadius() throws Exception {
+        config("sfrefract", "1", "shaderefract", "1", "semradius", "0", "kgblurpath", "1", "shadeblurpath", "1",
+                "sf.clear", "hu:0,kg:0,hl:0.300,kl:0.000,o:28,t:3,sr:1,rf:0");
+        assertEquals(0, Tuning.get().sfShadeFilter);
+        assertEquals(0, Tuning.get().shadeRefractRadius);
+        FakeBlur d = new FakeBlur();
+        int[] redraws = {0};
+        BackgroundBlurBridge b = shadeRow(d, redraws);
+        b.setAncestorScale(0.73f);
+        b.draw(new Canvas(), CARD);
+        long t = 1000;
+        for (int r : new int[] {1, 6, 14, 24, 33}) {
+            panel(r, 0f, t += 13, b);
+            assertEquals("panel", b.shadeRefractReason());
+            assertEquals(0, d.radius());
+        }
+        panel(37, 0f, t += 13, b);
+        assertEquals("on", b.shadeRefractReason());
+        assertEquals("the panel's settled radius", 37, d.radius());
+        panel(40, 0f, t += 13, b);
+        assertEquals("follows the panel to its cap", 40, d.radius());
+        assertEquals(0, level(d.corner()));
+        int sent = d.radii.size();
+        panel(40, 0f, t += 13, b);
+        assertEquals("no change, no rebuild", sent, d.radii.size());
+        // Collapse: follows the panel down inside the settled share, then hands back at once.
+        panel(37, 0f, t += 13, b);
+        assertEquals(37, d.radius());
+        panel(30, 0f, t += 13, b);
+        assertEquals("panel", b.shadeRefractReason());
+        assertEquals(0, d.radius());
+        for (int r : d.radii) assertTrue(r == 0 || r >= 10);
+    }
+
+    /** An explicit shaderefractradius wins over the automatic one on both filters; disc keeps 12. */
+    @Test public void anExplicitRadiusWinsAndTheDiscKeepsTwelve() throws Exception {
+        config("sfrefract", "1", "shaderefract", "1", "semradius", "0", "kgblurpath", "1", "shadeblurpath", "1",
+                "shaderefractradius", "20", "sf.clear", "hu:0,kg:0,hl:0.300,kl:0.000,o:28,t:3,sr:1,rf:0");
+        FakeBlur d = new FakeBlur();
+        int[] redraws = {0};
+        BackgroundBlurBridge b = shadeRow(d, redraws);
+        b.setAncestorScale(1f);
+        b.draw(new Canvas(), CARD);
+        panel(40, 0f, 1000, b);
+        assertEquals(20, d.radius());
+        // Live: back to automatic; the next panel refresh re-reads the radius.
+        config("sfrefract", "1", "shaderefract", "1", "semradius", "0", "kgblurpath", "1", "shadeblurpath", "1",
+                "sf.clear", "hu:0,kg:0,hl:0.300,kl:0.000,o:28,t:3,sr:1,rf:0");
+        assertTrue(b.refreshShadePanel());
+        assertEquals(40, d.radius());
+        config("sfrefract", "1", "shaderefract", "1", "semradius", "0", "kgblurpath", "1", "shadeblurpath", "1",
+                "sf.clear", "hu:0,kg:0,hl:0.300,kl:0.000,o:28,t:3,sr:1,rf:1");
+        assertTrue(b.refreshShadePanel());
+        assertEquals(12, d.radius());
+    }
+
     @Test public void theCollapseHandsTheCardBackToThePanelAtOnce() throws Exception {
         FakeBlur d = new FakeBlur();
         int[] redraws = {0};

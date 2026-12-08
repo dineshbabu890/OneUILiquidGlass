@@ -12,6 +12,7 @@
     <string name="control_option_0c4e291a7b4b">The original look</string>
     <string name="control_option_20ec175d596a">Automatic</string>
     <string name="control_option_c9c992be184b">Automatic</string>
+    <string name="control_option_47f510d1aac1">B-spline and a 32-tap disc</string>
     <string name="control_option_ea8c83e1957a">Legacy path; may lag</string>
     <string name="control_option_9509268a5e8b">Legacy path; may leave a trail</string>
     <string name="control_option_d0fa36e64388">Native artwork</string>
@@ -28,6 +29,7 @@
     <string name="control_option_9c6166ed846c">Broader blur and more vivid colors</string>
     <string name="control_option_164bf4ddd36b">Off</string>
     <string name="control_option_442c83287c7d">Off</string>
+    <string name="control_option_799e64d189b1">Disc (A2)</string>
     <string name="control_option_2bfe9e53781b">Reference discs, approved up to version 0.30</string>
     <string name="control_option_ed7c90e94c1f">Custom two-color palette</string>
     <string name="control_option_408f8a407d99">Choose one color for light backgrounds and another for colored ones</string>
@@ -68,6 +70,7 @@
     <string name="control_option_3b1d364412af">Snell model with refractive index</string>
     <string name="control_option_fb3c8b03b40e">On the view</string>
     <string name="control_option_dbc4a5cb54f2">On the view (Samsung)</string>
+    <string name="control_option_08349a4c4fd2">Native</string>
     <string name="control_option_fffb17e84d35">Native</string>
     <string name="control_option_761716310a91">None</string>
     <string name="control_option_f78db5410a48">Neutral under the lens; inherited elsewhere</string>
@@ -107,6 +110,7 @@
     <string name="control_option_84a1c49268ae">Treats regular apps only when the displayed icon matches the original</string>
     <string name="control_option_50050d5b621c">Ultra</string>
     <string name="control_option_fa23538ab231">One color for all backgrounds</string>
+    <string name="control_option_addbf1db699d">One read of the panel\'s own blur</string>
     <string name="control_option_d20532b2986d">Standard glass without capture</string>
     <string name="control_option_d7f8ab68ea2b">Fixed veil</string>
 </resources>

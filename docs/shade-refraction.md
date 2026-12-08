@@ -1,8 +1,10 @@
-# Unlocked Notification Shade: refractive material (stages A and A2)
+# Unlocked Notification Shade: refractive material (stages A, A2 and A3)
 
 Status: experimental. Off by default and off in the compositor. Not approved physically: round A was
 rejected (refraction barely perceptible, shade lighting instability back). Stage A2 (section 7) fixes
-the causes found and adds an unambiguous execution proof; stage B is not started. Stacked on
+the causes found and adds an unambiguous execution proof. A2's round was not approved (no perceptible
+refraction without the diagnostic, loss of fluidity); stage A3 (section 8) replaces the filter with
+RenderEngine's own. Stage B is not started. Stacked on
 PR #230 (`diag/qs-detail-system-dialogs` at `bbc49d6`). It does not change any global control, preset,
 `panelblurcap` (reference 40) or `paneldim` (0.08).
 
@@ -273,3 +275,118 @@ before the userspace restart.
 - `ControlMatrixTest` with the regenerated matrix; `lintDebug` 0 errors; `assembleRelease` (unsigned
   locally; the PR workflow signs).
 - Not measurable on host: device GPU/SF/UI cost. Stages 02/03 of the collector measure it.
+
+## 8. Stage A3: filtering architecture
+
+Base: round A2's archive `OULG_SHADE_REFRACT_A2_20261208_165727` (commit 3565cd8, v0.48.0, optics 27).
+Physical result: the diagnostic proved execution; without it no refraction was perceptible, and
+fluidity fell. A2 is not approved; stage B is not started. Kept unchanged: A2's admission
+(`pending`, `panel`, scale cap, fade, one-step radius switch), the dim level, the provisional body
+lift, the policy's relevance baseline, protected-surface exclusion, `shadelightglass=0.06`,
+`shadebodylift=0.10`, `panelblurcap`, `paneldim`, every `sr*` field value. Not started: the spatial
+animation, amplitude/width/depth recalibration.
+
+### 8.1 What A2's archive shows
+
+| finding | evidence |
+|---|---|
+| The card regions and the panel are blur regions of **one layer** | `dumpsys SurfaceFlinger` (01_proof_on): `VRI-NotificationShade` carries `blurRegions` {radius 40, full screen} + 8 × {radius 12, 1340×216, corners 107.125}; refraction off: only the radius-40 region |
+| The sampled texture is 1/4 of the screen | diag grid: 16 texels every 64–64.5 px horizontally (≈ 67 px vertically) |
+| The body is not displaced visibly; the bend is at the ends | diag grid straight across the body (`srbody` 0.03), curved only at the pill's end caps |
+| The B-spline is computed and thrown away | `oulg_br = mix(24, 44, bw)` ≥ 24, so `mix(c, disc, clamp(br / 6))` takes the disc at weight 1 on every pixel |
+| Every covered pixel runs the full disc | 32 `textureLod` in a loop with a per-pixel rotated Vogel pattern, `sqrt` and `exp` per tap, highp; plus the 4 discarded B-spline reads: **36 reads/pixel**. 8 cards × 1340×216 ≈ 2.3 Mpx ≈ 52 % of the screen ≈ 83 M texel reads per frame |
+| A second full-layer blur | AOSP SkiaRenderEngine generates one blurred image per (layer, radius): the panel's 40 and the cards' 12 are two Kawase passes over the whole 1440×3120 layer (if Samsung's RenderEngine keeps that cache; not visible on host) |
+| Cost (02 off / 03 on, A2's controlled stages) | SF `averageRenderEngineTiming` 2.85 → 7.18 ms, `averageFrameDuration` 1.32 → 4.80 ms, missed 4/2559 → 1494/2722; SystemUI GPU p90 5 → 12 ms (the SF composition competes for the same GPU). The openings were not equal in count (frames 497 vs 638), so the comparison is indicative, not exact |
+
+Why refraction was not perceptible: the field moves the sampled coordinate by at most `A × band`
+≈ 0.30 × 65 ≈ 19 px, at the outline only; it moves a 12 px-Kawase image stored at 1/4 resolution
+(19 px ≈ 5 texels), and the 24–44 px disc (σ ≈ 12–22 px, `exp(-2ρ²)` weights cut at 2σ) then low-passes
+the result again. A displacement smaller than the blur's σ, over content that has no structure finer
+than that σ, produces a difference of a few percent in luma along a ~60 px band. The hypothesis of
+the request is confirmed by construction: the post-filter erases what the field moves.
+
+### 8.2 Changes (optics 28, compositor v0.49.0/50)
+
+- **`debug.oulg.sf.srfilter`** (read at compile: userspace restart), published as `rf:<n>` in
+  `debug.oulg.sf.clear`:
+  - `0` (default) **native**: `oulg_shade` reads the region texture **once**, `textureLod(s, uv, 0.0)`
+    at the refracted coordinate (hardware bilinear, the sampler RenderEngine itself uses). No B-spline,
+    no disc; `oulg_disc2` is not emitted. Same diagnostic and dim gain as optics 27.
+  - `1` **disc**: optics 27's `oulg_shade` byte for byte (B-spline + 32-tap disc), for comparison.
+  - `sf.shaderefract=0`: still the GLSL of optics 25 (identity check includes `srfilter`).
+- **Region radius**: `shaderefractradius` default **0 = automatic** (range 0–40, 1–9 → 10):
+  - native: the panel's own **settled** radius (`ShadePanelState.regionRadius`). Panel and card then
+    sample the same blurred image at the same coordinate through the same filter: at zero
+    displacement the card *is* the panel's pixel, and with RenderEngine's per-radius cache the cards
+    add no blur pass of their own. A settled panel whose radius still moves inside the settled share
+    (0.9 cap → cap at opening, the reverse at collapse) bumps the panel generation, so the cards
+    follow it; below the share they hand back to the panel exactly as in A2.
+  - disc: 12 px, as A2.
+  - an explicit value (10–40) wins on both paths; live.
+- **Logs**: `SHADE_REFRACT_ROUTE` gains `filter=` and logs a region-radius change;
+  `SHADE_REFRACT_OPTICS` gains `filter=native|disc` and `reads=1|36`.
+- **Control** `sf.srfilter` ("Filtragem da refração", technical/diagnostic group).
+
+### 8.3 Alternatives evaluated
+
+| alternative | what it needs | estimated cost per frame (8 cards, 2.3 Mpx) | status |
+|---|---|---|---|
+| A2 (disc) | region 12 + B-spline + 32-tap disc | 1 extra full-layer Kawase (r12) + 36 reads/px ≈ 83 M reads + 32 × (sqrt, exp, rotation) ALU per px | measured: RE 2.85 → 7.18 ms |
+| **A. native** (implemented, default) | region = panel radius, 1 bilinear read | 1 read/px ≈ 2.3 M reads + field ALU (~60 flops/px); 0 extra Kawase if the per-radius cache holds, else 1 | to measure (stage 02) |
+| B. spatially selective filter | extra filtering only in the band | ≥ 1 read/px in the body + N taps in the band (~25 % of the card) | **not implemented**: only if A cannot make refraction perceptible. Under A the body already has the panel's filtering, so B would only matter for a band *sharper* than the panel, which is a look decision for stage B |
+| C. shared filtered backdrop | one blur for panel and cards | — | **obtained by A for free** when the radii are equal (same layer, same radius → RenderEngine's cached image). No new composition infrastructure, no capture, no readback, no latency |
+
+Limits found, not solved here:
+- Under A the content is filtered at the panel's 40 px everywhere (σ ≈ 0.577·40 + 0.5 ≈ 23.6 px),
+  also in the rim, where A2's disc used 24 px (σ ≈ 12) over a 12 px region. A 19 px displacement under
+  σ ≈ 24 px is still small: **A by itself is not expected to make the refraction clearly perceptible**;
+  it makes it cheap and exactly continuous with the panel. Perceptibility then depends on the field
+  (amplitude, band width, profile), which the request reserves for after the filtering is settled.
+  Stage 01 shows the same field over 40, 24 and 12 px of native filtering: if it is perceptible at 12–24
+  and not at 40, the limit is the field's amplitude relative to the panel blur, not the filter.
+- The per-radius blur cache is AOSP behaviour; whether Samsung's RenderEngine keeps it is decided only
+  by stage 02 (`plain40` vs `off`).
+- 1/4-resolution texture magnified up to 1.92× by the field: bilinear interpolation of a 40 px Kawase
+  image has no visible facets at that scale (RenderEngine draws the panel the same way at 4×); at 12 px
+  it might. Stage 01 shows it.
+- A3 does not change the field: anti-fold (σ ∈ [0.25, 1], det > 0) and the amplitude cap hold
+  (`shade_field_check.py`).
+
+### 8.4 Physical round A3
+
+`tools/collect-shade-refract-a3.sh` (copy to Download, run from Termux). It refuses to run unless
+`debug.oulg.sf.clear` reports `o:28`, `sr:1` and the `rf` the run expects. It writes only
+`shaderefract`, `shaderefractradius`, `shaderefractdiag`, `trace` and, in stage 02 only, `semradius`,
+and restores all of them. The diagnostic grid proof is not repeated: one automatic diag screenshot at
+the automatic radius measures the texture's resolution at 40 px (resolution only).
+
+1. `01_paths` (native, still backdrop with large structures, colour transitions, lines, objects):
+   automatic snapshots off / auto (panel radius) / 24 / 12 + the resolution snapshot (screenshot and
+   `dumpsys SurfaceFlinger` each, which shows the regions' radii), then a manual comparison where each
+   Enter steps off → auto → 24 → 12 (f + Enter ends; optional video).
+2. `02_cost` (no trace, same still app): blocks of five scripted openings, interleaved twice:
+   `off`, `plain40` (card regions at 40 px with no field: region draw + cache), `auto` (native field),
+   `r12` (native at 12: the extra Kawase). Each block resets and dumps `gfxinfo` and `--timestats`;
+   `summary.txt` lists frames, GPU percentiles, SF missed frames, frame duration and RenderEngine time.
+   Decomposition: plain40 − off = card region draws (≈ 0 extra blur if the cache holds); auto − plain40
+   = field + one read; r12 − auto = a second blur pass.
+3. `03_moving` (native, video or scrolling feed behind): manual opening, scroll, group, collapse;
+   optional video; gfxinfo/timestats for the whole stage. Stability over moving content and the
+   adaptive contrast's behaviour.
+4. `04_disc` (optional, a second run: `... a3.sh disc` after `setprop debug.oulg.sf.srfilter 1` and a
+   userspace restart): snapshots and two interleaved off/disc blocks on the same app, so the disc's
+   cost and look are measured in the same round. Set `srfilter` back to 0 and restart afterwards.
+
+### 8.5 Checks run on host (A3)
+
+- `sfhook/tools/check.sh` (identity, `inactive_identity_check` with `srfilter` in the off list and as
+  an ACTIVE key under `shaderefract=1`, field/edge/tag checks); `shade_field_check.py` also checks that
+  native `oulg_shade` has exactly one texture read, no B-spline or disc, and that `srfilter=1` emits
+  optics 27's `oulg_shade` verbatim (from A2's device dump).
+- Mode 1: 117 shade fragments (synthetic and dzif dumps; native, disc, `srlight`) compile and link with
+  `glslangValidator`.
+- `live_check.sh`; `sfhook/build.sh` with NDK r29 (v0.49.0/50).
+- Unit tests including the new native-path continuity cases (panel radius, follow inside the settled
+  share, hand-back, explicit radius, live switch to disc) and the filter parsing; `ControlMatrixTest`
+  with the regenerated matrix; `lintDebug`; `assembleRelease`.
+- Not measurable on host: device GPU/SF cost, the RenderEngine cache, perceptibility.

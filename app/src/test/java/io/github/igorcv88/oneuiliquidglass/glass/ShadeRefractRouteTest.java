@@ -63,7 +63,7 @@ public class ShadeRefractRouteTest {
     @Test public void offByDefaultAndTheRouteIsUnchanged() throws Exception {
         Tuning t = tuning(config("sfrefract", "1"));
         assertFalse(t.shadeRefract);
-        assertEquals(12, t.shadeRefractRadius);
+        assertEquals("automatic", 0, t.shadeRefractRadius);
         assertFalse(t.sfShadeRefract);
         assertEquals("off", SemBlurBridge.shadeRefractReason(t, false, false, true, false, PILL));
         assertEquals(-1, SemBlurBridge.toneProfile(t, false));
@@ -119,7 +119,27 @@ public class ShadeRefractRouteTest {
     @Test public void radiusStaysWhereRenderEngineDrawsOneBlurredTexture() throws Exception {
         assertEquals(10, tuning(config("shaderefractradius", "4")).shadeRefractRadius);
         assertEquals(40, tuning(config("shaderefractradius", "99")).shadeRefractRadius);
-        assertEquals(12, tuning(config("shaderefractradius", "NaN")).shadeRefractRadius);
+        assertEquals(0, tuning(config("shaderefractradius", "NaN")).shadeRefractRadius);
+        assertEquals(0, tuning(config("shaderefractradius", "-3")).shadeRefractRadius);
         assertEquals(16, tuning(config("shaderefractradius", "16")).shadeRefractRadius);
+    }
+
+    @Test public void theFilterIsReadFromTheCompiledState() throws Exception {
+        assertEquals(0, Tuning.compiledShadeFilter("hu:0,kg:0,hl:0.300,kl:0.000,o:28,t:3,sr:1,rf:0"));
+        assertEquals(1, Tuning.compiledShadeFilter("hu:0,kg:0,hl:0.300,kl:0.000,o:28,t:3,sr:1,rf:1"));
+        assertEquals("optics 27 has only the disc", 1, Tuning.compiledShadeFilter("hu:0,kg:0,o:27,t:3,sr:1"));
+        assertEquals(1, Tuning.compiledShadeFilter(null));
+        assertTrue(Tuning.compiledShadeRefract("hu:0,kg:0,o:28,t:3,sr:1,rf:0"));
+    }
+
+    @Test public void theAutomaticRegionIsThePanelsOnTheNativePath() throws Exception {
+        Tuning nat = tuning(config("sf.clear", "o:28,sr:1,rf:0"));
+        assertEquals(40, SemBlurBridge.shadeRegionRadius(nat, 40));
+        assertEquals("never into the crossfade", 10, SemBlurBridge.shadeRegionRadius(nat, 6));
+        assertEquals("no settled panel", 12, SemBlurBridge.shadeRegionRadius(nat, -1));
+        Tuning disc = tuning(config("sf.clear", "o:28,sr:1,rf:1"));
+        assertEquals(12, SemBlurBridge.shadeRegionRadius(disc, 40));
+        Tuning fixed = tuning(config("sf.clear", "o:28,sr:1,rf:0", "shaderefractradius", "24"));
+        assertEquals(24, SemBlurBridge.shadeRegionRadius(fixed, 40));
     }
 }

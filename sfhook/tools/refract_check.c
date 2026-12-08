@@ -86,6 +86,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(kv, "srbody")) clear.sbody = v; else if (!strcmp(kv, "sredge")) clear.sedge = v;
         else if (!strcmp(kv, "srcore")) clear.score = v; else if (!strcmp(kv, "srdim")) clear.sdim = v;
         else if (!strcmp(kv, "srlight")) clear.slight = v;
+        else if (!strcmp(kv, "srfilter")) clear.sfilter = (int) v;
         else if (kv[0] == 'h' && kv[1] == 'c') clear_key(&clear, 0, kv + 2, v);
         else if (kv[0] == 'k' && kv[1] == 'c') clear_key(&clear, 1, kv + 2, v);
     }

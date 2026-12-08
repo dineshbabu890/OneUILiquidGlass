@@ -99,6 +99,7 @@ final class ControlTitles {
             case "Espessura do slider": return R.string.control_title_b707ae5181bf;
             case "Estilo antigo (descontinuado)": return R.string.control_title_18bb98f43b48;
             case "Faixa de lente no pop-up": return R.string.control_title_60f73376d00e;
+            case "Filtragem da refração": return R.string.control_title_76644297407b;
             case "Forma da região": return R.string.control_title_ea6d82f0f545;
             case "Frequência da faixa": return R.string.control_title_30c8f97d4fd4;
             case "Frequência de captura": return R.string.control_title_141b15a6523b;

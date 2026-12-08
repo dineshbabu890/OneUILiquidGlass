@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unlocked-shade refraction (optics 27, profile 2 with debug.oulg.sf.shaderefract=1).
+"""Unlocked-shade refraction (optics 28, profile 2 with debug.oulg.sf.shaderefract=1).
 
 1. The generated GLSL carries the field, the blur curve and the gain the properties ask for, with
    the amplitude capped at min(sramp, (0.75 - srbody) / 1.5) rounded down, and out-of-range values
@@ -12,6 +12,8 @@
    through both decoders the rewrite emits (the vertex tag on the radius, the clip program on radius +
    0.5) and through an fp16 copy of either, to profile 2 and to the level the generated fragment
    shader splits at (no dim / the panel's dim / diagnostic), for every radius the module may send.
+4. Optics 28's filter: srfilter 0 (default) makes oulg_shade one bilinear read of the region texture
+   (no B-spline, no disc, oulg_disc2 not emitted); srfilter 1 emits optics 27's oulg_shade unchanged.
 """
 from pathlib import Path
 import re
@@ -70,6 +72,49 @@ def params(field, text):
     amp = float(re.search(r"\(([\d.]+) \* band \* t \* t", field).group(1))
     gain = float(re.search(r"c\.rgb \* \(oulg_sk >= 0\.3 \? ([\d.]+) : 1\.0\), 0\.0, 1\.0\)", text).group(1))
     return band, amp, l0, edge, core, gain
+
+
+# Optics 27's oulg_shade (A2's device dump, mod_002.frag), kept verbatim by srfilter=1.
+A2_SHADE = """mediump vec4 oulg_shade(sampler2D s, highp vec2 uv) {
+  mediump vec4 c = oulg_bspline(s, uv);
+  if (oulg_br >= 0.5) c = mix(c, oulg_disc2(s, uv), clamp(oulg_br / 6.0, 0.0, 1.0));
+  if (oulg_sk >= 0.7) {
+    highp vec2 ts = vec2(textureSize(s, 0));
+    highp vec2 w = max(vec2(length(oulg_jx * ts), length(oulg_jy * ts)) / 16.0, vec2(1e-4));
+    highp vec2 d = abs(fract(uv * ts / 16.0 + 0.5) - 0.5) / w;
+    mediump float line = 1.0 - clamp(min(d.x, d.y) - 0.75, 0.0, 1.0);
+    mediump vec3 dg = vec3(1.0 - oulg_bw, line, clamp(length(oulg_sv) / 24.0, 0.0, 1.0));
+    return vec4(mix(c.rgb, dg * c.a, 0.65), c.a);
+  }
+  return vec4(clamp(c.rgb * (oulg_sk >= 0.3 ? 0.9200 : 1.0), 0.0, 1.0), c.a);
+}
+"""
+
+
+def shade_fn(text):
+    m = re.search(r"mediump vec4 oulg_shade\(sampler2D s, highp vec2 uv\) \{\n.*?\n\}\n", text, re.S)
+    assert m, "no oulg_shade"
+    return m.group(0)
+
+
+def check_filter():
+    _, native = clear2(generate("shaderefract=1"))
+    fn = shade_fn(native)
+    assert fn.count("textureLod(") == 1 and "oulg_bspline" not in fn and "oulg_disc" not in fn, fn
+    assert "  mediump vec4 c = textureLod(s, uv, 0.0);\n" in fn
+    assert "oulg_disc2" not in native, "the native path must not emit the shade disc"
+    assert fn.replace("  mediump vec4 c = textureLod(s, uv, 0.0);\n", "") == A2_SHADE.replace(
+        "  mediump vec4 c = oulg_bspline(s, uv);\n  if (oulg_br >= 0.5) c = mix(c, oulg_disc2(s, uv), clamp(oulg_br / 6.0, 0.0, 1.0));\n", ""), \
+        "native: same diagnostic and gain as optics 27"
+    _, disc = clear2(generate("shaderefract=1,srfilter=1"))
+    assert shade_fn(disc) == A2_SHADE, shade_fn(disc)
+    assert "mediump vec4 oulg_disc2(" in disc and "i < 32;" in disc.split("oulg_disc2(")[1]
+    _, bad = clear2(generate("shaderefract=1,srfilter=7"))
+    assert shade_fn(bad) == fn, "an invalid filter falls back to native"
+    # Everything outside oulg_shade/oulg_disc2 is the same text in both modes.
+    strip = lambda t: re.sub(r"mediump vec4 oulg_disc2\(.*?\n\}\n", "", t.replace(shade_fn(t), ""), flags=re.S)
+    assert strip(native) == strip(disc), "the filter changes only oulg_shade and oulg_disc2"
+    print("shade refraction filter: native = one read (no B-spline, no disc); srfilter=1 = optics 27's oulg_shade")
 
 
 def check_text():
@@ -179,6 +224,7 @@ def check_levels(text):
 
 def main():
     check_text()
+    check_filter()
     _, text = clear2(generate("shaderefract=1"))
     check_levels(text)
     cases = [((670, 108), 108, 0.60, 0.30, 0.03), ((400, 60), 58.2, 0.60, 0.30, 0.03), ((670, 300), 108, 0.60, 0.30, 0.03),

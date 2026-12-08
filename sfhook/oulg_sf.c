@@ -482,6 +482,9 @@ static void clear_params(struct oulg_clear *c) {
     c->score = prop_float("debug.oulg.sf.srcore", c->score);
     c->sdim = prop_float("debug.oulg.sf.srdim", c->sdim);
     c->slight = prop_float("debug.oulg.sf.srlight", c->slight);
+    // Optics 28: .srfilter 0 (default) samples RenderEngine's blurred region texture once at the
+    // refracted coordinate; 1 restores optics 27's B-spline + 32-tap disc. Read at compile: restart.
+    c->sfilter = (int) prop_float("debug.oulg.sf.srfilter", 0.0f);
     oulg_fix_clear(c);
 }
 
@@ -505,8 +508,9 @@ static void announce_clear(const struct oulg_clear *c, const struct oulg_profile
     char state[PROP_VALUE_MAX];
     // Optics 26 appends sr:<mode>, the unlocked-shade refraction this program family was compiled with;
     // the module tags shade cards for it only after reading sr:1 here.
-    snprintf(state, sizeof state, "hu:%d,kg:%d,hl:%.3f,kl:%.3f,o:%s,t:%s,sr:%d", c->mode[0], c->mode[1], hl, kl,
-             OULG_OPTICS_VERSION, OULG_TRACE_VERSION, c->smode);
+    // Optics 28 appends rf:<filter> (0 native, 1 disc); the module picks the card's region radius from it.
+    snprintf(state, sizeof state, "hu:%d,kg:%d,hl:%.3f,kl:%.3f,o:%s,t:%s,sr:%d,rf:%d", c->mode[0], c->mode[1], hl, kl,
+             OULG_OPTICS_VERSION, OULG_TRACE_VERSION, c->smode, c->sfilter);
     int rc = __system_property_set("debug.oulg.sf.clear", state);
     __android_log_print(ANDROID_LOG_INFO, TAG,
         "CLEAR_OPTICS version=%s state=%s hu=%d kg=%d published=%d"
@@ -526,9 +530,10 @@ static void announce_clear(const struct oulg_clear *c, const struct oulg_profile
     if (oulg_shade_on(c))
         __android_log_print(ANDROID_LOG_INFO, TAG,
             "SHADE_REFRACT_OPTICS version=%s mode=%d band=%.3f amp=%.4f ampEffective=%.4f body=%.4f edge=%.2f core=%.2f"
-            " blurexp=2.000 taps=%d gain=%.4f light=%.3f diffuse=0.000 published=%d scope=compiled-not-drawn",
+            " blurexp=2.000 filter=%s taps=%d reads=%d gain=%.4f light=%.3f diffuse=0.000 published=%d scope=compiled-not-drawn",
             OULG_OPTICS_VERSION, c->smode, (double) c->sband, (double) c->samp, oulg_shade_acap(c), (double) c->sbody,
-            (double) c->sedge, (double) c->score, OULG_SHADE_TAPS, 1.0 - (double) c->sdim, (double) c->slight, rc == 0);
+            (double) c->sedge, (double) c->score, c->sfilter == 0 ? "native" : "disc", c->sfilter == 0 ? 0 : OULG_SHADE_TAPS,
+            oulg_shade_reads(c), 1.0 - (double) c->sdim, (double) c->slight, rc == 0);
 }
 
 // Tells the module that this library's optics are live (debug.oulg.sf.optics = OULG_OPTICS_VERSION)

@@ -20,6 +20,7 @@ final class ControlOptions {
             case "Aparência original": return R.string.control_option_0c4e291a7b4b;
             case "Automática": return R.string.control_option_20ec175d596a;
             case "Automático": return R.string.control_option_c9c992be184b;
+            case "B-spline e disco de 32 amostras": return R.string.control_option_47f510d1aac1;
             case "Caminho antigo; pode atrasar": return R.string.control_option_ea8c83e1957a;
             case "Caminho antigo; pode deixar rastro": return R.string.control_option_9509268a5e8b;
             case "Capa nativa": return R.string.control_option_d0fa36e64388;
@@ -36,6 +37,7 @@ final class ControlOptions {
             case "Desfoque mais largo e cores mais vivas": return R.string.control_option_9c6166ed846c;
             case "Desligada": return R.string.control_option_164bf4ddd36b;
             case "Desligado": return R.string.control_option_442c83287c7d;
+            case "Disco (A2)": return R.string.control_option_799e64d189b1;
             case "Discos de referência, aprovados até a versão 0.30": return R.string.control_option_2bfe9e53781b;
             case "Duas cores personalizadas": return R.string.control_option_ed7c90e94c1f;
             case "Escolhe uma cor para fundo claro e outra para colorido": return R.string.control_option_408f8a407d99;
@@ -76,6 +78,7 @@ final class ControlOptions {
             case "Modelo de Snell com índice de refração": return R.string.control_option_3b1d364412af;
             case "Na view": return R.string.control_option_fb3c8b03b40e;
             case "Na view (Samsung)": return R.string.control_option_dbc4a5cb54f2;
+            case "Nativa": return R.string.control_option_08349a4c4fd2;
             case "Nativo": return R.string.control_option_fffb17e84d35;
             case "Nenhuma": return R.string.control_option_761716310a91;
             case "Neutra sob a lente, herdada nos demais": return R.string.control_option_f78db5410a48;
@@ -115,6 +118,7 @@ final class ControlOptions {
             case "Trata aplicativos comuns só quando o ícone exibido corresponde ao original": return R.string.control_option_84a1c49268ae;
             case "Ultra": return R.string.control_option_50050d5b621c;
             case "Uma cor para todos os fundos": return R.string.control_option_fa23538ab231;
+            case "Uma leitura do blur do próprio painel": return R.string.control_option_addbf1db699d;
             case "Vidro padrão sem captura": return R.string.control_option_d20532b2986d;
             case "Véu fixo": return R.string.control_option_d7f8ab68ea2b;
             default: return 0;

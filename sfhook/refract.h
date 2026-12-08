@@ -604,7 +604,11 @@ struct oulg_profile { float core; int taps; float ramp; float sat; float tone; f
 //     the generated GLSL is that of 25.
 // 27: profile 2's strength channel selects, per draw, no dim / the panel's dim (sdim) / the
 //     diagnostic view (OULG_FS_SHADE_FMT); off, the generated GLSL is still that of 25.
-#define OULG_OPTICS_VERSION "27"
+// 28: the shade's filter is selectable (debug.oulg.sf.srfilter): 0 (default) the native path, one
+//     bilinear read of RenderEngine's own blurred region texture at the refracted coordinate
+//     (OULG_FS_SHADE_NATIVE_FMT); 1 the optics-27 B-spline + 32-tap disc, text unchanged. Off, the
+//     generated GLSL is still that of 25.
+#define OULG_OPTICS_VERSION "28"
 static const struct oulg_profile OULG_PROFILES_DEFAULT[OULG_PROFILES] = {
     {OULG_CORE_DEFAULT, OULG_HU_TAPS_DEFAULT, OULG_HU_RAMP_DEFAULT, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 400.0f, 1.0f, 0.0f, 1.0f,
      OULG_HU_BLOOM_DEFAULT, 0.0f, 0.0f, OULG_HU_BODYLENS_DEFAULT, 1.0f, OULG_HU_EDGE_DEFAULT,
@@ -924,6 +928,7 @@ struct oulg_clear {
     float sband, samp, sbody;                       // band / r, slab amplitude cap, body dome l0
     float sedge, score;                             // extra blur at the outline / past the band (px)
     float sdim, slight;                             // panel dim continued when the tag asks (1 - sdim); edge-light gain
+    int sfilter;                                    // optics 28: 0 native (one read), 1 optics-27 disc chain
 };
 // The approved visual defaults apply ONLY when each Clear selector opts in. Mode selectors
 // remain off by default (Frosted unchanged). Valid debug.oulg.sf.* overrides take precedence.
@@ -935,7 +940,7 @@ static const struct oulg_clear OULG_CLEAR_DEFAULT = {
     0.04f, 0.85f, 0.0f, 0.0f, 1.0f, 0.5f,
     {2.0f, 2.0f}, 1.05f, 0.0f, 0.0f,
     1.0f, {0.30f, 0.0f}, 0.75f, 0, 0.0f,
-    0, 0.60f, 0.30f, 0.03f, 24.0f, 44.0f, 0.08f, 0.0f};
+    0, 0.60f, 0.30f, 0.03f, 24.0f, 44.0f, 0.08f, 0.0f, 0};
 
 static float oulg_in(float v, float lo, float hi, float fallback) { return v >= lo && v <= hi ? v : fallback; }
 
@@ -982,6 +987,7 @@ static void oulg_fix_clear(struct oulg_clear *c) {
     if (c->sedge > c->score) c->sedge = c->score;
     c->sdim = oulg_in(c->sdim, 0.0f, 0.3f, d->sdim);
     c->slight = oulg_in(c->slight, 0.0f, 2.0f, d->slight);
+    if (c->sfilter != 1) c->sfilter = 0;
 }
 
 // Unlocked-shade refraction (smode 1). The Notification Shade's cards draw no compositor optics in
@@ -994,9 +1000,10 @@ static void oulg_fix_clear(struct oulg_clear *c) {
 //    A = min(samp, (0.75 - sbody) / 1.5). Continuous, C1 at the end of the band; the radial
 //    Jacobian stays >= 0.25 (at most 4x magnification, 1.9x at the defaults) and never folds;
 //  - blur: the region's own (debug.oulg.shaderefractradius, >= 10 so RenderEngine draws one blurred
-//    texture, not its crossfade with the sharp input) plus a Vogel disc whose radius rises from
-//    sedge at the outline to score past the band, quintic in depth / band squared (as the clear
-//    profiles): the body matches the panel's low-pass, the refracting band keeps more structure;
+//    texture, not its crossfade with the sharp input). Optics 28, sfilter 0 (default): nothing more,
+//    one bilinear read (OULG_FS_SHADE_NATIVE_FMT; the module sets the region to the panel's radius).
+//    sfilter 1 (optics 27): plus a Vogel disc whose radius rises from sedge at the outline to score
+//    past the band, quintic in depth / band squared (as the clear profiles);
 //  - material: luma kept; one gain 1 - sdim stands in for the panel blur colour the region covers
 //    (debug.oulg.paneldim, approved 0.08), so the body continues the panel around it;
 //  - light: none from the compositor by default (slight 0): the module's edge optics keep owning the
@@ -1040,6 +1047,31 @@ static void oulg_shade_profiles(struct oulg_profile p[OULG_PROFILES], const stru
     "  }\n" \
     "  return vec4(clamp(c.rgb * (oulg_sk >= 0.3 ? %.4f : 1.0), 0.0, 1.0), c.a);\n" \
     "}\n"
+// Optics 28, sfilter 0 (native): the same body, diagnostic and gain over ONE bilinear read of the region
+// texture at the refracted coordinate. A2's archive showed why the disc chain could not show refraction
+// and cost what it did: its oulg_br is 24..44, so the B-spline's weight in the mix is
+// clamp(br / 6) = 1 everywhere and its four reads are discarded; every covered pixel ran the 32-tap
+// disc (36 reads, a per-pixel rotated Vogel pattern, sqrt/exp per tap), a 24-44 px low-pass applied
+// after a <= 19 px displacement of a texture already blurred at 1/4 resolution. Here the filtering is
+// RenderEngine's own: with the region at the panel's radius (the module's automatic
+// shaderefractradius) the card reads the image the panel shows, so at zero displacement the card is
+// the panel's pixel (same texture, same coordinate, same bilinear filter) and any difference on screen
+// is the field's.
+#define OULG_FS_SHADE_NATIVE_FMT \
+    "mediump vec4 oulg_shade(sampler2D s, highp vec2 uv) {\n" \
+    "  mediump vec4 c = textureLod(s, uv, 0.0);\n" \
+    "  if (oulg_sk >= 0.7) {\n" \
+    "    highp vec2 ts = vec2(textureSize(s, 0));\n" \
+    "    highp vec2 w = max(vec2(length(oulg_jx * ts), length(oulg_jy * ts)) / 16.0, vec2(1e-4));\n" \
+    "    highp vec2 d = abs(fract(uv * ts / 16.0 + 0.5) - 0.5) / w;\n" \
+    "    mediump float line = 1.0 - clamp(min(d.x, d.y) - 0.75, 0.0, 1.0);\n" \
+    "    mediump vec3 dg = vec3(1.0 - oulg_bw, line, clamp(length(oulg_sv) / 24.0, 0.0, 1.0));\n" \
+    "    return vec4(mix(c.rgb, dg * c.a, 0.65), c.a);\n" \
+    "  }\n" \
+    "  return vec4(clamp(c.rgb * (oulg_sk >= 0.3 ? %.4f : 1.0), 0.0, 1.0), c.a);\n" \
+    "}\n"
+// Texture reads per covered pixel of the shade material: native 1; disc 4 (B-spline) + 32 (disc).
+static inline int oulg_shade_reads(const struct oulg_clear *c) { return c->sfilter == 0 ? 1 : 36; }
 #define OULG_SHADE_TAPS 32
 #define OULG_SHADE_BRANCH_AT "  if (oulg_pf > 1.5 && oulg_pf < 2.5) { oulg_br = 0.0; return vec2(0.0); }\n"
 #define OULG_SHADE_BRANCH_TO "  if (oulg_pf > 1.5 && oulg_pf < 2.5) { oulg_sk = clamp((k - 0.1) / 1.1, 0.0, 1.0); oulg_sv = oulg_clear2(q, hs, r, k); return oulg_sv; }\n"
@@ -1448,7 +1480,9 @@ static int oulg_lib_into(char *out, size_t cap, int external, int debug, const s
         "}\n")) return 0;
 #endif
     if (!external && !oulg_append(out, cap, &at, OULG_FS_TONE_FMT, (double) p[2].cap, (double) p[2].lift)) return 0;
-    if (!external && oulg_shade_on(cl)
+    if (!external && oulg_shade_on(cl) && cl->sfilter == 0
+        && !oulg_append(out, cap, &at, OULG_FS_SHADE_NATIVE_FMT, 1.0 - (double) cl->sdim)) return 0;
+    if (!external && oulg_shade_on(cl) && cl->sfilter != 0
         && !(oulg_append(out, cap, &at, OULG_FS_DISC_FMT, 2, OULG_SHADE_TAPS, OULG_SHADE_TAPS)
              && oulg_append(out, cap, &at, OULG_FS_SHADE_FMT, 1.0 - (double) cl->sdim))) return 0;
     if (!external) {
