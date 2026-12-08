@@ -123,6 +123,8 @@ final class ClockDate {
     // ---- Interception: Samsung's writes, as TextView.setTextColor(int) / setTypeface(Typeface) receive them.
 
     /** True when this view's setters must go through {@link #textColor}/{@link #typeface}. */
+    private static int loggedNativeAlpha = -1;
+
     static boolean tracked(Object view) {
         return !writing && view instanceof TextView t && SAVED.containsKey(t);
     }
@@ -132,6 +134,13 @@ final class ClockDate {
         Native n = writing ? null : SAVED.get(v);
         if (n == null) return requested;
         n.color = requested;
+        int nativeAlpha = requested >>> 24;
+        if (nativeAlpha != loggedNativeAlpha) {
+            // Round 12: whether Samsung's clock blur mode writes a translucent date (physical log).
+            loggedNativeAlpha = nativeAlpha;
+            ClockHooks.event("CLOCK_DATE_NATIVE_COLOR", "alpha=" + nativeAlpha
+                    + " samsungBlurReplaced=" + SamsungClockBlur.suppressing());
+        }
         return alphaColor(requested, n.style.alpha());
     }
 

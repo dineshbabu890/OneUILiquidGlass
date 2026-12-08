@@ -120,6 +120,8 @@ public final class LiveGlassDrawable extends Drawable implements Drawable.Callba
      * heads-up does; 1 elsewhere. Applied to the optics when they are built and on change.
      */
     private float edgeLineGain = 1f;
+    /** Basal light of that contour (GlassDrawable setNotificationLineBase): the pop-up's; 0 elsewhere. */
+    private float edgeLineBase;
     private int contrastVeil;
     private boolean contrastLightStyle;
     private float contrastLightEdge, contrastOutline;
@@ -165,6 +167,13 @@ public final class LiveGlassDrawable extends Drawable implements Drawable.Callba
         invalidateSelf();
     }
     public float edgeLineGainForTest() { return edgeLineGain; }
+    public void setEdgeLineBase(float base) {
+        if (edgeLineBase == base) return;
+        edgeLineBase = base;
+        if (optics != null) optics.setNotificationLineBase(base);
+        invalidateSelf();
+    }
+    public float edgeLineBaseForTest() { return edgeLineBase; }
     /**
      * The P3 edge compatibility of the shared edge material (GlassDrawable): the live card follows
      * the same selection as the heads-up pop-up (P3EdgeSelection). Applied to the optics when they
@@ -391,6 +400,7 @@ public final class LiveGlassDrawable extends Drawable implements Drawable.Callba
         if (optics == null) {
             optics = new GlassDrawable(blur, density, new GlassSpec());
             optics.setNotificationLineGain(edgeLineGain);
+            optics.setNotificationLineBase(edgeLineBase);
             optics.setP3EdgeCompatibility(p3EdgeCompatibility);
             applyContrastEdge();
         }

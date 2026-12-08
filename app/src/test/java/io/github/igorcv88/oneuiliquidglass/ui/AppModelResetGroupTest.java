@@ -52,6 +52,7 @@ public class AppModelResetGroupTest {
 
     private AppModel open() {
         controller = Robolectric.buildActivity(MainActivity.class).setup();
+        ActivityIo.drain(controller.get());
         ReaderState.set(observed, true);
         return controller.get().model();
     }

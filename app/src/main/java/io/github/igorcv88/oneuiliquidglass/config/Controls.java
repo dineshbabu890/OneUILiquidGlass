@@ -335,6 +335,10 @@ public final class Controls {
                 .hint("Usada nos cartões com vidro escuro")
                 .help("Aumenta ou reduz a opacidade do vidro escuro das notificações. Em 14%, mantém os materiais escuros anteriores; não altera o pop-up nem o bloqueio.")
                 .show(FAITH, Channel.REGION));
+        put(c("shadebodylift", "Brilho do corpo").fmt(Format.PLAIN).in(GLASS, STD).on(SH).step(.05)
+                .hint("Clareia o que aparece através do vidro")
+                .help("Clareia o corpo dos cartões da central, bloqueada e desbloqueada, com a mesma curva do sf.kclift das notificações do bloqueio: os tons médios sobem, preto e branco ficam. A opacidade do vidro não muda e o fundo mantém suas variações. Adaptativo: é o máximo sobre fundos escuros e médios (inclusive coloridos), diminui progressivamente em fundos claros e preserva regiões claras do fundo; mudanças do fundo entram suavemente. Sob texto claro, o corpo não passa do teto de luminância. Usa o fundo medido pela proteção Adaptativa. Padrão aprovado: 0,25; 0 desliga e volta ao material anterior.")
+                .show(DEVICE, Channel.NONE));
         put(c("mediaart", "Opacidade da capa de mídia").fmt(Format.PERCENT_1).in(GLASS, STD).on(SH)
                 .off("Capa nativa")
                 .hint("Ajusta a transparência da capa sobre o vidro")
@@ -387,13 +391,33 @@ public final class Controls {
                 .feature("edge").hint("Ajuste fino da linha, sem aumentar a largura")
                 .help("Multiplica somente a luz da linha externa Java do pop-up. Não muda Fresnel, reflexos internos, blur ou Now Bar.")
                 .show(DEVICE, Channel.NONE));
+        put(c("popuplinebase", "Brilho basal da linha").fmt(Format.PERCENT_1).in(EDGES, ADV).on(HU)
+                .feature("edge").hint("Piso uniforme da linha, sem depender da luz")
+                .help("Soma um brilho igual em todo o contorno Java do pop-up, também sobre fundo preto. Não muda a direção da luz, os picos nem o ganho da linha. 0 mantém a aparência aprovada.")
+                .show(DEVICE, Channel.NONE));
         put(c("kglinegain", "Luz da linha externa").fmt(Format.GAIN).in(EDGES, ADV).on(KG)
                 .feature("edge").hint("Ajuste fino da linha no bloqueio")
                 .help("Multiplica somente a linha externa Java das notificações; a linha nativa da lente e a Now Bar continuam intactas.")
                 .show(DEVICE, Channel.NONE));
+        put(c("kglinebase", "Brilho basal da linha").fmt(Format.PERCENT_1).in(EDGES, ADV).on(KG)
+                .feature("edge").hint("Piso uniforme da linha no bloqueio")
+                .help("Soma um brilho igual em todo o contorno Java das notificações do bloqueio. Só atua com a óptica compartilhada do compositor ligada. 0 mantém a aparência aprovada.")
+                .show(DEVICE, Channel.NONE));
         put(c("shadelinegain", "Luz da linha externa").fmt(Format.GAIN).in(EDGES, ADV).on(SH)
                 .feature("edge").hint("Ajuste fino da linha dos cartões da central")
                 .help("Multiplica somente a linha externa Java da central. Não muda brilho interno, preenchimento ou Now Bar.")
+                .show(DEVICE, Channel.NONE));
+        put(c("shadelinebase", "Brilho basal da linha").fmt(Format.PERCENT_1).in(EDGES, ADV).on(SH)
+                .feature("edge").hint("Piso uniforme da linha dos cartões da central")
+                .help("Soma um brilho igual em todo o contorno dos cartões da central, inclusive nas partes sem luz direcional. 0 mantém a aparência aprovada.")
+                .show(DEVICE, Channel.NONE));
+        put(c("shadediffuse", "Difusão da borda").fmt(Format.PERCENT_1).in(EDGES, ADV).on(SH)
+                .feature("edge").hint("Luz da borda que entra no vidro")
+                .help("Espalha a luz da borda para dentro do cartão da central, mais forte junto ao contorno e no lado iluminado, sumindo no alcance. Vale quando o compositor não marca a central; com o mapa de tons da lente, use a difusão da lente. Padrão aprovado: 10%; 0 desliga.")
+                .show(DEVICE, Channel.NONE));
+        put(c("shadediffreach", "Alcance da difusão").fmt(Format.PX).in(EDGES, ADV).on(SH)
+                .feature("edge").hint("Até onde a difusão entra no vidro")
+                .help("Profundidade, em pixels, em que a difusão da borda some. Fica abaixo de 0,9 do raio do canto, para os cantos continuarem contínuos. Padrão aprovado: 48 px.")
                 .show(DEVICE, Channel.NONE));
         put(c("liveglint", "Reflexo").fmt(Format.PERCENT_1).in(EDGES, STD).on(HU)
                 .feature("glint")
@@ -560,6 +584,12 @@ public final class Controls {
                 .show(BEHAV, Channel.NONE));
         put(c("shadelocal", "Medir cada cartão").fmt(Format.TOGGLE).in(COLOR, ADV).on(SH)
                 .help("Cada cartão mede o trecho do fundo atrás dele em vez da tela inteira.")
+                .show(BEHAV, Channel.NONE));
+        put(c("lockedshadetone", "Tom adaptativo sobre o bloqueio").fmt(Format.TOGGLE).in(COLOR, ADV).on(SH)
+                .help("Com a central aberta sobre a tela de bloqueio, os cartões medem o papel de parede"
+                        + " e usam o mesmo tom da central desbloqueada (véu, vidro claro, contorno e texto)."
+                        + " O relógio, o cabeçalho e a Central de controle não mudam. Desligado, volta ao"
+                        + " material nativo.")
                 .show(BEHAV, Channel.NONE));
 
         // Comportamento
@@ -744,6 +774,14 @@ public final class Controls {
         put(c("sf.hulight", "Luz pela borda").fmt(Format.PERCENT_1).in(LENS, ADV).on(HU)
                 .help("Luz que entra pelo contorno do pop-up." + light)
                 .show(DEVICE, Channel.NONE));
+        String diffuse = " Acompanha a luminosidade do fundo junto à borda: fundo preto não acende nada."
+                + " Cai suavemente até sumir no alcance, sem formar faixa.";
+        put(c("sf.hudiffuse", "Difusão da borda").fmt(Format.PERCENT_1).in(LENS, ADV).on(HU)
+                .help("Luz da borda do pop-up que se espalha para dentro do vidro, na mesma escala da difusão da central (cerca de 20% equivale ao padrão aprovado nela, de 10%), mais forte sobre fundos claros. Vale para o pop-up fora do bloqueio; sobre o bloqueio ele usa a difusão do bloqueio. Padrão aprovado: 35%; 0 volta à aparência sem difusão." + diffuse + restart)
+                .show(DEVICE, Channel.NONE));
+        put(c("sf.hudiffreach", "Alcance da difusão").fmt(Format.PX).in(LENS, ADV).on(HU)
+                .help("Até onde, em pixels, a difusão da borda do pop-up entra no vidro; limitado a 0,9 do raio do canto. Padrão: 48 px." + restart)
+                .show(DEVICE, Channel.NONE));
         put(c("sf.kglight", "Luz pela borda").fmt(Format.PERCENT_1).in(LENS, ADV).on(KG)
                 .help("Luz que entra pelo contorno dos cartões do bloqueio." + light)
                 .show(DEVICE, Channel.NONE));
@@ -753,8 +791,20 @@ public final class Controls {
                         + " dinâmica independentemente deste alcance. Em cada trecho, o brilho vem"
                         + " do fundo: áreas escuras continuam apagadas. Padrão: 16 px." + restart)
                 .show(DEVICE, Channel.NONE));
+        put(c("sf.kgdiffuse", "Difusão da borda").fmt(Format.PERCENT_1).in(LENS, ADV).on(KG)
+                .help("Intensidade do véu que entra nos cartões do bloqueio, em fração da luz que entra pelo"
+                        + " contorno. 18 % é a aparência aprovada; o alcance é o Alcance da luz dinâmica." + diffuse + restart)
+                .show(DEVICE, Channel.NONE));
         put(c("sf.shadelight", "Luz pela borda (lente)").fmt(Format.PERCENT_1).in(LENS, ADV).on(SH)
                 .help("Luz que entra pelo contorno dos cartões da central." + light)
+                .show(DEVICE, Channel.NONE));
+        put(c("sf.shadediffuse", "Difusão da borda (lente)").fmt(Format.PERCENT_1).in(LENS, ADV).on(SH)
+                .help("Parte da luz da borda que se espalha para dentro dos cartões da central marcados pelo"
+                        + " compositor (mapa de tons da lente). 0 mantém a aparência aprovada." + diffuse + restart)
+                .show(DEVICE, Channel.NONE));
+        put(c("sf.shadediffreach", "Alcance da difusão (lente)").fmt(Format.PX).in(LENS, ADV).on(SH)
+                .help("Até onde, em pixels, a difusão do compositor entra nos cartões da central; limitado a 0,9"
+                        + " do raio do canto. Padrão: 16 px." + restart)
                 .show(DEVICE, Channel.NONE));
         // Central de controle: opt-in próprio e grupos por cena em SurfacesPage.
         // As chaves qs.* valem na hora; as sf.qs* ao reiniciar o userspace, como a lente dinâmica.

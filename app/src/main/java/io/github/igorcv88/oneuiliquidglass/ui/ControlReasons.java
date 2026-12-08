@@ -15,10 +15,12 @@ final class ControlReasons {
             case "Ative Discos adaptativos no fundo claro": return context.getString(R.string.control_reason_c7b014969049);
             case "Ative Personalizar discos no fundo colorido": return context.getString(R.string.control_reason_1a7887363bcf);
             case "Ative a faixa de lente no pop-up": return context.getString(R.string.control_reason_68b4e7a148ca);
+            case "Ative a Óptica da Now Bar (comparação)": return context.getString(R.string.control_reason_96b4d656fe37);
             case "Ative o contraste medido no pop-up": return context.getString(R.string.control_reason_0bb90a8a05fd);
             case "Ative o desfoque próprio por cartão": return context.getString(R.string.control_reason_f9fe4db0d83c);
             case "Ative o texto adaptativo": return context.getString(R.string.control_reason_d39cd5584b3f);
             case "Ative o vidro no resumo de ícones": return context.getString(R.string.control_reason_4feba1d07807);
+            case "Com o mapa de tons da lente, vale a difusão da lente": return context.getString(R.string.control_reason_67873130400c);
             case "Com o material do pop-up, vale a refração do pop-up": return context.getString(R.string.control_reason_72a5beb4b605);
             case "Desative Discos desligados sem fundo": return context.getString(R.string.control_reason_37d1bfc3168b);
             case "Estado lido do aparelho": return context.getString(R.string.control_reason_e061dd5d8ae0);

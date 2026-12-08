@@ -31,6 +31,7 @@
     <string name="control_description_kgdarkfill">Adjusts the black fill inside dark lock screen cards.</string>
     <string name="control_description_kgglint">Adjusts the corner highlight on lock screen cards.</string>
     <string name="control_description_kglens">Adjusts edge refraction on lock screen cards when the dynamic lens is active.</string>
+    <string name="control_description_kglinebase">Adds a uniform floor of brightness to the Java outer hairline of lock screen notifications, independent of light direction and of the line light gain. Drawn only while that Java line is active (compositor shared optics on). 0 keeps the approved appearance.</string>
     <string name="control_description_kglinegain">Fine-tunes only the Java outer hairline of lock screen notifications; default 0.80x. The SurfaceFlinger structural rim and Now Bar are unchanged; the final perceived thickness also depends on that native rim.</string>
     <string name="control_description_kgoptics">Selects the dynamic lens material used on lock screen cards.</string>
     <string name="control_description_kgrim">Adjusts the outline of lock screen cards.</string>
@@ -55,6 +56,7 @@
     <string name="control_description_liverim">Adjusts the pop-up outline, together with the edge intensity setting.</string>
     <string name="control_description_liveshaderadius">Controls the standard glass blur inside each notification shade card.</string>
     <string name="control_description_livesheen">Adjusts the highlight that fades from the top of each card.</string>
+    <string name="control_description_lockedshadetone">With the shade open over the lock screen, cards measure the wallpaper behind them and take the same tone as the unlocked shade (veil, light glass, outline, text). The clock, the header and Quick Settings are unchanged. Off restores the native locked shade.</string>
     <string name="control_description_mediaart">Adjusts artwork opacity over glass in the notification shade and Live Updates media card. Native artwork restores its original appearance without turning off glass.</string>
     <string name="control_description_orphandraw">Applies the shade tone to collapsed group rows on their first draw.</string>
     <string name="control_description_panelblurcap">Limits background blur behind notifications and Quick Settings. Native lets Samsung choose the blur.</string>
@@ -64,6 +66,7 @@
     <string name="control_description_perf">Logs hook timing for diagnostics; measuring has a performance cost.</string>
     <string name="control_description_pillblur">Controls blur in the lock screen notification icon summary.</string>
     <string name="control_description_pillglass">Applies glass to the lock screen notification icon summary.</string>
+    <string name="control_description_popuplinebase">Adds a uniform floor of brightness to the Java outer hairline of heads-up notifications, the same on every side and corner, so the outline stays readable over black. Independent of light direction, the line light gain and the backdrop. 0 keeps the approved appearance.</string>
     <string name="control_description_popuplinegain">Fine-tunes only the Java outer hairline light of heads-up notifications; default 1.30x. Does not alter the line\'s width, inner reflections, Fresnel, blur, or Now Bar. The native compositor\'s light is not changed.</string>
     <string name="control_description_popuplock">Stabilizes pop-up contrast by confirming background changes before switching tone.</string>
     <string name="control_description_popuptone">Measures the background to adjust contrast on pop-ups.</string>
@@ -133,6 +136,8 @@
     <string name="control_description_sf_hublur">Multiplies the compositor blur across the pop-up without changing base blur. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_hubodylens">Adjusts diffuse refraction across the pop-up, independently of its edge. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_huclear">Glass material on pop-ups. Choose it on the Home screen; pop-ups and the lock screen change together. Changes apply after userspace restarts.</string>
+    <string name="control_description_sf_hudiffreach">How far (px) the pop-up edge diffusion reaches, kept under 0.9 of the corner radius. Default 48 px. Applied after a compositor restart. Changes apply after userspace restarts.</string>
+    <string name="control_description_sf_hudiffuse">Edge light of the pop-up spreading inward as a soft veil (0-1), on the same scale as the shade diffusion (about 20% matches its approved 10%). It follows the backdrop\'s brightness at the edge, so black stays black. Applies to pop-ups outside the lock screen; over the lock screen they use the lock screen diffusion. Approved default: 35%; 0 restores the look without diffusion. Applied after a compositor restart. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_hulight">Adjusts light entering the pop-up edge from the background. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_hurefract">Multiplies refraction across the pop-up center and edges. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_kcamp">Edge bending of lock-screen cards when Meniscus is off. Only used when Meniscus is off. Changes apply after userspace restarts.</string>
@@ -160,6 +165,7 @@
     <string name="control_description_sf_kgcorecap">Limits the effective inner blur radius on the lock screen. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_kgcoredim">Darkens the center of lock screen cards. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_kgdepth">Sets the maximum reach (px) of the faint inward light veil on lock screen cards. The bright, background-reactive rim stays narrow and unaffected by this setting. Changes apply after userspace restarts.</string>
+    <string name="control_description_sf_kgdiffuse">Strength of the veil that enters lock screen cards, as a share of the light entering at the outline (0-1). 0.18 is the approved look; its reach is Dynamic light reach. Applied after a compositor restart. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_kgedgeblur">Adjusts blur at the edges of lock screen cards. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_kgfixedrim">On (default): preserve the outline and reflections that give the lens depth. Off: diagnostic only; removing all three makes the lock-screen card visually flat. Blur radii do not change. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_kgflat">Adjusts how strongly the lock screen background brightness is made uniform. Changes apply after userspace restarts.</string>
@@ -185,6 +191,8 @@
     <string name="control_description_sf_qslight">Developer-only edge-light gain for Quick Settings; 0.90 is on by default in Frosted and Clear. Read-only here; change with root/Termux.</string>
     <string name="control_description_sf_ramp">Sets the depth at which pop-up inner blur reaches full strength. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_shadecap">Sets the maximum brightness under light text in the shade lens tone map. Changes apply after userspace restarts.</string>
+    <string name="control_description_sf_shadediffreach">How far (px) the compositor edge diffusion of shade cards reaches, kept under 0.9 of the corner radius. Default 16 px. Applied after a compositor restart. Changes apply after userspace restarts.</string>
+    <string name="control_description_sf_shadediffuse">Share of the light entering shade card outlines that spreads inward (0-1), for shade cards tagged by the compositor (lens tone map). 0 keeps the approved appearance. Applied after a compositor restart. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_shadelift">Sets the minimum brightness under dark text in the shade lens tone map. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_shadelight">Adjusts light entering shade card edges from the background. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_taps">Sets the samples per pixel for inner pop-up blur; higher values cost more GPU time. Changes apply after userspace restarts.</string>
@@ -192,12 +200,16 @@
     <string name="control_description_sfrefract">Indicates whether the injector enabled the dynamic lens.</string>
     <string name="control_description_shadeblur">Gives each expanded shade card its own blur instead of relying only on the panel blur.</string>
     <string name="control_description_shadeblurpath">Selects where shade card blur is drawn.</string>
+    <string name="control_description_shadebodylift">Brightens the body of shade cards, locked and unlocked, with the same curve as sf.kclift on lock screen notifications: mid tones rise while black and white stay. The glass opacity is unchanged and the background keeps its variations. Adaptive: this is the maximum, used over dark and mid backgrounds (coloured ones too); it decreases progressively over bright backgrounds and spares bright regions of the background, and background changes ease in. Under light text the body stays below the luminance cap. Uses the background measured by adaptive contrast protection. Approved default: 0.25; 0 turns it off and restores the previous material.</string>
     <string name="control_description_shadecap">Sets the background luminance threshold for darkening behind light text.</string>
     <string name="control_description_shadedarkglass">Adjusts dark glass opacity on notification shade cards.</string>
+    <string name="control_description_shadediffreach">How far (px) the edge diffusion of shade cards reaches into the glass, kept under 0.9 of the corner radius so corners stay continuous. Approved default 48 px.</string>
+    <string name="control_description_shadediffuse">Spreads the edge light of shade cards inward, as light entering a slab\'s outline would: strongest at the outline and on the side facing the light, fading to nothing at the reach. Used when the compositor does not tag shade cards (without the lens tone map); independent of the line gain and the basal brightness. Approved default 10%; 0 turns it off.</string>
     <string name="control_description_shadefadecut">Sets the opacity below which card blur is removed while the shade closes.</string>
     <string name="control_description_shadeglint">Adjusts the corner highlight on notification shade cards.</string>
     <string name="control_description_shadelift">Sets the background luminance threshold for lightening behind dark text.</string>
     <string name="control_description_shadelightglass">Adjusts light glass opacity on notification shade cards.</string>
+    <string name="control_description_shadelinebase">Adds a uniform floor of brightness to the outer hairline of notification shade cards, the same on every side, so dark parts of the outline do not disappear. Independent of light direction and of the line light gain. 0 keeps the approved appearance.</string>
     <string name="control_description_shadelinegain">Fine-tunes only the outer hairline light on notification shade cards; default 1.30x. Does not change the fill, internal highlights, blur, or Now Bar.</string>
     <string name="control_description_shadelocal">Measures the background behind each card instead of the whole screen.</string>
     <string name="control_description_shadescaleveil">Adjusts the fallback contrast veil while a shade card is resized.</string>

@@ -236,6 +236,7 @@ public final class SemBlurBridge implements Backdrop {
         if (!shape.equals(lastShape)) { lastShape = shape; Probe.log("SEM_BLUR_SHAPE", "mode=" + shape + " radius=" + radii[0] + " size=" + host.getWidth() + "x" + host.getHeight()); }
         int veil = shadeVeil(lens, keyguard, scaled, toneVeil);
         if (veil == 0) veil = t.semAlpha >= 0 ? (tint & 0x00ffffff) | (t.semAlpha << 24) : tint;
+        lastRequestedTint = veil;
         if (color != null) color.invoke(b, veil);
         // "auto": lens cards carry an explicit neutral curve. A blur without one takes whatever curve
         // the compositor last had, and the panel blur leaves its dark one behind after a pull-down
@@ -503,6 +504,9 @@ public final class SemBlurBridge implements Backdrop {
     public int tagSent = -1;
     /** The veil ShadeTone measured for this card (0: none yet); see {@link #shadeVeil}. */
     private int toneVeil;
+    private int lastRequestedTint;
+    /** The colour last requested for the region (veil, or the tint at semalpha): what the body shows over the blur. */
+    public int requestedTint() { return lastRequestedTint; }
     public void setToneVeil(int veil) throws ReflectiveOperationException {
         if (toneVeil == veil) return;
         toneVeil = veil;

@@ -6,7 +6,12 @@ cd "$(dirname "$0")"
 NDK="${ANDROID_NDK:?set ANDROID_NDK}"
 CC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/clang --target=aarch64-linux-android31"
 rm -rf build && mkdir -p build/module/lib build/module/tools
-$CC -O2 -Wall -Wextra -fPIC -shared -Wl,-Bsymbolic -o build/module/lib/liboulg_sf.so oulg_sf.c -llog -ldl
+# Build identity compiled into the library (SF_BUILD log, oulg_build file): the version and a hash of
+# the sources, never the commit, so unchanged sources still give the same binary.
+LIB_VERSION="$(sed -n 's/^version=//p' live/version.prop)"
+SRC_ID="$(cat oulg_sf.c refract.h relocs.h health.h | sha256sum | cut -c 1-12)"
+$CC -O2 -Wall -Wextra -fPIC -shared -Wl,-Bsymbolic -DOULG_LIB_VERSION="\"$LIB_VERSION\"" -DOULG_SRC_ID="\"$SRC_ID\"" \
+    -o build/module/lib/liboulg_sf.so oulg_sf.c -llog -ldl
 $CC -O2 -Wall -Wextra -static -o build/module/tools/dtneeded dtneeded.c
 # Route A (no module, no mount): the injector, the same library and the root helper, bundled in the
 # APK as assets/sfhook/ (docs/sf-live-app.md). live.prop is the manifest the app compares.
@@ -20,6 +25,7 @@ cp build/module/lib/liboulg_sf.so live/oulg-live.sh live/allowed_fingerprints bu
 {
   grep -E '^(version|versionCode)=' live/version.prop
   echo "commit=$COMMIT"
+  echo "src_id=$SRC_ID"
   echo "abi=arm64-v8a"
   echo "sha256_inject=$(sha256sum build/live/oulg_inject | cut -d ' ' -f 1)"
   echo "sha256_lib=$(sha256sum build/live/liboulg_sf.so | cut -d ' ' -f 1)"

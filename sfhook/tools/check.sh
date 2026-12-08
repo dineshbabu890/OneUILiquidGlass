@@ -69,6 +69,20 @@ for f in "$OUT/probe"/mod_*.frag; do
   fi
 done
 [ $fail -eq 0 ] && echo "glsl: source-luminance probe compiles and links"
+# Edge diffusion (optics 22) on every profile at once: oulg_glowd compiles and links too.
+mkdir -p "$OUT/diffuse"
+"$OUT/rc" "$DUMP" "$OUT/diffuse" 0 "hudiffuse=0.5,hudiffreach=24,kgdiffuse=0.5,shadediffuse=0.25,shadediffreach=8" >/dev/null
+for f in "$OUT/diffuse"/mod_*.frag; do
+  [ -e "$f" ] || continue
+  glslangValidator -S frag "$f" >"$OUT/log" 2>&1 || { echo "FAIL diffusion compile $(basename "$f")"; cat "$OUT/log"; fail=1; }
+  if grep -q voulg_tag "$f"; then
+    for v in "$OUT"/mod_*.vert "$OUT"/min_*.vert; do
+      glslangValidator -l "$v" "$f" >"$OUT/log" 2>&1 || { echo "FAIL diffusion link $(basename "$v") + $(basename "$f")"; cat "$OUT/log"; fail=1; }
+    done
+  fi
+done
+grep -q oulg_glowd "$OUT/diffuse/mod_002.frag" || { echo "FAIL diffusion: oulg_glowd not emitted"; fail=1; }
+[ $fail -eq 0 ] && echo "glsl: edge diffusion compiles and links"
 # Composition probe (debug 5): production text outside its block, on this dump and the DZIF dump;
 # every probe rewrite compiles, and links with the vertex rewrites where it reads voulg_tag.
 cc -std=c99 -Wall -Wextra -Werror -Wno-unused-function -Wno-unused-parameter -I.. -o "$OUT/pc" probe_check.c

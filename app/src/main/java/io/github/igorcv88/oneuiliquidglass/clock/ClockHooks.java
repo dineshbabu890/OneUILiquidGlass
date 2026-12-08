@@ -43,6 +43,14 @@ public final class ClockHooks {
     private static final String PLUGIN = "com.samsung.android.app.facewidget.plugin.PluginKeyguardStatusViewImpl";
     private static final AtomicLong TRACE_IDS = new AtomicLong();
     private static final String TRANSACTION = "oulg.clock.draw";
+
+    /**
+     * The lock wallpaper's current scene token (WallpaperScene: scene id, or wake epoch), under which
+     * the clock's texture and LockWallpaperTone are valid. Main thread; cached 250 ms.
+     */
+    public static String lockSceneToken(android.content.Context context) {
+        return WallpaperScene.token(context);
+    }
     private static final String SCOPE = "oulg.clock.widgetScope";
     private static final String DEPTH = "oulg.clock.depth";
     private static final Set<String> TIME_IDS = Set.of("common_hour", "common_minute", "common_colon",
@@ -89,6 +97,13 @@ public final class ClockHooks {
     private static volatile ClockBackdrop backdrop;
     private static volatile Binding binding;
     private static volatile boolean unlockedShade;
+
+    /** Round 12: see {@link ShadeOverLock}. Released: measured again at rest. */
+    public static void onShadeOverLock(boolean on) {
+        if (editorProcess || ShadeOverLock.on == on) return;
+        ShadeOverLock.on = on;
+        if (!on) invalidateGlyphs();
+    }
 
     /** The same SystemUI status transition already observed by notification hooks. */
     public static void onStatusBarStateChanged(boolean unlocked) {
@@ -240,6 +255,7 @@ public final class ClockHooks {
                         current.active = false;
                         MAIN.post(() -> {
                             current.pathBlur.clear();
+                            SamsungClockBlur.reconcile(null);
                             current.prime();
                             GLYPHS.values().forEach(Glyph::clearOptics);
                             invalidateGlyphs();
@@ -289,6 +305,7 @@ public final class ClockHooks {
         if (binding != null && binding.loader == loader) {
             binding.active = true;
             binding.prime();
+            MAIN.post(ClockHooks::reconcileSamsungBlur);
             return;
         }
         if (binding != null) {
@@ -301,6 +318,7 @@ public final class ClockHooks {
             ClockContract.owned(loader, PLUGIN);
             binding = new Binding(loader);
             binding.prime();
+            MAIN.post(ClockHooks::reconcileSamsungBlur);
             event("CLOCK_LOADER_RESOLVED", "pluginVersion=" + version + " build=" + BuildId.get());
         } catch (ReflectiveOperationException | PackageManager.NameNotFoundException | RuntimeException | LinkageError e) {
             event("CLOCK_LOADER_UNAVAILABLE", e.getClass().getSimpleName());
@@ -405,6 +423,18 @@ public final class ClockHooks {
         }, 1000L);
     }
 
+    private static void reconcileSamsungBlur() {
+        Binding b = binding;
+        SamsungClockBlur.reconcile(b == null ? null : b.pathBlur);
+    }
+
+    /** SystemUI's clock with the plugin bound and the clock glass on: the module owns the body. */
+    static boolean ownsClockBody() {
+        Binding b = binding;
+        return SamsungClockBlur.suppress(editorProcess, b != null, b != null && b.active,
+                enabled(ProductFlags.CLOCK_GLASS));
+    }
+
     static boolean enabled(String flag) {
         return "1".equals(ConfigClient.override("enabled")) && ConfigClient.flag(flag);
     }
@@ -479,6 +509,8 @@ public final class ClockHooks {
         Binding bound = binding;
         // Glass off: the module's body goes too, Samsung's clock is back to its own state.
         if (clearGlass && bound != null && (bound.pathBlur.installed() || bound.installPosted)) bound.pathBlur.clear();
+        // After the module's body is gone: Samsung's clock blur back, or taken over (round 12).
+        SamsungClockBlur.reconcile(bound == null ? null : bound.pathBlur);
         boolean clearDepth = !enabled(ProductFlags.CLOCK_DEPTH);
         boolean geometryChanged = !editorProcess && WakeGeometry.layoutChanged();
         if (clearDepth != depthWasOff) {
@@ -1051,6 +1083,7 @@ public final class ClockHooks {
             Occlusion last = ownerDepth.get(owner);
             if (last != null && last.mode() == mode && last.masks().equals(masks)
                     && last.geometry().equals(geometry)) return last.clip();
+            if (last != null && ShadeOverLock.depthFrozen(ShadeOverLock.on, last.mode() == mode, last.masks().equals(masks))) return last.clip();
 
             // Record both candidates regardless of the requested mode. Manual selection is
             // still enforced below; a zero diagnostic no longer means "not measured".
@@ -1250,7 +1283,9 @@ public final class ClockHooks {
         }
 
         /** Resolve the clock's live layout before the display list is recorded. */
-        private void alignVisualOwners() throws ReflectiveOperationException {
+        /** True when a clock's geometry was corrected and this frame must not be drawn. */
+        private boolean alignVisualOwners() throws ReflectiveOperationException {
+            boolean corrected = false;
             java.util.Set<View> kept = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
             if (active && enabled(ProductFlags.CLOCK_DEPTH)) {
                 boolean align = LockLayout.iconHidden() && LockLayout.fraction() > 0f;
@@ -1264,7 +1299,10 @@ public final class ClockHooks {
                     if (!(role instanceof Enum<?> e) || !"LOCK_SCREEN".equals(e.name())) continue;
                     String phase = ClockGate.phase(dozing.getBoolean(owner), dozeAmount.getFloat(owner),
                             android.view.Display.STATE_ON);
-                    if (ClockGate.AWAKE.equals(phase)) WakeGeometry.observe(owner);
+                    if (ClockGate.AWAKE.equals(phase)) {
+                        if (WakeGeometry.correct(owner)) corrected = true;
+                        else WakeGeometry.observe(owner);
+                    }
                     else if (!ClockGate.TRANSITION.equals(phase) || !WallpaperScene.wakeGeometryWindow()) continue;
                     if (!align) continue;
                     kept.add(owner);
@@ -1311,12 +1349,14 @@ public final class ClockHooks {
                 }
             }
             LockLayout.restoreVisualExcept(kept);
+            return corrected;
         }
 
         final android.view.ViewTreeObserver.OnPreDrawListener reposition = () -> {
             try {
                 reconcilePathBody();
-                if (!editorProcess) alignVisualOwners();
+                // Round 12: the wrong heights are never drawn; the corrected layout is (one traversal).
+                if (!editorProcess && alignVisualOwners()) return false;
                 for (Map.Entry<View, Glyph> entry : GLYPHS.entrySet()) {
                     Glyph glyph = entry.getValue();
                     boolean lit = glyph.shader != null || glyph.rimShader != null;
@@ -1515,7 +1555,7 @@ public final class ClockHooks {
                         mediaExpanded.getBoolean(owner), role instanceof Enum<?> e ? e.name() : null) == null
                         && ClockGate.AWAKE.equals(ClockGate.phase(dozing.getBoolean(owner),
                                 dozeAmount.getFloat(owner), owner.getDisplay().getState()))
-                        && !Boolean.TRUE.equals(blur.get(owner));
+                        && (!Boolean.TRUE.equals(blur.get(owner)) || SamsungClockBlur.suppressing());
             } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
                 return false;
             }
@@ -1608,7 +1648,8 @@ public final class ClockHooks {
             TextView view = draw.view;
             glyph.frame = null;
             View owner = glyph.owner.get();
-            boolean samsungBody = glyph.nativeBlur;
+            // Samsung's clock blur is the body only where the module leaves it (the editor).
+            boolean samsungBody = glyph.nativeBlur && !SamsungClockBlur.suppressing();
             if (samsungBody) scheduleBodyClear();
             if (!samsungBody && !pathBlur.owns(owner)) {
                 scheduleBodyInstall(owner, profile);
