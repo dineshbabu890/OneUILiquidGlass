@@ -2,8 +2,11 @@ package io.github.igorcv88.oneuiliquidglass.diagnostics;
 
 import android.app.Dialog;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.content.res.ColorStateList;
+import android.graphics.Rect;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.DrawableWrapper;
 import android.graphics.drawable.GradientDrawable;
@@ -43,7 +46,8 @@ public final class InstallerDialogProbe {
                 if (!m.getName().equals("getAlertDialog") || !Modifier.isStatic(m.getModifiers())
                         || !Dialog.class.isAssignableFrom(m.getReturnType()) || p.length != 6
                         || p[0] != Context.class || p[1] != String.class || p[2] != View.class
-                        || p[3] != int.class) continue;
+                        || p[3] != int.class || p[5] != DialogInterface.OnClickListener.class
+                        || !p[4].getName().startsWith("com.android.packageinstaller.v2.ui.fragments.UnarchiveFragment$$ExternalSyntheticLambda")) continue;
                 if (factory != null) { Probe.log("INSTALLER_DETAIL_ABI", "ready=false ambiguous=true"); return; }
                 factory = m;
             }
@@ -55,7 +59,8 @@ public final class InstallerDialogProbe {
                         Dialog d = (Dialog)p.getResult();
                         String owner = "unknown";
                         for (StackTraceElement f : Thread.currentThread().getStackTrace()) {
-                            if (f.getClassName().startsWith("com.android.packageinstaller.v2.ui.fragments.")) {
+                            if (f.getClassName().startsWith("com.android.packageinstaller.v2.ui.fragments.")
+                                    && "onCreateDialog".equals(f.getMethodName())) {
                                 owner = f.getClassName(); break;
                             }
                         }
@@ -103,11 +108,33 @@ public final class InstallerDialogProbe {
                     + " width=" + a.width + " height=" + a.height
                     + " decor=" + root.getClass().getName()
                     + " windowBackground=" + drawableField(root, "mWindowBackground"));
+            if (delay == 600L) opticalRoute(root, key);
             int[] budget = {96};
             tree(root, 0, budget, key);
             Probe.log("INSTALLER_DETAIL_END", key + " remaining=" + budget[0]);
         } catch (RuntimeException | LinkageError e) { Probe.log("INSTALLER_DETAIL_FAILED", "error=" + e.getClass().getSimpleName()); }
     }
+    /** Reports the dialog's own region ABI and drawable bounds without creating a region. */
+    private static void opticalRoute(View decor, String key) {
+        try {
+            Object root = Reflect.call(decor, "getViewRootImpl");
+            Method factory = root == null ? null : Reflect.method(root.getClass(), "createBackgroundBlurDrawable");
+            Object surface = root == null ? null : Reflect.call(root, "getSurfaceControl");
+            Drawable nativeBackground = decor.getBackground();
+            Drawable content = nativeBackground instanceof InsetDrawable
+                    ? ((InsetDrawable) nativeBackground).getDrawable() : null;
+            Rect bounds = content == null ? new Rect() : content.copyBounds();
+            Probe.log("INSTALLER_DETAIL_OPTICAL_ROUTE", key + " hardware=" + decor.isHardwareAccelerated()
+                    + " windowToken=" + (decor.getWindowToken() != null)
+                    + " surfaceValid=" + (surface != null && Boolean.TRUE.equals(Reflect.call(surface, "isValid")))
+                    + " factory=" + (factory == null ? "missing" : factory.getReturnType().getName())
+                    + " insetGradient=" + (content instanceof GradientDrawable)
+                    + " contentBounds=" + bounds.toShortString());
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            Probe.log("INSTALLER_DETAIL_OPTICAL_ROUTE", key + " error=" + e.getClass().getSimpleName());
+        }
+    }
+
     private static String id(Object o) { return Integer.toHexString(System.identityHashCode(o)); }
     private static String color(ColorStateList c) { return c == null ? "null" : Integer.toHexString(c.getDefaultColor()); }
     private static String drawableField(View v, String name) {

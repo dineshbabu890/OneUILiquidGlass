@@ -86,9 +86,8 @@ public final class HeadsUpHooks {
     }
 
     private ShadeDecision sharedShadeDecision(View anchor, ToneGrid grid) {
-        long frame;
-        try { frame = android.view.Choreographer.getInstance().getFrameTimeNanos(); }
-        catch (IllegalStateException outsideFrame) { frame = anchor.getDrawingTime() * 1_000_000L; }
+        // ViewRoot supplies one drawing time for every view in this traversal.
+        long frame = anchor.getDrawingTime();
         if (shadeStackOpening == shadeOpens && shadeStackFrame == frame) return shadeStackDecision;
         if (shadeStackOpening != shadeOpens) {
             shadeStackOpening = shadeOpens;
