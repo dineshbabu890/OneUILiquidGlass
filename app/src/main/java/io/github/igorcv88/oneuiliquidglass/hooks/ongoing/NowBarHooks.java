@@ -24,7 +24,7 @@ import io.github.igorcv88.oneuiliquidglass.diagnostics.LiveRenderProbe;
  * restart brings a new loader and a new, independent install. Without a valid plugin or with any
  * required member missing, the Now Bar stays native.
  *
- * <p>Only the exact NowBarOngoingCardView class is touched. The shared base class
+ * <p>Only verified ongoing, call and external-view card classes can host this material. The shared base class
  * ({@code presentation.a}) also serves NowBarMediaCardView, so its writers N/U are followed only
  * when {@code this} is exactly an ongoing card with an eligible item. Writers followed: d0/e0
  * (bind), a.N/a.U (blur, card colour, gradient depth), setViewMode, setExpandedViewColor (the
@@ -252,7 +252,8 @@ final class NowBarHooks {
         options.onShown = (v, shown) -> { View k = weakCard.get(); if (k != null) companions(k, fc, shown); };
         options.onSync = options.onShown;
         options.shapeSource = emptyNative ? container : null;
-        glass.offer(host, LiveSurface.NOWBAR, it, verdict, i -> { View k = weakCard.get(); return k != null && abi.admits(k) && structuralVerdict(k, ongoing, i).ok(); }, options);
+        glass.offer(host, LiveSurface.NOWBAR, card, verdict,
+                owner -> abi.admits(owner) && structuralVerdict((View) owner, ongoing, fc.item.get()).ok(), options);
         c.lastNative = null;
         if (!glass.applied(host)) companions(card, c, false);
         else if (glass.glassOf(host) != null && glass.glassOf(host).showsGlass()) companions(card, c, true);
@@ -342,7 +343,10 @@ final class NowBarHooks {
         View container = c.container.get();
         c.nativeRegion.sync(container, shown && c.host.get() != container);
         if (container != null && NativeShape.cardLike(container) && c.host.get() != container) cardTransparent(container, c, shown);
-        if (card.getClass() != c.abi.ongoing) return;
+        if (card.getClass() != c.abi.ongoing) {
+            syncGradient(c, shown);
+            return;
+        }
         View expandedRoot = NativeIds.find(card, "expand_content_rootview");
         String packageName = c.iconPackage;
         if (packageName == null && verifiedClockHeader(c.item.get(), expandedRoot)) {
@@ -377,6 +381,10 @@ final class NowBarHooks {
         // nowbar_icon lease only clears its compact disc. Never touch MediaCardView.
         c.icon.syncExpandedDisc(findExpandedIconContainer(card, expandedIcon), shown);
         traceIcons(card, c, icon, expandedIcon, shown);
+        syncGradient(c, shown);
+    }
+
+    private void syncGradient(Card c, boolean shown) {
         View gradient = c.gradient.get();
         View hidden = c.hiddenGradient.get();
         if (c.nativeGradientVisibility != null && (!shown || hidden != gradient)) {

@@ -189,6 +189,27 @@ public class NowBarHooksTest {
                 suggestion.getCardViewContainer().getBackground() instanceof LiveGlassDrawable);
     }
 
+    @Test public void structuralVariantsKeepContentAndSurviveMissingItem() {
+        a.containerFactory = FakeCardView::new;
+        for (a card : new a[]{
+                new com.samsung.android.app.facewidget.presentation.NowBarCallCardView(activity),
+                new com.samsung.android.app.facewidget.presentation.NowBarExternalViewCardView(activity)}) {
+            assertTrue(abi.admits(card));
+            android.view.ViewGroup container = (android.view.ViewGroup) card.getCardViewContainer();
+            ((FakeCardView) container).setRadius(18f);
+            View nativeContent = new View(activity);
+            container.addView(nativeContent, 0);
+            hooks.cardBound(abi, card, null);
+            assertSame(nativeContent, container.getChildAt(0));
+            GlassLayer layer = layerOf(container);
+            assertNotNull(layer);
+            assertTrue(glass.tracked(layer));
+            glass.refresh(LiveSurface.NOWBAR);
+            assertSame(layer, layerOf(container));
+            assertTrue(glass.tracked(layer));
+        }
+    }
+
     @Test public void mediaPayloadArrivingLaterDoesNotRemoveExistingGlass() {
         NowBarOngoingCardView card = new NowBarOngoingCardView(activity);
         NowBarItem item = new NowBarItem("com.example.timer", null);

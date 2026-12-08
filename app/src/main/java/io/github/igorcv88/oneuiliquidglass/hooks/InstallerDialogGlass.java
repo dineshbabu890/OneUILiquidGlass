@@ -26,7 +26,8 @@ import io.github.igorcv88.oneuiliquidglass.glass.Tuning;
 /** A background lease for a factory-owned framework installer dialog. */
 public final class InstallerDialogGlass {
     private static final String FRAGMENTS = "com.android.packageinstaller.v2.ui.fragments.";
-    private static final int BLUR_PX = 6;
+    private static final int EDGE_INPUT_PX = 6;
+    private static final int BODY_BLUR_PX = 52;
 
     private InstallerDialogGlass() {}
 
@@ -74,17 +75,18 @@ public final class InstallerDialogGlass {
         private final InsetDrawable original;
         private final GradientDrawable inner;
         private final ContentResolver resolver;
-        private final BackgroundBlurBridge blur;
+        private final BackgroundBlurBridge blur, body;
         private final QsCapsuleOptics optics = new QsCapsuleOptics();
         private final GradientDrawable glaze = new GradientDrawable();
         private final Rect bounds = new Rect();
         private final float[] taggedCorners = new float[8];
+        private final float[] bodyCorners = new float[8];
         private final float density;
         private final ContentObserver observer;
         private final ViewTreeObserver.OnPreDrawListener preDraw;
         private ViewTreeObserver traversal;
         private boolean observing, released, failed, drawn;
-        private float sent = -1f;
+        private float sent = -1f, bodyRadius = -1f;
 
         Material(View decor, InsetDrawable original, GradientDrawable inner, ContentResolver resolver)
                 throws ReflectiveOperationException {
@@ -97,6 +99,11 @@ public final class InstallerDialogGlass {
             int nativeColor = inner.getColor().getDefaultColor();
             glaze.setColor((nativeColor & 0x00ffffff) | 0x40000000);
             blur = BackgroundBlurBridge.create(decor);
+            try { body = BackgroundBlurBridge.create(decor); }
+            catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+                blur.release();
+                throw e;
+            }
             observer = new ContentObserver(new Handler(Looper.getMainLooper())) {
                 @Override public void onChange(boolean selfChange) {
                     if (!enabled(resolver)) release();
@@ -129,10 +136,17 @@ public final class InstallerDialogGlass {
             try {
                 if (tag != sent) {
                     java.util.Arrays.fill(taggedCorners, tag);
-                    blur.update(BLUR_PX, 0, taggedCorners);
-                    glaze.setCornerRadius(radius);
+                    blur.update(EDGE_INPUT_PX, 0, taggedCorners);
                     sent = tag;
                 }
+                if (radius != bodyRadius) {
+                    // Whole-pixel corners leave the main blur outside the tagged profile.
+                    java.util.Arrays.fill(bodyCorners, (float) Math.floor(radius));
+                    body.update(BODY_BLUR_PX, 0, bodyCorners);
+                    glaze.setCornerRadius(radius);
+                    bodyRadius = radius;
+                }
+                body.draw(canvas, bounds);
                 blur.draw(canvas, bounds);
                 glaze.setBounds(bounds);
                 glaze.draw(canvas);
@@ -140,6 +154,7 @@ public final class InstallerDialogGlass {
                         radius, density, false)) {
                     failed = true;
                     blur.release();
+                    body.release();
                     original.draw(canvas);
                     decor.invalidate();
                     return;
@@ -151,6 +166,7 @@ public final class InstallerDialogGlass {
             } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
                 failed = true;
                 blur.release();
+                body.release();
                 original.draw(canvas);
                 decor.invalidate();
                 Probe.error("INSTALLER_GLASS_DRAW_FAILED", e);
@@ -164,6 +180,7 @@ public final class InstallerDialogGlass {
             if (traversal != null && traversal.isAlive()) traversal.removeOnPreDrawListener(preDraw);
             if (observing) resolver.unregisterContentObserver(observer);
             blur.release();
+            body.release();
             if (decor.getBackground() == this) decor.setBackground(original);
         }
 
