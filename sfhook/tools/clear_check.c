@@ -350,7 +350,7 @@ static void sizes(void) {
     for (int hu = 0; hu < 3; hu++) for (int kg = 0; kg < 3; kg++) for (int dbg = 0; dbg <= 4; dbg++) for (int ext = 0; ext < 2; ext++) {
         struct oulg_clear c = OULG_CLEAR_DEFAULT; c.mode[0] = hu; c.mode[1] = kg;
         CHECK(oulg_lib(buf, 1 << 17, ext, dbg, p, &c), "size: library failed hu %d kg %d debug %d ext %d", hu, kg, dbg, ext);
-        size_t n = strlen(buf), cap = oulg_lib_cap(dbg, &c);
+        size_t n = strlen(buf), cap = oulg_lib_cap(dbg, &c, p);
         CHECK(n * 4 <= cap * 3, "size: hu %d kg %d debug %d ext %d uses %zu of %zu (< 25 %% headroom)", hu, kg, dbg, ext, n, cap);
         if ((double) n / cap > (double) worst / worstCap) {
             worst = n; worstCap = cap;
@@ -377,7 +377,11 @@ static void text_invariance(void) {
     at = 0; oulg_append(piece[3], sizeof piece[3], &at, OULG_FS_DISC_FMT, 0, p[0].taps, p[0].taps);
     at = 0; oulg_append(piece[4], sizeof piece[4], &at, OULG_FS_DISC_FMT, 1, p[1].taps, p[1].taps);
     at = 0; oulg_append(piece[5], sizeof piece[5], &at, "%s", OULG_FS_BSPLINE);
-    at = 0; oulg_append(piece[6], sizeof piece[6], &at, OULG_FS_LIGHT_CASE_FMT, -0.5, 0.5, (double) p[0].light, (double) p[0].lwidth, (double) p[0].lfloor, (double) p[0].lcap);
+    // Optics 24: profile 0 carries its approved diffusion by default (the glowd case).
+    at = 0;
+    if (oulg_diffused(p, 0)) oulg_append(piece[6], sizeof piece[6], &at, OULG_FS_LIGHT_CASE_D_FMT, -0.5, 0.5, (double) p[0].light, (double) p[0].lwidth,
+                                         (double) p[0].lfloor, (double) p[0].lcap, (double) p[0].diffuse, (double) p[0].dreach);
+    else oulg_append(piece[6], sizeof piece[6], &at, OULG_FS_LIGHT_CASE_FMT, -0.5, 0.5, (double) p[0].light, (double) p[0].lwidth, (double) p[0].lfloor, (double) p[0].lcap);
     at = 0; oulg_append(piece[7], sizeof piece[7], &at, OULG_FS_LIGHT_CASE_FMT, 0.5, 1.5, (double) p[1].light, (double) p[1].lwidth, (double) p[1].lfloor, (double) p[1].lcap);
     char *buf = malloc(1 << 17);
     for (int hu = 0; hu < 3; hu++) for (int kg = 0; kg < 3; kg++) {
@@ -783,7 +787,7 @@ static void meniscus_text(void) {
     for (int hu = 0; hu < 3; hu++) for (int kg = 0; kg < 3; kg++) for (int dbg = 0; dbg <= 4; dbg++) for (int ext = 0; ext < 2; ext++) {
         struct oulg_clear c = OULG_CLEAR_DEFAULT; c.mode[0] = hu; c.mode[1] = kg; c.fold[0] = 2; c.hsat = 1.5f; c.scrim = 0.12f; c.scrimmax = 0.5f; c.adapt = 1;
         CHECK(oulg_lib(buf, 1 << 17, ext, dbg, p, &c), "meniscus: library failed hu %d kg %d debug %d ext %d", hu, kg, dbg, ext);
-        size_t n = strlen(buf), cap = oulg_lib_cap(dbg, &c);
+        size_t n = strlen(buf), cap = oulg_lib_cap(dbg, &c, p);
         CHECK(n * 4 <= cap * 3, "meniscus size: hu %d kg %d debug %d ext %d uses %zu of %zu", hu, kg, dbg, ext, n, cap);
         if (hu && n > most) most = n;
         int field = strstr(buf, "sqrt(max(1.0 - x * x, 0.0))") != NULL, mat = strstr(buf, "mediump vec4 oulg_material_hu(") != NULL;

@@ -62,6 +62,7 @@ public class GlassMaterialUiTest {
 
     private MainActivity open() {
         controller = Robolectric.buildActivity(MainActivity.class).setup();
+        ActivityIo.drain(controller.get());
         // The activity starts a real getprop read, which fails off a device and marks the reader
         // unavailable: put the test's read back (an unreadable system blocks the plan by design).
         observe(lastObserved);

@@ -3,6 +3,8 @@
     <string name="control_title_bc1a08456f6f">Center bulge</string>
     <string name="control_title_4d394670dffa">Adjust clock and date</string>
     <string name="control_title_5e2c27528f46">Adjust small icon</string>
+    <string name="control_title_8ad6fe1bee91">Diffusion reach</string>
+    <string name="control_title_518f3cab69b3">Diffusion reach (lens)</string>
     <string name="control_title_46d2388cabed">Light reach</string>
     <string name="control_title_1a9d1f6ff979">Dynamic light reach</string>
     <string name="control_title_9cbee42ce9d4">Lock screen samples</string>
@@ -11,6 +13,8 @@
     <string name="control_title_2c9365fef254">Status bar on light backgrounds</string>
     <string name="control_title_de327df14533">Status bar on colored backgrounds</string>
     <string name="control_title_fe0c016c9945">Additive edge (P3 compatibility)</string>
+    <string name="control_title_591efde78abf">Basal line brightness</string>
+    <string name="control_title_65415d4c502d">Body brightness</string>
     <string name="control_title_bf8389203ea5">Dark glass brightness</string>
     <string name="control_title_f40464148fea">Specular highlight</string>
     <string name="control_title_6953361f458b">Top sheen</string>
@@ -59,6 +63,8 @@
     <string name="control_title_4e2ba476431f">Outline blur</string>
     <string name="control_title_9282a755a691">Per-card blur</string>
     <string name="control_title_e5517b83cfa7">Blur under the lens</string>
+    <string name="control_title_5bca8258941f">Edge diffusion</string>
+    <string name="control_title_5bd5be28b271">Edge diffusion (lens)</string>
     <string name="control_title_92dd3029d906">Light direction</string>
     <string name="control_title_9b27ff6cf3af">Off disc (retired)</string>
     <string name="control_title_fefc59fff2e9">Off tile disc · light background</string>
@@ -157,6 +163,7 @@
     <string name="control_title_936eb873bedb">Inner blur limit</string>
     <string name="control_title_68e6ea868975">Adaptive text</string>
     <string name="control_title_06a0b9a00436">Diagnostic tint</string>
+    <string name="control_title_f2b287ea9c49">Adaptive tone over the lock screen</string>
     <string name="control_title_b98043d927cc">First-frame tone</string>
     <string name="control_title_61165f0bc955">Cool tint</string>
     <string name="control_title_efea127499d4">Glass cool tint</string>

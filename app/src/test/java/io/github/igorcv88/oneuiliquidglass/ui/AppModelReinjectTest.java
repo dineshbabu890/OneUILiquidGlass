@@ -51,6 +51,7 @@ public class AppModelReinjectTest {
 
     private AppModel open(boolean readable) {
         controller = Robolectric.buildActivity(MainActivity.class).setup();
+        ActivityIo.drain(controller.get());
         ReaderState.set(Collections.emptyMap(), readable);
         return controller.get().model();
     }

@@ -234,25 +234,33 @@ public final class ShadeTone implements CaptureHub.Client {
             int w = soft.getWidth(), h = soft.getHeight();
             int bandPx = Math.max(1, (h + BANDS - 1) / BANDS);
             int n = (h + bandPx - 1) / bandPx;
-            float[] mean = new float[n], p90 = new float[n];
+            float[] mean = new float[n], p90 = new float[n], rgb = new float[3 * n];
             int[] row = new int[w];
             // Every pixel of a low-resolution prefetch, every third of a full one.
             int step = frame.scale < 0.3f ? 1 : 3;
             float[] samples = new float[(bandPx / step + 1) * (w / step + 1)];
             for (int b = 0; b < n; b++) {
                 int count = 0;
+                long sr = 0, sg = 0, sb = 0;
                 for (int y = b * bandPx; y < Math.min(h, (b + 1) * bandPx); y += step) {
                     soft.getPixels(row, 0, w, 0, y, w, 1);
-                    for (int x = 0; x < w; x += step) samples[count++] = luma(row[x]);
+                    for (int x = 0; x < w; x += step) {
+                        int c = row[x];
+                        samples[count++] = luma(c);
+                        sr += (c >> 16) & 255; sg += (c >> 8) & 255; sb += c & 255;
+                    }
                 }
                 double sum = 0;
                 for (int i = 0; i < count; i++) sum += samples[i];
                 mean[b] = count == 0 ? 0f : (float) (sum / count);
+                rgb[3 * b] = count == 0 ? 0f : (float) (sr / (255.0 * count));
+                rgb[3 * b + 1] = count == 0 ? 0f : (float) (sg / (255.0 * count));
+                rgb[3 * b + 2] = count == 0 ? 0f : (float) (sb / (255.0 * count));
                 java.util.Arrays.sort(samples, 0, count);
                 p90[b] = count == 0 ? 0f : samples[Math.min(count - 1, (int) (count * 0.9f))];
             }
             // Bands in screen px: the frame is the capture crop scaled by frame.scale.
-            return new ToneGrid(frame.crop.top, Math.max(1, Math.round(bandPx / frame.scale)), mean, p90, generation, frame.capturedAt);
+            return new ToneGrid(frame.crop.top, Math.max(1, Math.round(bandPx / frame.scale)), mean, p90, rgb, generation, frame.capturedAt);
         } catch (RuntimeException e) { Probe.error("SHADE_PREFETCH_FAILED", e); return null; }
     }
     private static float luma(int c) {

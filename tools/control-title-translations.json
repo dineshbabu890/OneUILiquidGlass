@@ -181,5 +181,12 @@
   "Retomar acima do limite em": "Resume above the limit by",
   "Manter o vidro carregando": "Keep the glass while charging",
   "Superfícies afetadas": "Affected surfaces",
-  "Seguir a Economia de bateria": "Follow Battery saver"
+  "Seguir a Economia de bateria": "Follow Battery saver",
+  "Brilho basal da linha": "Basal line brightness",
+  "Difusão da borda": "Edge diffusion",
+  "Alcance da difusão": "Diffusion reach",
+  "Difusão da borda (lente)": "Edge diffusion (lens)",
+  "Alcance da difusão (lente)": "Diffusion reach (lens)",
+  "Tom adaptativo sobre o bloqueio": "Adaptive tone over the lock screen",
+  "Brilho do corpo": "Body brightness"
 }

@@ -47,13 +47,15 @@ public class TuningApprovedDefaultsTest {
             assertFalse(t.headerTone); assertEquals(.08f, t.panelDim, 0f);
             assertEquals(70, t.panelBlurCap); assertEquals(7f, t.headerGap, 0f);
             assertEquals(.50f, t.mediaArt, 0f); assertEquals(.25f, t.qsMediaArt, 0f);
+            assertEquals(.25f, t.shadeBodyLift, 0f); assertEquals(.10f, t.shadeDiffuse, 0f);
+            assertEquals(48f, t.shadeDiffReach, 0f);
             Map<String, String> saved = new HashMap<>();
             saved.put("mediaart", "0.25"); saved.put("kgdarkfill", "14");
-            saved.put("kgsharedoptics", "0");
+            saved.put("kgsharedoptics", "0"); saved.put("shadebodylift", "0");
             current.set(null, saved);
             t = constructor.newInstance();
             assertEquals(.25f, t.mediaArt, 0f); assertEquals(14, t.kgDarkFill);
-            assertFalse(t.kgSharedOptics);
+            assertFalse(t.kgSharedOptics); assertEquals(0f, t.shadeBodyLift, 0f);
             assertEquals(.25f, t.qsMediaArt, 0f);
         } finally { current.set(null, old); }
     }

@@ -89,12 +89,18 @@ O interruptor `sfrefract` **não comprova** que o binário nativo foi carregado:
 | `livedarkfill` | 0 | inteiro 0–255 | Alpha preto do preenchimento do pop-up escuro |
 | `liverim` | 2 | 0–4 | Ganho isolado do contorno externo do pop-up |
 | `popuplinegain` | 1.30 | 0.5–1.5 | Pop-up: ganho adicional só da luz da linha externa Java, sem mudar espessura, reflexos ou Now Bar |
+| `popuplinebase` | 0 | 0–0.40 | Pop-up: brilho basal da linha externa Java, uniforme em todo o perímetro e independente da direção da luz e do fundo |
 | `kgdarkalpha` | 20 | inteiro 0–255 | Alpha branco da região escura da lockscreen |
 | `kgdarkfill` | 5 | inteiro 0–255 | Alpha preto interno da lockscreen |
 | `kgrim` | 2 | 0–4 | Contorno externo da lockscreen (APK) |
 | `kglinegain` | 0.80 | 0.5–1.5 | Notificações do bloqueio: luz da linha Java, independente da linha nativa do SurfaceFlinger e da Now Bar |
+| `kglinebase` | 0 | 0–0.40 | Notificações do bloqueio: brilho basal da linha externa Java, uniforme e independente da direção da luz |
 | `kgglint` | 0.10 | 0–1 | Reflexo interno da lockscreen |
 | `shadelinegain` | 1.30 | 0.5–1.5 | Central de notificações: ganho exclusivo da luz da linha externa Java, sem mudar seu preenchimento |
+| `shadelinebase` | 0 | 0–0.40 | Central de notificações: brilho basal da linha externa Java, uniforme e independente da direção da luz |
+| `shadediffuse` | 0.10 | 0–0.30 | Central de notificações sem lente na central: difusão da luz da borda Java para dentro do vidro, mais forte no lado iluminado |
+| `shadediffreach` | 48 | 4–48 px | Central de notificações sem lente na central: alcance (px) da difusão da borda Java |
+| `shadebodylift` | 0.25 | 0–2 | Central de notificações (bloqueada e desbloqueada): brilho do corpo, máximo da curva do sf.kclift sobre o corpo medido do cartão, adaptativo à luminância local do fundo (média e p90 da faixa do cartão), sem alterar a opacidade |
 | `textswap` | 1 | booleano | Troca cor do texto em material claro/escuro oposto ao tema |
 | `headertone` | 0 | booleano | Ajusta relógio/data/operadora da central ao fundo |
 | `icontone` | 1 | booleano | Ajusta ícone monocromático da notificação ao texto |
@@ -115,6 +121,7 @@ O interruptor `sfrefract` **não comprova** que o binário nativo foi carregado:
 | `popuptone` | 1 | booleano | Véu medido do backdrop do pop-up APK-only |
 | `shadescaleveil` | 115 | inteiro 0–255 | Véu de fallback quando shade card é escalado |
 | `shadelocal` | 0 | booleano | Mede a faixa de cada card no lugar do fundo inteiro |
+| `lockedshadetone` | 1 | booleano | Central sobre o bloqueio: os cartões usam o mesmo tom medido da central desbloqueada, a partir do próprio fundo (0 restaura o material nativo) |
 | `paneldim` | 0.08 | 0–0.4 | Escurecimento do painel sobre app claro, no tema escuro |
 | `panelblurcap` | 70 | inteiro -1–400 px | Limite do raio de desfoque do fundo da central; -1 mantém o raio nativo da Samsung |
 | `panelnativegray` | 0 | booleano | Preserva o ajuste cinza nativo da Samsung no painel quando ligado; desligado por padrão |
@@ -175,9 +182,14 @@ Observar que as propriedades `lightglass` e `shadelightglass` se aplicam a super
 | `sf.shadecap` | 0.55 | Perfil 2 shade: teto da luminância para texto claro |
 | `sf.shadelift` | 0.45 | Perfil 2 shade: piso da luminância para texto escuro |
 | `sf.hulight` | 0.40 | Heads-up: luz que entra pelo contorno conforme o fundo ali (0 restaura v0.26) |
+| `sf.hudiffuse` | 0.35 | Heads-up fora do bloqueio (perfil 0): difusão da luz da borda para dentro do vidro, pela luminância do fundo na borda (0–1; padrão aprovado 0,35 desde o optics 24; 0 = optics 21) |
+| `sf.hudiffreach` | 48 | Heads-up: alcance (px) da difusão da borda, limitado a 0,9 do raio do canto |
 | `sf.kglight` | 0.50 | Lockscreen: luz que entra pelo contorno conforme o fundo ali (0 restaura v0.26) |
 | `sf.kgdepth` | 16 | Lockscreen: alcance máximo (px) do véu fraco que entra no cartão. O brilho da borda é local, dinâmico e independente desse alcance; requer reinício do userspace. |
+| `sf.kgdiffuse` | 0.18 | Lockscreen: intensidade do véu que entra no cartão, em fração da luz que entra pelo contorno (0–1; 0.18 = aprovado) |
 | `sf.shadelight` | 0.30 | Perfil 2 shade: luz que entra pelo contorno conforme o fundo ali (0 restaura v0.26) |
+| `sf.shadediffuse` | 0 | Perfil 2 shade: difusão da luz da borda para dentro do vidro, em fração da luz que entra (0–1; 0 = optics 21) |
+| `sf.shadediffreach` | 16 | Perfil 2 shade: alcance (px) da difusão da borda, limitado a 0,9 do raio do canto |
 | `sf.qslens` | 0.30 | Quick Settings: refração do fundo junto ao contorno (0 desliga a refração e o fundo refratado) |
 | `sf.qsbody` | 0.35 | Quick Settings: opacidade do fundo refratado no contorno |
 | `sf.qsdepth` | 18 | Quick Settings: profundidade (px) da luz vinda de um contorno branco |

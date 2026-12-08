@@ -24,7 +24,7 @@ public final class LiquidGlassShaderAlphaTest {
         assertFalse(LiquidGlassShader.SOURCE.contains("hdrLightGain"));
         assertFalse(LiquidGlassShader.REFRACT_SOURCE.contains("hdrLightGain"));
         assertTrue(LiquidGlassShader.HDR_EDGE_SOURCE.contains("toLinearSrgb"));
-        assertTrue(LiquidGlassShader.HDR_EDGE_SOURCE.contains("alpha * cover"));
+        assertTrue(LiquidGlassShader.HDR_EDGE_SOURCE.contains("absorption * cover"));
         assertEquals(0f, LiquidGlassShader.hdrEdgeGain(1f), 0f);
         assertEquals(0f, LiquidGlassShader.hdrEdgeGain(Float.NaN), 0f);
         assertEquals(1.875f, LiquidGlassShader.hdrEdgeGain(3.65f), 0f);
@@ -57,6 +57,26 @@ public final class LiquidGlassShaderAlphaTest {
         assertEquals("1.30", io.github.igorcv88.oneuiliquidglass.config.SettingsRegistry.get("popuplinegain").defaultValue);
         assertEquals("0.80", io.github.igorcv88.oneuiliquidglass.config.SettingsRegistry.get("kglinegain").defaultValue);
         assertEquals("1.30", io.github.igorcv88.oneuiliquidglass.config.SettingsRegistry.get("shadelinegain").defaultValue);
+    }
+
+    @Test public void basalLineTermIsIndependentOfDirectionalGainInBothJavaPaths() {
+        String source = LiquidGlassShader.SOURCE;
+        assertTrue(source.contains("uniform float notificationLineBase;"));
+        // edge(): the basal term uses the bare contour, not lineGain/specular/notificationLineGain.
+        assertTrue(source.contains("float3 basal = line * notificationLineBase * hairGain;"));
+        assertTrue(source.contains("float3 added = directional + basal * (1.0 - clamp(directional, 0.0, 1.0))"));
+        // liveEdge(): same floor over the cool contour, outside the directional chain.
+        assertTrue(source.contains("float3 basal = cool * contour * notificationLineBase * hairGain * decor;"));
+    }
+
+    @Test public void edgeDiffusionIsGatedSoZeroLeavesBothPathsUntouched() {
+        String source = LiquidGlassShader.SOURCE;
+        assertTrue(source.contains("uniform float diffuseGain;"));
+        assertTrue(source.contains("uniform float diffuseReach;"));
+        assertTrue(source.contains("return diffuseGain * (0.55 + 0.45 * smoothstep(-0.35, 1.0, facing)) * (1.0 - x) * (1.0 - x);"));
+        assertTrue(source.contains("0.9 * min(min(hs.x, hs.y), max(rmax, 1.0))"));
+        int gated = source.split("if \\(diffuseGain > 0.0\\) \\{", -1).length - 1;
+        assertEquals("edge() and liveEdge()", 2, gated);
     }
 
     @Test public void alphaEnvelopeAdmitsBrightZeroShadowPixels() {

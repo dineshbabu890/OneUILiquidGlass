@@ -69,7 +69,7 @@
       "details": {
         "blur": ["semradiuslens@F,C", "sf.hcedge@C", "sf.hccore@C", "sf.hcblurexp@C", "sf.hcadapt@C", "sf.edgeblur@F", "sf.core@F"],
         "refraction": ["sflens@C", "sf.hcband@C", "sf.hcamp@C", "sf.hcbody@C", "sf.hcbody2@C", "sf.hubodylens@F"],
-        "light": ["sf.hulight@C", "popuplinegain@S,F,C,X,P", "liveoptics@S", "livesheen@S", "lightoutline@S,F,C,X,P", "lightedge@S"],
+        "light": ["sf.hulight@C", "popuplinegain@S,F,C,X,P", "popuplinebase@S,F,C,X,P", "sf.hudiffuse@F,C", "sf.hudiffreach@F,C", "liveoptics@S", "livesheen@S", "lightoutline@S,F,C,X,P", "lightedge@S"],
         "color": ["sf.hcscrim@C", "sf.hcscrimmax@C", "sf.hchlneutral@C", "sf.hubloom@F,C", "sf.hcneutral@C", "lighttone@S,F,C,X,P"],
         "tone": ["livedarkalpha@S", "lightglass@S,F,C,X,P", "textswap@S,F,C,X,P", "popuptone@S,F,C", "veilmax@S,F,C,X,P", "stylelo@S,F,C,X,P", "stylehi@S,F,C,X,P", "shadecap@S,F,C,X,P", "shadelift@S,F,C,X,P"]
       },
@@ -86,7 +86,7 @@
       "details": {
         "blur": ["kgblurradius@F,C", "semradiuslens@F,C", "sf.kcedge@C", "sf.kccore@C", "sf.kcblurexp@C", "sf.kgedgeblur@F", "sf.kgcore@F", "pillglass@S,F,C", "pillblur@S,F,C"],
         "refraction": ["kglens@C", "sf.kcband@C", "sf.kcamp@C", "sf.kcbody@C", "sf.kcbody2@C", "sf.kgband@F,C", "sf.kgbodylens@F"],
-        "light": ["sf.kglight@C", "kglinegain@S,F,C,X,P", "sf.kgline@F,C", "sf.kgrim@F,C", "sf.kgspec@F,C", "sf.kgglow@F,C", "sf.kgtilt@F,C", "sf.kgdepth@F,C", "liveoptics@S", "livesheen@S"],
+        "light": ["sf.kglight@C", "kglinegain@S,F,C,X,P", "kglinebase@S,F,C,X,P", "sf.kgdiffuse@F,C", "sf.kgline@F,C", "sf.kgrim@F,C", "sf.kgspec@F,C", "sf.kgglow@F,C", "sf.kgtilt@F,C", "sf.kgdepth@F,C", "liveoptics@S", "livesheen@S"],
         "color": ["sf.kgsat@F", "sf.kgcool@F", "sf.kgtone@F", "sf.kgflat@F", "sf.kglevel@F", "sf.kgcoredim@F", "sf.kcveil@C", "sf.kclevel@C", "sf.kcdim@C", "sf.kcknee@C", "sf.kccool@C", "lighttone@S,F,C,X,P"],
         "tone": ["kgdarkalpha@S", "lightglass@S,F,C,X,P", "textswap@S,F,C,X,P", "stylelo@S,F,C,X,P", "stylehi@S,F,C,X,P"]
       },
@@ -94,16 +94,16 @@
     },
     "shade": {
       "main": {
-        "S": ["liveshaderadius", "shadelightglass", "shadedarkglass", "shadeglint", "panelblurcap"],
-        "F": ["semradius", "shadelightglass", "shadedarkglass", "panelblurcap", "sf.shadelight"],
-        "X": ["shadelightglass", "shadedarkglass", "panelblurcap"],
-        "P": ["shadelightglass", "shadedarkglass", "panelblurcap"]
+        "S": ["liveshaderadius", "shadelightglass", "shadedarkglass", "shadebodylift", "shadeglint", "panelblurcap"],
+        "F": ["semradius", "shadelightglass", "shadedarkglass", "shadebodylift", "panelblurcap", "sf.shadelight"],
+        "X": ["shadelightglass", "shadedarkglass", "shadebodylift", "panelblurcap"],
+        "P": ["shadelightglass", "shadedarkglass", "shadebodylift", "panelblurcap"]
       },
       "details": {
         "blur": ["panelblurcap@S,F,X,P"],
-        "light": ["shadelinegain@S,F,X,P", "lightoutline@S,F,X,P", "lightedge@S", "liveoptics@S", "livesheen@S"],
+        "light": ["shadelinegain@S,F,X,P", "shadelinebase@S,F,X,P", "shadediffuse@S,F,X,P", "shadediffreach@S,F,X,P", "sf.shadediffuse@F", "sf.shadediffreach@F", "lightoutline@S,F,X,P", "lightedge@S", "liveoptics@S", "livesheen@S"],
         "color": ["lighttone@S,F,X,P", "panelcolor@S,F,X,P", "panelnativegray@S,F,X,P"],
-        "tone": ["mediaart@S,F,X,P", "paneldim@S,F,X,P", "shadetone@S,F,X,P", "textswap@S,F,X,P", "veilmax@S,F,X,P", "stylelo@S,F,X,P", "stylehi@S,F,X,P", "shadecap@S,F,X,P", "shadelift@S,F,X,P", "sf.shadecap@F", "sf.shadelift@F"]
+        "tone": ["mediaart@S,F,X,P", "paneldim@S,F,X,P", "shadetone@S,F,X,P", "lockedshadetone@S,F,X,P", "textswap@S,F,X,P", "veilmax@S,F,X,P", "stylelo@S,F,X,P", "stylehi@S,F,X,P", "shadecap@S,F,X,P", "shadelift@S,F,X,P", "sf.shadecap@F", "sf.shadelift@F"]
       },
       "behavior": ["shadeblur", "shadelocal", "shadescaleveil", "orphandraw", "shadefadecut", "headertone", "headergap"],
       "quick_settings": {
