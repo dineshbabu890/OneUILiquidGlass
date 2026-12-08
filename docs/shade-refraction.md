@@ -75,6 +75,7 @@ profile.
 | `scaled` | card stack scaled (expansion animation) |
 | `shape` | corners not one radius (inner rows of a group) |
 | `radius` | the corner radius cannot carry a reliable tag |
+| `untaggable` | Samsung path only: `semshape` is path/four/none, or auto without the single-radius setter, so the tag cannot be sent; the existing blur radius is kept |
 | `on` | tag profile 2, region radius `shaderefractradius` (10–40, default 12) |
 
 When the compositor has compiled `sr:1`, the `shadetone` profile-2 tag is withheld everywhere. A

@@ -92,6 +92,13 @@ public class ShadeRefractRouteTest {
         }
     }
 
+    @Test public void aSamsungRegionThatCannotCarryTheTagKeepsItsBlur() {
+        assertEquals("on", SemBlurBridge.samsungAdmission("on", true));
+        assertEquals("untaggable", SemBlurBridge.samsungAdmission("on", false));
+        assertEquals("surface", SemBlurBridge.samsungAdmission("surface", false));
+        assertEquals("off", SemBlurBridge.samsungAdmission("off", true));
+    }
+
     @Test public void theTagCarriesProfileTwoWithinItsBand() {
         float tag = SemBlurBridge.sfTag(108f, 1.0f, 2);
         float f = tag - (float) Math.floor(tag);

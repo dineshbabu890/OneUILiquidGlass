@@ -218,7 +218,7 @@ public final class SemBlurBridge implements Backdrop {
         Tuning t = Tuning.get();
         int blur = t.semRadius >= 0 ? t.semRadius : GlassSpec.SAMSUNG_RADIUS;
         if (t.sfRefract && lens && t.semRadiusLens >= 0) blur = t.semRadiusLens;
-        shadeRefract = shadeRefractReason(lens, keyguard, unlockedShade, scaled, radii);
+        shadeRefract = samsungAdmission(shadeRefractReason(lens, keyguard, unlockedShade, scaled, radii), tagsShape(radii));
         if (shadeRefract.equals("on")) blur = t.shadeRefractRadius;
         radius.invoke(b, blur);
         String shape = applyShape(b, t.semShape, radii);
@@ -357,6 +357,14 @@ public final class SemBlurBridge implements Backdrop {
         if (radii == null || radii.length < 8 || radii[0] != radii[2] || radii[2] != radii[4] || radii[4] != radii[6]) return "shape";
         if (!reliableTag(radii[0])) return "radius";
         return "on";
+    }
+    /**
+     * The Samsung region carries the profile-2 tag only through its single-radius setter (applyShape);
+     * with semshape path/four/none, or auto without that setter, the radius is not lowered and the card
+     * keeps its existing blur ("untaggable") instead of becoming a lightly blurred untagged region.
+     */
+    static String samsungAdmission(String reason, boolean tagsShape) {
+        return reason.equals("on") && !tagsShape ? "untaggable" : reason;
     }
     /** Whether the unlocked-shade refraction may be compiled in at all for this card's surface. */
     static boolean shadeRefractSurface(boolean lens, boolean keyguard) {
