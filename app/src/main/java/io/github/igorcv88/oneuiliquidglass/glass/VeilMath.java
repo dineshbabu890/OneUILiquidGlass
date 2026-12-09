@@ -50,8 +50,14 @@ final class VeilMath {
      */
     static Material material(float luma, Boolean scene, boolean lightText, float cap, float lift, float max,
                              float lo, float hi, int lightGlass, int darkGlass) {
-        boolean light = classify(luma, scene, lo, hi);
+        return side(classify(luma, scene, lo, hi), luma, lightText, cap, lift, max, lightGlass, darkGlass);
+    }
+    /** The material of one side ({@code light}: a light backdrop) for {@code luma}, without classifying it. */
+    static Material side(boolean light, float luma, boolean lightText, float cap, float lift, float max,
+                         int lightGlass, int darkGlass) {
         if (light == lightText) return new Material(light ? lightGlass : darkGlass, true, light);
         return new Material(veil(need(luma, lightText, cap, lift), lightText, max), false, light);
     }
+    /** The side whose material gives the other ink than {@code swap} (swap happens where light == lightText). */
+    static boolean oppositeSide(boolean swap, boolean lightText) { return swap != lightText; }
 }

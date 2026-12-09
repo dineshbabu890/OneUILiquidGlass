@@ -150,7 +150,9 @@ public final class SfLive {
             "hcband", "hcamp", "hcbody", "hcbody2", "hcedge", "hccore", "hcblurexp",
             "hcfold", "hcsat", "hcscrim", "hcscrimmax", "hcadapt", "hclift", "hcneutral", "hckernel", "hchlneutral",
             "kcband", "kcamp", "kcbody", "kcbody2", "kcedge", "kccore", "kcblurexp",
-            "kcfold", "kcveil", "kclevel", "kcdim", "kcknee", "kcsat", "kccool", "kclift"));
+            "kcfold", "kcveil", "kclevel", "kcdim", "kcknee", "kcsat", "kccool", "kclift",
+            // Unlocked-shade refraction (docs/shade-refraction.md): selector and profile-2 parameters.
+            "shaderefract", "srband", "sramp", "srbody", "sredge", "srcore", "srdim", "srlight", "srfilter", "srlong", "srrim", "srdiag"));
 
     /** key=value lines (the helper's output, a live.prop); comments and other lines are skipped. */
     public static Map<String, String> parse(String text) {

@@ -18,13 +18,17 @@ final class ControlOptions {
             case "Alpha da região controlado pelo módulo": return R.string.control_option_d885925b9c29;
             case "Alpha e programa codificados sobre o vidro": return R.string.control_option_d64a750613b8;
             case "Aparência original": return R.string.control_option_0c4e291a7b4b;
+            case "Ausente": return R.string.control_option_84a2c2c80251;
             case "Automática": return R.string.control_option_20ec175d596a;
             case "Automático": return R.string.control_option_c9c992be184b;
+            case "B-spline e disco de 32 amostras": return R.string.control_option_47f510d1aac1;
             case "Caminho antigo; pode atrasar": return R.string.control_option_ea8c83e1957a;
             case "Caminho antigo; pode deixar rastro": return R.string.control_option_9509268a5e8b;
             case "Capa nativa": return R.string.control_option_d0fa36e64388;
             case "Captura completa": return R.string.control_option_78c9135a6847;
             case "Captura só a faixa da borda": return R.string.control_option_5f086ed5c78c;
+            case "Central como antes": return R.string.control_option_c5be2153cc65;
+            case "Compilado": return R.string.control_option_f1bf2bf2dccf;
             case "Contorno": return R.string.control_option_4e1de10ed349;
             case "Cor fixa personalizada": return R.string.control_option_308ef5ac8d40;
             case "Cores independentes para fundo claro e escuro": return R.string.control_option_e03b6581feae;
@@ -34,6 +38,8 @@ final class ControlOptions {
             case "Desde o início": return R.string.control_option_89ae8ea817ed;
             case "Desfoque mais largo e cores mais vivas": return R.string.control_option_9c6166ed846c;
             case "Desligada": return R.string.control_option_164bf4ddd36b;
+            case "Desligado": return R.string.control_option_442c83287c7d;
+            case "Disco (A2)": return R.string.control_option_799e64d189b1;
             case "Discos de referência, aprovados até a versão 0.30": return R.string.control_option_2bfe9e53781b;
             case "Duas cores personalizadas": return R.string.control_option_ed7c90e94c1f;
             case "Escolhe uma cor para fundo claro e outra para colorido": return R.string.control_option_408f8a407d99;
@@ -58,6 +64,7 @@ final class ControlOptions {
             case "Inclinação limitada, sem dobras": return R.string.control_option_9be0dc635d59;
             case "Lente durante a maior parte do deslize": return R.string.control_option_a7431bcd75a7;
             case "Lente suave": return R.string.control_option_c908bfdb54ef;
+            case "Ligado": return R.string.control_option_45a84ec51636;
             case "Luminância da borda": return R.string.control_option_18f5e7ca18f6;
             case "Mais seguro, some com mais frequência": return R.string.control_option_580a7b605fb0;
             case "Mantém a cor automática atual do sistema": return R.string.control_option_d0d686e5e4d9;
@@ -73,11 +80,14 @@ final class ControlOptions {
             case "Modelo de Snell com índice de refração": return R.string.control_option_3b1d364412af;
             case "Na view": return R.string.control_option_fb3c8b03b40e;
             case "Na view (Samsung)": return R.string.control_option_dbc4a5cb54f2;
+            case "Nativa": return R.string.control_option_08349a4c4fd2;
             case "Nativo": return R.string.control_option_fffb17e84d35;
+            case "Nenhum programa contém o diagnóstico": return R.string.control_option_57fe6a552020;
             case "Nenhuma": return R.string.control_option_761716310a91;
             case "Neutra sob a lente, herdada nos demais": return R.string.control_option_f78db5410a48;
             case "No cartão": return R.string.control_option_9935aac96730;
             case "Nunca": return R.string.control_option_f951a9952b5c;
+            case "O diagnóstico da refração pode ser ligado": return R.string.control_option_ef36d1e67ab2;
             case "O mesmo material dos pop-ups": return R.string.control_option_31310ebb3669;
             case "O vidro nunca é suspenso pela bateria": return R.string.control_option_cca95c2218a9;
             case "Original": return R.string.control_option_c0a8060f3b11;
@@ -112,6 +122,7 @@ final class ControlOptions {
             case "Trata aplicativos comuns só quando o ícone exibido corresponde ao original": return R.string.control_option_84a1c49268ae;
             case "Ultra": return R.string.control_option_50050d5b621c;
             case "Uma cor para todos os fundos": return R.string.control_option_fa23538ab231;
+            case "Uma leitura do blur do próprio painel": return R.string.control_option_addbf1db699d;
             case "Vidro padrão sem captura": return R.string.control_option_d20532b2986d;
             case "Véu fixo": return R.string.control_option_d7f8ab68ea2b;
             default: return 0;

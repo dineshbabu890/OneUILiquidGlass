@@ -200,7 +200,7 @@ static void publish_health(int rewrite) {
 // of this file and refract.h, both from build.sh: the same sources always give the same binary (an
 // APK update alone does not ask for a reinstall), and any change to them gives another id. A build
 // without the defines reports "unset". OULG_TRACE_VERSION names the lift trace this binary carries
-// (2: SF_LIFT_COMPILED/USE/BIND/BURST). Published as the SF_BUILD log line and the oulg_build file
+// (2: SF_LIFT_COMPILED/USE/BIND/BURST; 3: bit 4 marks the shade-refraction programs). Published as the SF_BUILD log line and the oulg_build file
 // (pid and start time, as oulg_health); no property, which SELinux may refuse surfaceflinger anyway.
 // A binary older than round 8 writes neither, so no oulg_build for the running pid is an old binary
 // and traceOn=0 a new one with the trace off.
@@ -210,7 +210,7 @@ static void publish_health(int rewrite) {
 #ifndef OULG_SRC_ID
 #define OULG_SRC_ID "unset"
 #endif
-#define OULG_TRACE_VERSION "2"
+#define OULG_TRACE_VERSION "3"
 #define OULG_BUILD_FILE "/data/misc/surfaceflinger/oulg_build"
 static void announce_build(void) {
     char id[PROP_VALUE_MAX];
@@ -471,6 +471,27 @@ static void clear_params(struct oulg_clear *c) {
     c->scrimmax = prop_float("debug.oulg.sf.hcscrimmax", c->scrimmax);
     c->adapt = prop_float("debug.oulg.sf.hcadapt", c->adapt);
     c->kernel = (int) prop_float("debug.oulg.sf.hckernel", (float) c->kernel);
+    // Unlocked-shade refraction (optics 26, refract.h): .shaderefract 1 makes profile 2 the
+    // refractive shade material; .srband .sramp .srbody (field), .sredge .srcore (extra blur, px),
+    // .srdim (body gain 1 - dim) and .srlight (compositor edge light, 0 = the module's light only).
+    c->smode = (int) prop_float("debug.oulg.sf.shaderefract", 0.0f);
+    c->sband = prop_float("debug.oulg.sf.srband", c->sband);
+    c->samp = prop_float("debug.oulg.sf.sramp", c->samp);
+    c->sbody = prop_float("debug.oulg.sf.srbody", c->sbody);
+    c->sedge = prop_float("debug.oulg.sf.sredge", c->sedge);
+    c->score = prop_float("debug.oulg.sf.srcore", c->score);
+    c->sdim = prop_float("debug.oulg.sf.srdim", c->sdim);
+    c->slight = prop_float("debug.oulg.sf.srlight", c->slight);
+    // Optics 28: .srfilter 0 (default) samples RenderEngine's blurred region texture once at the
+    // refracted coordinate; 1 restores optics 27's B-spline + 32-tap disc. Read at compile: restart.
+    c->sfilter = (int) prop_float("debug.oulg.sf.srfilter", 0.0f);
+    // Optics 29: .srlong (long-edge gain, 1 = optics 28's field) and .srrim (edge light from the read
+    // colour, native path; 0 = none). Read at compile: restart.
+    c->slong = prop_float("debug.oulg.sf.srlong", c->slong);
+    c->srim = prop_float("debug.oulg.sf.srrim", c->srim);
+    // PR 233 final round: .srdiag 1 compiles the shade diagnostic in (refract.h OULG_SHADE_DIAG); 0
+    // (default) leaves it out of every program, so no tag can select it. Read at compile: restart.
+    c->sdiag = (int) prop_float("debug.oulg.sf.srdiag", 0.0f);
     oulg_fix_clear(c);
 }
 
@@ -492,8 +513,12 @@ static void announce_clear(const struct oulg_clear *c, const struct oulg_profile
     double hl = oulg_hu_material_on(c) && c->lift[0] > 0.0f ? (double) c->lift[0] : 0.0;
     double kl = oulg_clear_on(c, 1) && c->lift[1] > 0.0f ? (double) c->lift[1] : 0.0;
     char state[PROP_VALUE_MAX];
-    snprintf(state, sizeof state, "hu:%d,kg:%d,hl:%.3f,kl:%.3f,o:%s,t:%s", c->mode[0], c->mode[1], hl, kl,
-             OULG_OPTICS_VERSION, OULG_TRACE_VERSION);
+    // Optics 26 appends sr:<mode>, the unlocked-shade refraction this program family was compiled with;
+    // the module tags shade cards for it only after reading sr:1 here.
+    // Optics 28 appends rf:<filter> (0 native, 1 disc); the module picks the card's region radius from it.
+    // Optics 29 appends rm:<0|1>, whether the shade rim is drawn; the module then hands it its diffusion.
+    snprintf(state, sizeof state, "hu:%d,kg:%d,hl:%.3f,kl:%.3f,o:%s,t:%s,sr:%d,rf:%d,rm:%d", c->mode[0], c->mode[1], hl, kl,
+             OULG_OPTICS_VERSION, OULG_TRACE_VERSION, c->smode, c->sfilter, oulg_shade_rim(c));
     int rc = __system_property_set("debug.oulg.sf.clear", state);
     __android_log_print(ANDROID_LOG_INFO, TAG,
         "CLEAR_OPTICS version=%s state=%s hu=%d kg=%d published=%d"
@@ -510,6 +535,15 @@ static void announce_clear(const struct oulg_clear *c, const struct oulg_profile
         (double) c->veil, (double) c->level, (double) c->dim, (double) c->knee, (double) c->sat, (double) c->cool,
         (double) c->fold[0], oulg_meniscus_cap(c, 0, p[0].refract), (double) c->hsat, (double) c->scrim, (double) c->scrimmax, (double) c->adapt,
         (double) c->lift[0], (double) c->neutral, c->kernel, (double) c->hlneutral, (double) c->fold[1], oulg_meniscus_cap(c, 1, p[1].refract), (double) c->lift[1]);
+    if (oulg_shade_on(c))
+        __android_log_print(ANDROID_LOG_INFO, TAG,
+            "SHADE_REFRACT_OPTICS version=%s mode=%d band=%.3f amp=%.4f ampEffective=%.4f body=%.4f edge=%.2f core=%.2f"
+            " blurexp=2.000 filter=%s taps=%d reads=%d gain=%.4f light=%.3f diffuse=0.000 long=%.3f rim=%.3f diag=%d"
+            " published=%d scope=compiled-not-drawn",
+            OULG_OPTICS_VERSION, c->smode, (double) c->sband, (double) c->samp, oulg_shade_acap(c), (double) c->sbody,
+            (double) c->sedge, (double) c->score, c->sfilter == 0 ? "native" : "disc", c->sfilter == 0 ? 0 : OULG_SHADE_TAPS,
+            oulg_shade_reads(c), 1.0 - (double) c->sdim, (double) c->slight, (double) c->slong,
+            oulg_shade_rim(c) ? (double) c->srim : 0.0, c->sdiag, rc == 0);
 }
 
 // Tells the module that this library's optics are live (debug.oulg.sf.optics = OULG_OPTICS_VERSION)
@@ -650,10 +684,15 @@ static long long mono_ms(void) {
     struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
     return (long long) ts.tv_sec * 1000LL + ts.tv_nsec / 1000000LL;
 }
-/** bit 1: the heads-up lift (lift[0]) is compiled in; bit 2: the lockscreen lift (lift[1]). */
+/**
+ * bit 1: the heads-up lift (lift[0]) is compiled in; bit 2: the lockscreen lift (lift[1]); bit 4: the
+ * unlocked-shade refraction (optics 27, oulg_shade). A bind of a bit-4 program is RenderEngine choosing
+ * a program that can refract a profile-2 draw; which draw decoded profile 2 is decided on the GPU
+ * (debug.oulg.shaderefractdiag shows it on screen).
+ */
 static unsigned lift_bits(const char *frag, const struct oulg_clear *cl) {
-    if (!strstr(frag, "1.0 - pow(1.0 - clamp(rgb, 0.0, 1.0)")) return 0;
-    unsigned bits = 0;
+    unsigned bits = oulg_shade_on(cl) && strstr(frag, "oulg_shade(s, uv)") ? 4u : 0u;
+    if (!strstr(frag, "1.0 - pow(1.0 - clamp(rgb, 0.0, 1.0)")) return bits;
     if (cl->mode[0] != 0 && cl->lift[0] > 0.0f) bits |= 1;
     if (cl->mode[1] != 0 && cl->lift[1] > 0.0f && strstr(frag, "oulg_material_base")) bits |= 2;
     return bits;

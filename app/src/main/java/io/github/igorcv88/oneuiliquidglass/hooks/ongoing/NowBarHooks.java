@@ -24,7 +24,7 @@ import io.github.igorcv88.oneuiliquidglass.diagnostics.LiveRenderProbe;
  * restart brings a new loader and a new, independent install. Without a valid plugin or with any
  * required member missing, the Now Bar stays native.
  *
- * <p>Only the exact NowBarOngoingCardView class is touched. The shared base class
+ * <p>Only verified ongoing, call and external-view card classes can host this material. The shared base class
  * ({@code presentation.a}) also serves NowBarMediaCardView, so its writers N/U are followed only
  * when {@code this} is exactly an ongoing card with an eligible item. Writers followed: d0/e0
  * (bind), a.N/a.U (blur, card colour, gradient depth), setViewMode, setExpandedViewColor (the
@@ -56,13 +56,15 @@ final class NowBarHooks {
     /** Members of one plugin classloader, all verified by name, parameters and return type. */
     static final class Abi {
         final ClassLoader loader;
-        final Class<?> ongoing, base, item, stack, gradient;
+        final Class<?> ongoing, call, external, base, item, stack, gradient;
         final Method container, gradientView, blurContainer;
         final Method d0, e0, n, u, viewMode, expandedColor, stackRefresh, expandedState, gradientVisible;
         Abi(ClassLoader cl) {
             loader = cl;
             ongoing = HookSite.type(ONGOING, cl);
             base = HookSite.type(BASE, cl);
+            call = HookSite.type(PRESENTATION + "NowBarCallCardView", cl);
+            external = HookSite.type(PRESENTATION + "NowBarExternalViewCardView", cl);
             item = HookSite.type(ITEM, cl);
             stack = HookSite.type(STACK, cl);
             gradient = HookSite.type(GRADIENT, cl);
@@ -81,6 +83,12 @@ final class NowBarHooks {
             expandedState = stack != null ? HookSite.exact(stack, "setExpandedCardState", void.class, boolean.class) : null;
             gradientVisible = gradient != null ? HookSite.exact(gradient, "setGradientBackgroundVisible", void.class, boolean.class) : null;
         }
+        boolean admits(Object card) {
+            if (!(card instanceof View) || base == null || container == null) return false;
+            Class<?> type = card.getClass();
+            return (type == ongoing || type == call || type == external) && base.isAssignableFrom(type);
+        }
+
         /** The minimum contract: exact classes, a container and a bind writer. */
         boolean usable() { return ongoing != null && base != null && item != null && container != null && (d0 != null || e0 != null); }
         String missing() {
@@ -108,6 +116,7 @@ final class NowBarHooks {
         WeakReference<View> host = new WeakReference<>(null), container = new WeakReference<>(null), gradient = new WeakReference<>(null);
         ColorStateList nativeCardColor;
         final NativeRegionLease nativeRegion = new NativeRegionLease();
+        final ChargingProgressGlass charging = new ChargingProgressGlass();
         final NowBarIconLease icon = new NowBarIconLease();
         /** The expanded notification header inflates a separate AdaptiveIconDrawable. */
         final NowBarIconLease expandedIcon = new NowBarIconLease();
@@ -200,7 +209,7 @@ final class NowBarHooks {
 
     /** After d0(item) / e0(item, z) on the ongoing card, and N/U of the base with this card. */
     void cardBound(Abi abi, View card, Object item) {
-        if (card == null || glass.writing() || card.getClass() != abi.ongoing) return;
+        if (glass.writing() || !abi.admits(card)) return;
         Card c = cards.get(card);
         if (c == null) { c = new Card(); c.abi = abi; cards.put(card, c); }
         if (item != null) c.item = new WeakReference<>(item);
@@ -209,9 +218,15 @@ final class NowBarHooks {
             c.iconPackage = iconPackage(it);
             c.packageItem = new WeakReference<>(it);
         }
-        LiveEligibility.Verdict verdict = LiveEligibility.nowBar(card, it);
+        boolean ongoing = card.getClass() == abi.ongoing;
+        LiveEligibility.Verdict verdict = structuralVerdict(card, ongoing, it);
         View container = view(abi.container, card);
-        if (container == null) { release(card, c, "noContainer"); return; }
+        if (container == null || container == card || !LiveChipHooks.within(container, card)) {
+            release(card, c, "noOwnedContainer");
+            return;
+        }
+        // Custom content has its own background. The new families only lease the base CardView.
+        if (!ongoing && !NativeShape.cardLike(container)) { release(card, c, "unverifiedVariantContainer"); return; }
         c.container = new WeakReference<>(container);
         c.gradient = new WeakReference<>(view(abi.gradientView, card));
         View host = container;
@@ -238,11 +253,19 @@ final class NowBarHooks {
         options.onShown = (v, shown) -> { View k = weakCard.get(); if (k != null) companions(k, fc, shown); };
         options.onSync = options.onShown;
         options.shapeSource = emptyNative ? container : null;
-        glass.offer(host, LiveSurface.NOWBAR, it, verdict, i -> { View k = weakCard.get(); return k != null && LiveEligibility.nowBar(k, i).ok(); }, options);
+        glass.offer(host, LiveSurface.NOWBAR, card, verdict,
+                owner -> abi.admits(owner) && structuralVerdict((View) owner, ongoing, fc.item.get()).ok(), options);
         c.lastNative = null;
         if (!glass.applied(host)) companions(card, c, false);
         else if (glass.glassOf(host) != null && glass.glassOf(host).showsGlass()) companions(card, c, true);
-        if (verdict.ok()) Probe.liveSurfaceLater(card, "NOWBAR", 550);
+        if (verdict.ok() && Probe.trace) Probe.liveSurfaceLater(card, "NOWBAR", 550);
+    }
+
+    static LiveEligibility.Verdict structuralVerdict(View card, boolean ongoing, Object item) {
+        if (!ongoing) return LiveEligibility.Verdict.OK;
+        LiveEligibility.Verdict content = LiveEligibility.nowBar(card, item);
+        return content == LiveEligibility.Verdict.NO_DATA || content == LiveEligibility.Verdict.NO_PACKAGE
+                ? LiveEligibility.Verdict.OK : content;
     }
 
     /** After the stack's q (refreshAllViews) and setExpandedCardState: its ongoing cards only. */
@@ -321,6 +344,11 @@ final class NowBarHooks {
         View container = c.container.get();
         c.nativeRegion.sync(container, shown && c.host.get() != container);
         if (container != null && NativeShape.cardLike(container) && c.host.get() != container) cardTransparent(container, c, shown);
+        if (card.getClass() != c.abi.ongoing) {
+            if (card.getClass() == c.abi.external) c.charging.sync(container, c.host.get(), shown);
+            syncGradient(c, shown);
+            return;
+        }
         View expandedRoot = NativeIds.find(card, "expand_content_rootview");
         String packageName = c.iconPackage;
         if (packageName == null && verifiedClockHeader(c.item.get(), expandedRoot)) {
@@ -355,6 +383,10 @@ final class NowBarHooks {
         // nowbar_icon lease only clears its compact disc. Never touch MediaCardView.
         c.icon.syncExpandedDisc(findExpandedIconContainer(card, expandedIcon), shown);
         traceIcons(card, c, icon, expandedIcon, shown);
+        syncGradient(c, shown);
+    }
+
+    private void syncGradient(Card c, boolean shown) {
         View gradient = c.gradient.get();
         View hidden = c.hiddenGradient.get();
         if (c.nativeGradientVisibility != null && (!shown || hidden != gradient)) {

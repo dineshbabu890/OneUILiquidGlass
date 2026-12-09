@@ -203,6 +203,18 @@ final class ControlDescriptions {
             case "sf.shadediffuse": return R.string.control_description_sf_shadediffuse;
             case "sf.shadelift": return R.string.control_description_sf_shadelift;
             case "sf.shadelight": return R.string.control_description_sf_shadelight;
+            case "sf.shaderefract": return R.string.control_description_sf_shaderefract;
+            case "sf.sramp": return R.string.control_description_sf_sramp;
+            case "sf.srband": return R.string.control_description_sf_srband;
+            case "sf.srbody": return R.string.control_description_sf_srbody;
+            case "sf.srcore": return R.string.control_description_sf_srcore;
+            case "sf.srdiag": return R.string.control_description_sf_srdiag;
+            case "sf.srdim": return R.string.control_description_sf_srdim;
+            case "sf.sredge": return R.string.control_description_sf_sredge;
+            case "sf.srfilter": return R.string.control_description_sf_srfilter;
+            case "sf.srlight": return R.string.control_description_sf_srlight;
+            case "sf.srlong": return R.string.control_description_sf_srlong;
+            case "sf.srrim": return R.string.control_description_sf_srrim;
             case "sf.taps": return R.string.control_description_sf_taps;
             case "sflens": return R.string.control_description_sflens;
             case "sfrefract": return R.string.control_description_sfrefract;
@@ -220,6 +232,9 @@ final class ControlDescriptions {
             case "shadelinebase": return R.string.control_description_shadelinebase;
             case "shadelinegain": return R.string.control_description_shadelinegain;
             case "shadelocal": return R.string.control_description_shadelocal;
+            case "shaderefract": return R.string.control_description_shaderefract;
+            case "shaderefractdiag": return R.string.control_description_shaderefractdiag;
+            case "shaderefractradius": return R.string.control_description_shaderefractradius;
             case "shadescaleveil": return R.string.control_description_shadescaleveil;
             case "shadetone": return R.string.control_description_shadetone;
             case "statusdarkink": return R.string.control_description_statusdarkink;

@@ -12,7 +12,9 @@
     <string name="control_title_718b171c1c40">Ampliação do corpo</string>
     <string name="control_title_2c9365fef254">Barra de status sobre fundo claro</string>
     <string name="control_title_de327df14533">Barra de status sobre fundo colorido</string>
+    <string name="control_title_f7e7d1c5c2d3">Blur da região refrativa</string>
     <string name="control_title_fe0c016c9945">Borda aditiva (compatibilidade P3)</string>
+    <string name="control_title_7539e6503800">Bordas longas</string>
     <string name="control_title_591efde78abf">Brilho basal da linha</string>
     <string name="control_title_65415d4c502d">Brilho do corpo</string>
     <string name="control_title_bf8389203ea5">Brilho do vidro escuro</string>
@@ -21,6 +23,7 @@
     <string name="control_title_2e1203abba9d">Clareamento</string>
     <string name="control_title_d4ce8bbac89b">Compressão de realces</string>
     <string name="control_title_9c77baea15a5">Contenção de brilho</string>
+    <string name="control_title_f27592dd4c90">Continuidade com o painel</string>
     <string name="control_title_4e1de10ed349">Contorno</string>
     <string name="control_title_34c73e681838">Contorno fixo (comparação)</string>
     <string name="control_title_f6b5fd505d01">Contorno no vidro claro</string>
@@ -55,6 +58,7 @@
     <string name="control_title_73cc5c7294e6">Desfoque de toda a lente</string>
     <string name="control_title_3f0437688241">Desfoque do bloqueio com a lente</string>
     <string name="control_title_ddc008a84d95">Desfoque do centro</string>
+    <string name="control_title_1c9371e0a6c3">Desfoque do contorno</string>
     <string name="control_title_f27ba480c2b4">Desfoque do fundo da central</string>
     <string name="control_title_e533dec3633d">Desfoque do pop-up com a lente</string>
     <string name="control_title_bbd07c14d31f">Desfoque do resumo</string>
@@ -63,6 +67,8 @@
     <string name="control_title_4e2ba476431f">Desfoque no contorno</string>
     <string name="control_title_9282a755a691">Desfoque próprio por cartão</string>
     <string name="control_title_e5517b83cfa7">Desfoque sob a lente</string>
+    <string name="control_title_9da9b5bce386">Diagnóstico compilado</string>
+    <string name="control_title_9423b90dcad6">Diagnóstico da refração</string>
     <string name="control_title_5bca8258941f">Difusão da borda</string>
     <string name="control_title_5bd5be28b271">Difusão da borda (lente)</string>
     <string name="control_title_92dd3029d906">Direção da luz</string>
@@ -87,6 +93,7 @@
     <string name="control_title_b707ae5181bf">Espessura do slider</string>
     <string name="control_title_18bb98f43b48">Estilo antigo (descontinuado)</string>
     <string name="control_title_60f73376d00e">Faixa de lente no pop-up</string>
+    <string name="control_title_76644297407b">Filtragem da refração</string>
     <string name="control_title_ea6d82f0f545">Forma da região</string>
     <string name="control_title_30c8f97d4fd4">Frequência da faixa</string>
     <string name="control_title_141b15a6523b">Frequência de captura</string>
@@ -96,6 +103,7 @@
     <string name="control_title_299d27ac14f1">Iluminação da lente · fundo claro</string>
     <string name="control_title_f944b46f4340">Intensidade das bordas</string>
     <string name="control_title_b85fac5e135b">Largura da borda curva</string>
+    <string name="control_title_b9974976e0ec">Largura da borda refrativa</string>
     <string name="control_title_ebe06a05f094">Largura da transição óptica</string>
     <string name="control_title_97edb54dcb0f">Largura do brilho do aro</string>
     <string name="control_title_5aaf82f5a308">Lente dinâmica</string>
@@ -106,13 +114,16 @@
     <string name="control_title_ef3825b141ca">Limite para texto claro (lente)</string>
     <string name="control_title_7c47b0e7e366">Limite para texto escuro</string>
     <string name="control_title_f54ebdc65a97">Limite para texto escuro (lente)</string>
+    <string name="control_title_4938da593bff">Luz da cor amostrada</string>
     <string name="control_title_5a234be298cb">Luz da linha externa</string>
+    <string name="control_title_5280c141737c">Luz do compositor</string>
     <string name="control_title_e5aac2df4c8e">Luz pela borda</string>
     <string name="control_title_256e11955fd8">Luz pela borda (lente)</string>
     <string name="control_title_55329dc58a03">Manter o vidro carregando</string>
     <string name="control_title_924efb059063">Material da lente no bloqueio</string>
     <string name="control_title_c60839297a14">Material da lente no pop-up</string>
     <string name="control_title_0222fce643b7">Material do vidro</string>
+    <string name="control_title_64480744c76e">Material refrativo da central</string>
     <string name="control_title_8172137d462a">Medir cada cartão</string>
     <string name="control_title_27e402875dc0">Medir tempo dos ganchos</string>
     <string name="control_title_ef36f310bad0">Menisco</string>
@@ -149,6 +160,8 @@
     <string name="control_title_6bd11abbf6ae">Refração da borda</string>
     <string name="control_title_aecfbcfc899f">Refração de toda a lente</string>
     <string name="control_title_2b4b1681d963">Refração difusa do miolo</string>
+    <string name="control_title_1db72759be2a">Refração do corpo</string>
+    <string name="control_title_be7cd201f98f">Refração na central desbloqueada</string>
     <string name="control_title_28658f422c8a">Registro detalhado de janelas</string>
     <string name="control_title_371a620e4d49">Retomar acima do limite em</string>
     <string name="control_title_23907232c21c">Saturação</string>

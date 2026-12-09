@@ -1046,6 +1046,48 @@ public final class Controls {
                 .help("Desfoque no contorno externo dos pop-ups." + restart));
         put(c("sf.hccore", "Desfoque do centro").fmt(Format.PX).in(GLASS, STD).on(HU).step(1)
                 .help("Desfoque no centro dos pop-ups." + restart));
+        // Central desbloqueada refrativa (experimental, optics 27): controles técnicos, fora das páginas
+        // principais até a validação física.
+        put(c("shaderefract", "Refração na central desbloqueada").fmt(Format.TOGGLE).in(TECH, TEC).on(SH)
+                .help("Experimental. Os cartões da central desbloqueada passam a refratar o fundo pelo"
+                        + " compositor; só entra em vigor com o material refrativo compilado (sf.shaderefract)."));
+        put(c("shaderefractradius", "Blur da região refrativa").fmt(Format.PX).in(TECH, TEC).on(SH).step(1)
+                .help("Blur que a região de cada cartão refrativo pede ao compositor. 0: automático (no filtro"
+                        + " nativo, o mesmo raio do painel; no de disco, 12 px). Abaixo de 10 px o compositor"
+                        + " mistura a imagem nítida e a refração não é aplicada."));
+        put(c("shaderefractdiag", "Diagnóstico da refração").fmt(Format.TOGGLE).in(TECH, TEC).on(SH)
+                .help("Diagnóstico reversível: os cartões refrativos mostram a banda (vermelho), a grade da"
+                        + " textura amostrada (verde) e o deslocamento (azul). Desligue após a verificação."));
+        put(c("sf.shaderefract", "Material refrativo da central").fmt(Format.CHOICE).in(TECH, TEC).on(SH)
+                .choice("0", "Desligado", "Central como antes")
+                .choice("1", "Ligado", "Exige reiniciar o userspace")
+                .help("Compila o material refrativo da central desbloqueada." + restart));
+        put(c("sf.srband", "Largura da borda refrativa").fmt(Format.PERCENT_1).in(TECH, TEC).on(SH)
+                .help("Quanto a refração da borda avança para dentro dos cartões da central." + restart));
+        put(c("sf.sramp", "Refração da borda").fmt(Format.PERCENT_1).in(TECH, TEC).on(SH)
+                .help("Deslocamento do fundo na borda dos cartões da central." + restart));
+        put(c("sf.srbody", "Refração do corpo").fmt(Format.PERCENT_1).in(TECH, TEC).on(SH)
+                .help("Ampliação discreta do fundo em todo o cartão da central." + restart));
+        put(c("sf.sredge", "Desfoque do contorno").fmt(Format.PX).in(TECH, TEC).on(SH).step(1)
+                .help("Desfoque adicional no contorno dos cartões refrativos." + restart));
+        put(c("sf.srcore", "Desfoque do centro").fmt(Format.PX).in(TECH, TEC).on(SH).step(1)
+                .help("Desfoque adicional no centro dos cartões refrativos." + restart));
+        put(c("sf.srdim", "Continuidade com o painel").fmt(Format.PERCENT_1).in(TECH, TEC).on(SH)
+                .help("Escurecimento do corpo aplicado só enquanto o painel está escurecido (paneldim)." + restart));
+        put(c("sf.srlight", "Luz do compositor").fmt(Format.GAIN).in(TECH, TEC).on(SH).step(.05)
+                .help("Luz de borda desenhada pelo compositor nos cartões refrativos; 0 deixa só a do módulo." + restart));
+        put(c("sf.srfilter", "Filtragem da refração").fmt(Format.CHOICE).in(TECH, TEC).on(SH)
+                .choice("0", "Nativa", "Uma leitura do blur do próprio painel")
+                .choice("1", "Disco (A2)", "B-spline e disco de 32 amostras")
+                .help("Como o compositor filtra o fundo refratado dos cartões da central." + restart));
+        put(c("sf.srlong", "Bordas longas").fmt(Format.GAIN).in(TECH, TEC).on(SH).step(.1)
+                .help("Quanto as bordas retas longas dos cartões refratam em relação às extremidades; 1 mantém o campo anterior." + restart));
+        put(c("sf.srrim", "Luz da cor amostrada").fmt(Format.GAIN).in(TECH, TEC).on(SH).step(.05)
+                .help("Luz de borda tirada da cor que o vidro mostra; substitui a difusão do módulo nos cartões refratados. 0 desliga." + restart));
+        put(c("sf.srdiag", "Diagnóstico compilado").fmt(Format.CHOICE).in(TECH, TEC).on(SH)
+                .choice("0", "Ausente", "Nenhum programa contém o diagnóstico")
+                .choice("1", "Compilado", "O diagnóstico da refração pode ser ligado")
+                .help("Se o compositor compila a visualização diagnóstica da refração. Ausente, nenhuma tag a desenha." + restart));
         put(c("sf.hcblurexp", "Transição do desfoque").fmt(Format.PLAIN).in(GLASS, ADV).on(HU).step(.05)
                 .help("Com que rapidez o desfoque do pop-up sobe do contorno ao centro." + restart));
         put(c("sf.hcadapt", "Desfoque adaptativo").fmt(Format.PERCENT_1).in(GLASS, STD).on(HU).step(.05)

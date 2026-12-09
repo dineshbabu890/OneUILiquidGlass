@@ -104,7 +104,10 @@ public class ClearGlassRegistryTest {
             String name = m.group(1);
             boolean headsUpOnly = name.equals("neutral") || name.equals("hlneutral") || name.equals("hsat") || name.equals("scrim") || name.equals("scrimmax")
                     || name.equals("adapt");
-            String[] keys = m.group(2) != null
+            // The s-fields are the unlocked-shade material (sband -> sf.srband, score -> sf.srcore).
+            boolean shade = m.group(2) == null && java.util.Arrays.asList("sband", "samp", "sbody", "sedge", "score", "sdim", "slight", "slong", "srim").contains(name);
+            String[] keys = shade ? new String[] {"sf.sr" + name.substring(1)}
+                    : m.group(2) != null
                     ? new String[] {"sf.hc" + name, "sf.kc" + name}
                     : headsUpOnly ? new String[] {"sf.hc" + (name.equals("hsat") ? "sat" : name)}
                     : new String[] {"sf.kc" + name};
@@ -116,7 +119,7 @@ public class ClearGlassRegistryTest {
                 checked++;
             }
         }
-        assertEquals(30, checked);
+        assertEquals(39, checked);
         assertTrue(fix.contains("c->mode[i] != 1 && c->mode[i] != 2"));
     }
 
