@@ -10,6 +10,7 @@ import io.github.igorcv88.oneuiliquidglass.config.*;
 import io.github.igorcv88.oneuiliquidglass.hooks.DialogHooks;
 import io.github.igorcv88.oneuiliquidglass.hooks.ActionChipHooks;
 import io.github.igorcv88.oneuiliquidglass.hooks.SettingsHooks;
+import io.github.igorcv88.oneuiliquidglass.hooks.RippleHooks;
 import io.github.igorcv88.oneuiliquidglass.hooks.OhoHooks;
 import io.github.igorcv88.oneuiliquidglass.hooks.VolumeHooks;
 import io.github.igorcv88.oneuiliquidglass.live.CompositorValues;
@@ -218,6 +219,16 @@ public final class HomePage implements Page {
         settingsRow.setOnClickListener(v -> settingsToggle.toggleByUser());
         surfaces.addView(Ui.divider(a, t, t.dp(72)));
         surfaces.addView(settingsRow);
+
+        Toggle rippleToggle = new Toggle(a, t);
+        rippleToggle.set(hookPrefs.getBoolean(RippleHooks.KEY_ENABLED, true), false);
+        rippleToggle.listener((tg, on) -> hookPrefs.edit()
+                .putBoolean(RippleHooks.KEY_ENABLED, on).apply());
+        LinearLayout rippleRow = Ui.listRow(a, t, Icon.PULSE, "Water ripple",
+                "Subtle glass ripple on unlock and charging", rippleToggle);
+        rippleRow.setOnClickListener(v -> rippleToggle.toggleByUser());
+        surfaces.addView(Ui.divider(a, t, t.dp(72)));
+        surfaces.addView(rippleRow);
 
         content.addView(surfaces, Ui.match());
 

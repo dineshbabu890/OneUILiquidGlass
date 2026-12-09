@@ -9,6 +9,7 @@ import io.github.igorcv88.oneuiliquidglass.diagnostics.Probe;
 import io.github.igorcv88.oneuiliquidglass.hooks.DialogHooks;
 import io.github.igorcv88.oneuiliquidglass.hooks.ActionChipHooks;
 import io.github.igorcv88.oneuiliquidglass.hooks.SettingsHooks;
+import io.github.igorcv88.oneuiliquidglass.hooks.RippleHooks;
 import io.github.igorcv88.oneuiliquidglass.hooks.HeadsUpHooks;
 import io.github.igorcv88.oneuiliquidglass.hooks.KeyboardHooks;
 import io.github.igorcv88.oneuiliquidglass.hooks.OhoHooks;
@@ -73,6 +74,7 @@ public final class SystemUIEntry implements IXposedHookLoadPackage, IXposedHookZ
             VolumeHooks.install(p.classLoader);
             DialogHooks.install(p.classLoader);
             ActionChipHooks.install(p.classLoader);
+            RippleHooks.install(p.classLoader);
         } catch (RuntimeException | LinkageError e) { Probe.error("INSTALL_FAILED", e); }
     }
 }
