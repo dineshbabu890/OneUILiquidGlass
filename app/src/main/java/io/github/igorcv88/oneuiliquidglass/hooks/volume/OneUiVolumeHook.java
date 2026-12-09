@@ -379,7 +379,7 @@ public final class OneUiVolumeHook {
 
     /** Material 3 Expressive dynamic palette read from Android's system monet tokens. */
     private static int rimPx(Context ctx, float dpVal) {
-        return Gate.rimEnabled() ? dp(ctx, dpVal) : 0;
+        return Gate.rimEnabled(ctx) ? dp(ctx, dpVal) : 0;
     }
 
     private static int accentPrimary(Context ctx) {
@@ -473,9 +473,9 @@ public final class OneUiVolumeHook {
                     null);
             slider.setOnSwipeExpand(() -> morphToExpandedPanel(root, stack, slider));
             GradientDrawable sliderBg = new GradientDrawable();
-            sliderBg.setColor(withAlpha(accentSecondary(ctx), 0x36));
+            sliderBg.setColor(Gate.trackColor(ctx));
             sliderBg.setCornerRadius(pillW / 2f);
-            sliderBg.setStroke(rimPx(ctx, 1), withAlpha(accentPrimaryContainer(ctx), 0x38));
+            sliderBg.setStroke(rimPx(ctx, 1), Gate.rimColor(ctx));
             slider.setBackground(sliderBg);
             stack.addView(slider, new LinearLayout.LayoutParams(pillW, pillH));
 
@@ -557,6 +557,11 @@ public final class OneUiVolumeHook {
                     }
                     boolean shownNow = root.isShown() && root.getVisibility() == View.VISIBLE;
                     if (customOn && shownNow && !wasShown) {
+                        sliderBg.setColor(Gate.trackColor(ctx));
+                        sliderBg.setStroke(rimPx(ctx, 1), Gate.rimColor(ctx));
+                        expandBtn.refreshTheme();
+                        soundBtn.refreshTheme();
+                        dndBtn.refreshTheme();
                         animateCollapsedIn(stack);
                         scheduleAutoHide(root);
                     }
@@ -625,15 +630,16 @@ public final class OneUiVolumeHook {
             box.setOrientation(LinearLayout.VERTICAL);
             int p = dp(ctx, 12);
             box.setPadding(p, dp(ctx, 12), p, dp(ctx, 12));
+            int pickerInk = Gate.primaryInk(ctx);
             GradientDrawable bg = new GradientDrawable();
-            bg.setColor(withAlpha(sysColor(ctx, android.R.color.system_neutral1_900, 0xFF141720), 0x70));
+            bg.setColor(Gate.cardColor(ctx));
             bg.setCornerRadius(dp(ctx, 22));
-            bg.setStroke(rimPx(ctx, 1), withAlpha(accentPrimaryContainer(ctx), 0x55));
+            bg.setStroke(rimPx(ctx, 1), Gate.rimColor(ctx));
             box.setBackground(bg);
 
             TextView hdr = new TextView(ctx);
             hdr.setText("Spring Feel");
-            hdr.setTextColor(accentPrimaryContainer(ctx));
+            hdr.setTextColor(pickerInk);
             hdr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             hdr.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
             hdr.setPadding(dp(ctx, 6), 0, dp(ctx, 6), dp(ctx, 8));
@@ -651,21 +657,22 @@ public final class OneUiVolumeHook {
                 row.setOrientation(LinearLayout.VERTICAL);
                 row.setPadding(dp(ctx, 12), dp(ctx, 8), dp(ctx, 12), dp(ctx, 8));
                 SquircleDrawable rowBg = new SquircleDrawable();
-                rowBg.setColor(selected ? withAlpha(accentPrimary(ctx), 0x78) : withAlpha(accentSecondary(ctx), 0x28));
+                rowBg.setColor(selected ? Gate.pillOnColor(ctx) : Gate.pillOffColor(ctx));
                 rowBg.setCornerRadius(dp(ctx, 14));
-                if (selected) rowBg.setStroke(rimPx(ctx, 1), withAlpha(accentPrimaryContainer(ctx), 0x88));
+                if (selected) rowBg.setStroke(rimPx(ctx, 1), Gate.rimColor(ctx));
                 row.setBackground(rowBg);
 
+                int rowInk = selected ? Gate.pillOnInk(ctx) : Gate.pillOffInk(ctx);
                 TextView t1 = new TextView(ctx);
                 t1.setText((selected ? "✓  " : "") + names[i]);
-                t1.setTextColor(selected ? accentPrimaryContainer(ctx) : Color.WHITE);
+                t1.setTextColor(rowInk);
                 t1.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
                 t1.setTypeface(Typeface.create("sans-serif-medium", selected ? Typeface.BOLD : Typeface.NORMAL));
                 row.addView(t1);
 
                 TextView t2 = new TextView(ctx);
                 t2.setText(subs[i]);
-                t2.setTextColor(selected ? withAlpha(accentPrimaryContainer(ctx), 0xCC) : 0xAAFFFFFF);
+                t2.setTextColor(withAlpha(rowInk, 0xBB));
                 t2.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
                 row.addView(t2);
 
@@ -737,20 +744,12 @@ public final class OneUiVolumeHook {
         float collapsedH = Math.max(1f, stack.getHeight());
 
         stack.animate().cancel();
+        stack.setAlpha(0f);
+        stack.setScaleX(1f);
+        stack.setScaleY(1f);
+        stack.setTranslationX(0f);
         openCustomExpandedPanel(collapsedRoot, collapsedRightX, collapsedCenterY, collapsedW, collapsedH);
-        stack.animate()
-                .scaleX(0.85f)
-                .scaleY(0.85f)
-                .alpha(0f)
-                .setDuration(120L)
-                .setInterpolator(new DecelerateInterpolator())
-                .withEndAction(() -> {
-                    stack.setAlpha(1f);
-                    stack.setTranslationX(0f);
-                    stack.setScaleX(1f);
-                    stack.setScaleY(1f);
-                })
-                .start();
+        stack.postDelayed(() -> stack.setAlpha(1f), 260L);
     }
 
     private static void openCustomExpandedPanel(ViewGroup collapsedRoot,
@@ -807,14 +806,14 @@ public final class OneUiVolumeHook {
             card.setClipChildren(false);
             card.setClipToPadding(false);
             card.setPadding(cp, vTop, cp, vBot);
+            int cardInk = Gate.primaryInk(ctx);
             GradientDrawable cardBg = new GradientDrawable();
-            int cardSurface = withAlpha(sysColor(ctx, android.R.color.system_neutral1_900, 0xFF141720), 0x4E);
-            cardBg.setColor(cardSurface);
-            float startCorner = dp(ctx, 24);
+            cardBg.setColor(Gate.cardColor(ctx));
             float endCorner = dp(ctx, land ? 26 : 34);
-            cardBg.setCornerRadius(startCorner);
-            cardBg.setStroke(rimPx(ctx, 1), withAlpha(accentPrimaryContainer(ctx), 0x4D));
+            cardBg.setCornerRadius(endCorner);
+            cardBg.setStroke(rimPx(ctx, 1), Gate.rimColor(ctx));
             card.setBackground(cardBg);
+            card.setClickable(true);
 
             final LinearLayout topRow = new LinearLayout(ctx);
             final View[] sliderCols = new View[streams.length];
@@ -852,19 +851,19 @@ public final class OneUiVolumeHook {
 
             TextView title = new TextView(ctx);
             title.setText("Volume");
-            title.setTextColor(Color.WHITE);
+            title.setTextColor(cardInk);
             title.setTextSize(TypedValue.COMPLEX_UNIT_SP, land ? 14 : 15);
             title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
             topRow.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
             TextView closeBtn = new TextView(ctx);
             closeBtn.setText("Done");
-            closeBtn.setTextColor(accentPrimaryContainer(ctx));
+            closeBtn.setTextColor(Gate.pillOnInk(ctx));
             closeBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             closeBtn.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             closeBtn.setPadding(dp(ctx, 12), dp(ctx, 5), dp(ctx, 12), dp(ctx, 5));
             SquircleDrawable closeBg = new SquircleDrawable();
-            closeBg.setColor(withAlpha(accentPrimary(ctx), 0x48));
+            closeBg.setColor(Gate.pillOnColor(ctx));
             closeBg.setCornerRadius(dp(ctx, 12));
             closeBtn.setBackground(closeBg);
             closeBtn.setOnClickListener(v -> {
@@ -891,15 +890,15 @@ public final class OneUiVolumeHook {
                 GlassSliderView sv = new GlassSliderView(ctx, streams[i], false,
                         stopTimer, resetTimer, null);
                 GradientDrawable sb = new GradientDrawable();
-                sb.setColor(withAlpha(accentSecondary(ctx), 0x32));
+                sb.setColor(Gate.trackColor(ctx));
                 sb.setCornerRadius(sw / 2f);
-                sb.setStroke(rimPx(ctx, 1), withAlpha(accentPrimaryContainer(ctx), 0x2E));
+                sb.setStroke(rimPx(ctx, 1), Gate.rimColor(ctx));
                 sv.setBackground(sb);
                 col.addView(sv, new LinearLayout.LayoutParams(sw, sh));
 
                 TextView lbl = new TextView(ctx);
                 lbl.setText(labels[i]);
-                lbl.setTextColor(0xE0FFFFFF);
+                lbl.setTextColor(withAlpha(cardInk, 0xE0));
                 lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
                 lbl.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
                 lbl.setSingleLine(true);
@@ -945,23 +944,36 @@ public final class OneUiVolumeHook {
             actionsRow.addView(bSettings, p3);
             card.addView(actionsRow, arp);
 
-            dlg.setContentView(card, new ViewGroup.LayoutParams(
-                    cardW, ViewGroup.LayoutParams.WRAP_CONTENT));
-            Window win = dlg.getWindow();
             int endXMargin = dp(ctx, 18);
+            FrameLayout overlayRoot = new FrameLayout(ctx);
+            overlayRoot.setClipChildren(false);
+            overlayRoot.setClipToPadding(false);
+            overlayRoot.setBackgroundColor(Color.TRANSPARENT);
+            overlayRoot.setOnClickListener(v -> dismissAnimated.run());
+
+            FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(
+                    cardW, ViewGroup.LayoutParams.WRAP_CONTENT,
+                    land ? (Gravity.END | Gravity.CENTER_VERTICAL) : Gravity.CENTER);
+            if (land) cardLp.rightMargin = endXMargin;
+            overlayRoot.addView(card, cardLp);
+
+            dlg.setContentView(overlayRoot, new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            Window win = dlg.getWindow();
             if (win != null) {
                 win.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
                 WindowManager.LayoutParams wlp = win.getAttributes();
                 wlp.type = winType;
-                wlp.gravity = land ? (Gravity.END | Gravity.CENTER_VERTICAL) : Gravity.CENTER;
-                wlp.x = land ? endXMargin : 0;
-                wlp.width = cardW;
-                wlp.height = WindowManager.LayoutParams.WRAP_CONTENT;
+                wlp.gravity = Gravity.FILL;
+                wlp.x = 0;
+                wlp.y = 0;
+                wlp.width = WindowManager.LayoutParams.MATCH_PARENT;
+                wlp.height = WindowManager.LayoutParams.MATCH_PARENT;
                 wlp.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                        | WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
-                        | WindowManager.LayoutParams.FLAG_DIM_BEHIND;
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                        | WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED;
                 wlp.dimAmount = 0f;
                 win.setAttributes(wlp);
                 View decor = win.getDecorView();
@@ -992,12 +1004,13 @@ public final class OneUiVolumeHook {
             float targetRightX = land ? (screenW - endXMargin) : (screenW * 0.5f + cardW * 0.5f);
             float targetCenterY = screenH * 0.5f;
 
-            float startTx = collapsedRightX - targetRightX;
-            float startTy = collapsedCenterY - targetCenterY;
-            float startSx = Math.max(0.20f, collapsedW / cardW);
-            float startSy = Math.max(0.50f, collapsedH / cardH);
+            float maxShift = dp(ctx, 44);
+            float startTx = Math.max(-maxShift, Math.min(maxShift, (collapsedRightX - targetRightX) * 0.45f));
+            float startTy = Math.max(-maxShift, Math.min(maxShift, (collapsedCenterY - targetCenterY) * 0.35f));
+            float startSx = 0.84f;
+            float startSy = 0.88f;
 
-            card.setPivotX(cardW);
+            card.setPivotX(cardW * 0.5f);
             card.setPivotY(cardH * 0.5f);
 
             final Runnable applyMorphFrame = () -> {
@@ -1006,13 +1019,8 @@ public final class OneUiVolumeHook {
                 card.setScaleY(startSy + (1f - startSy) * p);
                 card.setTranslationX(startTx * (1f - p));
                 card.setTranslationY(startTy * (1f - p));
-                card.setAlpha(clamp01(p * 3.5f));
-                cardBg.setCornerRadius(Math.max(dp(ctx, 18), startCorner + (endCorner - startCorner) * p));
-                if (win != null) {
-                    WindowManager.LayoutParams curLp = win.getAttributes();
-                    curLp.dimAmount = 0.24f * clamp01(p);
-                    win.setAttributes(curLp);
-                }
+                card.setAlpha(clamp01(p * 2.8f));
+                overlayRoot.setBackgroundColor(Color.argb(Math.round(0x40 * clamp01(p)), 0, 0, 0));
 
                 // Header glide (p: 0.25 -> 0.90)
                 float headerT = clamp01((p - 0.25f) / 0.65f);
@@ -1379,8 +1387,7 @@ public final class OneUiVolumeHook {
                         .setInterpolator(new PathInterpolator(0.22f, 1f, 0.36f, 1f))
                         .start();
                 if (getBackground() instanceof GradientDrawable) {
-                    ((GradientDrawable) getBackground()).setStroke(rimPx(getContext(), 1.5f),
-                            withAlpha(accentPrimaryContainer(getContext()), 0x80));
+                    ((GradientDrawable) getBackground()).setStroke(rimPx(getContext(), 1.5f), Gate.rimColor(getContext()));
                 }
             }
             if (act == MotionEvent.ACTION_MOVE && !dragging) return true;
@@ -1394,8 +1401,7 @@ public final class OneUiVolumeHook {
                     animate().cancel();
                     animate().scaleX(1f).scaleY(1f).setDuration(150L).start();
                     if (getBackground() instanceof GradientDrawable) {
-                        ((GradientDrawable) getBackground()).setStroke(rimPx(getContext(), 1),
-                                withAlpha(accentPrimaryContainer(getContext()), 0x35));
+                        ((GradientDrawable) getBackground()).setStroke(rimPx(getContext(), 1), Gate.rimColor(getContext()));
                     }
                     tickHaptic(this, true);
                     onSwipeExpand.run();
@@ -1428,8 +1434,7 @@ public final class OneUiVolumeHook {
                         .setInterpolator(new PathInterpolator(0.22f, 1f, 0.36f, 1f))
                         .start();
                 if (getBackground() instanceof GradientDrawable) {
-                    ((GradientDrawable) getBackground()).setStroke(rimPx(getContext(), 1),
-                            withAlpha(accentPrimaryContainer(getContext()), 0x35));
+                    ((GradientDrawable) getBackground()).setStroke(rimPx(getContext(), 1), Gate.rimColor(getContext()));
                 }
                 if (dragging) {
                     dragging = false;
@@ -1446,8 +1451,7 @@ public final class OneUiVolumeHook {
                         .setInterpolator(new DecelerateInterpolator(1.4f))
                         .start();
                 if (getBackground() instanceof GradientDrawable) {
-                    ((GradientDrawable) getBackground()).setStroke(rimPx(getContext(), 1),
-                            withAlpha(accentPrimaryContainer(getContext()), 0x35));
+                    ((GradientDrawable) getBackground()).setStroke(rimPx(getContext(), 1), Gate.rimColor(getContext()));
                 }
                 dragging = false;
                 if (onTouchEnd != null) onTouchEnd.run();
@@ -1501,10 +1505,10 @@ public final class OneUiVolumeHook {
                 dangerBlend = dangerTarget;
             }
 
-            int m3Fill = withAlpha(accentPrimaryContainer(ctx), 0xEB);
-            int m3BackWave = withAlpha(accentPrimary(ctx), 0x52);
-            fillPaint.setColor(blendColor(m3Fill, 0xE6FF3B30, dangerBlend));
-            backWavePaint.setColor(blendColor(m3BackWave, 0x66FF3B30, dangerBlend));
+            int qsFill = Gate.sliderFillColor(ctx);
+            int qsBackWave = withAlpha(qsFill, Math.min(0x66, Math.max(0x24, ((qsFill >>> 24) & 0xFF) / 2)));
+            fillPaint.setColor(blendColor(qsFill, 0xD4FF3B30, dangerBlend));
+            backWavePaint.setColor(blendColor(qsBackWave, 0x66FF3B30, dangerBlend));
 
             clipPath.reset();
             rect.set(0, 0, w, h);
@@ -1536,17 +1540,16 @@ public final class OneUiVolumeHook {
             if (pctAlpha > 0.02f) {
                 float pctY = dp(ctx, 22);
                 boolean pctOverFill = pctY >= top;
-                int pctBaseCol = pctOverFill ? accentOnPrimaryContainer(ctx) : Color.WHITE;
+                int pctBaseCol = Gate.sliderInk(ctx, pctOverFill);
                 if (pctOverFill && dangerBlend > 0.5f) pctBaseCol = Color.WHITE;
-                pctPaint.setColor(withAlpha(pctBaseCol, Math.round(235 * pctAlpha)));
+                pctPaint.setColor(withAlpha(pctBaseCol, Math.round(240 * pctAlpha)));
                 canvas.drawText(Math.round(frac * 100f) + "%", w * 0.5f, pctY, pctPaint);
             }
 
             float cx = w * 0.5f;
             float cy = h - dp(getContext(), 22);
             boolean overFill = cy >= top;
-            int onContainer = accentOnPrimaryContainer(ctx);
-            int normalIconColor = overFill ? onContainer : Color.WHITE;
+            int normalIconColor = Gate.sliderInk(ctx, overFill);
             int dangerIconColor = overFill ? Color.WHITE : 0xFFFF3B30;
             iconPaint.setColor(blendColor(normalIconColor, dangerIconColor, dangerBlend));
 
@@ -1557,9 +1560,9 @@ public final class OneUiVolumeHook {
         }
 
         private void drawStreamIcon(Canvas c, float cx, float cy, float s, float frac, boolean overFill, float dangerBlend) {
-            int baseAccent = overFill ? accentPrimary(getContext()) : accentPrimaryContainer(getContext());
-            int accentTone = blendColor(baseAccent, 0xFFFF3B30, dangerBlend);
-            int softFill = withAlpha(accentTone, overFill ? 0x38 : 0x48);
+            int baseInk = Gate.sliderInk(getContext(), overFill);
+            int accentTone = blendColor(baseInk, 0xFFFF3B30, dangerBlend);
+            int softFill = withAlpha(accentTone, overFill ? 0x36 : 0x24);
             if (stream == AudioManager.STREAM_VOICE_CALL || stream == STREAM_BLUETOOTH_SCO) {
                 drawM3CallIcon(c, cx, cy, s, iconPaint, softFill);
                 if (frac <= 0.001f) c.drawLine(cx - s * 0.88f, cy - s * 0.88f, cx + s * 0.88f, cy + s * 0.88f, iconPaint);
@@ -1827,9 +1830,9 @@ public final class OneUiVolumeHook {
             };
             setClickable(true);
             setFocusable(true);
-            bg.setColor(withAlpha(accentSecondary(ctx), 0x38));
+            bg.setColor(Gate.pillOffColor(ctx));
             bg.setCornerRadius(dp(ctx, kind == KIND_EXPAND ? 11 : 15));
-            bg.setStroke(rimPx(ctx, 1), withAlpha(accentPrimaryContainer(ctx), 0x30));
+            bg.setStroke(rimPx(ctx, 1), Gate.rimColor(ctx));
             setBackground(bg);
             paint.setColor(Color.WHITE);
             paint.setStyle(Paint.Style.STROKE);
@@ -1853,32 +1856,48 @@ public final class OneUiVolumeHook {
             }
         }
 
+        void refreshTheme() {
+            Context ctx = getContext();
+            if (kind == KIND_DND) {
+                applyDndPillColors(dndBlend);
+            } else if (kind == KIND_SOUND) {
+                AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+                int mode = am == null ? AudioManager.RINGER_MODE_NORMAL : am.getRingerMode();
+                soundColorCur = soundBgColor(ctx, mode);
+                soundStrokeCur = soundStrokeColor(ctx, mode);
+                bg.setColor(soundColorCur);
+                bg.setStroke(rimPx(ctx, 1), soundStrokeCur);
+            } else {
+                bg.setColor(Gate.pillOffColor(ctx));
+                bg.setStroke(rimPx(ctx, 1), Gate.rimColor(ctx));
+            }
+            invalidate();
+        }
+
         private static int soundBgColor(Context ctx, int mode) {
-            if (mode == AudioManager.RINGER_MODE_VIBRATE) return withAlpha(accentTertiary(ctx), 0x62);
-            if (mode == AudioManager.RINGER_MODE_SILENT) return 0x62EF4444;
-            return withAlpha(accentPrimary(ctx), 0x5E);
+            if (mode == AudioManager.RINGER_MODE_VIBRATE) return Gate.pillOnColor(ctx);
+            if (mode == AudioManager.RINGER_MODE_SILENT) return 0x66B91C1C;
+            return Gate.pillOffColor(ctx);
         }
 
         private static int soundStrokeColor(Context ctx, int mode) {
-            if (mode == AudioManager.RINGER_MODE_VIBRATE) return withAlpha(accentTertiaryContainer(ctx), 0x88);
-            if (mode == AudioManager.RINGER_MODE_SILENT) return 0x88FCA5A5;
-            return withAlpha(accentPrimaryContainer(ctx), 0x88);
+            if (mode == AudioManager.RINGER_MODE_SILENT) return 0x66FCA5A5;
+            return Gate.rimColor(ctx);
         }
 
         private static int soundIconColor(Context ctx, int mode) {
-            if (mode == AudioManager.RINGER_MODE_VIBRATE) return accentTertiaryContainer(ctx);
+            if (mode == AudioManager.RINGER_MODE_VIBRATE) return Gate.pillOnInk(ctx);
             if (mode == AudioManager.RINGER_MODE_SILENT) return 0xFFFEE2E2;
-            return accentPrimaryContainer(ctx);
+            return Gate.pillOffInk(ctx);
         }
 
         private void applyDndPillColors(float blend) {
             Context ctx = getContext();
-            int offBg = withAlpha(accentSecondary(ctx), 0x38);
-            int onBg = withAlpha(accentPrimary(ctx), 0xCE);
-            int offStroke = withAlpha(accentPrimaryContainer(ctx), 0x30);
-            int onStroke = withAlpha(accentPrimaryContainer(ctx), 0x99);
+            int offBg = Gate.pillOffColor(ctx);
+            int onBg = Gate.pillOnColor(ctx);
+            int stroke = Gate.rimColor(ctx);
             bg.setColor(blendColor(offBg, onBg, blend));
-            bg.setStroke(rimPx(ctx, 1), blendColor(offStroke, onStroke, blend));
+            bg.setStroke(rimPx(ctx, 1), stroke);
         }
 
         private void triggerDndIconFlip() {
@@ -1949,7 +1968,7 @@ public final class OneUiVolumeHook {
             if (kind == KIND_EXPAND) {
                 float dotR = dp(ctx, 2.5f);
                 float gap = dp(ctx, 7.2f);
-                fillPaint.setColor(withAlpha(accentPrimaryContainer(ctx), 0xE6));
+                fillPaint.setColor(Gate.pillOffInk(ctx));
                 canvas.drawCircle(cx - gap, cy, dotR, fillPaint);
                 canvas.drawCircle(cx, cy, dotR, fillPaint);
                 canvas.drawCircle(cx + gap, cy, dotR, fillPaint);
@@ -2062,16 +2081,17 @@ public final class OneUiVolumeHook {
                 moon.arcTo(cx - mr * 0.10f, cy - mr * 1.10f, cx + mr * 1.10f, cy + mr * 0.15f, 155f, -155f, false);
                 moon.close();
 
-                int moonFill = blendColor(withAlpha(Color.WHITE, 0x22), accentPrimaryContainer(ctx), dndBlend);
+                int dndInk = blendColor(Gate.pillOffInk(ctx), Gate.pillOnInk(ctx), dndBlend);
+                int moonFill = blendColor(withAlpha(dndInk, 0x20), dndInk, dndBlend);
                 fillPaint.setColor(moonFill);
                 canvas.drawPath(moon, fillPaint);
 
                 paint.setStyle(Paint.Style.STROKE);
-                paint.setColor(blendColor(Color.WHITE, accentPrimaryContainer(ctx), dndBlend));
+                paint.setColor(dndInk);
                 canvas.drawPath(moon, paint);
 
                 if (dndBlend > 0.35f) {
-                    fillPaint.setColor(withAlpha(accentPrimaryContainer(ctx), Math.round(255 * dndBlend)));
+                    fillPaint.setColor(withAlpha(dndInk, Math.round(255 * dndBlend)));
                     canvas.drawCircle(cx + mr * 0.56f, cy - mr * 0.52f, dp(ctx, 1.7f), fillPaint);
                 }
                 paint.setColor(Color.WHITE);
@@ -2097,7 +2117,7 @@ public final class OneUiVolumeHook {
                     gear.lineTo(x3, y3);
                 }
                 gear.close();
-                paint.setColor(accentPrimaryContainer(ctx));
+                paint.setColor(Gate.pillOffInk(ctx));
                 canvas.drawPath(gear, paint);
                 canvas.drawCircle(cx, cy, r * 0.30f, paint);
                 paint.setColor(Color.WHITE);
