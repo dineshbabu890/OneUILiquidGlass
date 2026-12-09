@@ -7,6 +7,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 import io.github.igorcv88.oneuiliquidglass.clock.ClockHooks;
 import io.github.igorcv88.oneuiliquidglass.diagnostics.Probe;
 import io.github.igorcv88.oneuiliquidglass.hooks.DialogHooks;
+import io.github.igorcv88.oneuiliquidglass.hooks.ActionChipHooks;
 import io.github.igorcv88.oneuiliquidglass.hooks.HeadsUpHooks;
 import io.github.igorcv88.oneuiliquidglass.hooks.KeyboardHooks;
 import io.github.igorcv88.oneuiliquidglass.hooks.OhoHooks;
@@ -69,6 +70,7 @@ public final class SystemUIEntry implements IXposedHookLoadPackage, IXposedHookZ
             io.github.igorcv88.oneuiliquidglass.clock.LockLayout.install(p.classLoader);
             VolumeHooks.install(p.classLoader);
             DialogHooks.install(p.classLoader);
+            ActionChipHooks.install(p.classLoader);
         } catch (RuntimeException | LinkageError e) { Probe.error("INSTALL_FAILED", e); }
     }
 }

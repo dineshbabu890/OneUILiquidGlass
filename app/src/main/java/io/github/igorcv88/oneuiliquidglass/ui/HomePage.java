@@ -8,6 +8,7 @@ import io.github.igorcv88.oneuiliquidglass.Config;
 import io.github.igorcv88.oneuiliquidglass.R;
 import io.github.igorcv88.oneuiliquidglass.config.*;
 import io.github.igorcv88.oneuiliquidglass.hooks.DialogHooks;
+import io.github.igorcv88.oneuiliquidglass.hooks.ActionChipHooks;
 import io.github.igorcv88.oneuiliquidglass.hooks.OhoHooks;
 import io.github.igorcv88.oneuiliquidglass.hooks.VolumeHooks;
 import io.github.igorcv88.oneuiliquidglass.live.CompositorValues;
@@ -196,6 +197,16 @@ public final class HomePage implements Page {
         ohoRow.setOnClickListener(v -> ohoToggle.toggleByUser());
         surfaces.addView(Ui.divider(a, t, t.dp(72)));
         surfaces.addView(ohoRow);
+
+        Toggle chipsToggle = new Toggle(a, t);
+        chipsToggle.set(hookPrefs.getBoolean(ActionChipHooks.KEY_ENABLED, true), false);
+        chipsToggle.listener((tg, on) -> hookPrefs.edit()
+                .putBoolean(ActionChipHooks.KEY_ENABLED, on).apply());
+        LinearLayout chipsRow = Ui.listRow(a, t, Icon.POPUP, "Notification chips",
+                "Blend smart-reply and action pills with glass cards", chipsToggle);
+        chipsRow.setOnClickListener(v -> chipsToggle.toggleByUser());
+        surfaces.addView(Ui.divider(a, t, t.dp(72)));
+        surfaces.addView(chipsRow);
 
         content.addView(surfaces, Ui.match());
 
