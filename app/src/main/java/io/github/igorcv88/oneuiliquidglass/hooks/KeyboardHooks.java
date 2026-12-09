@@ -17,6 +17,7 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.inputmethodservice.InputMethodService;
+import android.os.Build;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
@@ -46,9 +47,13 @@ public final class KeyboardHooks {
     private static final String HONEY_BOARD_LAYOUT = "com.samsung.android.honeyboard.keyboard.view.HoneyBoardLayout";
     private static final String TOOLBAR_ENTRY = "beehive_primary_constraint_layout";
     private static final String TAG = "OULG_KB: ";
-    private static final float TOP_RADIUS_DP = 24f;
+    private static final float TOP_RADIUS_DP = 22f;
+    private static final int MAX_CONSECUTIVE_ERRORS = 5;
 
     private static volatile boolean installed;
+    private static volatile boolean tripped;
+    private static int consecutiveErrors;
+    private static volatile Prefs lastValidPrefs;
     private static volatile String lastSummary = "";
     private static final Set<View> trackedDecors = Collections.newSetFromMap(new WeakHashMap<>());
     private static final WeakHashMap<View, Drawable> blurDrawables = new WeakHashMap<>();
@@ -84,7 +89,7 @@ public final class KeyboardHooks {
         try {
             XC_MethodHook onService = new XC_MethodHook() {
                 @Override protected void afterHookedMethod(MethodHookParam param) {
-                    if (param.thisObject instanceof InputMethodService) {
+                    if (!tripped && param.thisObject instanceof InputMethodService) {
                         onStartInput((InputMethodService) param.thisObject);
                     }
                 }
@@ -108,6 +113,7 @@ public final class KeyboardHooks {
                 Class<?> layoutCls = XposedHelpers.findClass(HONEY_BOARD_LAYOUT, cl);
                 XposedBridge.hookAllMethods(layoutCls, "onAttachedToWindow", new XC_MethodHook() {
                     @Override protected void afterHookedMethod(MethodHookParam param) {
+                        if (tripped) return;
                         View v = (View) param.thisObject;
                         v.post(() -> track(v.getRootView()));
                     }
@@ -122,11 +128,11 @@ public final class KeyboardHooks {
     }
 
     private static Prefs readPrefs(boolean dark) {
-        Prefs out = new Prefs();
         try {
             XSharedPreferences prefs = new XSharedPreferences(Config.PACKAGE, Config.PREFS);
             prefs.reload();
             if (prefs.getFile().canRead()) {
+                Prefs out = new Prefs();
                 boolean master = prefs.getBoolean(Config.KEY_ENABLED, true);
                 out.enabled = master && prefs.getBoolean(KeyboardSheet.KEY_ENABLED, true);
                 out.followProfile = prefs.getBoolean(KeyboardSheet.KEY_FOLLOW_PROFILE, false);
@@ -156,9 +162,11 @@ public final class KeyboardHooks {
                     out.reflection = clamp(prefs.getInt(KeyboardSheet.KEY_REFLECTION, KeyboardSheet.DEF_REFLECTION));
                     out.rim = clamp(prefs.getInt(KeyboardSheet.KEY_RIM, KeyboardSheet.DEF_RIM));
                 }
+                lastValidPrefs = out;
+                return out;
             }
         } catch (Throwable ignored) {}
-        return out;
+        return lastValidPrefs != null ? lastValidPrefs : new Prefs();
     }
 
     private static float readDesiredFloat(XSharedPreferences prefs, String key, float def) {
@@ -189,13 +197,17 @@ public final class KeyboardHooks {
     private static int clamp(int v) { return Math.max(0, Math.min(100, v)); }
 
     private static void onStartInput(InputMethodService ims) {
-        if (ims == null) return;
+        if (ims == null || tripped) return;
         try {
             Dialog d = ims.getWindow();
             if (d == null || d.getWindow() == null) return;
             Window w = d.getWindow();
             w.setFormat(PixelFormat.TRANSLUCENT);
             w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            w.setNavigationBarColor(Color.TRANSPARENT);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                w.setNavigationBarContrastEnforced(false);
+            }
             View decor = w.getDecorView();
             if (decor == null) return;
             decor.post(() -> track(decor));
@@ -205,7 +217,7 @@ public final class KeyboardHooks {
     }
 
     private static void track(View decor) {
-        if (decor == null) return;
+        if (decor == null || tripped) return;
         if (trackedDecors.add(decor)) {
             decor.getViewTreeObserver().addOnGlobalLayoutListener(new ViewTreeObserver.OnGlobalLayoutListener() {
                 @Override public void onGlobalLayout() {
@@ -217,61 +229,87 @@ public final class KeyboardHooks {
     }
 
     private static void scan(View decor) {
-        if (decor == null || !decor.isAttachedToWindow() || decor.getWidth() <= 0) return;
-        boolean dark = (decor.getResources().getConfiguration().uiMode
-                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-        Prefs p = readPrefs(dark);
-        if (!p.enabled) return;
+        if (tripped || decor == null || !decor.isAttachedToWindow() || decor.getWidth() <= 0) return;
+        try {
+            boolean dark = (decor.getResources().getConfiguration().uiMode
+                    & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+            Prefs p = readPrefs(dark);
+            if (!p.enabled) return;
 
-        BoardViews bv = new BoardViews();
-        findBoard(decor, bv);
-        if (bv.board == null || !bv.board.isShown() || bv.board.getHeight() <= 0) return;
+            View navBg = decor.findViewById(android.R.id.navigationBarBackground);
+            if (navBg != null && !(navBg.getBackground() instanceof ColorDrawable
+                    && ((ColorDrawable) navBg.getBackground()).getAlpha() == 0)) {
+                navBg.setBackground(new ColorDrawable(Color.TRANSPARENT));
+            }
 
-        clearOpaqueAncestors(bv.board);
+            BoardViews bv = new BoardViews();
+            findBoard(decor, bv);
+            if (bv.board == null || !bv.board.isShown() || bv.board.getHeight() <= 0) return;
 
-        float topRadiusPx = TOP_RADIUS_DP * bv.board.getResources().getDisplayMetrics().density;
+            clearOpaqueAncestors(bv.board);
 
-        boolean hasToolbar = bv.toolbar != null && bv.toolbar.isShown()
-                && bv.toolbar.getWidth() > 0 && bv.toolbar.getHeight() > 0;
-        boolean blurOk = false;
-        if (hasToolbar) {
-            blurOk |= attachPanel(bv.toolbar, topRadiusPx, true, dark, p);
-        }
+            float rawTopRadiusPx = TOP_RADIUS_DP * bv.board.getResources().getDisplayMetrics().density;
 
-        if (bv.keyboardHolder != null && bv.keyboardHolder.getWidth() > 0 && bv.keyboardHolder.getHeight() > 0) {
-            float holderTopR = hasToolbar ? 0f : topRadiusPx;
-            blurOk |= attachPanel(bv.keyboardHolder, holderTopR, !hasToolbar, dark, p);
-        } else if (bv.board instanceof ViewGroup) {
-            ViewGroup boardGroup = (ViewGroup) bv.board;
-            for (int i = 0; i < boardGroup.getChildCount(); i++) {
-                View child = boardGroup.getChildAt(i);
-                if (child == null || !child.isShown() || child.getWidth() <= 0 || child.getHeight() <= 0) continue;
-                if (child == bv.toolbar || containsView(child, bv.toolbar)) continue;
-                float r = hasToolbar ? 0f : topRadiusPx;
-                blurOk |= attachPanel(child, r, !hasToolbar, dark, p);
-                if (child instanceof ViewGroup) {
-                    clearOpaqueFullBleedChildren((ViewGroup) child, child.getWidth(), child.getHeight(), 0);
+            boolean hasToolbar = bv.toolbar != null && bv.toolbar.isShown()
+                    && bv.toolbar.getWidth() > 0 && bv.toolbar.getHeight() > 0;
+            boolean blurOk = false;
+            if (hasToolbar) {
+                float tbRadius = safeTopRadius(rawTopRadiusPx, bv.toolbar.getHeight());
+                blurOk |= attachPanel(bv.toolbar, tbRadius, true, dark, p);
+            }
+
+            if (bv.keyboardHolder != null && bv.keyboardHolder.getWidth() > 0 && bv.keyboardHolder.getHeight() > 0) {
+                float holderTopR = hasToolbar ? 0f : safeTopRadius(rawTopRadiusPx, bv.keyboardHolder.getHeight());
+                blurOk |= attachPanel(bv.keyboardHolder, holderTopR, !hasToolbar, dark, p);
+            } else if (bv.board instanceof ViewGroup) {
+                ViewGroup boardGroup = (ViewGroup) bv.board;
+                boolean topAssigned = hasToolbar;
+                for (int i = 0; i < boardGroup.getChildCount(); i++) {
+                    View child = boardGroup.getChildAt(i);
+                    if (child == null || !child.isShown() || child.getWidth() <= 0 || child.getHeight() <= 0) continue;
+                    if (child == bv.toolbar || containsView(child, bv.toolbar)) continue;
+                    boolean isTopPanel = !topAssigned;
+                    float r = isTopPanel ? safeTopRadius(rawTopRadiusPx, child.getHeight()) : 0f;
+                    topAssigned = true;
+                    blurOk |= attachPanel(child, r, isTopPanel, dark, p);
+                    if (child instanceof ViewGroup) {
+                        clearOpaqueFullBleedChildren((ViewGroup) child, child.getWidth(), child.getHeight(), 0);
+                    }
                 }
             }
-        }
 
-        if (!(bv.board.getBackground() instanceof ColorDrawable
-                && ((ColorDrawable) bv.board.getBackground()).getAlpha() == 0)) {
-            bv.board.setBackground(new ColorDrawable(Color.TRANSPARENT));
-        }
+            if (!(bv.board.getBackground() instanceof ColorDrawable
+                    && ((ColorDrawable) bv.board.getBackground()).getAlpha() == 0)) {
+                bv.board.setBackground(new ColorDrawable(Color.TRANSPARENT));
+            }
 
-        for (View key : bv.keys) {
-            attachKey(key, dark, p);
-        }
+            for (View key : bv.keys) {
+                attachKey(key, dark, p);
+            }
 
-        String summary = "scan follow=" + p.followProfile + " toolbar=" + hasToolbar
-                + " holder=" + (bv.keyboardHolder != null)
-                + " keys=" + bv.keys.size() + " blurOk=" + blurOk
-                + " pTint=" + p.panelTint + " blur=" + p.blur + " rim=" + p.rim + " refl=" + p.reflection;
-        if (!summary.equals(lastSummary)) {
-            lastSummary = summary;
-            XposedBridge.log(TAG + summary);
+            consecutiveErrors = 0;
+
+            String summary = "scan follow=" + p.followProfile + " toolbar=" + hasToolbar
+                    + " holder=" + (bv.keyboardHolder != null)
+                    + " keys=" + bv.keys.size() + " blurOk=" + blurOk
+                    + " pTint=" + p.panelTint + " blur=" + p.blur + " rim=" + p.rim + " refl=" + p.reflection;
+            if (!summary.equals(lastSummary)) {
+                lastSummary = summary;
+                XposedBridge.log(TAG + summary);
+            }
+        } catch (Throwable t) {
+            if (++consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
+                tripped = true;
+                XposedBridge.log(TAG + "circuit breaker tripped after " + consecutiveErrors + " errors: " + t);
+            } else {
+                XposedBridge.log(TAG + "scan error (" + consecutiveErrors + "): " + t);
+            }
         }
+    }
+
+    private static float safeTopRadius(float requestedPx, int panelHeight) {
+        if (panelHeight <= 0) return requestedPx;
+        return Math.min(requestedPx, panelHeight * 0.32f);
     }
 
     private static boolean containsView(View parent, View target) {
