@@ -79,7 +79,7 @@ public final class DialogHooks {
                         && prefs.getBoolean(KEY_ENABLED, true);
             }
         } catch (Throwable ignored) {}
-        return false;
+        return "1".equals(ConfigClient.override("enabled"));
     }
 
     private static void onDialogStart(Dialog dialog) {

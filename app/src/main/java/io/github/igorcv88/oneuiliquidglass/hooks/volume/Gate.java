@@ -104,7 +104,7 @@ public final class Gate {
                         && prefs.getBoolean(VolumeHooks.KEY_ENABLED, true);
             }
         } catch (Throwable ignored) {}
-        return false;
+        return "1".equals(ConfigClient.override("enabled"));
     }
 
     private static float readProfileFloat(String key, float def) {

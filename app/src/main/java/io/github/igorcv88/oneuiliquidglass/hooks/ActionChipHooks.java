@@ -84,7 +84,7 @@ public final class ActionChipHooks {
             if (prefs.getFile().canRead()) {
                 lastEnabled = prefs.getBoolean(Config.KEY_ENABLED, false)
                         && prefs.getBoolean(KEY_ENABLED, true);
-            }
+            } else { lastEnabled = "1".equals(ConfigClient.override("enabled")); }
         } catch (Throwable ignored) {}
         return lastEnabled;
     }
