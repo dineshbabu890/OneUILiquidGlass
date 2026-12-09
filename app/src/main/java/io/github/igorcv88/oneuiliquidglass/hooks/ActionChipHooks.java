@@ -40,7 +40,7 @@ public final class ActionChipHooks {
 
     private static volatile boolean installed;
     private static volatile boolean tripped;
-    private static volatile boolean lastEnabled = true;
+    private static volatile boolean lastEnabled = false;
     private static int consecutiveErrors;
 
     private ActionChipHooks() {}
@@ -77,12 +77,12 @@ public final class ActionChipHooks {
         Probe.log("ACTION_CHIP_HOOKS", "ready targets=" + hooked);
     }
 
-    private static boolean isEnabled() {
+    static boolean isEnabled() {
         try {
             XSharedPreferences prefs = new XSharedPreferences(Config.PACKAGE, Config.PREFS);
             prefs.reload();
             if (prefs.getFile().canRead()) {
-                lastEnabled = prefs.getBoolean(Config.KEY_ENABLED, true)
+                lastEnabled = prefs.getBoolean(Config.KEY_ENABLED, false)
                         && prefs.getBoolean(KEY_ENABLED, true);
             }
         } catch (Throwable ignored) {}

@@ -61,7 +61,7 @@ public final class KeyboardHooks {
     private static final WeakHashMap<View, Integer> originalPanelColors = new WeakHashMap<>();
 
     private static final class Prefs {
-        boolean enabled = true;
+        boolean enabled = false;
         boolean followProfile = false;
         int panelColorOverride = 0;
         int panelTint = KeyboardSheet.DEF_PANEL_TINT;
@@ -133,7 +133,7 @@ public final class KeyboardHooks {
             prefs.reload();
             if (prefs.getFile().canRead()) {
                 Prefs out = new Prefs();
-                boolean master = prefs.getBoolean(Config.KEY_ENABLED, true);
+                boolean master = prefs.getBoolean(Config.KEY_ENABLED, false);
                 out.enabled = master && prefs.getBoolean(KeyboardSheet.KEY_ENABLED, true);
                 out.followProfile = prefs.getBoolean(KeyboardSheet.KEY_FOLLOW_PROFILE, false);
                 if (out.followProfile) {

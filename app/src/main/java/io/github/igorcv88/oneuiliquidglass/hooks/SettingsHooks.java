@@ -45,7 +45,7 @@ public final class SettingsHooks {
 
     private static volatile boolean installed;
     private static volatile boolean tripped;
-    private static volatile boolean lastEnabled = true;
+    private static volatile boolean lastEnabled = false;
     private static int consecutiveErrors;
     private static final Set<View> trackedDecors = Collections.newSetFromMap(new WeakHashMap<>());
 
@@ -75,12 +75,12 @@ public final class SettingsHooks {
         }
     }
 
-    private static boolean isEnabled() {
+    static boolean isEnabled() {
         try {
             XSharedPreferences prefs = new XSharedPreferences(Config.PACKAGE, Config.PREFS);
             prefs.reload();
             if (prefs.getFile().canRead()) {
-                lastEnabled = prefs.getBoolean(Config.KEY_ENABLED, true)
+                lastEnabled = prefs.getBoolean(Config.KEY_ENABLED, false)
                         && prefs.getBoolean(KEY_ENABLED, true);
             }
         } catch (Throwable ignored) {}

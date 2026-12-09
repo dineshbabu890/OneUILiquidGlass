@@ -75,11 +75,11 @@ public final class DialogHooks {
             XSharedPreferences prefs = new XSharedPreferences(Config.PACKAGE, Config.PREFS);
             prefs.reload();
             if (prefs.getFile().canRead()) {
-                return prefs.getBoolean(Config.KEY_ENABLED, true)
+                return prefs.getBoolean(Config.KEY_ENABLED, false)
                         && prefs.getBoolean(KEY_ENABLED, true);
             }
         } catch (Throwable ignored) {}
-        return true;
+        return false;
     }
 
     private static void onDialogStart(Dialog dialog) {
