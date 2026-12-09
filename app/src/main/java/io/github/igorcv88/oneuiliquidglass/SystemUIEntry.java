@@ -8,6 +8,7 @@ import io.github.igorcv88.oneuiliquidglass.clock.ClockHooks;
 import io.github.igorcv88.oneuiliquidglass.diagnostics.Probe;
 import io.github.igorcv88.oneuiliquidglass.hooks.DialogHooks;
 import io.github.igorcv88.oneuiliquidglass.hooks.ActionChipHooks;
+import io.github.igorcv88.oneuiliquidglass.hooks.SettingsHooks;
 import io.github.igorcv88.oneuiliquidglass.hooks.HeadsUpHooks;
 import io.github.igorcv88.oneuiliquidglass.hooks.KeyboardHooks;
 import io.github.igorcv88.oneuiliquidglass.hooks.OhoHooks;
@@ -32,6 +33,7 @@ public final class SystemUIEntry implements IXposedHookLoadPackage, IXposedHookZ
         }
         if ("com.android.settings".equals(p.packageName) && p.packageName.equals(p.processName)) {
             io.github.igorcv88.oneuiliquidglass.diagnostics.ConnectivityDialogProbe.install();
+            SettingsHooks.install(p.classLoader);
             return;
         }
         if (io.github.igorcv88.oneuiliquidglass.diagnostics.InstallerDialogProbe.admits(p.packageName, p.processName)) {

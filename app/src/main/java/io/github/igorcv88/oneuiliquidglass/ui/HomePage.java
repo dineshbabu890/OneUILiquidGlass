@@ -9,6 +9,7 @@ import io.github.igorcv88.oneuiliquidglass.R;
 import io.github.igorcv88.oneuiliquidglass.config.*;
 import io.github.igorcv88.oneuiliquidglass.hooks.DialogHooks;
 import io.github.igorcv88.oneuiliquidglass.hooks.ActionChipHooks;
+import io.github.igorcv88.oneuiliquidglass.hooks.SettingsHooks;
 import io.github.igorcv88.oneuiliquidglass.hooks.OhoHooks;
 import io.github.igorcv88.oneuiliquidglass.hooks.VolumeHooks;
 import io.github.igorcv88.oneuiliquidglass.live.CompositorValues;
@@ -207,6 +208,16 @@ public final class HomePage implements Page {
         chipsRow.setOnClickListener(v -> chipsToggle.toggleByUser());
         surfaces.addView(Ui.divider(a, t, t.dp(72)));
         surfaces.addView(chipsRow);
+
+        Toggle settingsToggle = new Toggle(a, t);
+        settingsToggle.set(hookPrefs.getBoolean(SettingsHooks.KEY_ENABLED, true), false);
+        settingsToggle.listener((tg, on) -> hookPrefs.edit()
+                .putBoolean(SettingsHooks.KEY_ENABLED, on).apply());
+        LinearLayout settingsRow = Ui.listRow(a, t, Icon.LAYERS, "Settings cards",
+                "Glass Settings preference cards and contrast-safe controls", settingsToggle);
+        settingsRow.setOnClickListener(v -> settingsToggle.toggleByUser());
+        surfaces.addView(Ui.divider(a, t, t.dp(72)));
+        surfaces.addView(settingsRow);
 
         content.addView(surfaces, Ui.match());
 
