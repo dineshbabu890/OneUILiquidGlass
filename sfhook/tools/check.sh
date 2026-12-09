@@ -8,6 +8,7 @@ cd "$(dirname "$0")"
 python3 property_check.py
 sh material_controls_check.sh
 sh inactive_identity_check.sh
+python3 shade_field_check.py
 DUMP="${1:-testdata/synthetic_dump.txt}"
 EXPECT="${2:-1 5}"
 OUT="$(mktemp -d)"

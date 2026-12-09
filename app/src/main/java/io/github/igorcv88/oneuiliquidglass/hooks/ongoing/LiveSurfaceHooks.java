@@ -198,13 +198,13 @@ public final class LiveSurfaceHooks {
         HookSite.Callback bound = after(LiveSurface.NOWBAR, p -> {
             // N/U also run on the media card (shared base): a second entry if its constructor was missed.
             if (p.thisObject instanceof View && LockMediaGlass.media(p.thisObject)) { ensure((View) p.thisObject); nowBar.media.watch((View) p.thisObject); }
-            if (p.thisObject instanceof View && p.thisObject.getClass() == abi.ongoing) {
+            if (abi.admits(p.thisObject)) {
                 ensure((View) p.thisObject);
                 nowBar.cardBound(abi, (View) p.thisObject, p.args.length > 0 && abi.item.isInstance(p.args[0]) ? p.args[0] : null);
             }
         });
         HookSite.Callback restyled = after(LiveSurface.NOWBAR, p -> {
-            if (p.thisObject instanceof View && p.thisObject.getClass() == abi.ongoing) nowBar.cardBound(abi, (View) p.thisObject, null);
+            if (abi.admits(p.thisObject)) nowBar.cardBound(abi, (View) p.thisObject, null);
         });
         HookSite.Callback stack = after(LiveSurface.NOWBAR, p -> {
             if (!(p.thisObject instanceof View)) return;
@@ -221,6 +221,15 @@ public final class LiveSurfaceHooks {
                 guard(LiveSurface.NOWBAR, () -> p.args[0] = nowBar.gradientVisible((View) p.thisObject, (Boolean) p.args[0]));
             }
         });
+        for (Class<?> variant : new Class<?>[]{abi.call, abi.external}) {
+            if (variant == null || !abi.base.isAssignableFrom(variant)) continue;
+            site.hookConstructors(variant, after(LiveSurface.NOWBAR, p -> {
+                if (!abi.admits(p.thisObject)) return;
+                View card = (View) p.thisObject;
+                ensure(card);
+                card.post(() -> guard(LiveSurface.NOWBAR, () -> nowBar.cardBound(abi, card, null)));
+            }));
+        }
         // Lockscreen media capsule: caught at construction, before its first frame.
         Class<?> media = HookSite.type(LockMediaGlass.MEDIA, abi.loader);
         boolean constructors = site.hookConstructors(media, after(LiveSurface.NOWBAR, p -> {

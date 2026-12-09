@@ -26,12 +26,12 @@ public class SfBuildIdentityContractTest {
     }
 
     @Test public void opticsVersionIsBumped() throws Exception {
-        assertTrue(read("sfhook/refract.h").contains("#define OULG_OPTICS_VERSION \"25\""));
+        assertTrue(read("sfhook/refract.h").contains("#define OULG_OPTICS_VERSION \"29\""));
     }
 
     @Test public void buildIdentityIsAnnouncedAtLoadOutsideTheTraceGate() throws Exception {
         String c = read("sfhook/oulg_sf.c");
-        assertTrue(c.contains("#define OULG_TRACE_VERSION \"2\""));
+        assertTrue(c.contains("#define OULG_TRACE_VERSION \"3\""));
         assertTrue(c.contains("#define OULG_BUILD_FILE \"/data/misc/surfaceflinger/oulg_build\""));
         int ctor = c.indexOf("__attribute__((constructor)) static void loaded(void) {");
         int end = c.indexOf("\n}\n", ctor);
@@ -51,7 +51,7 @@ public class SfBuildIdentityContractTest {
 
     @Test public void clearMarkerCarriesTheCompiledLiftsAndVersions() throws Exception {
         String c = read("sfhook/oulg_sf.c");
-        assertTrue(c.contains("\"hu:%d,kg:%d,hl:%.3f,kl:%.3f,o:%s,t:%s\""));
+        assertTrue(c.contains("\"hu:%d,kg:%d,hl:%.3f,kl:%.3f,o:%s,t:%s,sr:%d,rf:%d,rm:%d\""));
         assertTrue(c.contains("char state[PROP_VALUE_MAX];"));
         // The lifts reported are the ones the rewrite emits: hl under the heads-up material,
         // kl under the lockscreen clear lens (refract.h).
@@ -62,6 +62,7 @@ public class SfBuildIdentityContractTest {
         assertTrue(r.contains("(cl->lift[1] <= 0.0f || oulg_append(out, cap, at, OULG_FS_LIFT_FMT"));
         // Worst case fits a property value (91 chars).
         assertTrue("hu:2,kg:2,hl:2.000,kl:2.000,o:25,t:2".length() < 92);
+        assertTrue("hu:2,kg:2,hl:2.000,kl:2.000,o:29,t:3,sr:1,rf:1,rm:1".length() < 92);
     }
 
     @Test public void buildCompilesASourceIdNotTheCommit() throws Exception {
@@ -73,7 +74,7 @@ public class SfBuildIdentityContractTest {
         assertTrue(b.contains("SRC_ID=\"$(cat oulg_sf.c refract.h relocs.h health.h | sha256sum | cut -c 1-12)\""));
         assertTrue(b.contains("echo \"src_id=$SRC_ID\""));
         String v = read("sfhook/live/version.prop");
-        assertTrue(v.contains("version=v0.46.0") && v.contains("versionCode=47"));
+        assertTrue(v.contains("version=v0.50.1") && v.contains("versionCode=52"));
         String h = read("sfhook/live/oulg-live.sh");
         assertTrue(h.contains("out sf_build_current \"$build_current\""));
         assertTrue(h.contains("*\" pid=$p start=$start \"*) build_current=1"));

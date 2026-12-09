@@ -353,10 +353,26 @@ public final class ShadeTone implements CaptureHub.Client {
             boolean light = VeilMath.classify(luma, scene, t.styleLo, t.styleHi);
             return new Material(VeilMath.veil(VeilMath.need(luma, nativeLightText, t.shadeCap, t.shadeLift), nativeLightText, t.veilMax), false, light);
         }
-        int lightGlass = Math.round(255f * (shade ? t.shadeLightGlass : t.lightGlass) * t.lightToneOpacity) << 24 | t.lightTone;
-        int darkGlass = shade ? MaterialMath.shadeDarkOpacity(DARK_GLASS, t.shadeDarkGlass) : DARK_GLASS;
         return VeilMath.material(luma, scene, nativeLightText, t.shadeCap, t.shadeLift, t.veilMax, t.styleLo, t.styleHi,
-                lightGlass, darkGlass);
+                lightGlass(t, shade), darkGlass(t, shade));
+    }
+    private static int lightGlass(Tuning t, boolean shade) {
+        return Math.round(255f * (shade ? t.shadeLightGlass : t.lightGlass) * t.lightToneOpacity) << 24 | t.lightTone;
+    }
+    private static int darkGlass(Tuning t, boolean shade) {
+        return shade ? MaterialMath.shadeDarkOpacity(DARK_GLASS, t.shadeDarkGlass) : DARK_GLASS;
+    }
+    /**
+     * Final round of PR 233: the material with the other ink than {@code current} for {@code luma},
+     * without the style hysteresis (stylelo/stylehi) that keeps an opening's classification stable.
+     * The open shade's policy weighs it against a veil repair (ShadePerceptualPolicy.offer).
+     */
+    public static Material oppositeFor(float luma, Material current, boolean shade) {
+        Tuning t = Tuning.get();
+        if (!t.textSwap || current == null) return materialFor(luma, current == null ? null : current.light, shade);
+        boolean lightText = lightText();
+        return VeilMath.side(VeilMath.oppositeSide(current.swap, lightText), luma, lightText, t.shadeCap, t.shadeLift,
+                t.veilMax, lightGlass(t, shade), darkGlass(t, shade));
     }
     /**
      * A native-side veil laid over the card's native tint instead of replacing it: the veil

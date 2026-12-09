@@ -184,6 +184,21 @@ for kv in huramp=1:4 ramp=1.5:4 gradient=1:0 band=0.85:0; do
     expect_divergent "sf ramp/gradient/band stay ACTIVE under Clear" "$CLEAR" "$key" "${pair%%:*}" "${pair#*:}"
 done
 
+# Unlocked-shade refraction off (sf.shaderefract 0, optics 26): no sr* key reaches the GLSL.
+for kv in srband=0.60:1.0 sramp=0.30:0.5 srbody=0.03:0.15 sredge=24:0 srcore=44:64 srdim=0.08:0.3 srlight=0:2 srfilter=0:1 srlong=2:1 srrim=0.5:0 srdiag=0:1; do
+    k="${kv%%=*}"; v="${kv#*=}"
+    check "sf.$k with shaderefract=0" "shaderefract=0" "$k" "${v%%:*}" "${v#*:}"
+done
+# ... and it is active once compiled in.
+expect_divergent "sf.sramp with shaderefract=1" "shaderefract=1" sramp 0.30 0.5
+expect_divergent "sf.srfilter with shaderefract=1" "shaderefract=1" srfilter 0 1
+expect_divergent "sf.srlong with shaderefract=1" "shaderefract=1" srlong 2 1
+expect_divergent "sf.srrim with shaderefract=1" "shaderefract=1" srrim 0.5 0
+# PR 233 final round: srdiag only adds the diagnostic block once the refraction is compiled in.
+expect_divergent "sf.srdiag with shaderefract=1" "shaderefract=1" srdiag 0 1
+check "sf.srdiag with an invalid value" "shaderefract=1" srdiag 0 7
+# The rim is native-only: under the disc filter srrim changes nothing.
+check "sf.srrim with srfilter=1" "shaderefract=1,srfilter=1" srrim 0.5 0
 # Meniscus on: the field is the meniscus one and does not receive amp.
 check "sf.hcamp with hcfold>0" "huclear=1,hcfold=2" hcamp 0.40 0.5
 check "sf.kcamp with kcfold>0" "kgclear=1,kcfold=2" kcamp 0.40 0.5

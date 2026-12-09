@@ -105,5 +105,16 @@
   "Nunca": "Never",
   "O vidro nunca é suspenso pela bateria": "The glass is never paused by the battery",
   "Abaixo do limite": "Below the limit",
-  "Suspende o vidro nas superfícies escolhidas com bateria baixa": "Pauses the glass on the chosen surfaces when the battery is low"
+  "Suspende o vidro nas superfícies escolhidas com bateria baixa": "Pauses the glass on the chosen surfaces when the battery is low",
+  "Central como antes": "Shade as before",
+  "Desligado": "Off",
+  "Ligado": "On",
+  "Nativa": "Native",
+  "Uma leitura do blur do próprio painel": "One read of the panel's own blur",
+  "Disco (A2)": "Disc (A2)",
+  "B-spline e disco de 32 amostras": "B-spline and a 32-tap disc",
+  "Ausente": "Absent",
+  "Nenhum programa contém o diagnóstico": "No program contains the diagnostic",
+  "Compilado": "Compiled",
+  "O diagnóstico da refração pode ser ligado": "The refraction diagnostic can be turned on"
 }

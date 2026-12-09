@@ -208,6 +208,9 @@ setprops)
             core|taps|ramp|hubloom|edgeblur|hublur|hubodylens|hurefract|kgcore|kgtaps|kgramp|kgsat|kgtone|kgrim|kgspec|kgflat|kglevel|kgcool|kgtilt|kgline|kgfixedrim|kgcorecap|kggradient|kgband|kgbodylens|kgblurexp|kgedgeblur|kgblur|kgrefract|kgflatcap|kgcoredim|kgglow|shadecap|shadelift|hulight|kglight|kgdepth|shadelight|hudiffuse|hudiffreach|kgdiffuse|shadediffuse|shadediffreach|qslens|qsbody|qsdepth|qslight|debug) ;;
             # Clear Glass (refract.h): selection and parameters, read at shader compilation.
             huclear|kgclear|hcband|hcamp|hcbody|hcbody2|hcedge|hccore|hcblurexp|kcband|kcamp|kcbody|kcbody2|kcedge|kccore|kcblurexp|kcveil|kclevel|kcdim|kcknee|kcsat|kccool|hcfold|hcsat|hcscrim|hcscrimmax|hcadapt|kcfold|hclift|kclift|hcneutral|hckernel|hchlneutral) ;;
+            # Unlocked-shade refraction (profile 2, optics 26; srfilter optics 28; srlong, srrim optics 29;
+            # srdiag: the compiled diagnostic, PR 233 final round).
+            shaderefract|srband|sramp|srbody|sredge|srcore|srdim|srlight|srfilter|srlong|srrim|srdiag) ;;
             *) die 2 "key_not_allowed_$name" ;;
         esac
         case "$value" in

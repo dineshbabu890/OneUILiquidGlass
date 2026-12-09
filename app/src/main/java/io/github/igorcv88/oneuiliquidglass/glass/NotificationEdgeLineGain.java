@@ -28,6 +28,18 @@ public final class NotificationEdgeLineGain {
     }
 
     /**
+     * Whether the compositor owns this shade card's edge diffusion: profile 2 as the tone map
+     * (sfrefract + shadetone 1, its own diffusion), or, optics 29, a card the unlocked-shade refraction
+     * tagged while the compositor draws its rim (sf.clear rm:1). Per card: a card the refraction did
+     * not admit (or a library without the rim) keeps the module's diffusion, so the edge is never
+     * lit twice and never left unlit.
+     */
+    public static boolean compositorShadeLight(boolean sfRefract, boolean shadeTone, boolean rimCompiled,
+                                               boolean cardRefracting) {
+        return (sfRefract && shadeTone) || (rimCompiled && cardRefracting);
+    }
+
+    /**
      * Body brightness (BodyLift): shade notification cards only, locked or unlocked, and only once
      * this opening's backdrop was measured (shadetone 3, and lockedshadetone over the lock screen);
      * 0 everywhere else, and on shade routes that measure nothing (shadetone 0, 1, 2).

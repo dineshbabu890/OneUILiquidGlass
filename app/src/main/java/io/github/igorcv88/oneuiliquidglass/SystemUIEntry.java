@@ -29,6 +29,18 @@ public final class SystemUIEntry implements IXposedHookLoadPackage, IXposedHookZ
             OhoHooks.install(p.classLoader);
             return;
         }
+        if ("com.android.settings".equals(p.packageName) && p.packageName.equals(p.processName)) {
+            io.github.igorcv88.oneuiliquidglass.diagnostics.ConnectivityDialogProbe.install();
+            return;
+        }
+        if (io.github.igorcv88.oneuiliquidglass.diagnostics.InstallerDialogProbe.admits(p.packageName, p.processName)) {
+            io.github.igorcv88.oneuiliquidglass.diagnostics.InstallerDialogProbe.install(p.classLoader);
+            return;
+        }
+        if (io.github.igorcv88.oneuiliquidglass.hooks.QuickToolsHooks.admits(p.packageName, p.processName)) {
+            io.github.igorcv88.oneuiliquidglass.hooks.QuickToolsHooks.install(p.classLoader);
+            return;
+        }
         if (io.github.igorcv88.oneuiliquidglass.clock.DepthProducer.PACKAGE.equals(p.packageName)
                 && p.packageName.equals(p.processName)) {
             // Depth effect: subject segmentation runs where Samsung's ObjectCapture SDK lives.

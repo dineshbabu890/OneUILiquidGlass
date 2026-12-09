@@ -49,15 +49,15 @@ public final class ConfigProvider extends ContentProvider {
                 || ClockSettings.known(key);
     }
 
-    private boolean quickToolsCaller() {
+    private boolean isolatedCaller(String expectedPackage) {
         int uid = Binder.getCallingUid();
         try {
             android.content.pm.PackageManager pm = getContext().getPackageManager();
             String[] packages = pm.getPackagesForUid(uid);
-            return Config.QUICK_TOOLS_PACKAGE.equals(getCallingPackage())
+            return expectedPackage.equals(getCallingPackage())
                     && packages != null && packages.length == 1
-                    && Config.QUICK_TOOLS_PACKAGE.equals(packages[0])
-                    && pm.getPackageUid(Config.QUICK_TOOLS_PACKAGE, 0) == uid;
+                    && expectedPackage.equals(packages[0])
+                    && pm.getPackageUid(expectedPackage, 0) == uid;
         } catch (android.content.pm.PackageManager.NameNotFoundException | RuntimeException e) {
             return false;
         }
@@ -104,8 +104,10 @@ public final class ConfigProvider extends ContentProvider {
     @Override
     public Cursor query(
             Uri uri, String[] projection, String selection, String[] args, String sort) {
-        if (Config.QUICK_TOOLS_CONFIG.equals(uri)) {
-            if (!quickToolsCaller()) throw new SecurityException("Quick Tools config is restricted");
+        boolean installer = Config.INSTALLER_CONFIG.equals(uri);
+        if (installer || Config.QUICK_TOOLS_CONFIG.equals(uri)) {
+            if (!isolatedCaller(installer ? Config.INSTALLER_PACKAGE : Config.QUICK_TOOLS_PACKAGE))
+                throw new SecurityException("Isolated surface config is restricted");
             if (projection != null || selection != null || args != null || sort != null)
                 throw new IllegalArgumentException("Unsupported Quick Tools query");
             MatrixCursor cursor = new MatrixCursor(new String[] {Config.KEY_ENABLED});

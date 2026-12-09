@@ -10,13 +10,17 @@
     <string name="control_option_d885925b9c29">Region alpha owned by the module</string>
     <string name="control_option_d64a750613b8">Alpha and program encoded over the glass</string>
     <string name="control_option_0c4e291a7b4b">The original look</string>
+    <string name="control_option_84a2c2c80251">Absent</string>
     <string name="control_option_20ec175d596a">Automatic</string>
     <string name="control_option_c9c992be184b">Automatic</string>
+    <string name="control_option_47f510d1aac1">B-spline and a 32-tap disc</string>
     <string name="control_option_ea8c83e1957a">Legacy path; may lag</string>
     <string name="control_option_9509268a5e8b">Legacy path; may leave a trail</string>
     <string name="control_option_d0fa36e64388">Native artwork</string>
     <string name="control_option_78c9135a6847">Full capture</string>
     <string name="control_option_5f086ed5c78c">Capture only the edge strip</string>
+    <string name="control_option_c5be2153cc65">Shade as before</string>
+    <string name="control_option_f1bf2bf2dccf">Compiled</string>
     <string name="control_option_4e1de10ed349">Outline</string>
     <string name="control_option_308ef5ac8d40">Custom fixed color</string>
     <string name="control_option_e03b6581feae">Separate colors for light and dark backgrounds</string>
@@ -26,6 +30,8 @@
     <string name="control_option_89ae8ea817ed">From the start</string>
     <string name="control_option_9c6166ed846c">Broader blur and more vivid colors</string>
     <string name="control_option_164bf4ddd36b">Off</string>
+    <string name="control_option_442c83287c7d">Off</string>
+    <string name="control_option_799e64d189b1">Disc (A2)</string>
     <string name="control_option_2bfe9e53781b">Reference discs, approved up to version 0.30</string>
     <string name="control_option_ed7c90e94c1f">Custom two-color palette</string>
     <string name="control_option_408f8a407d99">Choose one color for light backgrounds and another for colored ones</string>
@@ -50,6 +56,7 @@
     <string name="control_option_9be0dc635d59">Limited slope, without folds</string>
     <string name="control_option_a7431bcd75a7">Lens during most of the slide</string>
     <string name="control_option_c908bfdb54ef">Smooth lens</string>
+    <string name="control_option_45a84ec51636">On</string>
     <string name="control_option_18f5e7ca18f6">Edge luminance</string>
     <string name="control_option_580a7b605fb0">Safer, but hides more often</string>
     <string name="control_option_d0d686e5e4d9">Preserves the current system-controlled color</string>
@@ -65,11 +72,14 @@
     <string name="control_option_3b1d364412af">Snell model with refractive index</string>
     <string name="control_option_fb3c8b03b40e">On the view</string>
     <string name="control_option_dbc4a5cb54f2">On the view (Samsung)</string>
+    <string name="control_option_08349a4c4fd2">Native</string>
     <string name="control_option_fffb17e84d35">Native</string>
+    <string name="control_option_57fe6a552020">No program contains the diagnostic</string>
     <string name="control_option_761716310a91">None</string>
     <string name="control_option_f78db5410a48">Neutral under the lens; inherited elsewhere</string>
     <string name="control_option_9935aac96730">On the card</string>
     <string name="control_option_f951a9952b5c">Never</string>
+    <string name="control_option_ef36d1e67ab2">The refraction diagnostic can be turned on</string>
     <string name="control_option_31310ebb3669">Same material as pop-ups</string>
     <string name="control_option_cca95c2218a9">The glass is never paused by the battery</string>
     <string name="control_option_c0a8060f3b11">Original</string>
@@ -104,6 +114,7 @@
     <string name="control_option_84a1c49268ae">Treats regular apps only when the displayed icon matches the original</string>
     <string name="control_option_50050d5b621c">Ultra</string>
     <string name="control_option_fa23538ab231">One color for all backgrounds</string>
+    <string name="control_option_addbf1db699d">One read of the panel\'s own blur</string>
     <string name="control_option_d20532b2986d">Standard glass without capture</string>
     <string name="control_option_d7f8ab68ea2b">Fixed veil</string>
 </resources>

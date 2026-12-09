@@ -80,6 +80,16 @@ int main(int argc, char **argv) {
         // Clear Glass (debug.oulg.sf.huclear/kgclear and the hc*/kc* properties of oulg_sf.c).
         else if (!strcmp(kv, "huclear")) clear.mode[0] = (int) v;
         else if (!strcmp(kv, "kgclear")) clear.mode[1] = (int) v;
+        // Unlocked-shade refraction (debug.oulg.sf.shaderefract and the sr* properties).
+        else if (!strcmp(kv, "shaderefract")) clear.smode = (int) v;
+        else if (!strcmp(kv, "srband")) clear.sband = v; else if (!strcmp(kv, "sramp")) clear.samp = v;
+        else if (!strcmp(kv, "srbody")) clear.sbody = v; else if (!strcmp(kv, "sredge")) clear.sedge = v;
+        else if (!strcmp(kv, "srcore")) clear.score = v; else if (!strcmp(kv, "srdim")) clear.sdim = v;
+        else if (!strcmp(kv, "srlight")) clear.slight = v;
+        else if (!strcmp(kv, "srfilter")) clear.sfilter = (int) v;
+        else if (!strcmp(kv, "srlong")) clear.slong = v;
+        else if (!strcmp(kv, "srrim")) clear.srim = v;
+        else if (!strcmp(kv, "srdiag")) clear.sdiag = (int) v;
         else if (kv[0] == 'h' && kv[1] == 'c') clear_key(&clear, 0, kv + 2, v);
         else if (kv[0] == 'k' && kv[1] == 'c') clear_key(&clear, 1, kv + 2, v);
     }

@@ -218,6 +218,8 @@ public final class SemBlurBridge implements Backdrop {
         Tuning t = Tuning.get();
         int blur = t.semRadius >= 0 ? t.semRadius : GlassSpec.SAMSUNG_RADIUS;
         if (t.sfRefract && lens && t.semRadiusLens >= 0) blur = t.semRadiusLens;
+        shadeRefract = samsungAdmission(shadeRefractReason(lens, keyguard, unlockedShade, scaled, radii), tagsShape(radii));
+        if (shadeRefract.equals("on")) blur = shadeRegionRadius(t, ShadePanelState.SHADE.regionRadius());
         radius.invoke(b, blur);
         String shape = applyShape(b, t.semShape, radii);
         if (Probe.trace && geometryReports < 8 && (geometryReports == 0
@@ -233,6 +235,20 @@ public final class SemBlurBridge implements Backdrop {
                     + " elevation=" + host.getElevation());
         }
         lastPx = px; lastTint = tint; System.arraycopy(radii, 0, lastRadii, 0, 8); built = true;
+        int level = shadeRefract.equals("on") ? shadeLevel(t, ShadePanelState.SHADE.dimmed()) : -1;
+        String routeKey = shadeRefract + "/" + level + "/" + (shadeRefract.equals("on") ? blur : -1);
+        if (!routeKey.equals(loggedShadeRefract) && (!shadeRefract.equals("off") || loggedShadeRefract != null)) {
+            loggedShadeRefract = routeKey;
+            Probe.log("SHADE_REFRACT_ROUTE", "path=samsung view=" + Integer.toHexString(System.identityHashCode(host))
+                    + " requested=" + t.shadeRefract + " compiled=" + t.sfShadeRefract + " optics=" + t.sfOptics
+                    + " admitted=" + shadeRefract.equals("on")
+                    + " reason=" + shadeRefract + " profile=" + tagSent + " level=" + level + " diag=" + t.shadeRefractDiag + " filter=" + t.sfShadeFilter
+                    + " regionPx=" + blur + " radius=" + radii[0]
+                    + " tag=" + (shadeRefract.equals("on") ? geometrySingleCorner : radii[0])
+                    + " " + ShadePanelState.SHADE.describe() + " srdim=" + t.sfShadeDim + " paneldim=" + t.panelDim
+                    + " shape=" + shape + " size=" + host.getWidth() + "x" + host.getHeight()
+                    + " scale=" + host.getScaleX() + "," + host.getScaleY());
+        }
         if (!shape.equals(lastShape)) { lastShape = shape; Probe.log("SEM_BLUR_SHAPE", "mode=" + shape + " radius=" + radii[0] + " size=" + host.getWidth() + "x" + host.getHeight()); }
         int veil = shadeVeil(lens, keyguard, scaled, toneVeil);
         if (veil == 0) veil = t.semAlpha >= 0 ? (tint & 0x00ffffff) | (t.semAlpha << 24) : tint;
@@ -248,6 +264,10 @@ public final class SemBlurBridge implements Backdrop {
     }
     private int geometryReports;
     private String lastShape;
+    /** The last shade refraction decision (SHADE_REFRACT_ROUTE is logged when it changes). */
+    private String shadeRefract = "off", loggedShadeRefract;
+    /** Whether the last build tagged this region for the unlocked-shade refraction. */
+    public boolean shadeRefracting() { return "on".equals(shadeRefract); }
     /** Saturation, curve, x and y ranges that leave colors as they are (found on device). */
     static final String NEUTRAL_CURVE = "0,0,0,255,0,255";
     /**
@@ -264,7 +284,7 @@ public final class SemBlurBridge implements Backdrop {
             case "none": return mode;
             case "single":
                 if (corner == null) break;
-                tagSent = tagProfile(lens, keyguard);
+                tagSent = shadeRefract.equals("on") ? 2 : tagProfile(lens, keyguard);
                 geometrySingleCorner = cornerTag(radii[0], tagSent);
                 corner.invoke(b, geometrySingleCorner);
                 return mode;
@@ -317,6 +337,106 @@ public final class SemBlurBridge implements Backdrop {
         return profile(true);
     }
     /**
+     * Profile 2 as the legibility tone map (debug.oulg.shadetone), or -1. A compositor that compiled
+     * profile 2 as the refractive shade material (sr:1) would refract a tone-tagged card instead, so
+     * the tone tag is then withheld everywhere: no surface takes the refraction by accident.
+     */
+    static int toneProfile(boolean keyguard) { return toneProfile(Tuning.get(), keyguard); }
+    static int toneProfile(Tuning t, boolean keyguard) {
+        return t.sfRefract && t.shadeTone && !t.sfShadeRefract ? 2 : -1;
+    }
+    /**
+     * Why an unlocked-shade card does or does not take the refractive material (debug.oulg.shaderefract):
+     * "on" admits it; otherwise the first unmet condition. Only a non-lens card of the unlocked shade whose
+     * four corners are one reliable tag radius qualifies (the field assumes one radius; a group's inner
+     * rows keep the untagged route), and only while the shade panel's blur is settled (ShadePanelState):
+     * during its ramp the card's fallback, the panel itself, is the matching filter. This overload reads
+     * the live panel state; scaled is the Samsung path's motion untag.
+     */
+    public static String shadeRefractReason(boolean lens, boolean keyguard, boolean unlockedShade, boolean scaled, float[] radii) {
+        return shadeRefractReason(Tuning.get(), lens, keyguard, unlockedShade, false, ShadePanelState.SHADE.settled(),
+                scaled, Float.POSITIVE_INFINITY, radii);
+    }
+    /** As above with the panel taken as settled and no pending scale (the decision's static part). */
+    static String shadeRefractReason(Tuning t, boolean lens, boolean keyguard, boolean unlockedShade, boolean scaled, float[] radii) {
+        return shadeRefractReason(t, lens, keyguard, unlockedShade, false, true, scaled, Float.POSITIVE_INFINITY, radii);
+    }
+    /**
+     * The whole decision. pending: the card's ancestor scale, or the size the cap needs, is not known yet
+     * (a row's first frame is built before its first pre-draw: the A1 on, scaled, on flips). panelSettled:
+     * ShadePanelState.settled(). scaled: an untag the caller requires (the Samsung path's motion). cap: the
+     * largest radius the scaled region keeps whole (BackgroundBlurBridge.tagCap; +inf unscaled): under a
+     * scale the drawable path rides the tag on min(radius, cap) and gives it up ("scaled") only when that
+     * falls to the 42 px floor the decoder ignores.
+     */
+    static String shadeRefractReason(Tuning t, boolean lens, boolean keyguard, boolean unlockedShade, boolean pending,
+                                     boolean panelSettled, boolean scaled, float cap, float[] radii) {
+        if (!t.shadeRefract) return "off";
+        if (!t.sfRefract) return "noCompositor";
+        if (!t.sfShadeRefract) return "notCompiled";
+        if (t.live) return "live";
+        if (lens) return "lens";
+        if (keyguard) return "keyguard";
+        if (!unlockedShade) return "surface";
+        if (pending) return "pending";
+        if (!panelSettled) return "panel";
+        if (scaled) return "scaled";
+        if (radii == null || radii.length < 8 || radii[0] != radii[2] || radii[2] != radii[4] || radii[4] != radii[6]) return "shape";
+        float r = Math.min(radii[0], cap);
+        if (radii[0] > 42f && r <= 42f) return "scaled";
+        if (!reliableTag(r)) return "radius";
+        return "on";
+    }
+    /**
+     * Profile 2's strength channel at optics 27: 0 the body as sampled (panel not dimmed), 1 the panel's
+     * dim continued (1 - srdim), 2 the diagnostic view (debug.oulg.shaderefractdiag).
+     */
+    public static final int SHADE_LEVEL_PLAIN = 0, SHADE_LEVEL_DIM = 1, SHADE_LEVEL_DIAG = 2;
+    public static int shadeLevel(Tuning t, boolean panelDimmed) {
+        return t.shadeRefractDiag ? SHADE_LEVEL_DIAG : panelDimmed ? SHADE_LEVEL_DIM : SHADE_LEVEL_PLAIN;
+    }
+    /**
+     * Radius fractions of the three levels: inside profile 2's band [0.05, 0.20] (decoded with a 0.01
+     * margin), s = (f - 0.05) / 0.15 = 0.083 / 0.5 / 0.917 against the shader's splits at 0.3 and 0.7.
+     * Each is a multiple of 1/16, so an fp16 radius (ulp 1/32 from 32 to 64 px, 1/16 from 64 to 128)
+     * holds it exactly: the level survives every program the tag reaches.
+     */
+    static final float[] SHADE_LEVEL_FRACTION = {0.0625f, 0.125f, 0.1875f};
+    /** The disc path's region radius when shaderefractradius is automatic (optics 27's default). */
+    static final int SHADE_DISC_REGION = 12;
+    /**
+     * The blur-region radius of a refracting card. shaderefractradius > 0: that value (10-40). Automatic
+     * (0): on the native path (sf.srfilter 0) the panel's settled radius, so the card samples the same
+     * blurred image as the panel around it (equal filtering by construction, and RenderEngine can draw
+     * both from one blur of the layer), never below 10 (RenderEngine's crossfade); the disc path keeps
+     * 12 px plus its compositor disc. panelRadius -1 (no settled panel; the card is then not admitted
+     * anyway) falls back to 12.
+     */
+    static int shadeRegionRadius(Tuning t, int panelRadius) {
+        if (t.shadeRefractRadius > 0) return t.shadeRefractRadius;
+        if (t.sfShadeFilter != 0 || panelRadius <= 0) return SHADE_DISC_REGION;
+        return Math.max(10, panelRadius);
+    }
+    /** The tagged radius of a level: the largest floor(r) + fraction not above r (at most 1 px off). */
+    static float shadeTag(float radius, int level) {
+        if (radius <= 42f) return radius;
+        float tag = (float) Math.floor(radius) + SHADE_LEVEL_FRACTION[Math.max(0, Math.min(2, level))];
+        return tag <= radius ? tag : tag - 1f;
+    }
+    /**
+     * The Samsung region carries the profile-2 tag only through its single-radius setter (applyShape);
+     * with semshape path/four/none, or auto without that setter, the radius is not lowered and the card
+     * keeps its existing blur ("untaggable") instead of becoming a lightly blurred untagged region.
+     */
+    static String samsungAdmission(String reason, boolean tagsShape) {
+        return reason.equals("on") && !tagsShape ? "untaggable" : reason;
+    }
+    /** Whether the unlocked-shade refraction may be compiled in at all for this card's surface. */
+    static boolean shadeRefractSurface(boolean lens, boolean keyguard) {
+        Tuning t = Tuning.get();
+        return t.shadeRefract && t.sfRefract && t.sfShadeRefract && !t.live && !lens && !keyguard;
+    }
+    /**
      * Profile 2's strength channel carries the text colour: light text (dark theme) 0.3, dark text
      * (light theme) 1.0; the shader splits them at 0.65.
      */
@@ -328,7 +448,13 @@ public final class SemBlurBridge implements Backdrop {
     /** The radius to send for a card carrying profile p (-1: the radius itself). */
     static float cornerTag(float radius, int p) {
         if (p < 0) return radius;
-        return sfTag(radius, p == 2 ? shadeStrength() : strength(p), p);
+        if (p == 2) {
+            Tuning t = Tuning.get();
+            // Profile 2 is the refractive material once compiled (sr:1, optics 27): its channel is the level.
+            if (t.sfShadeRefract) return shadeTag(radius, shadeLevel(t, ShadePanelState.SHADE.dimmed()));
+            return sfTag(radius, shadeStrength(), p);
+        }
+        return sfTag(radius, strength(p), p);
     }
     private static java.lang.reflect.Field[] foreignCorners;
     private static java.lang.reflect.Field foreignPath;
@@ -340,7 +466,7 @@ public final class SemBlurBridge implements Backdrop {
      * done, for the log.
      */
     public static String tagForeign(Object info) {
-        if (info == null || tagProfile(false, false) != 2) return "off";
+        if (info == null || toneProfile(false) != 2) return "off";
         try {
             if (foreignCorners == null) {
                 java.util.List<java.lang.reflect.Field> found = new java.util.ArrayList<>();
@@ -394,6 +520,22 @@ public final class SemBlurBridge implements Backdrop {
     }
     /** Whether this card sits on the lockscreen (or the shade over it) rather than in a heads-up. */
     private boolean keyguard;
+    /** Whether the card is a row of the expanded shade of an unlocked device (the refraction's only surface). */
+    private boolean unlockedShade;
+    public void setUnlockedShade(boolean on) throws ReflectiveOperationException {
+        if (unlockedShade == on) return;
+        unlockedShade = on;
+        if (built && !released && Tuning.get().shadeRefract) update(lastPx, lastTint, lastRadii);
+    }
+    /**
+     * The shade panel's blur settled, unsettled or changed its dim (ShadePanelState): an unlocked-shade
+     * card rebuilds so its admission and level follow. Returns whether it did.
+     */
+    public boolean refreshShadePanel() throws ReflectiveOperationException {
+        if (!built || released || !unlockedShade || lens || keyguard || !Tuning.get().shadeRefract) return false;
+        update(lastPx, lastTint, lastRadii);
+        return true;
+    }
     /**
      * Sets the surface (picks the optics profile) and the lens together; a change rebuilds the blur
      * once with the last inputs.
@@ -524,7 +666,7 @@ public final class SemBlurBridge implements Backdrop {
         // Measured once when the shade opened (shadetone=3); no veil needed keeps the normal tint.
         if (t.shadeAdaptive) return (toneVeil >>> 24) > 0 ? toneVeil : 0;
         if (t.shadeScaleVeil <= 0) return 0;
-        boolean on = t.shadeVeil || (scaled && tagProfile(false, keyguard) == 2);
+        boolean on = t.shadeVeil || (scaled && toneProfile(keyguard) == 2);
         return on ? (shadeStrength() < 0.65f ? 0x000000 : 0xffffff) | (t.shadeScaleVeil << 24) : 0;
     }
     /** The card has faded below debug.oulg.shadefadecut: no region (the Samsung region ignores alpha). */
@@ -547,7 +689,7 @@ public final class SemBlurBridge implements Backdrop {
     public void setScaled(boolean on) throws ReflectiveOperationException {
         if (scaled == on) return;
         scaled = on;
-        if (lens || tagProfile(false, keyguard) < 0) return;
+        if (lens || (tagProfile(false, keyguard) < 0 && !shadeRefractSurface(lens, keyguard))) return;
         Probe.log("SEM_BLUR_SCALED", "on=" + on + " view=" + Integer.toHexString(System.identityHashCode(host)));
         if (built && !released) update(lastPx, lastTint, lastRadii);
     }

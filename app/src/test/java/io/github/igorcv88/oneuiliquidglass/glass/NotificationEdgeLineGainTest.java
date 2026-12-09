@@ -1,6 +1,8 @@
 package io.github.igorcv88.oneuiliquidglass.glass;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
 public final class NotificationEdgeLineGainTest {
@@ -60,6 +62,21 @@ public final class NotificationEdgeLineGainTest {
             if (d >= 1f) assertEquals(d, withBase, 0f);
         }
         assertEquals(base, 0f + line * base, 0f);
+    }
+
+    @Test public void theRefractingCardHandsItsDiffusionToTheCompositorRimOnly() {
+        // sfrefract + shadetone 1: profile 2 as the tone map owns the diffusion, card by card or not.
+        assertTrue(NotificationEdgeLineGain.compositorShadeLight(true, true, false, false));
+        // Optics 29: only a card the refraction tagged, and only while the rim is compiled.
+        assertTrue(NotificationEdgeLineGain.compositorShadeLight(true, false, true, true));
+        assertFalse(NotificationEdgeLineGain.compositorShadeLight(true, false, true, false));
+        assertFalse(NotificationEdgeLineGain.compositorShadeLight(true, false, false, true));
+        assertFalse(NotificationEdgeLineGain.compositorShadeLight(false, false, false, false));
+        // So the Java diffusion is drawn exactly where the compositor draws no light of its own.
+        assertEquals(0f, NotificationEdgeLineGain.selectDiffusion(true, false, false,
+                NotificationEdgeLineGain.compositorShadeLight(true, false, true, true), 0.10f), 0f);
+        assertEquals(0.10f, NotificationEdgeLineGain.selectDiffusion(true, false, false,
+                NotificationEdgeLineGain.compositorShadeLight(true, false, true, false), 0.10f), 0f);
     }
 
     @Test public void diffusionOnlyOnShadeCardsTheCompositorDoesNotTag() {

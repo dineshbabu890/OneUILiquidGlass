@@ -29,6 +29,14 @@ public final class GlassDrawable extends Drawable {
     private final GlassSpec spec;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint brightBoundary = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private float shadeBrightEdge;
+    public void setShadeBrightEdge(float value) {
+        if (shadeBrightEdge == value) return;
+        shadeBrightEdge = value;
+        invalidateSelf();
+    }
+
     private final Path clip = new Path();
     private final RectF rect = new RectF();
     private final float[] radii = new float[8];
@@ -186,7 +194,7 @@ public final class GlassDrawable extends Drawable {
      * @return the ramp's duration for this change in ms (0: applied at once), or -1 when nothing changed
      */
     public float setBodyLift(float lift, float[] backdrop, float bright, boolean lightText, float cap, boolean opening) {
-        boolean known = backdrop != null && lift > 0f;
+        boolean known = BodyRamp.known(backdrop != null, lift, bodyRamp.known());
         long now = android.os.SystemClock.uptimeMillis();
         boolean visible = bodyDrawnAt != 0 && now - bodyDrawnAt < 100;
         boolean textChanged = bodyLightText != lightText || bodyCap != cap;
@@ -450,6 +458,13 @@ public final class GlassDrawable extends Drawable {
             if (!drawHdrEdge(canvas, bounds) && shader != null && !compositorLit) {
                 edgeUniforms(shader, bounds);
                 canvas.drawRect(rect, paint);
+                if (shadeBrightEdge > 0f && edgeRoute(false).plus) {
+                    brightBoundary.setStyle(Paint.Style.STROKE);
+                    brightBoundary.setStrokeWidth(GlassSpec.hairPx(spec.hairDp, density));
+                    brightBoundary.setColor(0xff202020);
+                    brightBoundary.setAlpha(Math.round(alpha * shadeBrightEdge * .085f));
+                    canvas.drawPath(clip, brightBoundary);
+                }
                 if (!reportedEdgeDraw && Probe.trace) {
                     reportedEdgeDraw = true;
                     MaterialResolver.Edge route = edgeRoute(false);
@@ -603,6 +618,8 @@ public final class GlassDrawable extends Drawable {
         if (s == shader) {
             s.setFloatUniform("edgePremulSafe", route.premulSafe ? 1f : 0f);
             s.setFloatUniform("edgeBrightness", route.brightness);
+            s.setFloatUniform("brightShade", route.plus ? shadeBrightEdge : 0f);
+            s.setFloatUniform("brightShadeUnder", underBody[0], underBody[1], underBody[2]);
             // Mode 2 preserves additive highlights without relying on invalid RGB/alpha.
             // This affects only the edge paint, not the whole display or blur layers.
             paint.setBlendMode(route.plus
@@ -612,8 +629,9 @@ public final class GlassDrawable extends Drawable {
         s.setFloatUniform("hairGain", edgeEnabled ? 1f : 0f);
         s.setFloatUniform("notificationLineGain", notificationLineGain);
         s.setFloatUniform("notificationLineBase", notificationLineBase);
-        s.setFloatUniform("diffuseGain", diffuseGain);
-        s.setFloatUniform("diffuseReach", diffuseReach);
+        float bright = s == shader && route.plus ? shadeBrightEdge : 0f;
+        s.setFloatUniform("diffuseGain", diffuseGain * (1f - .75f * bright));
+        s.setFloatUniform("diffuseReach", diffuseReach * (1f - .5f * bright));
         s.setFloatUniform("decor", edgeEnabled ? (live ? t.liveOptics : 1f) : 0f);
         s.setFloatUniform("live", edgeModelUniform(live, directionalCornerWrap));
         s.setFloatUniform("sheen", edgeEnabled && live ? t.liveSheen : 0f);

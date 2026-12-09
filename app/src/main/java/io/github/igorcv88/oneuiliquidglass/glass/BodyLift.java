@@ -106,6 +106,21 @@ public final class BodyLift {
     }
 
     /**
+     * Share of Body brightness for an unlocked-shade card before the perceptual policy has accepted a
+     * decision for the opening (a held palette, or the first capture's provisional basis). Stage A2:
+     * the provisional weight is the one the policy itself starts from (ShadePerceptualPolicy.start:
+     * adaptiveWeight of the whole sample's mean and p90), never {@link #weightFor}'s whole lift for swapped
+     * light glass, which the policy does not grant (device, generation 13: provisional 1.0, lift 0.10,
+     * then 0 about 25 ms later). Without a p90 the effective luma is unknown, and the mean alone
+     * overstates the weight (generation 15: 0.803 on the mean 0.428, 0.320 once the p90 arrived): 0, so the
+     * card starts unlifted and eases up to the definitive weight instead of being corrected down.
+     */
+    public static float provisionalWeight(float mean, float p90) {
+        if (!Float.isFinite(mean) || !Float.isFinite(p90)) return 0f;
+        return adaptiveWeight(mean, p90);
+    }
+
+    /**
      * Hysteresis: the weight to apply given the one applied ({@code held}, NaN for none) and a new
      * measurement. Changes below HOLD are ignored, except reaching the ends (0, 1) exactly.
      */

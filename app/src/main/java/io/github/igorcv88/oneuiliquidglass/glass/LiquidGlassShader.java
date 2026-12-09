@@ -228,6 +228,8 @@ public final class LiquidGlassShader {
     public static final String SOURCE = COMMON + """
         uniform float edgePremulSafe;
         uniform float edgeBrightness;
+        uniform float brightShade;
+        uniform float3 brightShadeUnder;
         uniform float3 bodyLight;
         uniform float3 bodyUnder;
         half4 main(float2 coord) {
@@ -242,6 +244,10 @@ public final class LiquidGlassShader {
             if (edgeBrightness > 1.0) {
                 // Modes 3/4 preserve PLUS blending, applying only their requested edge RGB gain.
                 optics.rgb = clamp(optics.rgb * half(edgeBrightness), half3(0.0), half3(1.0));
+            }
+            if (brightShade > 0.0) {
+                float3 margin = 1.0 - clamp(brightShadeUnder + bodyLight, 0.0, 1.0);
+                optics.rgb = half3(mix(float3(optics.rgb), min(float3(optics.rgb), margin * 0.55), brightShade));
             }
             if (edgePremulSafe > 0.5) {
                 // Diagnostic: preserve RGB light but satisfy premultiplied RGBA (rgb <= alpha).
