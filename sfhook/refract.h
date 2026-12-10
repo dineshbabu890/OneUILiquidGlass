@@ -936,6 +936,9 @@ struct oulg_clear {
     int sfilter;                                    // optics 28: 0 native (one read), 1 optics-27 disc chain
     float slong, srim;                              // optics 29: long-edge gain G (1 = 28), rim gain (0 = none)
     int sdiag;                                      // 1: compile the s >= 0.7 diagnostic in (default 0: absent)
+    // PR 235 R5: structure suppression on the shade blur (struct.h). sstruct 0: nothing emitted.
+    float sstruct, sreach, slo;                     // strength k (0 off), middle ring reach (px), relative-contrast threshold
+    int staps, stdiag;                              // taps (4, 6, 8, 12); 1: compile the weight diagnostic in
 };
 // The approved visual defaults apply ONLY when each Clear selector opts in. Mode selectors
 // remain off by default (Frosted unchanged). Valid debug.oulg.sf.* overrides take precedence.
@@ -947,9 +950,11 @@ static const struct oulg_clear OULG_CLEAR_DEFAULT = {
     0.04f, 0.85f, 0.0f, 0.0f, 1.0f, 0.5f,
     {2.0f, 2.0f}, 1.05f, 0.0f, 0.0f,
     1.0f, {0.30f, 0.0f}, 0.75f, 0, 0.0f,
-    0, 0.60f, 0.30f, 0.03f, 24.0f, 44.0f, 0.08f, 0.0f, 0, 2.0f, 0.5f, 0};
+    0, 0.60f, 0.30f, 0.03f, 24.0f, 44.0f, 0.08f, 0.0f, 0, 2.0f, 0.5f, 0,
+    0.0f, 96.0f, 0.08f, 12, 0};
 
 static float oulg_in(float v, float lo, float hi, float fallback) { return v >= lo && v <= hi ? v : fallback; }
+#include "struct.h"
 
 // Out-of-range values fall back to the starting values; edge > core is lowered to core, and a dome
 // with l0 + 3 l2 > 0.45 reverts to the starting dome.
@@ -998,6 +1003,7 @@ static void oulg_fix_clear(struct oulg_clear *c) {
     c->slong = oulg_in(c->slong, 1.0f, 2.5f, d->slong);
     c->srim = oulg_in(c->srim, 0.0f, 1.5f, d->srim);
     if (c->sdiag != 1 || c->smode != 1) c->sdiag = 0;
+    oulg_fix_struct(c);
 }
 
 // Unlocked-shade refraction (smode 1). The Notification Shade's cards draw no compositor optics in
@@ -1500,6 +1506,7 @@ static int oulg_lib_into(char *out, size_t cap, int external, int debug, const s
     size_t at = 0;
     int wrap = oulg_clear_on(cl, 0) || oulg_clear_on(cl, 1) || debug >= 3;
     if (!oulg_append(out, cap, &at, "%s", OULG_FS_GLOBALS)) return 0;
+    if (oulg_struct_on(cl) && !oulg_append(out, cap, &at, "%s", OULG_STRUCT_GLOBAL)) return 0;
     if (wrap && !oulg_append(out, cap, &at, "%s", "highp float oulg_cl;\nhighp vec4 oulg_map;\n")) return 0;
     if (oulg_hu_hl_on(cl) && !oulg_append(out, cap, &at, "%s", "highp float oulg_sd = 0.0;\n")) return 0;
     if (!external) {
@@ -1563,10 +1570,13 @@ static int oulg_lib_into(char *out, size_t cap, int external, int debug, const s
         "}\n")) return 0;
 #endif
     if (!external && !oulg_append(out, cap, &at, OULG_FS_TONE_FMT, (double) p[2].cap, (double) p[2].lift)) return 0;
+    if (!external && oulg_struct_on(cl) && !oulg_struct_text(out, cap, &at, cl)) return 0;
+    size_t shadeAt = at;
     if (!external && oulg_shade_on(cl) && cl->sfilter == 0 && !oulg_shade_rim(cl)
         && !oulg_append(out, cap, &at, OULG_FS_SHADE_NATIVE_FMT, oulg_shade_diag(cl), 1.0 - (double) cl->sdim)) return 0;
     if (!external && oulg_shade_rim(cl)
         && !oulg_append(out, cap, &at, OULG_FS_SHADE_RIM_FMT, (double) cl->srim, oulg_shade_diag(cl), 1.0 - (double) cl->sdim)) return 0;
+    if (!external && oulg_struct_on(cl) && !oulg_struct_patch_shade(out, cap, &at, shadeAt)) return 0;
     if (!external && oulg_shade_on(cl) && cl->sfilter != 0
         && !(oulg_append(out, cap, &at, OULG_FS_DISC_FMT, 2, OULG_SHADE_TAPS, OULG_SHADE_TAPS)
              && oulg_append(out, cap, &at, OULG_FS_SHADE_FMT, oulg_shade_diag(cl), 1.0 - (double) cl->sdim))) return 0;
@@ -1592,6 +1602,9 @@ static int oulg_lib_into(char *out, size_t cap, int external, int debug, const s
         if (oulg_shade_on(cl)
             && !(oulg_replace_once(tmp, OULG_TEXT_CAP, "oulg_tone(texture(s, uv, bias))", "oulg_shade(s, uv)")
                  && oulg_replace_once(tmp, OULG_TEXT_CAP, "oulg_tone(texture(s, uv))", "oulg_shade(s, uv)"))) return 0;
+        if (oulg_struct_on(cl)
+            && !(oulg_replace_once(tmp, OULG_TEXT_CAP, OULG_STRUCT_SAMPLE_AT, OULG_STRUCT_SAMPLE_TO)
+                 && oulg_replace_once(tmp, OULG_TEXT_CAP, OULG_STRUCT_SAMPLE_BIAS_AT, OULG_STRUCT_SAMPLE_BIAS_TO))) return 0;
         if (oulg_hu_material_on(cl)) {
             if (!oulg_append(out, cap, &at, OULG_FS_HU_MATERIAL_FMT, oulg_hu_legacy_material_on(cl) ? (double) cl->neutral : 0.0, (double) cl->hsat, (double) cl->scrim,
                              (double) (cl->scrimmax - cl->scrim))) return 0;
@@ -1770,6 +1783,10 @@ static char *oulg_rewrite_fragment_cl(const char *src, int debug, const struct o
         "}\n",
         coords, coords, coords, debug == 1 ? "1.0" : "0.0");
     if (n <= 0 || (size_t) n >= sizeof block) return NULL;
+    if (oulg_struct_on(&cl)) {
+        if ((size_t) n + sizeof OULG_STRUCT_PANEL_VS > sizeof block) return NULL;
+        strcat(block, OULG_STRUCT_PANEL_VS);
+    }
 
     // Splice from the end backwards so earlier offsets stay valid.
     // Debug mode paints tagged cards magenta: proof that the tag reached this program.
@@ -1962,6 +1979,10 @@ static char *oulg_rewrite_clip_cl(const char *src, int debug, const struct oulg_
         debug == 1 ? "1.0" : "0.0", rect, rect,
         flip ? "  oulg_off.y *= u_skRTFlip.y;\n  oulg_e.y *= u_skRTFlip.y;\n" : "");
     if (n <= 0 || (size_t) n >= sizeof block) return NULL;
+    if (!ellipse && oulg_struct_on(&cl)) {
+        if ((size_t) n + sizeof OULG_STRUCT_PANEL_CLIP > sizeof block) return NULL;
+        strcat(block, OULG_STRUCT_PANEL_CLIP);
+    }
     char probe[640];
     if (debug == OULG_DEBUG_PROBE && !oulg_probe_line(probe, sizeof probe, src)) return NULL;
     char *s = oulg_splice(src, (size_t) (final - src), 0, debug == OULG_DEBUG_PROBE ? probe

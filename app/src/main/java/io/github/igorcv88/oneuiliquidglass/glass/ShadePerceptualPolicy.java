@@ -1,6 +1,13 @@
 package io.github.igorcv88.oneuiliquidglass.glass;
 
-/** Decision state for one unlocked Shade opening. Sampling and renderer updates are external. */
+/**
+ * Decision state for one unlocked Shade opening. Sampling and renderer updates are external.
+ *
+ * <p>The same decision rules (dead band, relevance against the accepted deficit, confirmation scaled
+ * to the severity, cancellation by a contrary sample, removal of a correction no longer needed) also
+ * serve the heads-up ({@link HeadsUpPerceptualPolicy}) with that surface's own {@link Timing}: a
+ * heads-up lives for seconds, so the shade's confirmation would often outlast it.</p>
+ */
 public final class ShadePerceptualPolicy {
     // The physical replay has 49 of 64 follow-up readings inside this band.
     static final float DEAD_BAND = .01f;
@@ -19,18 +26,214 @@ public final class ShadePerceptualPolicy {
     // The previous renderer used 24/255 as its largest direct (unanimated) veil change.
     private static final int SMALL_VEIL_STEP = 24;
 
-    public record Sample(long captured, float mean, float bright, float r, float g, float b) {
+    /**
+     * A backdrop sample. {@code mean}, {@code bright} and the colour are the whole viewport's: they
+     * give the Body brightness weight and its colour, as the cards draw them (one basis per opening).
+     * {@code legibility} (PR 235 R5h, null: none) is what each ink is judged on where text actually
+     * sits (ShadeSpatialContrast); without it each ink is judged on the whole viewport, as before.
+     */
+    public record Sample(long captured, float mean, float bright, float r, float g, float b, Legibility legibility) {
+        public Sample(long captured, float mean, float bright, float r, float g, float b) {
+            this(captured, mean, bright, r, g, b, null);
+        }
         boolean valid() {
-            return captured >= 0 && unit(mean) && unit(bright) && unit(r) && unit(g) && unit(b);
+            return captured >= 0 && unit(mean) && unit(bright) && unit(r) && unit(g) && unit(b)
+                    && (legibility == null || legibility.valid());
         }
         boolean near(Sample other) {
             return close(mean, other.mean) && close(bright, other.bright)
-                    && close(r, other.r) && close(g, other.g) && close(b, other.b);
+                    && close(r, other.r) && close(g, other.g) && close(b, other.b)
+                    && (legibility == null ? other.legibility == null : legibility.near(other.legibility));
+        }
+        /** This sample's whole-viewport reading with {@code l} as its legibility basis. */
+        public Sample with(Legibility l) { return new Sample(captured, mean, bright, r, g, b, l); }
+    }
+
+    /**
+     * PR 235 R5h: the backdrop each ink is judged on, as sRGB colours with the ink's shoulder already
+     * applied: the light ink over the bright side of the areas under text (the whole viewport's rule,
+     * mean pulled towards the bright quantile), the dark ink over their dark side (mean pulled towards
+     * the dark quantile). Device gen 48 judged both inks on the whole viewport (0.457/0.740): the
+     * bright strokes across the backdrop's right half made the light ink look short and the dark ink
+     * was chosen, while the text sat over 0.30-0.40 and its dark quantile was darker still.
+     */
+    public record Legibility(float lightR, float lightG, float lightB, float darkR, float darkG, float darkB) {
+        boolean valid() {
+            return unit(lightR) && unit(lightG) && unit(lightB) && unit(darkR) && unit(darkG) && unit(darkB);
+        }
+        float lightLuma() { return BodyLift.luma(lightR, lightG, lightB); }
+        float darkLuma() { return BodyLift.luma(darkR, darkG, darkB); }
+        boolean near(Legibility o) {
+            return o != null && close(lightLuma(), o.lightLuma()) && close(darkLuma(), o.darkLuma());
+        }
+        public String describe() {
+            return String.format(java.util.Locale.ROOT, "lightBasis=%.4f darkBasis=%.4f", lightLuma(), darkLuma());
         }
     }
 
+    /**
+     * {@code veilDrawn}: whether the material's veil reaches the rendered body. False for the
+     * heads-up on the compositor lens routes, which keep the native region tint and use the veil
+     * only for the text and edge transition (BackgroundBlurBridge: only the Live route draws it);
+     * the body is then predicted from the native tint alone, and only an ink change can repair it.
+     */
     public record Model(boolean nativeLightInk, int nativeTint, int fill, float cap, float lift,
-                        float maxVeil, float bodyGain) {}
+                        float maxVeil, float bodyGain, boolean veilDrawn, float bodyNeutralGain, float bodyChromaGain,
+                        float displayDim) {
+        /**
+         * PR 235 R5 (HDR): {@code displayDim} is the factor (linear light, 0-1] the display applies to SDR
+         * layers while it shows HDR content, 1 / Display.getHdrSdrRatio(). The backdrop capture is SDR
+         * tone-mapped and reads as the app looks without HDR; on the screen the shade's SDR body is drawn
+         * that much dimmer than the HDR video around it, which the eye adapts to. 1: no HDR, no change.
+         */
+        public Model(boolean nativeLightInk, int nativeTint, int fill, float cap, float lift,
+                     float maxVeil, float bodyGain, boolean veilDrawn, float bodyNeutralGain, float bodyChromaGain) {
+            this(nativeLightInk, nativeTint, fill, cap, lift, maxVeil, bodyGain, veilDrawn, bodyNeutralGain, bodyChromaGain, 1f);
+        }
+        public Model(boolean nativeLightInk, int nativeTint, int fill, float cap, float lift,
+                     float maxVeil, float bodyGain, boolean veilDrawn) {
+            this(nativeLightInk, nativeTint, fill, cap, lift, maxVeil, bodyGain, veilDrawn, 1f, 1f);
+        }
+        public Model(boolean nativeLightInk, int nativeTint, int fill, float cap, float lift,
+                     float maxVeil, float bodyGain) {
+            this(nativeLightInk, nativeTint, fill, cap, lift, maxVeil, bodyGain, true);
+        }
+        /**
+         * Round R3: the body's lift as the renderer applies it over this backdrop colour (raw sample RGB,
+         * before the light-ink shoulder): bodyGain x ShadeChroma.gain. Exactly bodyGain at gains 1.
+         */
+        float bodyLift(float r, float g, float b) {
+            return bodyGain * ShadeChroma.gain(new float[]{r, g, b}, bodyNeutralGain, bodyChromaGain);
+        }
+    }
+
+    /**
+     * The surface's clock. {@code persistentMs}: confirmation of a worsening up to PERSISTENT;
+     * {@code extremeMs}: from EXTREME (linear between); {@code relaxMs}: how long a correction must
+     * be unneeded before it is removed; {@code minSampleMs}/{@code idleSampleMs}: sampling while a
+     * change is pending / while nothing is.
+     */
+    public record Timing(long persistentMs, long extremeMs, long relaxMs, long minSampleMs, long idleSampleMs) {
+        /** Confirmation time for a worsening of {@code severity} beyond the baseline (luma). */
+        public long confirm(float severity) {
+            if (severity <= PERSISTENT) return persistentMs;
+            if (severity >= EXTREME) return extremeMs;
+            float t = (severity - PERSISTENT) / (EXTREME - PERSISTENT);
+            return Math.round(persistentMs + t * (extremeMs - persistentMs));
+        }
+    }
+
+    private Timing timing;
+    /**
+     * Calibration round (stage 1): whether an accepted revision re-weighs Body brightness from its own
+     * sample (debug.oulg.shadelightadapt, default on). Off, the weight stays the opening's, the #233
+     * behaviour: a shade opened over a dark app (weight 1) kept the whole lift on the light glass it
+     * switched to over a light one, and one opened over a light app kept almost none back over a dark
+     * one, so the card read as another material after the switch.
+     */
+    private boolean reweigh = true;
+
+    public ShadePerceptualPolicy() { this(null); }
+    /** A policy on {@code timing}'s clock (null: the shade's). */
+    public ShadePerceptualPolicy(Timing timing) { this.timing = timing == null ? SHADE : timing; }
+
+    /** See {@link #reweigh}. */
+    public void reweighOnRevision(boolean on) { reweigh = on; }
+
+    /**
+     * Round R3 (gen 5 of the R2 run): at an intermediate backdrop (mean 0.49, p90 0.55) the ink a revision
+     * left is kept by the hysteresis whichever it is: white ink arriving from a dark backdrop sat at its
+     * limit (deficit +0.007, inside DEAD_BAND), dark ink arriving from a light one had 0.108 of margin on
+     * the same backdrop. With this on, a revised material that is no worse but is near its limit (margin
+     * below RELEVANT) gives way to the other ink when that one is legible with at least RELEVANT of margin
+     * and PREFER_GAIN more than the current one, sustained over the persistent confirmation. The opening's
+     * own choice (the approved acquisition) is never replaced this way; small oscillations around the
+     * intermediate region cannot flip back, since the ink taken then has the larger margin.
+     *
+     * <p>R5d: the opening's choice is protected only on the opening's own backdrop (near its reference).
+     * A session opened over a dark backdrop that then moves into the band (white at -0.0065 on gen 28's
+     * 0.491/0.547) was never revised, so it stayed short while the same backdrop opened directly takes
+     * dark ink at 0.0631: with acquisition and revision on one body model (bodyGain) the preference now
+     * applies as soon as the backdrop has left the opening's sample.
+     */
+    private boolean preferInk;
+    public void preferInk(boolean on) { preferInk = on; }
+    /** Minimum margin gain (luma) of the other ink over the current one for {@link #preferInk}. */
+    static final float PREFER_GAIN = .06f;
+    /** Whether the material in use came from a revision (accept) rather than the opening. */
+    private boolean revised;
+    public Timing timing() { return timing; }
+    /**
+     * Round R2: replaces the clock (the shade's detection cadence is a property, see
+     * HeadsUpHooks.shadeTiming). A change waiting for confirmation keeps its start: confirmations
+     * are measured on the captures' timestamps, never on how many samples arrived.
+     */
+    public void retime(Timing next) { if (next != null) timing = next; }
+
+    /**
+     * Round R2 (stage 1, physically rejected round): Body brightness follows the backdrop
+     * independently of the text polarity. The PR 235 round re-weighed it only when a revision was
+     * accepted, so a hold kept the weight of the last accept: gen 92 held weight 1 over a 0.49/0.53
+     * backdrop (target 0.553) and weight 0.035 over the same backdrop after a light accept, two
+     * optical histories for one sample. With tracking on (shadelightadapt), a fresh valid sample
+     * whose weight or basis differs past OPTICAL_WEIGHT_BAND / OPTICAL_LUMA_BAND for
+     * OPTICAL_CONFIRM_MS (on the captures' timestamps, one consistent candidate) becomes the
+     * optical state, whatever the polarity decides; a contrary sample (a flash) drops the
+     * candidate. Off, the weight changes only with an accepted revision (reweigh) or never (#233).
+     */
+    private boolean trackOptics;
+    public void trackOptics(boolean on) { trackOptics = on; if (!on) opticalSince = -1; }
+    static final float OPTICAL_WEIGHT_BAND = .05f, OPTICAL_ENDPOINT_BAND = .005f, OPTICAL_LUMA_BAND = .03f;
+    static final long OPTICAL_CONFIRM_MS = 300;
+    private Sample opticalBasis, opticalCandidate;
+    private long opticalSince = -1;
+    private int opticalRevision;
+    private String opticsNote = "none";
+    /** Incremented whenever the optical state (weight and basis) changes outside an accept. */
+    public int opticalRevision() { return opticalRevision; }
+    /** The sample the current Body brightness was taken from (an accept's, the opening's or a tracked one). */
+    public Sample opticalBasis() { return opticalBasis; }
+    /** One-word account of the last sample's optical step (trace). */
+    public String opticsNote() { return opticsNote; }
+    public boolean opticsPending() { return opticalSince >= 0; }
+
+    static boolean weightDiffers(float ideal, float weight) {
+        float band = ideal <= 0f || ideal >= 1f ? OPTICAL_ENDPOINT_BAND : OPTICAL_WEIGHT_BAND;
+        return Math.abs(ideal - weight) > band;
+    }
+    private static boolean basisDiffers(Sample a, Sample b) {
+        return a == null || Math.abs(a.mean - b.mean) > OPTICAL_LUMA_BAND || Math.abs(a.bright - b.bright) > OPTICAL_LUMA_BAND;
+    }
+    /** The optical step for a fresh valid sample; returns whether the optical state changed. */
+    private boolean track(Sample next) {
+        if (!trackOptics) { opticsNote = "off"; return false; }
+        float ideal = BodyLift.adaptiveWeight(next.mean, next.bright);
+        if (!weightDiffers(ideal, bodyWeight) && !basisDiffers(opticalBasis, next)) {
+            opticsNote = opticalSince >= 0 ? "suppressed:returned" : "steady";
+            opticalSince = -1; opticalCandidate = null;
+            return false;
+        }
+        if (opticalSince < 0 || opticalCandidate == null
+                || weightDiffers(ideal, BodyLift.adaptiveWeight(opticalCandidate.mean, opticalCandidate.bright))
+                || basisDiffers(opticalCandidate, next)) {
+            opticsNote = opticalSince < 0 ? "candidate" : "candidate:restart";
+            opticalCandidate = next; opticalSince = next.captured;
+            return false;
+        }
+        if (next.captured - opticalSince < OPTICAL_CONFIRM_MS) { opticsNote = "candidate:waiting"; return false; }
+        opticsNote = String.format(java.util.Locale.ROOT, "applied:%.3f>%.3f", bodyWeight, ideal);
+        bodyWeight = ideal; opticalBasis = next;
+        opticalSince = -1; opticalCandidate = null;
+        opticalRevision++;
+        return true;
+    }
+    /**
+     * The weight a material is judged with on {@code sample}: with tracking, the weight the optics
+     * converge to on it whatever the polarity (the look that persists); otherwise the weight drawn.
+     */
+    private float judgeWeight(Sample sample) {
+        return trackOptics ? BodyLift.adaptiveWeight(sample.mean, sample.bright) : bodyWeight;
+    }
 
     private Sample reference;
     private Material current;
@@ -41,6 +244,36 @@ public final class ShadePerceptualPolicy {
     /** The deficit (>= 0) the material in use was accepted with; a repair must beat it by RELEVANT. */
     private float baseline;
 
+    /**
+     * PR 235 R5d: the panel dim as the shade draws it. A refracting card's body takes {@code gain}
+     * (1 - sf.srdim) while the panel is dimmed; the dim comes on with the swapped palette (adoptGrid)
+     * and is not taken off before the shade closes. {@link #acquire} judged the swapped candidate with
+     * that gain, while every revision judged both candidates without it: on device gen 28 the same
+     * 0.491/0.547 backdrop gave dark ink 0.0631 of margin at the opening and 0.1077 in the revisions
+     * that followed. Both now take {@link #bodyGain}: the gain the candidate would be drawn with.
+     */
+    private float dimGain = 1f;
+    private boolean dimOn;
+    /** The panel dim now ({@code on}) and the body gain it gives a refracting card (1: none). */
+    public void panelDim(boolean on, float gain) {
+        dimOn = on;
+        dimGain = Float.isFinite(gain) && gain > 0f && gain <= 1f ? gain : 1f;
+    }
+    public boolean dimOn() { return dimOn; }
+    public float dimGain() { return dimGain; }
+    /** The body gain of a candidate: the dim applies if it is on now or comes on with the swapped palette. */
+    static float bodyGain(Material m, boolean dimOn, float gain) { return dimOn || m.swap ? gain : 1f; }
+    /** A candidate's predicted body (luma) as drawn under the current panel dim. */
+    private float body(Sample sample, Material m, Model model, float weight) {
+        return predictedLuma(sample, m, model, weight) * bodyGain(m, dimOn, dimGain);
+    }
+    /** {@link #deficit} with the body as drawn under the current panel dim. */
+    private float drawnDeficit(Sample sample, Material material, Model model, float weight) {
+        boolean lightInk = model.nativeLightInk != material.swap;
+        float usage = body(sample, material, model, weight);
+        return lightInk ? usage - model.cap : model.lift - usage;
+    }
+
     /** Starts without a model: the accepted deficit is taken as none (any deficit above RELEVANT counts). */
     public void start(Sample sample, Material material) { start(sample, material, null); }
 
@@ -48,12 +281,14 @@ public final class ShadePerceptualPolicy {
     public void start(Sample sample, Material material, Model model) {
         reference = sample;
         current = material;
+        revised = false;
         seen = sample.captured;
         pendingSince = -1;
         pendingSeverity = 0f;
         last = null;
         bodyWeight = BodyLift.adaptiveWeight(sample.mean, sample.bright);
-        baseline = model == null || sample == null || !sample.valid() ? 0f : Math.max(0f, deficit(sample, material, model, bodyWeight));
+        opticalBasis = sample; opticalCandidate = null; opticalSince = -1; opticsNote = "start";
+        baseline = model == null || sample == null || !sample.valid() ? 0f : Math.max(0f, drawnDeficit(sample, material, model, bodyWeight));
     }
 
     /** The baseline deficit (for the trace and tests). */
@@ -86,6 +321,8 @@ public final class ShadePerceptualPolicy {
     static final long MIN_SAMPLE_MS = 100;
     /** Veil alpha (0-255) a correction must exceed what the sample needs by before it is removed. */
     static final int RELAX_VEIL_STEP = 8;
+    /** The unlocked shade's clock (PR 233's approved values). */
+    public static final Timing SHADE = new Timing(SAMPLE_MS, EXTREME_CONFIRM_MS, RELAX_CONFIRM_MS, MIN_SAMPLE_MS, SAMPLE_MS);
 
     /** One sample's evaluation (SHADE_POLICY_SAMPLE): never per frame, one per offered sample. */
     public record Trace(long captured, float mean, float bright, float referenceMean, float deficit,
@@ -102,7 +339,7 @@ public final class ShadePerceptualPolicy {
         }
     }
 
-    private static final int WORSE_LIGHT = 1, WORSE_DARK = -1, RELAX = 2;
+    private static final int WORSE_LIGHT = 1, WORSE_DARK = -1, RELAX = 2, PREFER = 3;
     private float pendingSeverity;
     private Trace last;
 
@@ -110,21 +347,32 @@ public final class ShadePerceptualPolicy {
     public Trace lastTrace() { return last; }
 
     /** Confirmation time for a worsening of {@code severity} beyond the baseline (luma). */
-    static long confirmMs(float severity) {
-        if (severity <= PERSISTENT) return SAMPLE_MS;
-        if (severity >= EXTREME) return EXTREME_CONFIRM_MS;
-        float t = (severity - PERSISTENT) / (EXTREME - PERSISTENT);
-        return Math.round(SAMPLE_MS + t * (EXTREME_CONFIRM_MS - SAMPLE_MS));
-    }
+    static long confirmMs(float severity) { return SHADE.confirm(severity); }
 
     /**
      * When the next sample should be taken: SAMPLE_MS while nothing is pending, a third of the pending
      * confirmation (at least MIN_SAMPLE_MS) while a change waits for it.
      */
     public long nextSampleMs() {
-        if (pendingSince < 0) return SAMPLE_MS;
-        long confirm = pendingDirection == RELAX ? RELAX_CONFIRM_MS : confirmMs(pendingSeverity);
-        return Math.max(MIN_SAMPLE_MS, Math.min(SAMPLE_MS, confirm / 3));
+        long next = timing.idleSampleMs();
+        if (pendingSince >= 0) next = Math.min(next, pendingConfirm() / 3);
+        if (opticalSince >= 0) next = Math.min(next, OPTICAL_CONFIRM_MS / 3);
+        return next == timing.idleSampleMs() ? next : Math.max(timing.minSampleMs(), next);
+    }
+
+    private long pendingConfirm() {
+        return pendingDirection == RELAX ? timing.relaxMs() : pendingDirection == PREFER ? timing.persistentMs()
+                : timing.confirm(pendingSeverity);
+    }
+
+    /**
+     * Drops a change waiting for confirmation without deciding anything: its samples no longer
+     * describe the same backdrop (the heads-up moved). Returns whether one was pending.
+     */
+    public boolean cancelPending() {
+        boolean was = pendingSince >= 0;
+        pendingSince = -1;
+        return was;
     }
 
     /** Whether a change is waiting for confirmation. */
@@ -156,15 +404,23 @@ public final class ShadePerceptualPolicy {
             return null;
         }
         seen = next.captured;
+        track(next);
+        float judged = judgeWeight(next);
         boolean lightInk = model.nativeLightInk != current.swap;
-        float usage = predictedLuma(next, current, model, bodyWeight);
+        float usage = body(next, current, model, judged);
         float target = lightInk ? model.cap : model.lift;
         float deficit = lightInk ? usage - target : target - usage;
         String reason = null;
         if (next.near(reference)) reason = "nearReference";
         else if (deficit <= DEAD_BAND) reason = "deadBand";
         else if (deficit - baseline <= RELEVANT) reason = "belowBaseline";
-        if (reason != null) return relaxOrHold(next, alternative, model, deficit, reason);
+        if (reason != null) {
+            Material other = alternative.swap != current.swap ? alternative : opposite;
+            Material preferred = prefer(next, other, model, deficit, judged);
+            if (preferred != null || (pendingSince >= 0 && pendingDirection == PREFER && last != null
+                    && last.captured() == next.captured)) return preferred;
+            return relaxOrHold(next, alternative, model, deficit, reason, judged);
+        }
         float severity = deficit - baseline;
         int direction = lightInk ? WORSE_LIGHT : WORSE_DARK;
         if (pendingSince < 0 || direction != pendingDirection) {
@@ -175,32 +431,65 @@ public final class ShadePerceptualPolicy {
             return trace(next, deficit, "pending", "worse", was, alternative, null);
         }
         pendingSeverity = Math.min(pendingSeverity, severity);
-        long confirm = confirmMs(pendingSeverity);
+        long confirm = timing.confirm(pendingSeverity);
         if (next.captured - pendingSince < confirm)
             return trace(next, deficit, "pending", "worse", "waiting", alternative, null);
-        Material repair = repair(next, model, lightInk, target);
+        Material repair = repair(next, model, lightInk, target, judged);
         int step = Math.abs((repair.veil >>> 24) - (current.veil >>> 24));
         Material other = alternative.swap != current.swap ? alternative : opposite;
         boolean switchesInk = other.swap != current.swap;
         boolean otherLightInk = model.nativeLightInk != other.swap;
-        float otherLuma = predictedLuma(next, other, model, bodyWeight);
+        float otherLuma = body(next, other, model, judged);
         boolean otherLegible = otherLightInk ? otherLuma <= model.cap : otherLuma >= model.lift;
-        float repairedLuma = predictedLuma(next, repair, model, bodyWeight);
+        float repairedLuma = body(next, repair, model, judged);
         boolean needsMore = lightInk ? repairedLuma > target + DEAD_BAND : repairedLuma < target - DEAD_BAND;
         Material accepted = (step > SMALL_VEIL_STEP || needsMore) && switchesInk && otherLegible
                 ? other : repair;
-        float result = predictedLuma(next, accepted, model, bodyWeight);
+        float result = body(next, accepted, model, judged);
         boolean acceptedLightInk = model.nativeLightInk != accepted.swap;
         float remaining = acceptedLightInk ? result - model.cap : model.lift - result;
         if (deficit - remaining <= DEAD_BAND) {
             pendingSince = -1;
             return trace(next, deficit, "hold", "noGain", "cancelled", alternative, null);
         }
-        return accept(next, deficit, accepted, remaining, "worse", alternative);
+        return accept(next, deficit, accepted, remaining, "worse", model);
+    }
+
+    /**
+     * {@link #preferInk}: the other ink when it is clearly better here. Returns the accepted material, or
+     * null with {@link #last} set for this sample when a preference is pending (the caller then returns
+     * null), or null with {@link #last} untouched when no preference applies.
+     */
+    private Material prefer(Sample next, Material other, Model model, float deficit, float judged) {
+        if (!preferInk || (!revised && next.near(reference)) || other.swap == current.swap) {
+            if (pendingSince >= 0 && pendingDirection == PREFER) pendingSince = -1;
+            return null;
+        }
+        boolean otherLightInk = model.nativeLightInk != other.swap;
+        float luma = body(next, other, model, judged);
+        float otherMargin = otherLightInk ? model.cap - luma : luma - model.lift;
+        float margin = -deficit;
+        boolean better = margin < RELEVANT && otherMargin >= RELEVANT && otherMargin - margin >= PREFER_GAIN;
+        if (!better) {
+            if (pendingSince >= 0 && pendingDirection == PREFER) pendingSince = -1;
+            return null;
+        }
+        if (pendingSince < 0 || pendingDirection != PREFER) {
+            String was = pendingSince < 0 ? "start" : "restart";
+            pendingSince = next.captured;
+            pendingDirection = PREFER;
+            trace(next, deficit, "pending", "prefer", was, other, null);
+            return null;
+        }
+        if (next.captured - pendingSince < timing.persistentMs()) {
+            trace(next, deficit, "pending", "prefer", "waiting", other, null);
+            return null;
+        }
+        return accept(next, deficit, other, Math.max(0f, -otherMargin), "prefer", model);
     }
 
     /** No worsening: remove a correction the sample no longer needs, after RELAX_CONFIRM_MS. */
-    private Material relaxOrHold(Sample next, Material alternative, Model model, float deficit, String reason) {
+    private Material relaxOrHold(Sample next, Material alternative, Model model, float deficit, String reason, float judged) {
         boolean sameInk = alternative.swap == current.swap;
         int have = current.veil >>> 24, want = alternative.veil >>> 24;
         boolean sameColour = have == 0 || want == 0 || (current.veil & 0x00ffffff) == (alternative.veil & 0x00ffffff);
@@ -208,7 +497,7 @@ public final class ShadePerceptualPolicy {
         float altDeficit = Float.NaN;
         if (lighter) {
             boolean altLightInk = model.nativeLightInk != alternative.swap;
-            float luma = predictedLuma(next, alternative, model, bodyWeight);
+            float luma = body(next, alternative, model, judged);
             altDeficit = altLightInk ? luma - model.cap : model.lift - luma;
             lighter = altDeficit <= 0f;
         }
@@ -223,20 +512,29 @@ public final class ShadePerceptualPolicy {
             pendingDirection = RELAX;
             return trace(next, deficit, "pending", "relax", was, alternative, null);
         }
-        if (next.captured - pendingSince < RELAX_CONFIRM_MS)
+        if (next.captured - pendingSince < timing.relaxMs())
             return trace(next, deficit, "pending", "relax", "waiting", alternative, null);
-        return accept(next, deficit, alternative, Math.max(0f, altDeficit), "relax", alternative);
+        return accept(next, deficit, alternative, Math.max(0f, altDeficit), "relax", model);
     }
 
     private Material accept(Sample next, float deficit, Material accepted, float remaining, String reason,
-                            Material alternative) {
+                            Model model) {
         String from = current.style() + "/" + Integer.toHexString(current.veil);
         long pendingMs = next.captured - pendingSince;
-        long confirm = pendingDirection == RELAX ? RELAX_CONFIRM_MS : confirmMs(pendingSeverity);
+        long confirm = pendingConfirm();
         current = accepted;
+        revised = true;
         reference = next;
         pendingSince = -1;
         baseline = Math.max(0f, remaining);
+        if (reweigh) {
+            // The accepted material is drawn with the weight an opening over this sample would take,
+            // and its accepted deficit is measured with that weight (as start() does).
+            bodyWeight = BodyLift.adaptiveWeight(next.mean, next.bright);
+            baseline = Math.max(0f, drawnDeficit(next, accepted, model, bodyWeight));
+            opticalBasis = next;
+        }
+        opticalSince = -1; opticalCandidate = null;
         last = new Trace(next.captured, next.mean, next.bright, next.mean, deficit, baseline, "accept", reason,
                 "confirmed", pendingMs, confirm, from, accepted.style() + "/" + Integer.toHexString(accepted.veil));
         return accepted;
@@ -245,14 +543,14 @@ public final class ShadePerceptualPolicy {
     private Material trace(Sample next, float deficit, String decision, String reason, String confirm,
                            Material alternative, Material accepted) {
         long pendingMs = pendingSince < 0 ? -1 : next.captured - pendingSince;
-        long confirmMs = pendingSince < 0 ? -1 : pendingDirection == RELAX ? RELAX_CONFIRM_MS : confirmMs(pendingSeverity);
+        long confirmMs = pendingSince < 0 ? -1 : pendingConfirm();
         last = new Trace(next.captured, next.mean, next.bright, reference.mean, deficit, baseline, decision, reason,
                 confirm, pendingMs, confirmMs, current.style() + "/" + Integer.toHexString(current.veil),
                 alternative == null ? "none" : alternative.style() + "/" + Integer.toHexString(alternative.veil));
         return accepted;
     }
 
-    private Material repair(Sample sample, Model model, boolean lightInk, float target) {
+    private Material repair(Sample sample, Model model, boolean lightInk, float target, float weight) {
         // Existing source-over tint semantics. Keep hue where possible and add only enough
         // neutral attenuation to enter the configured legibility envelope.
         float max = Math.max(0f, Math.min(.75f, model.maxVeil));
@@ -262,7 +560,7 @@ public final class ShadePerceptualPolicy {
         while (low < high) {
             int mid = (low + high) >>> 1;
             Material test = neutral(mid, lightInk);
-            float luma = predictedLuma(sample, test, model, bodyWeight);
+            float luma = body(sample, test, model, weight);
             if (lightInk ? luma <= target : luma >= target) high = mid;
             else low = mid + 1;
         }
@@ -286,6 +584,76 @@ public final class ShadePerceptualPolicy {
         return new Material((lo << 24) | (proposed.veil & 0x00ffffff), true, true);
     }
 
+    /**
+     * PR 235 R5: the opening's choice between the two inks, made on its own sample with the prediction,
+     * margin and veil limits the revisions use. Device R5: direct openings over 0.4933/0.5473 (gen 23),
+     * 0.5081/0.5649 (gen 27) and 0.4059/0.6400 (gen 15) kept the luma-classified white ink 0.008-0.023
+     * past shadecap, while the same backdrop reached through a light history held dark ink with about
+     * 0.11 of margin: {@link #initial(Sample, Material, Model)} only trimmed the veil of one proposal.
+     *
+     * <p>Both candidates are judged with the opening's weight (as {@link #start} draws it) and with
+     * {@code swapGain}, the gain the swapped ink's body takes on this device: the panel dim is turned on
+     * with the swapped palette, and refracting cards then continue it as 1 - srdim. Rules:
+     * <ul>
+     * <li>the proposal is legible (margin >= 0): it stays, unless {@link #PREFER_GAIN} applies exactly
+     *   as a revision's preference does (margin below RELEVANT, the other at least RELEVANT and
+     *   PREFER_GAIN more);</li>
+     * <li>the proposal is short: the other ink if it has the larger margin and is legible; otherwise
+     *   the proposal with the smallest neutral veil (within maxVeil) that a revision would repair it
+     *   with, or, if that is still short, whichever of the two is less short.</li>
+     * </ul>
+     * No luma threshold is involved and nothing waits for a further sample.
+     */
+    public static Choice acquire(Sample sample, Material proposed, Material opposite, Model model, float swapGain) {
+        Material p = initial(sample, proposed, model);
+        if (sample == null || !sample.valid() || opposite == null) return new Choice(p, "single", Float.NaN, Float.NaN, Float.NaN);
+        Material o = initial(sample, opposite, model);
+        if (o.swap == p.swap) return new Choice(p, "sameInk", Float.NaN, Float.NaN, Float.NaN);
+        float w = BodyLift.adaptiveWeight(sample.mean, sample.bright);
+        float mp = margin(sample, p, model, w, swapGain), mo = margin(sample, o, model, w, swapGain);
+        if (mp >= 0f) {
+            boolean prefer = mp < RELEVANT && mo >= RELEVANT && mo - mp >= PREFER_GAIN;
+            return new Choice(prefer ? o : p, prefer ? "prefer" : "proposal", mp, mo, w);
+        }
+        if (mo >= 0f) return new Choice(o, "other", mp, mo, w);
+        Material repaired = veiled(sample, p, model, w, swapGain);
+        float mr = margin(sample, repaired, model, w, swapGain);
+        if (mr >= 0f || mr >= mo) return new Choice(repaired, repaired == p ? "proposal" : "veil", mp, mo, w);
+        return new Choice(o, "lessShort", mp, mo, w);
+    }
+
+    /** The opening's choice and why (SHADE_ACQUIRE_CHOICE): margins are luma, NaN when not compared. */
+    public record Choice(Material material, String reason, float proposalMargin, float otherMargin, float weight) {
+        public String describe() {
+            return String.format(java.util.Locale.ROOT, "choice=%s reason=%s marginProposal=%.4f marginOther=%.4f weight=%.3f",
+                    material.style() + "/" + Integer.toHexString(material.veil), reason, proposalMargin, otherMargin, weight);
+        }
+    }
+
+    /** Margin (luma, >= 0 legible) of a material on a sample, its swapped ink's body taking {@code swapGain}. */
+    static float margin(Sample sample, Material material, Model model, float weight, float swapGain) {
+        boolean lightInk = model.nativeLightInk != material.swap;
+        // The opening: the panel is not dimmed yet; the swapped palette turns it on (bodyGain, dim off).
+        float luma = predictedLuma(sample, material, model, weight) * bodyGain(material, false, swapGain);
+        return lightInk ? model.cap - luma : luma - model.lift;
+    }
+
+    /** The smallest neutral veil over {@code m} (within maxVeil, as {@link #repair}) that makes it legible. */
+    static Material veiled(Sample sample, Material m, Model model, float weight, float swapGain) {
+        boolean lightInk = model.nativeLightInk != m.swap;
+        float max = Math.max(0f, Math.min(.75f, model.maxVeil));
+        float previous = (m.veil >>> 24) / 255f;
+        int upper = Math.round(255f * Math.max(0f, (max - previous) / Math.max(.001f, 1f - previous)));
+        int low = 0, high = upper;
+        while (low < high) {
+            int mid = (low + high) >>> 1;
+            Material test = new Material(VeilMath.over((mid << 24) | (lightInk ? 0 : 0x00ffffff), m.veil), m.swap, m.light);
+            if (margin(sample, test, model, weight, swapGain) >= 0f) high = mid;
+            else low = mid + 1;
+        }
+        return low == 0 ? m : new Material(VeilMath.over((low << 24) | (lightInk ? 0 : 0x00ffffff), m.veil), m.swap, m.light);
+    }
+
     public static float brightEdge(float mean, float bright, float cap) {
         // The two reported light openings already approach the configured light-ink ceiling.
         // Begin when the mean reaches that ceiling, then ramp over the observed highlight spread.
@@ -300,13 +668,51 @@ public final class ShadePerceptualPolicy {
         float shoulder = lightInk ? BodyLift.effectiveLuma(sample.mean, sample.bright) - sample.mean : 0f;
         float[] rgb = {clamp(sample.r + shoulder), clamp(sample.g + shoulder), clamp(sample.b + shoulder)};
         float[] body = new float[3], illumination = new float[3];
-        int blurTint = material.swap ? material.veil : VeilMath.over(material.veil, model.nativeTint);
-        BodyLift.body(rgb, new int[]{blurTint, model.fill}, body);
-        BodyLift.delta(body, model.bodyGain * weight, lightInk, model.cap, illumination);
+        int blurTint = !model.veilDrawn ? model.nativeTint
+                : material.swap ? material.veil : VeilMath.over(material.veil, model.nativeTint);
+        int[] layers = {blurTint, model.fill};
+        BodyLift.body(rgb, layers, body);
+        BodyLift.delta(body, model.bodyLift(sample.r, sample.g, sample.b) * weight, lightInk, model.cap, illumination);
         BodyLift.limitHighlights(illumination, sample.bright);
-        return BodyLift.luma(clamp(body[0] + illumination[0]), clamp(body[1] + illumination[1]),
+        Legibility l = sample.legibility;
+        if (l != null) {
+            // R5h: the card's Body brightness is one light for the whole card, taken from the whole
+            // viewport (the basis the cards draw it from); the glass under the text is local.
+            float[] local = lightInk ? new float[]{l.lightR, l.lightG, l.lightB} : new float[]{l.darkR, l.darkG, l.darkB};
+            BodyLift.body(local, layers, body);
+        }
+        float luma = BodyLift.luma(clamp(body[0] + illumination[0]), clamp(body[1] + illumination[1]),
                 clamp(body[2] + illumination[2]));
+        return hdrDimmed(luma, model.displayDim);
     }
+
+    /** {@link #predictedLuma}, for the surfaces that compose the card body themselves (media, region trace). */
+    public static float bodyLuma(Sample sample, Material material, Model model, float weight) {
+        return predictedLuma(sample, material, model, weight);
+    }
+
+    /**
+     * R5h: the margin (luma, >= 0 legible) of {@code material} on {@code sample} with the panel dim
+     * {@code dimOn} (a card of an opening whose palette turned the dim on keeps it, whatever its own ink).
+     */
+    public static float marginUnder(Sample sample, Material material, Model model, float weight, boolean dimOn, float gain) {
+        boolean lightInk = model.nativeLightInk != material.swap;
+        float luma = predictedLuma(sample, material, model, weight) * bodyGain(material, dimOn, gain);
+        return lightInk ? model.cap - luma : luma - model.lift;
+    }
+
+    /** A body luma as seen beside HDR content: dimmed by {@code dim} in linear light (gamma 2.2). */
+    static float hdrDimmed(float luma, float dim) {
+        if (!(dim > 0f) || dim >= 1f) return luma;
+        return (float) Math.pow(Math.pow(clamp(luma), 2.2) * dim, 1 / 2.2);
+    }
+
+    /** The model's displayDim for a display HDR/SDR ratio: 1 below HDR_MIN_RATIO (no HDR shown). */
+    public static float displayDim(float hdrSdrRatio) {
+        return Float.isFinite(hdrSdrRatio) && hdrSdrRatio > HDR_MIN_RATIO ? 1f / hdrSdrRatio : 1f;
+    }
+    /** Below this ratio the display is taken as showing no HDR (rounding of an SDR-only screen). */
+    static final float HDR_MIN_RATIO = 1.05f;
 
     private static boolean unit(float v) { return Float.isFinite(v) && v >= 0f && v <= 1f; }
     private static boolean close(float a, float b) { return Math.abs(a - b) <= DEAD_BAND + 1e-6f; }

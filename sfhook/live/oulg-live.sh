@@ -211,6 +211,8 @@ setprops)
             # Unlocked-shade refraction (profile 2, optics 26; srfilter optics 28; srlong, srrim optics 29;
             # srdiag: the compiled diagnostic, PR 233 final round).
             shaderefract|srband|sramp|srbody|sredge|srcore|srdim|srlight|srfilter|srlong|srrim|srdiag) ;;
+            # Shade structure suppression (struct.h, PR 235 R5).
+            srstruct|srstructreach|srstructlo|srstructtaps|srstructdiag) ;;
             *) die 2 "key_not_allowed_$name" ;;
         esac
         case "$value" in

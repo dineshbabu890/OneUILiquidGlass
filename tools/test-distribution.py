@@ -50,7 +50,8 @@ class DistributionTests(unittest.TestCase):
             if 'new RuntimeShader(LiquidGlassShader.SOURCE)' in p.read_text()}
         # Require review when a new direct SOURCE consumer is added: shader uniforms default to 0.
         self.assertEqual(set(consumers),{'glass/GlassDrawable.java','hooks/QsCapsuleOptics.java'})
-        self.assertIn('setFloatUniform("notificationLineGain", notificationLineGain)',
+        # Round R3: the unlocked shade's edge gain multiplies it (exactly 1 at defaults).
+        self.assertIn('setFloatUniform("notificationLineGain", notificationLineGain * edgeGain)',
             consumers['glass/GlassDrawable.java'])
         self.assertIn('setFloatUniform("notificationLineGain", 1f)',
             consumers['hooks/QsCapsuleOptics.java'])

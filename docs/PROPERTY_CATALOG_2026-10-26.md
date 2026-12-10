@@ -123,6 +123,8 @@ O interruptor `sfrefract` **não comprova** que o binário nativo foi carregado:
 | `shadelocal` | 0 | booleano | Mede a faixa de cada card no lugar do fundo inteiro |
 | `lockedshadetone` | 1 | booleano | Central sobre o bloqueio: os cartões usam o mesmo tom medido da central desbloqueada, a partir do próprio fundo (0 restaura o material nativo) |
 | `paneldim` | 0.08 | 0–0.4 | Escurecimento do painel sobre app claro, no tema escuro |
+| `shadehdr` | 1 | 0/1 | R5: com HDR na tela, o modelo de contraste da central considera o escurecimento SDR (1/hdrSdrRatio); ao vivo |
+| `paneldimramp` | 240 | inteiro 0–600 ms | R5: entrada do escurecimento do painel após a decisão (smoothstep); 0 = degrau anterior; ao vivo |
 | `panelblurcap` | 70 | inteiro -1–400 px | Limite do raio de desfoque do fundo da central; -1 mantém o raio nativo da Samsung |
 | `panelnativegray` | 0 | booleano | Preserva o ajuste cinza nativo da Samsung no painel quando ligado; desligado por padrão |
 | `panelcolor` | 00000000 | RGBA hexadecimal | Tinta RGBA adicional sobre o fundo da janela da central, independente das notificações |
@@ -237,12 +239,27 @@ Observar que as propriedades `lightglass` e `shadelightglass` se aplicam a super
 | `sf.srbody` | 0.03 | Central refrativa: refração do corpo, domo paraxial (0–0.15) |
 | `sf.sredge` | 24 | Central refrativa: blur adicional no contorno em px (0–64, no máximo o do miolo) |
 | `sf.srcore` | 44 | Central refrativa: blur adicional depois da banda em px (0–64) |
-| `sf.srdim` | 0.08 | Central refrativa: escurecimento do corpo que continua a cor do painel (0–0.3; paneldim aprovado 0.08) |
+| `sf.srdim` | 0.08 | Central refrativa: escurecimento do corpo que continua a cor do painel (0–0.3; paneldim aprovado 0.17, padrão do código 0.08) |
 | `sf.srlight` | 0 | Central refrativa: luz de borda do compositor (0–2; 0 = só a iluminação do módulo) |
 | `sf.srfilter` | 0 | Central refrativa: filtragem (optics 28; 0 nativa = uma leitura da textura já filtrada pelo RenderEngine; 1 = disco do optics 27, B-spline + 32 amostras; exige reiniciar o userspace) |
 | `sf.srlong` | 2.0 | Central refrativa: ganho das bordas longas (optics 29; 1–2,5; deslocamento das bordas retas longas de um cartão alongado em relação ao das extremidades, contínuo nos arcos; 1 = campo do optics 28; exige reiniciar o userspace) |
 | `sf.srrim` | 0.5 | Central refrativa: luz de borda a partir da cor amostrada (optics 29, só filtragem nativa; 0–1,5; 0 = nenhuma; com >0 o cartão refratado deixa de receber a difusão de borda do módulo; exige reiniciar o userspace) |
 | `sf.srdiag` | 0 | Central refrativa: compila a visualização diagnóstica (0 = ausente de todo programa, nenhuma tag a seleciona; 1 = presente, selecionada por shaderefractdiag; exige reiniciar o userspace) |
+| `sf.srstruct` | 0 | Central refrativa: supressão de estruturas no blur do painel e dos cartões (R5; 0–1; 0 = nada emitido, GLSL idêntico ao optics 29; R5e: luma em direção à média de um contexto amplo (três anéis), na mesma proporção no núcleo e nas bordas de uma estrutura; croma mantida; só com sf.shaderefract 1 e filtragem nativa; exige reiniciar o userspace) |
+| `sf.srstructreach` | 96 | Central refrativa: alcance da supressão de estruturas em px de tela (R5e: anel do meio; anéis em metade, 1 e 2 vezes; 16–96; exige reiniciar o userspace) |
+| `sf.srstructlo` | 0.08 | Central refrativa: contraste relativo do pixel com o contexto a partir do qual a supressão é plena (R5e; 0,02–0,3; exige reiniciar o userspace) |
+| `sf.srstructtaps` | 8 | Central refrativa: leituras extras por pixel da supressão de estruturas (R5e; 4, 6, 8 ou 12; padrão 8, aprovado na R5e; exige reiniciar o userspace) |
+| `sf.srstructdiag` | 0 | Central refrativa: diagnóstico compilado da supressão de estruturas (R5; 1 = vermelho peso, azul painel identificado; exige reiniciar o userspace) |
+| `shadestructpanel` | 1 | Central desbloqueada: a supressão de estruturas também no blur do painel, com o Quick Settings recolhido (R5; ao vivo; só com sf.clear st:1; 0 = só os cartões) |
+| `shadesample` | 250 | inteiro 100–900 ms | Central desbloqueada aberta: intervalo entre leituras do fundo enquanto nada está pendente (detecção). Não altera as confirmações (300/900/1800 ms); 900 = cadência do #233. Experimento da rodada R2 |
+| `shadebodyneutralgain` | 1 | 0–2 | Central desbloqueada: ganho do brilho do corpo sobre fundo neutro (preto, cinza, branco), multiplicando o clareamento do corpo; 1 = aparência R2 idêntica. Rodada R3 |
+| `shadebodychromagain` | 1 | 0–2 | Central desbloqueada: ganho do brilho do corpo sobre fundo colorido (croma relativa contínua da cor amostrada); 1 = aparência R2 idêntica. Rodada R3 |
+| `shadeedgeneutralgain` | 1 | 0–2 | Central desbloqueada: ganho do contorno Java (linha externa, brilho basal, difusão, contorno escuro sobre corpo claro) sobre fundo neutro; não altera a luz de borda do compositor (sf.srrim); 1 = aparência R2 idêntica. Rodada R3 |
+| `shadeedgechromagain` | 1 | 0–2 | Central desbloqueada: ganho do contorno Java sobre fundo colorido; não altera a luz de borda do compositor (sf.srrim); 1 = aparência R2 idêntica. Rodada R3 |
+| `shadeinkprefer` | 1 | booleano | Central desbloqueada: depois de uma revisão, um material no limite da legibilidade (margem abaixo de 0,03) dá lugar à outra tinta quando ela é legível com margem de pelo menos 0,03 e 0,06 maior, confirmada em 900 ms; a escolha da abertura nunca é trocada assim (0 = histerese da R2). Rodada R3 |
+| `shaderegionfade` | 1 | booleano | Central desbloqueada: a região de um cartão refrativo acompanha a opacidade mostrada do cartão em vez do corte de shadefadecut, e um cartão admitido mantém a região enquanto o blur do painel recua do repouso, na fração do blur que resta (0 = corte e queda em um quadro, como antes). Regiões não refrativas mantêm o corte. Rodada R4 |
+| `shadelightadapt` | 1 | booleano | Central desbloqueada: uma revisão do material durante a sessão recalcula o peso do brilho do corpo pela própria amostra (0 = mantém o peso da abertura, comportamento do #233) |
+| `hupolicy` | 0 | booleano | Pop-up: depois da aquisição, o contraste só muda quando a tinta em uso fica ilegível, com a política perceptual da central (confirmação proporcional, histerese, alívio); 0 = portão de lados anterior |
 | `sf.clear` | ausente = desconhecido | R, marcador `hu:<modo>,kg:<modo>` dos modos do último programa compilado; **indicador, não slider**; ausência não confirma nem nega ativação |
 | `sf.optics` | 9 anunciado pela lib | R, handshake; já listado em Java |
 

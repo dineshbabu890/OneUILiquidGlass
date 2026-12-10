@@ -243,14 +243,24 @@ public final class Applicability {
                 return standard || lens ? ACTIVE : inactive(NEEDS_STANDARD);
             case "popuplock":
                 return on("popuptone") ? ACTIVE : inactive("Ative o contraste medido no pop-up");
+            case "hupolicy":
+                if (!on("popuptone")) return inactive("Ative o contraste medido no pop-up");
+                return on("popuplock") ? ACTIVE : inactive("Ative o contraste estável");
             case "headertone":
                 if (!on("textswap")) return inactive("Ative o texto adaptativo");
                 return adaptiveShade() ? ACTIVE : inactive("Use a proteção Adaptativa");
             case "orphandraw":
             case "lockedshadetone":
             case "shadebodylift":
+            case "shadelightadapt":
+            case "shadeinkprefer":
+            case "shadesample":
+            case "shadebodyneutralgain":
+            case "shadebodychromagain":
             case "shadelocal":
             case "paneldim":
+            case "paneldimramp":
+            case "shadehdr":
                 return adaptiveShade() ? ACTIVE : inactive("Use a proteção Adaptativa");
             case "shadescaleveil":
                 if (adaptiveShade()) return inactive("Sem efeito na proteção Adaptativa");
@@ -260,9 +270,65 @@ public final class Applicability {
             case "shadediffuse":
             case "shadediffreach":
                 // Tagged shade cards (lens + tone map) diffuse in the compositor (profile 2).
-                return lens && "1".equals(v("shadetone"))
-                        ? inactive("Com o mapa de tons da lente, vale a difusão da lente")
+                if (lens && "1".equals(v("shadetone")))
+                    return inactive("Com o mapa de tons da lente, vale a difusão da lente");
+                // Optics 29 (NotificationEdgeLineGain.compositorShadeLight): an admitted refracting card
+                // hands its edge diffusion to the compositor rim (sf.clear rm:1).
+                return lens && on("shaderefract") && compiledShadeRefract(v("sf.clear")) && compiledShadeRim(v("sf.clear"))
+                        ? inactive(SHADE_RIM_OWNS)
                         : ACTIVE;
+            case "shadeedgeneutralgain":
+            case "shadeedgechromagain":
+                // GlassDrawable.edgeChromaFactor: the backdrop is the adaptive protection's measurement.
+                return adaptiveShade() ? ACTIVE : inactive("Use a proteção Adaptativa");
+            case "shaderefract":
+                // Live (SemBlurBridge/BackgroundBlurBridge.shadeRefractReason); admitted only once the
+                // running compositor reports sr:1 at optics 27 or later. Never locked: it enables the route.
+                if (!lens) return inactive(NEEDS_LENS);
+                return compiledShadeRefract(v("sf.clear")) ? ACTIVE : new Result(Kind.NEEDS_RESTART, NEEDS_SR_COMPILED);
+            case "shaderegionfade":
+            case "shaderefractradius":
+                // SemBlurBridge.shadeRegionRadius: the tag's region radius of an admitted card. Live.
+                if (!lens) return inactive(NEEDS_LENS);
+                if (!on("shaderefract")) return inactive(NEEDS_SHADE_REFRACT);
+                // R5e (SemBlurBridge.structureMatches): with the structure operator compiled the cards take
+                // the panel's radius; the saved value is kept for when it is not compiled.
+                if (key.equals("shaderefractradius") && compiledShadeStruct(v("sf.clear"))) return inactive(STRUCT_MATCHES_RADII);
+                return compiledShadeRefract(v("sf.clear")) ? ACTIVE : new Result(Kind.NEEDS_RESTART, NEEDS_SR_COMPILED);
+            case "sf.srband":
+            case "sf.sramp":
+            case "sf.srbody":
+            case "sf.srlong":
+            case "sf.srdim":
+            case "sf.srlight":
+            case "sf.srfilter":
+            case "sf.sredge":
+            case "sf.srcore":
+            case "sf.srrim":
+                // oulg_sf.c reads them only when the shade program family is compiled (sf.shaderefract 1).
+                if (!lens) return inactive(NEEDS_LENS);
+                if (!on("sf.shaderefract")) return inactive(NEEDS_SR_MATERIAL);
+                if ((key.equals("sf.sredge") || key.equals("sf.srcore")) && number("sf.srfilter") < 1)
+                    return inactive("Só atua no filtro de disco (sf.srfilter 1)");
+                if (key.equals("sf.srrim") && number("sf.srfilter") >= 1)
+                    return inactive("Só atua no filtro nativo (sf.srfilter 0)");
+                return restart();
+            case "sf.srstruct":
+            case "sf.srstructreach":
+            case "sf.srstructlo":
+            case "sf.srstructtaps":
+            case "sf.srstructdiag":
+                // sfhook/struct.h: emitted only with the refracting native path and srstruct > 0.
+                if (!lens) return inactive(NEEDS_LENS);
+                if (!on("sf.shaderefract")) return inactive(NEEDS_SR_MATERIAL);
+                if (number("sf.srfilter") >= 1) return inactive("Só atua no filtro nativo (sf.srfilter 0)");
+                if (!key.equals("sf.srstruct") && !(number("sf.srstruct") > 0)) return inactive(NEEDS_STRUCT);
+                return restart();
+            case "shadestructpanel":
+                // HeadsUpHooks.panelStruct: live, once the running compositor reports st:1.
+                if (!lens) return inactive(NEEDS_LENS);
+                if (!on("shaderefract")) return inactive(NEEDS_SHADE_REFRACT);
+                return compiledShadeStruct(v("sf.clear")) ? ACTIVE : new Result(Kind.NEEDS_RESTART, NEEDS_STRUCT_COMPILED);
             case "sf.shadecap":
             case "sf.shadelift":
             case "sf.shadediffuse":
@@ -297,6 +363,49 @@ public final class Applicability {
         }
     }
 
+    static final String NEEDS_SHADE_REFRACT = "Ative a Refração dos cartões",
+            NEEDS_SR_MATERIAL = "Ative o Material refrativo do compositor",
+            NEEDS_SR_COMPILED = "Requer o Material refrativo do compositor compilado (sr:1); aplicado após reiniciar o userspace",
+            SHADE_RIM_OWNS = "Com a luz de borda do compositor (rm:1), a borda dos cartões refrativos usa a cor amostrada";
+
+    /** Optics of the first library that compiles the unlocked-shade refraction (Tuning.SHADE_REFRACT_OPTICS). */
+    static final int SHADE_REFRACT_OPTICS = 27;
+
+    /**
+     * Tuning.compiledShadeRefract, pure Java: debug.oulg.sf.clear carries sr:1 at optics 27 or later.
+     * The observed identity, not the desired property: a saved sf.shaderefract=1 is pending until a restart.
+     */
+    static boolean compiledShadeRefract(String state) {
+        if (state == null) return false;
+        boolean sr = false;
+        int optics = -1;
+        for (String raw : state.split(",")) {
+            String part = raw.trim();
+            if (part.equals("sr:1")) sr = true;
+            else if (part.startsWith("o:")) {
+                try { optics = Integer.parseInt(part.substring(2).trim()); } catch (NumberFormatException e) { optics = -1; }
+            }
+        }
+        return sr && optics >= SHADE_REFRACT_OPTICS;
+    }
+
+    /** Tuning.compiledShadeStruct: sf.clear st:1 (PR 235 R5). */
+    static boolean compiledShadeStruct(String state) {
+        if (state == null) return false;
+        for (String raw : state.split(",")) if (raw.trim().equals("st:1")) return true;
+        return false;
+    }
+
+    /** Tuning.compiledShadeRim: sf.clear rm:1 (optics 29). */
+    static boolean compiledShadeRim(String state) {
+        if (state == null) return false;
+        for (String raw : state.split(",")) if (raw.trim().equals("rm:1")) return true;
+        return false;
+    }
+
+    static final String STRUCT_MATCHES_RADII = "Com a supressão de estruturas compilada, os cartões usam o raio do painel";
+    static final String NEEDS_STRUCT = "Ligue a supressão de estruturas (sf.srstruct acima de 0)",
+            NEEDS_STRUCT_COMPILED = "Compile a supressão de estruturas (sf.srstruct acima de 0) e reinicie o userspace";
     static final String NEEDS_CLEAR = "Usado com o vidro Transparente",
             NEEDS_FROSTED = "Usado com o vidro Fosco",
             NEEDS_MENISCUS_OFF = "Só funciona com o menisco desligado",

@@ -199,6 +199,21 @@ expect_divergent "sf.srdiag with shaderefract=1" "shaderefract=1" srdiag 0 1
 check "sf.srdiag with an invalid value" "shaderefract=1" srdiag 0 7
 # The rim is native-only: under the disc filter srrim changes nothing.
 check "sf.srrim with srfilter=1" "shaderefract=1,srfilter=1" srrim 0.5 0
+# PR 235 R5 (struct.h): the structure operator's parameters reach no GLSL while srstruct is 0, nor
+# without the refracting native path; srstruct itself is inert without shaderefract or under the disc.
+for kv in srstructreach=48:96 srstructlo=0.08:0.3 srstructtaps=8:12 srstructdiag=0:1; do
+    k="${kv%%=*}"; v="${kv#*=}"
+    check "sf.$k with srstruct=0" "shaderefract=1" "$k" "${v%%:*}" "${v#*:}"
+    check "sf.$k with shaderefract=0" "shaderefract=0,srstruct=0.85" "$k" "${v%%:*}" "${v#*:}"
+done
+check "sf.srstruct with shaderefract=0" "shaderefract=0" srstruct 0 0.85
+check "sf.srstruct with srfilter=1" "shaderefract=1,srfilter=1" srstruct 0 0.85
+check "sf.srstruct out of range" "shaderefract=1" srstruct 0 1.5
+expect_divergent "sf.srstruct with shaderefract=1" "shaderefract=1" srstruct 0 0.85
+for kv in srstructreach=48:96 srstructlo=0.08:0.3 srstructtaps=8:12 srstructdiag=0:1; do
+    k="${kv%%=*}"; v="${kv#*=}"
+    expect_divergent "sf.$k with srstruct=0.85" "shaderefract=1,srstruct=0.85" "$k" "${v%%:*}" "${v#*:}"
+done
 # Meniscus on: the field is the meniscus one and does not receive amp.
 check "sf.hcamp with hcfold>0" "huclear=1,hcfold=2" hcamp 0.40 0.5
 check "sf.kcamp with kcfold>0" "kgclear=1,kcfold=2" kcamp 0.40 0.5

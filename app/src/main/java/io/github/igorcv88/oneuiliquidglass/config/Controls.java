@@ -407,6 +407,29 @@ public final class Controls {
                 .feature("edge").hint("Ajuste fino da linha dos cartões da central")
                 .help("Multiplica somente a linha externa Java da central. Não muda brilho interno, preenchimento ou Now Bar.")
                 .show(DEVICE, Channel.NONE));
+        // Round R3: neutral / colourful gains of the unlocked shade (ShadeChroma); 1 = R2.
+        put(c("shadebodyneutralgain", "Brilho do corpo sobre fundo neutro").fmt(Format.GAIN).in(COLOR, ADV).on(SH).step(.05)
+                .hint("Preto, cinza e branco")
+                .help("Multiplica o brilho do corpo dos cartões da central desbloqueada quando o fundo é neutro."
+                        + " A mistura com o ganho colorido é contínua pela croma da cor amostrada. Teto, véu e"
+                        + " opacidade não mudam; sobre branco o brilho do corpo já é zero. 1 mantém a aparência aprovada.")
+                .show(DEVICE, Channel.NONE));
+        put(c("shadebodychromagain", "Brilho do corpo sobre fundo colorido").fmt(Format.GAIN).in(COLOR, ADV).on(SH).step(.05)
+                .hint("Fundos saturados")
+                .help("Multiplica o brilho do corpo dos cartões da central desbloqueada quando o fundo é colorido."
+                        + " Mantém matiz e proporções da cor; teto, véu e opacidade não mudam. 1 mantém a aparência aprovada.")
+                .show(DEVICE, Channel.NONE));
+        put(c("shadeedgeneutralgain", "Borda sobre fundo neutro").fmt(Format.GAIN).in(EDGES, ADV).on(SH).step(.05)
+                .feature("edge").hint("Linha, brilho basal e difusão Java")
+                .help("Multiplica o contorno Java dos cartões da central desbloqueada (linha externa, brilho basal,"
+                        + " difusão e o contorno escuro sobre corpo claro) quando o fundo é neutro, inclusive branco."
+                        + " Não altera a luz de borda do compositor (sf.srrim) nem o texto. 1 mantém a aparência aprovada.")
+                .show(DEVICE, Channel.NONE));
+        put(c("shadeedgechromagain", "Borda sobre fundo colorido").fmt(Format.GAIN).in(EDGES, ADV).on(SH).step(.05)
+                .feature("edge").hint("Linha, brilho basal e difusão Java")
+                .help("Multiplica o contorno Java dos cartões da central desbloqueada quando o fundo é colorido."
+                        + " Não altera a luz de borda do compositor (sf.srrim) nem o texto. 1 mantém a aparência aprovada.")
+                .show(DEVICE, Channel.NONE));
         put(c("shadelinebase", "Brilho basal da linha").fmt(Format.PERCENT_1).in(EDGES, ADV).on(SH)
                 .feature("edge").hint("Piso uniforme da linha dos cartões da central")
                 .help("Soma um brilho igual em todo o contorno dos cartões da central, inclusive nas partes sem luz direcional. 0 mantém a aparência aprovada.")
@@ -501,6 +524,14 @@ public final class Controls {
                 .hint("Sobre apps claros, no tema escuro")
                 .help("Escurece o fundo da central aberta sobre um app claro no tema escuro.")
                 .show(FAITH, Channel.PANEL_DIM));
+        put(c("paneldimramp", "Entrada do escurecimento").fmt(Format.MS).in(COLOR, ADV).on(SH)
+                .help("Tempo em que o escurecimento do painel entra depois da decisão de contraste."
+                        + " 0 aplica de uma vez (comportamento anterior).")
+                .show(BEHAV, Channel.NONE));
+        put(c("shadehdr", "Contraste com vídeo HDR").fmt(Format.TOGGLE).in(COLOR, ADV).on(SH)
+                .help("Com conteúdo HDR na tela, considera o escurecimento que o sistema aplica à central"
+                        + " ao escolher a cor do texto.")
+                .show(BEHAV, Channel.NONE));
         put(c("panelblurcap", "Desfoque do fundo da central").fmt(Format.PX).auto("Nativo").in(GLASS, STD).on(SH)
                 .hint("Limita o blur atrás das notificações e controles")
                 .help("Até 52 px, como observado com Theme Park ligado. -1 deixa a Samsung decidir (250 px foram medidos com Theme Park desligado). Não altera o blur individual dos cartões.")
@@ -599,6 +630,29 @@ public final class Controls {
                         + " verdade, confirmado por uma segunda leitura; a troca é suave. Desligado,"
                         + " cada leitura vale na hora.")
                 .show(BEHAV, Channel.NONE));
+        put(c("hupolicy", "Política perceptual").fmt(Format.TOGGLE).in(BEHAVIOR, ADV)
+                .on(HU)
+                .help("Experimental: depois do primeiro aspecto, o pop-up só muda o contraste quando o"
+                        + " texto em uso fica ilegível sobre o novo fundo, com as regras da central:"
+                        + " pequenas mudanças e lampejos são ignorados, perdas graves são confirmadas"
+                        + " em 150 ms e moderadas em 450 ms. Desligado, vale o portão anterior.")
+                .show(BEHAV, Channel.NONE));
+        put(c("shadelightadapt", "Brilho do corpo nas revisões").fmt(Format.TOGGLE)
+                .in(BEHAVIOR, ADV).on(SH)
+                .help("Quando a central aberta muda de material, o brilho do corpo segue o novo"
+                        + " fundo em vez do fundo da abertura. Desligado, mantém o peso da abertura.")
+                .show(BEHAV, Channel.NONE));
+        put(c("shadeinkprefer", "Preferir a tinta mais legível").fmt(Format.TOGGLE)
+                .in(BEHAVIOR, ADV).on(SH)
+                .help("Depois de uma revisão, se o texto em uso ficou no limite da legibilidade e a outra cor de"
+                        + " texto é claramente mais legível no mesmo fundo, a central troca após 900 ms estáveis."
+                        + " A escolha da abertura nunca é trocada assim. Desligado, mantém a histerese anterior.")
+                .show(BEHAV, Channel.NONE));
+        put(c("shadesample", "Cadência de detecção").fmt(Format.MS)
+                .in(BEHAVIOR, ADV).on(SH)
+                .help("Intervalo entre leituras do fundo com a central aberta. Menor detecta"
+                        + " mudanças antes; as confirmações continuam iguais.")
+                .show(BEHAV, Channel.NONE));
         put(c("orphandraw", "Tom certo desde o primeiro quadro").fmt(Format.TOGGLE)
                 .in(BEHAVIOR, ADV).on(SH)
                 .help("Linhas de grupos minimizados recebem o tom da central já no primeiro"
@@ -612,6 +666,12 @@ public final class Controls {
                 .in(BEHAVIOR, ADV).on(SH)
                 .help("Abaixo desta opacidade o desfoque do cartão é removido de uma vez,"
                         + " evitando uma mancha branca ao fechar a central.")
+                .show(BEHAV, Channel.NONE));
+        put(c("shaderegionfade", "Fade contínuo da região refrativa").fmt(Format.TOGGLE)
+                .in(BEHAVIOR, ADV).on(SH)
+                .help("A região de um cartão refrativo acompanha a opacidade do cartão ao sumir, em vez de"
+                        + " ficar inteira até o corte e desaparecer de uma vez; ao fechar a central, diminui com"
+                        + " o blur do painel. Desligado, volta ao corte anterior.")
                 .show(BEHAV, Channel.NONE));
         put(c("hufadecut", "Lente do pop-up na entrada").fmt(Format.CHOICE)
                 .in(BEHAVIOR, ADV).on(HU)
@@ -1046,48 +1106,75 @@ public final class Controls {
                 .help("Desfoque no contorno externo dos pop-ups." + restart));
         put(c("sf.hccore", "Desfoque do centro").fmt(Format.PX).in(GLASS, STD).on(HU).step(1)
                 .help("Desfoque no centro dos pop-ups." + restart));
-        // Central desbloqueada refrativa (experimental, optics 27): controles técnicos, fora das páginas
-        // principais até a validação física.
-        put(c("shaderefract", "Refração na central desbloqueada").fmt(Format.TOGGLE).in(TECH, TEC).on(SH)
-                .help("Experimental. Os cartões da central desbloqueada passam a refratar o fundo pelo"
-                        + " compositor; só entra em vigor com o material refrativo compilado (sf.shaderefract)."));
-        put(c("shaderefractradius", "Blur da região refrativa").fmt(Format.PX).in(TECH, TEC).on(SH).step(1)
+        // Central desbloqueada refrativa (optics 27-29): grupo Refração da central (R3); os
+        // diagnósticos (shaderefractdiag, sf.srdiag) seguem técnicos.
+        put(c("shaderefract", "Refração dos cartões").fmt(Format.TOGGLE).in(EDGES, ADV).on(SH)
+                .help("Os cartões da central desbloqueada refratam o fundo pelo compositor. Ao vivo; só entra em"
+                        + " vigor com o Material refrativo do compositor compilado (sf.clear sr:1)."));
+        put(c("shaderefractradius", "Blur da região refrativa").fmt(Format.PX).in(GLASS, ADV).on(SH).step(1)
                 .help("Blur que a região de cada cartão refrativo pede ao compositor. 0: automático (no filtro"
                         + " nativo, o mesmo raio do painel; no de disco, 12 px). Abaixo de 10 px o compositor"
                         + " mistura a imagem nítida e a refração não é aplicada."));
         put(c("shaderefractdiag", "Diagnóstico da refração").fmt(Format.TOGGLE).in(TECH, TEC).on(SH)
                 .help("Diagnóstico reversível: os cartões refrativos mostram a banda (vermelho), a grade da"
                         + " textura amostrada (verde) e o deslocamento (azul). Desligue após a verificação."));
-        put(c("sf.shaderefract", "Material refrativo da central").fmt(Format.CHOICE).in(TECH, TEC).on(SH)
+        put(c("sf.shaderefract", "Material refrativo do compositor").fmt(Format.CHOICE).in(EDGES, ADV).on(SH)
                 .choice("0", "Desligado", "Central como antes")
                 .choice("1", "Ligado", "Exige reiniciar o userspace")
                 .help("Compila o material refrativo da central desbloqueada." + restart));
-        put(c("sf.srband", "Largura da borda refrativa").fmt(Format.PERCENT_1).in(TECH, TEC).on(SH)
+        put(c("sf.srband", "Largura da banda refrativa").fmt(Format.PERCENT_1).in(EDGES, ADV).on(SH)
                 .help("Quanto a refração da borda avança para dentro dos cartões da central." + restart));
-        put(c("sf.sramp", "Refração da borda").fmt(Format.PERCENT_1).in(TECH, TEC).on(SH)
+        put(c("sf.sramp", "Intensidade da refração da borda").fmt(Format.PERCENT_1).in(EDGES, ADV).on(SH)
                 .help("Deslocamento do fundo na borda dos cartões da central." + restart));
-        put(c("sf.srbody", "Refração do corpo").fmt(Format.PERCENT_1).in(TECH, TEC).on(SH)
+        put(c("sf.srbody", "Refração do corpo").fmt(Format.PERCENT_1).in(EDGES, ADV).on(SH)
                 .help("Ampliação discreta do fundo em todo o cartão da central." + restart));
-        put(c("sf.sredge", "Desfoque do contorno").fmt(Format.PX).in(TECH, TEC).on(SH).step(1)
-                .help("Desfoque adicional no contorno dos cartões refrativos." + restart));
-        put(c("sf.srcore", "Desfoque do centro").fmt(Format.PX).in(TECH, TEC).on(SH).step(1)
-                .help("Desfoque adicional no centro dos cartões refrativos." + restart));
-        put(c("sf.srdim", "Continuidade com o painel").fmt(Format.PERCENT_1).in(TECH, TEC).on(SH)
-                .help("Escurecimento do corpo aplicado só enquanto o painel está escurecido (paneldim)." + restart));
-        put(c("sf.srlight", "Luz do compositor").fmt(Format.GAIN).in(TECH, TEC).on(SH).step(.05)
+        put(c("sf.sredge", "Blur adicional da borda").fmt(Format.PX).in(GLASS, ADV).on(SH).step(1)
+                .help("Desfoque adicional no contorno dos cartões refrativos. Só atua no filtro de disco." + restart));
+        put(c("sf.srcore", "Blur adicional do miolo").fmt(Format.PX).in(GLASS, ADV).on(SH).step(1)
+                .help("Desfoque adicional no centro dos cartões refrativos. Só atua no filtro de disco." + restart));
+        put(c("sf.srdim", "Continuidade do corpo com o painel").fmt(Format.PERCENT_1).in(COLOR, ADV).on(SH)
+                .help("Escurecimento do corpo aplicado só enquanto o painel está escurecido (paneldim, aprovado 0,17);"
+                        + " referência 0,08." + restart));
+        put(c("sf.srlight", "Luz adicional do compositor").fmt(Format.GAIN).in(EDGES, ADV).on(SH).step(.05)
                 .help("Luz de borda desenhada pelo compositor nos cartões refrativos; 0 deixa só a do módulo." + restart));
-        put(c("sf.srfilter", "Filtragem da refração").fmt(Format.CHOICE).in(TECH, TEC).on(SH)
+        put(c("sf.srfilter", "Filtragem nativa/disco").fmt(Format.CHOICE).in(GLASS, ADV).on(SH)
                 .choice("0", "Nativa", "Uma leitura do blur do próprio painel")
                 .choice("1", "Disco (A2)", "B-spline e disco de 32 amostras")
                 .help("Como o compositor filtra o fundo refratado dos cartões da central." + restart));
-        put(c("sf.srlong", "Bordas longas").fmt(Format.GAIN).in(TECH, TEC).on(SH).step(.1)
+        put(c("sf.srlong", "Intensidade relativa nas bordas longas").fmt(Format.GAIN).in(EDGES, ADV).on(SH).step(.1)
                 .help("Quanto as bordas retas longas dos cartões refratam em relação às extremidades; 1 mantém o campo anterior." + restart));
-        put(c("sf.srrim", "Luz da cor amostrada").fmt(Format.GAIN).in(TECH, TEC).on(SH).step(.05)
-                .help("Luz de borda tirada da cor que o vidro mostra; substitui a difusão do módulo nos cartões refratados. 0 desliga." + restart));
+        put(c("sf.srrim", "Luz de borda da cor amostrada").fmt(Format.GAIN).in(EDGES, ADV).on(SH).step(.05)
+                .help("Luz de borda tirada da cor que o vidro mostra; substitui a difusão do módulo nos cartões refratados. Só no filtro nativo; 0 desliga." + restart));
         put(c("sf.srdiag", "Diagnóstico compilado").fmt(Format.CHOICE).in(TECH, TEC).on(SH)
                 .choice("0", "Ausente", "Nenhum programa contém o diagnóstico")
                 .choice("1", "Compilado", "O diagnóstico da refração pode ser ligado")
                 .help("Se o compositor compila a visualização diagnóstica da refração. Ausente, nenhuma tag a desenha." + restart));
+        // PR 235 R5 (sfhook/struct.h): structure suppression on the shade blur, panel and cards alike.
+        put(c("sf.srstruct", "Supressão de estruturas no blur").fmt(Format.PERCENT_1).in(GLASS, STD).on(SH).step(.05)
+                .help("Onde o blur ainda deixa reconhecível uma estrutura grande de alto contraste (um relógio,"
+                        + " faixas), o brilho vai para a média de um contexto amplo, na mesma proporção no núcleo e nas"
+                        + " bordas; as cores ficam onde estão e o raio do painel não muda. 0 desliga (compositor idêntico"
+                        + " ao anterior). Referência 0,6." + restart));
+        put(c("sf.srstructreach", "Alcance da supressão").fmt(Format.PX).in(GLASS, ADV).on(SH).step(1)
+                .help("Raio do anel do meio do contexto (os outros ficam na metade e no dobro); maior alcança"
+                        + " estruturas maiores. Referência 96 px." + restart));
+        put(c("sf.srstructlo", "Limiar da supressão").fmt(Format.PLAIN).in(GLASS, ADV).on(SH).step(.01)
+                .help("Contraste relativo do pixel com o contexto a partir do qual a supressão é plena; abaixo"
+                        + " ela diminui até zero numa área uniforme. Referência 0,08." + restart));
+        put(c("sf.srstructtaps", "Amostras da supressão").fmt(Format.CHOICE).in(GLASS, ADV).on(SH)
+                .choice("4", "4", "Menor custo, mais padrão fixo")
+                .choice("6", "6", "Intermediário")
+                .choice("8", "8", "Referência: 9 leituras por pixel")
+                .choice("12", "12", "13 leituras por pixel")
+                .help("Leituras extras da textura por pixel coberto pela central." + restart));
+        put(c("sf.srstructdiag", "Diagnóstico da supressão").fmt(Format.CHOICE).in(TECH, TEC).on(SH)
+                .choice("0", "Ausente", "Nenhum programa contém o diagnóstico")
+                .choice("1", "Compilado", "Vermelho = peso da supressão; azul = painel identificado")
+                .help("Mostra onde a supressão age e se o painel foi reconhecido pelo compositor. Desligue após a verificação." + restart));
+        put(c("shadestructpanel", "Supressão também no painel").fmt(Format.TOGGLE).in(GLASS, ADV).on(SH)
+                .help("Com a supressão compilada (sf.clear st:1), o blur do painel da central de notificações também"
+                        + " a recebe, com o Quick Settings recolhido, mantendo a continuidade com os cartões. Ao vivo;"
+                        + " desligado, só os cartões."));
         put(c("sf.hcblurexp", "Transição do desfoque").fmt(Format.PLAIN).in(GLASS, ADV).on(HU).step(.05)
                 .help("Com que rapidez o desfoque do pop-up sobe do contorno ao centro." + restart));
         put(c("sf.hcadapt", "Desfoque adaptativo").fmt(Format.PERCENT_1).in(GLASS, STD).on(HU).step(.05)

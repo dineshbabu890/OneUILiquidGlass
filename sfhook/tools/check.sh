@@ -113,4 +113,35 @@ python3 clear_shader_check.py "$OUT/rc" "$DUMP" "$OUT/clear" || fail=1
 python3 hl_neutral_check.py "$OUT/rc" "$DUMP" || fail=1
 # Opaque taps must give alpha 1 through every body kernel (sum and normaliser at one precision).
 python3 alpha_precision_check.py "$OUT/rc" "$DUMP" || fail=1
+# PR 235 R5 (struct.h): the shade structure operator. Every rewrite with it (largest variant, both
+# builds, both dumps) compiles and links; then the generated programs run in Mesa against the model,
+# the panel tag's specificity, srstruct 0, panel/card continuity and the diagnostic.
+for build in rc nowbar; do
+  for dump in "$DUMP" testdata/dzif_dump.txt; do
+    d="$OUT/st-$build-$(basename "$dump" .txt)"
+    mkdir -p "$d"
+    "$OUT/$build" "$dump" "$d" 0 "shaderefract=1,srstruct=0.85,srstructtaps=12,srstructdiag=1" >/dev/null
+    for f in "$d"/mod_*.frag; do
+      [ -e "$f" ] || continue
+      glslangValidator -S frag "$f" >"$OUT/log" 2>&1 || { echo "FAIL struct compile $build $(basename "$f")"; cat "$OUT/log"; fail=1; }
+      if grep -q voulg_tag "$f"; then
+        for v in "$d"/mod_*.vert "$d"/min_*.vert; do
+          glslangValidator -l "$v" "$f" >"$OUT/log" 2>&1 || { echo "FAIL struct link $build $(basename "$v") + $(basename "$f")"; cat "$OUT/log"; fail=1; }
+        done
+      fi
+    done
+  done
+done
+[ $fail -eq 0 ] && echo "glsl: structure operator compiles and links (12 taps + diagnostic, both builds, both dumps)"
+for v in "on:shaderefract=1,srstruct=0.85" "off:shaderefract=1" "zero:shaderefract=1,srstruct=0.85,sramp=0,srbody=0,srlong=1,srrim=0" \
+         "diag:shaderefract=1,srstruct=0.85,srstructdiag=1" "dev:shaderefract=1,srstruct=0.6,srstructreach=96,srstructtaps=12" \
+         "devdiag:shaderefract=1,srstruct=0.6,srstructreach=96,srstructtaps=12,srstructdiag=1"; do
+  mkdir -p "$OUT/sr-${v%%:*}"
+  "$OUT/nowbar" "$DUMP" "$OUT/sr-${v%%:*}" 0 "${v#*:}" >/dev/null
+done
+python3 struct_render_check.py "$OUT/sr-on" "$OUT/sr-off" "$OUT/sr-zero" "$OUT/sr-diag" || fail=1
+# R5e: the configuration of the next physical round (strength 0.6, reach 96, 12 taps) through the same checks.
+python3 struct_render_check.py "$OUT/sr-dev" "$OUT/sr-off" "$OUT/sr-zero" "$OUT/sr-devdiag" || fail=1
+# R5c-R5e: a card crossing a large clock under the approved field, radii, scrolling, single objects (host model).
+python3 ../../tools/shade_card_struct_sim.py --check || fail=1
 exit $fail
