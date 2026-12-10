@@ -7,6 +7,7 @@ import android.view.WindowManager;
 import java.lang.reflect.Method;
 import java.util.WeakHashMap;
 import io.github.igorcv88.oneuiliquidglass.diagnostics.Probe;
+import io.github.igorcv88.oneuiliquidglass.glass.SemBlurBridge;
 
 /**
  * T1: SystemUI text toasts (ClipboardListener's "Copied", any app's Toast.makeText). The view
@@ -65,10 +66,12 @@ final class ToastHooks {
         if (params.type != WindowManager.LayoutParams.TYPE_TOAST) return;
         boolean eligible = glass.allows(LiveSurface.TOAST) && hasGlass(root);
         if (!eligible) {
+            if (!glass.allows(LiveSurface.TOAST)) protectStockToast(root);
             Probe.log("LIVE_RENDER_TOAST_WINDOW", "eligible=false windowType=" + params.type
                     + " hwFlag=" + ((params.flags & WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED) != 0));
             restoreWindow(params); return;
         }
+        clearCompetingNativeBlur(root);
         int bit = WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED;
         if ((params.flags & bit) == 0) {
             accelerated.put(params, Boolean.TRUE);
@@ -84,12 +87,34 @@ final class ToastHooks {
     }
     private boolean hasGlass(View view) {
         if (view == null) return false;
-        if (glass.surfaceOf(view) == LiveSurface.TOAST && glass.applied(view)) return true;
+        if (glass.surfaceOf(view) == LiveSurface.TOAST && glass.pending(view)) return true;
         if (view instanceof ViewGroup) {
             ViewGroup g = (ViewGroup) view;
             for (int i = 0; i < g.getChildCount(); i++) if (hasGlass(g.getChildAt(i))) return true;
         }
         return false;
+    }
+    /** When Toasts are OFF, snap stock One UI 9 SemBlurInfo corner radii to whole px so liboulg_sf ignores them. */
+    private static void protectStockToast(View view) {
+        if (view == null) return;
+        SemBlurBridge.markUntagged(view);
+        Object info = SemBlurBridge.heldInfo(view);
+        if (info != null && SemBlurBridge.untagForeign(info)) SemBlurBridge.setInfo(view, info);
+        if (view instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) view;
+            for (int i = 0; i < g.getChildCount(); i++) protectStockToast(g.getChildAt(i));
+        }
+    }
+    /** When Toasts are ON, clear any stock SemBlurInfo on non-target views in the toast tree. */
+    private void clearCompetingNativeBlur(View view) {
+        if (view == null) return;
+        if (!(glass.surfaceOf(view) == LiveSurface.TOAST && glass.pending(view)) && SemBlurBridge.heldInfo(view) != null) {
+            SemBlurBridge.clearNative(view);
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) view;
+            for (int i = 0; i < g.getChildCount(); i++) clearCompetingNativeBlur(g.getChildAt(i));
+        }
     }
 
     /** After ToastFactory.createToast(...) with its SystemUIToast result. */
@@ -109,6 +134,7 @@ final class ToastHooks {
         options.onShown = tone::sync;
         options.onSync = tone::sync;
         glass.offer(target, LiveSurface.TOAST, toast, verdict, o -> true, options);
+        if (!glass.allows(LiveSurface.TOAST)) protectStockToast(root);
         return target;
     }
 

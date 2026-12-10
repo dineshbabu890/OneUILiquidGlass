@@ -152,6 +152,7 @@ public final class LiveGlass {
     static float cardLineBase() { return io.github.igorcv88.oneuiliquidglass.glass.Tuning.get().popupLineBase; }
     public boolean tracked(View v) { return states.containsKey(v); }
     public boolean applied(View v) { State s = states.get(v); return s != null && s.glass != null; }
+    public boolean pending(View v) { State s = states.get(v); return s != null && (s.glass != null || s.waiting); }
     public LiveGlassDrawable glassOf(View v) { State s = states.get(v); return s == null ? null : s.glass; }
     public Object ownerOf(View v) { State s = states.get(v); return s == null ? null : s.owner.get(); }
     public LiveSurface surfaceOf(View v) { State s = states.get(v); return s == null ? null : s.surface; }
