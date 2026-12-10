@@ -4,7 +4,12 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.TextView;
 import android.view.WindowManager;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 import java.util.WeakHashMap;
 import io.github.igorcv88.oneuiliquidglass.diagnostics.Probe;
 import io.github.igorcv88.oneuiliquidglass.glass.SemBlurBridge;
@@ -25,12 +30,17 @@ final class ToastHooks {
 
     private final LiveGlass glass;
     private Method getView;
+    private final WeakHashMap<View, Boolean> stockToastViews = new WeakHashMap<>();
+    private boolean blurGuardInstalled;
+    private static Field[] semCornerFields;
+    private static Field semPathField;
 
     ToastHooks(LiveGlass glass) { this.glass = glass; }
     void setGetView(Method m) { getView = m; }
 
     /** Only the framework presenter for an already classified SystemUI text toast is changed. */
     boolean installPresenter(HookSite site, Class<?> presenter) {
+        installStockToastBlurGuard(site);
         Method params = HookSite.exact(presenter, "getLayoutParams", WindowManager.LayoutParams.class);
         if (params == null) return false;
         boolean installed = false;
@@ -56,6 +66,25 @@ final class ToastHooks {
         }
         return installed;
     }
+
+    /** Snaps fractional corner radii on stock One UI 9 toast SemBlurInfo so liboulg_sf ignores them. */
+    private void installStockToastBlurGuard(HookSite site) {
+        if (blurGuardInstalled || site == null) return;
+        blurGuardInstalled = true;
+        try {
+            Class<?> infoClass = Class.forName("android.view.SemBlurInfo");
+            Method setter = View.class.getMethod("semSetBlurInfo", infoClass);
+            site.hook(setter, new HookSite.Callback() {
+                @Override public void before(HookSite.Param p) {
+                    if (p.thisObject instanceof View && p.args.length == 1 && p.args[0] != null
+                            && stockToastViews.containsKey((View) p.thisObject)) {
+                        untagSemBlur(p.args[0]);
+                    }
+                }
+            });
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) { }
+    }
+
     private static WindowManager.LayoutParams layoutParams(Method getter, Object presenter) {
         try { return (WindowManager.LayoutParams) getter.invoke(presenter); }
         catch (ReflectiveOperationException | RuntimeException e) { return null; }
@@ -87,34 +116,83 @@ final class ToastHooks {
     }
     private boolean hasGlass(View view) {
         if (view == null) return false;
-        if (glass.surfaceOf(view) == LiveSurface.TOAST && glass.pending(view)) return true;
+        if (glass.surfaceOf(view) == LiveSurface.TOAST && glass.tracked(view)) return true;
         if (view instanceof ViewGroup) {
             ViewGroup g = (ViewGroup) view;
             for (int i = 0; i < g.getChildCount(); i++) if (hasGlass(g.getChildAt(i))) return true;
         }
         return false;
     }
-    /** When Toasts are OFF, snap stock One UI 9 SemBlurInfo corner radii to whole px so liboulg_sf ignores them. */
-    private static void protectStockToast(View view) {
+
+    private void protectStockToast(View view) {
         if (view == null) return;
-        SemBlurBridge.markUntagged(view);
+        stockToastViews.put(view, Boolean.TRUE);
         Object info = SemBlurBridge.heldInfo(view);
-        if (info != null && SemBlurBridge.untagForeign(info)) SemBlurBridge.setInfo(view, info);
+        if (info != null && untagSemBlur(info)) SemBlurBridge.setInfo(view, info);
         if (view instanceof ViewGroup) {
             ViewGroup g = (ViewGroup) view;
             for (int i = 0; i < g.getChildCount(); i++) protectStockToast(g.getChildAt(i));
         }
     }
-    /** When Toasts are ON, clear any stock SemBlurInfo on non-target views in the toast tree. */
+
     private void clearCompetingNativeBlur(View view) {
         if (view == null) return;
-        if (!(glass.surfaceOf(view) == LiveSurface.TOAST && glass.pending(view)) && SemBlurBridge.heldInfo(view) != null) {
+        if (!(glass.surfaceOf(view) == LiveSurface.TOAST && glass.tracked(view))
+                && SemBlurBridge.heldInfo(view) != null) {
             SemBlurBridge.clearNative(view);
         }
         if (view instanceof ViewGroup) {
             ViewGroup g = (ViewGroup) view;
             for (int i = 0; i < g.getChildCount(); i++) clearCompetingNativeBlur(g.getChildAt(i));
         }
+    }
+
+    private static boolean untagSemBlur(Object info) {
+        if (info == null) return false;
+        try {
+            if (semCornerFields == null) {
+                List<Field> found = new ArrayList<>();
+                for (Class<?> c = info.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+                    for (Field f : c.getDeclaredFields()) {
+                        if (Modifier.isStatic(f.getModifiers())) continue;
+                        String n = f.getName().toLowerCase(Locale.ROOT);
+                        if (n.contains("corner") && (f.getType() == float.class || f.getType() == float[].class)) {
+                            f.setAccessible(true);
+                            found.add(f);
+                        }
+                        if (f.getType() == android.graphics.Path.class && semPathField == null) {
+                            f.setAccessible(true);
+                            semPathField = f;
+                        }
+                    }
+                }
+                semCornerFields = found.toArray(new Field[0]);
+            }
+            if (semCornerFields.length == 0) return false;
+            if (semPathField != null && semPathField.get(info) != null) return false;
+            boolean changed = false;
+            for (Field f : semCornerFields) {
+                if (f.getType() == float.class) {
+                    float r = f.getFloat(info), snapped = snapSafeRadius(r);
+                    if (snapped != r) { f.setFloat(info, snapped); changed = true; }
+                } else {
+                    float[] radii = (float[]) f.get(info);
+                    if (radii == null) continue;
+                    for (int i = 0; i < radii.length; i++) {
+                        float snapped = snapSafeRadius(radii[i]);
+                        if (snapped != radii[i]) { radii[i] = snapped; changed = true; }
+                    }
+                }
+            }
+            return changed;
+        } catch (ReflectiveOperationException | RuntimeException e) { return false; }
+    }
+
+    private static float snapSafeRadius(float r) {
+        if (!(r > 40f)) return r;
+        float frac = r - (float) Math.floor(r);
+        if (frac <= 0.03f || frac >= 0.97f) return r;
+        return (float) Math.round(r);
     }
 
     /** After ToastFactory.createToast(...) with its SystemUIToast result. */
