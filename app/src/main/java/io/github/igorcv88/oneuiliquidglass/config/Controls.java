@@ -1176,6 +1176,10 @@ public final class Controls {
                 .choice("0", "Ausente", "Nenhum programa contém o diagnóstico")
                 .choice("1", "Compilado", "Vermelho = peso da supressão; azul = painel identificado")
                 .help("Mostra onde a supressão age e se o painel foi reconhecido pelo compositor. Desligue após a verificação." + restart));
+        put(c("shadecardradius", "Blur próprio dos cartões").fmt(Format.PX).auto("Igual ao painel").in(GLASS, ADV).on(SH).step(1)
+                .help("Com a supressão de estruturas compilada, o raio de blur que cada cartão refrativo pede ao"
+                        + " compositor. O cartão desfoca de novo a imagem já desfocada do painel: igual ao painel dá"
+                        + " cerca de 1,4× o desfoque do painel; 10 px fica mais perto do painel. Ao vivo."));
         put(c("shadestructpanel", "Supressão também no painel").fmt(Format.TOGGLE).in(GLASS, ADV).on(SH)
                 .help("Com a supressão compilada (sf.clear st:1), o blur do painel da central de notificações também"
                         + " a recebe, com o Quick Settings recolhido, mantendo a continuidade com os cartões. Ao vivo;"

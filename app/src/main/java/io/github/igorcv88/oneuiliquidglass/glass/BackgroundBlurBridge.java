@@ -323,6 +323,12 @@ public final class BackgroundBlurBridge implements Backdrop {
                     Probe.log("SHADE_RADII_MATCHED", "panelPx=" + ShadePanelState.SHADE.regionRadius() + " cardPx=" + px
                             + " savedManual=" + t.shadeRefractRadius + " source=" + Tuning.source("shaderefractradius")
                             + " (structure operator compiled: the cards take the panel's radius; the saved value is kept)");
+                if (refract && "card".equals(SemBlurBridge.radiiState(t, px, ShadePanelState.SHADE.regionRadius()))) {
+                    int panel = ShadePanelState.SHADE.regionRadius();
+                    Probe.log("SHADE_RADII_CARD", "panelPx=" + panel + " cardPx=" + px + " shadecardradius=" + t.shadeCardRadius
+                            + " source=" + Tuning.source("shadecardradius") + " sigmaRatio=" + String.format(java.util.Locale.ROOT, "%.3f",
+                            SemBlurBridge.cascadeSigmaRatio(panel, px)) + " (card radius chosen; the card blurs the panel's image again)");
+                }
                 if (refract && "manual".equals(SemBlurBridge.radiiState(t, px, ShadePanelState.SHADE.regionRadius())))
                     Probe.log("SHADE_RADII_MISMATCH", "panelPx=" + ShadePanelState.SHADE.regionRadius() + " cardPx=" + px
                             + " shaderefractradius=" + t.shadeRefractRadius + " source=" + Tuning.source("shaderefractradius")

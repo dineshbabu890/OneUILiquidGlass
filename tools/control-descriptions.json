@@ -286,6 +286,10 @@
     "Round R5. Compiles a diagnostic into the structure suppression: red shows its weight, blue marks the panel the compositor recognised. 0 leaves it out of every program. Turn it off after the check.",
     "Rodada R5. Compila um diagnóstico na supressão de estruturas: vermelho mostra o peso, azul marca o painel que o compositor reconheceu. 0 o deixa fora de todo programa. Desligue após a verificação."
   ],
+  "shadecardradius": [
+    "With the structure suppression compiled (sf.clear st:1), the blur radius each refracting shade card asks the compositor for. The card blurs the panel's already blurred image again: Same as panel gives about 1.4x the panel's blur, 10 px is closest to the panel. Live.",
+    "Com a supressão de estruturas compilada (sf.clear st:1), o raio de blur que cada cartão refrativo da central pede ao compositor. O cartão desfoca de novo a imagem já desfocada do painel: Igual ao painel dá cerca de 1,4× o desfoque do painel; 10 px fica mais perto do painel. Ao vivo."
+  ],
   "shadestructpanel": [
     "Round R5. With the structure suppression compiled (sf.clear st:1), the panel's own blur in the unlocked notification shade carries its tag too while Quick Settings is collapsed, so the panel around and between the cards gets the same treatment and stays continuous with them. Live. Off: cards only.",
     "Rodada R5. Com a supressão de estruturas compilada (sf.clear st:1), o blur do próprio painel da central de notificações desbloqueada também recebe a marca enquanto o Quick Settings está recolhido, então o painel em volta e entre os cartões recebe o mesmo tratamento e continua com eles. Ao vivo. Desligado: só os cartões."

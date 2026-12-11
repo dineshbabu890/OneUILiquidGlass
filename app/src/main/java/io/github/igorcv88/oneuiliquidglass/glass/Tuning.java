@@ -434,6 +434,14 @@ public final class Tuning {
      */
     public final int shadeRefractRadius;
     /**
+     * PR 236 follow-up (debug.oulg.shadecardradius, live): a refracting card's own region radius while
+     * the structure operator is compiled (st:1, native filter). Negative: the panel's settled radius,
+     * as R5e (-1, the default). 0-60: that radius, never below 10. The card's region blurs an image that already holds the panel's blur
+     * (A3: sigma_eff^2 = sigma_panel^2 + sigma_card^2), so the matched radius gives the card about 1.4x
+     * the panel's sigma; 10 is the radius closest to the panel's own blur.
+     */
+    public final int shadeCardRadius;
+    /**
      * The compositor's shade filter as compiled (rf:<n> in debug.oulg.sf.clear): 0 native (one sample
      * of RenderEngine's own blurred texture, optics 28), 1 the optics-27 B-spline + 32-tap disc. A
      * library that publishes no rf (optics 27) has only the disc: 1.
@@ -657,6 +665,7 @@ public final class Tuning {
         sfOptics = Math.round(clamp(number("sf.optics", 0f), 0f, 1000f));
         shadeRefract = number("shaderefract", 0f) >= 1f;
         shadeRefractRadius = refractRadius(number("shaderefractradius", 0f));
+        shadeCardRadius = cardRadius(number("shadecardradius", -1f));
         shadeRefractDiag = number("shaderefractdiag", 0f) >= 1f;
         sfShadeDim = finiteClamp(number("sf.srdim", 0.08f), 0f, 0.3f, 0.08f);
         sfShadeRefract = compiledShadeRefract(prop("sf.clear", ""));
@@ -776,7 +785,7 @@ public final class Tuning {
         return "backdrop=" + backdrop + " profile=" + profile + " lens=" + lens + " rimhz=" + rimHz + " rimblur=" + rimBlur
                 + " refract=" + refract + " ior=" + ior + " blur=" + blur + " sat=" + saturation
                 + " disp=" + dispersion + " hz=" + hz + " hzkg=" + keyguardHz + " tint=" + tintAlpha
-                + " semradius=" + semRadius + " semradiuslens=" + semRadiusLens + " sflens=" + sfLens + " semcurve=" + semCurve + " semalpha=" + semAlpha + " semshape=" + semShape + " shadeblur=" + shadeBlur + " sfrefract=" + sfRefract + " live=" + live + " liveradius=" + liveRadius + " liveshaderadius=" + liveShadeRadius + " liveoptics=" + liveOptics + " livesheen=" + liveSheen + " liveglint=" + liveGlint + " shadeglint=" + shadeGlint + " livelens=" + liveLens + " lensmaxage=" + lensMaxAge + " lenssettle=" + lensSettle + " lensgate=" + lensGate + " lenstransition=" + lensTransition + " kgblurpath=" + kgBlurPath + " shadeblurpath=" + shadeBlurPath + " hublurpath=" + huBlurPath + " shadefadecut=" + shadeFadeCut + " hufadecut=" + huFadeCut + " kgblurradius=" + kgBlurRadius + " pillglass=" + pillGlass + " pillblur=" + pillBlur + " kgoptics=" + kgOptics + " huoptics=" + huOptics + " kglens=" + kgLens + " shadetone=" + shadeTone + " shadeveil=" + shadeVeil + " shadeadaptive=" + shadeAdaptive + " shadecap=" + shadeCap + " shadelift=" + shadeLift + " veilmax=" + veilMax + " shadeveilshare=" + shadeVeilShare + " stylelo=" + styleLo + " stylehi=" + styleHi + " lightglass=" + lightGlass + " lighttone=" + Integer.toHexString(lightTone) + " lightedge=" + lightEdge + " lightoutline=" + lightOutline + " shadelightglass=" + shadeLightGlass + " shadedarkglass=" + shadeDarkGlass + " livedarkalpha=" + liveDarkAlpha + " livedarkfill=" + liveDarkFill + " liverim=" + liveRim + " kgdarkalpha=" + kgDarkAlpha + " kgdarkfill=" + kgDarkFill + " kgrim=" + kgRim + " kgglint=" + kgGlint + " textswap=" + textSwap + " headertone=" + headerTone + " icontone=" + iconTone + " popuptone=" + popupTone + " popuplock=" + popupLock + " orphandraw=" + orphanDraw + " shadescaleveil=" + shadeScaleVeil + " shadelocal=" + shadeLocal + " paneldim=" + panelDim + " paneldimramp=" + panelDimRampMs + " shadehdr=" + shadeHdr + " panelblurcap=" + panelBlurCap + " panelnativegray=" + panelNativeGray + " panelcolor=" + Integer.toHexString(panelColor) + " sfoptics=" + sfOptics + " shaderefract=" + shadeRefract + " shaderefractradius=" + shadeRefractRadius + " sfshadefilter=" + sfShadeFilter + " sfshaderim=" + sfShadeRim + " shaderefractdiag=" + shadeRefractDiag + " sfshaderefract=" + sfShadeRefract + " kgwinblur=" + kgWinBlur + " headergap=" + headerGap + " perf=" + perf + " trace=" + trace + " mediaart=" + mediaArt + " qsmediaart=" + qsMediaArt + " edgepremul=" + edgePremulMode
+                + " semradius=" + semRadius + " semradiuslens=" + semRadiusLens + " sflens=" + sfLens + " semcurve=" + semCurve + " semalpha=" + semAlpha + " semshape=" + semShape + " shadeblur=" + shadeBlur + " sfrefract=" + sfRefract + " live=" + live + " liveradius=" + liveRadius + " liveshaderadius=" + liveShadeRadius + " liveoptics=" + liveOptics + " livesheen=" + liveSheen + " liveglint=" + liveGlint + " shadeglint=" + shadeGlint + " livelens=" + liveLens + " lensmaxage=" + lensMaxAge + " lenssettle=" + lensSettle + " lensgate=" + lensGate + " lenstransition=" + lensTransition + " kgblurpath=" + kgBlurPath + " shadeblurpath=" + shadeBlurPath + " hublurpath=" + huBlurPath + " shadefadecut=" + shadeFadeCut + " hufadecut=" + huFadeCut + " kgblurradius=" + kgBlurRadius + " pillglass=" + pillGlass + " pillblur=" + pillBlur + " kgoptics=" + kgOptics + " huoptics=" + huOptics + " kglens=" + kgLens + " shadetone=" + shadeTone + " shadeveil=" + shadeVeil + " shadeadaptive=" + shadeAdaptive + " shadecap=" + shadeCap + " shadelift=" + shadeLift + " veilmax=" + veilMax + " shadeveilshare=" + shadeVeilShare + " stylelo=" + styleLo + " stylehi=" + styleHi + " lightglass=" + lightGlass + " lighttone=" + Integer.toHexString(lightTone) + " lightedge=" + lightEdge + " lightoutline=" + lightOutline + " shadelightglass=" + shadeLightGlass + " shadedarkglass=" + shadeDarkGlass + " livedarkalpha=" + liveDarkAlpha + " livedarkfill=" + liveDarkFill + " liverim=" + liveRim + " kgdarkalpha=" + kgDarkAlpha + " kgdarkfill=" + kgDarkFill + " kgrim=" + kgRim + " kgglint=" + kgGlint + " textswap=" + textSwap + " headertone=" + headerTone + " icontone=" + iconTone + " popuptone=" + popupTone + " popuplock=" + popupLock + " orphandraw=" + orphanDraw + " shadescaleveil=" + shadeScaleVeil + " shadelocal=" + shadeLocal + " paneldim=" + panelDim + " paneldimramp=" + panelDimRampMs + " shadehdr=" + shadeHdr + " panelblurcap=" + panelBlurCap + " panelnativegray=" + panelNativeGray + " panelcolor=" + Integer.toHexString(panelColor) + " sfoptics=" + sfOptics + " shaderefract=" + shadeRefract + " shaderefractradius=" + shadeRefractRadius + " shadecardradius=" + shadeCardRadius + " sfshadefilter=" + sfShadeFilter + " sfshaderim=" + sfShadeRim + " shaderefractdiag=" + shadeRefractDiag + " sfshaderefract=" + sfShadeRefract + " kgwinblur=" + kgWinBlur + " headergap=" + headerGap + " perf=" + perf + " trace=" + trace + " mediaart=" + mediaArt + " qsmediaart=" + qsMediaArt + " edgepremul=" + edgePremulMode
                 + " iconmode=" + iconMode + " iconcardsize=" + notificationIconScale
                 + " statusiconsize=" + statusIconScale + " statusmaxicons=" + statusMaxIcons
                 + " iconinkmode=" + notificationIconInkMode + " statusinkmode=" + statusIconInkMode
@@ -856,6 +865,12 @@ public final class Tuning {
         return Math.round(Math.max(10f, Math.min(40f, v)));
     }
 
+    /** shadecardradius: negative (or invalid) the panel's radius (0 here), 0-9 raised to 10, at most 60. */
+    static int cardRadius(float v) {
+        if (Float.isNaN(v) || Float.isInfinite(v) || v < 0f) return 0;
+        return Math.round(Math.max(10f, Math.min(60f, v)));
+    }
+
     /** shadeveilshare: 0.50-0.90; invalid values keep the default 0.50. */
     static float veilShare(float v) {
         if (Float.isNaN(v) || Float.isInfinite(v)) return 0.50f;
@@ -890,7 +905,7 @@ public final class Tuning {
     public static final int SHADE_REFRACT_OPTICS = 27;
 
     /** PR 235 R5e: keys whose provenance the physical rounds verify (TUNING_SOURCE). */
-    static final String[] SOURCED = {"panelblurcap", "shaderefractradius", "shaderefract", "shadeveilshare", "shadestructpanel",
+    static final String[] SOURCED = {"panelblurcap", "shaderefractradius", "shadecardradius", "shaderefract", "shadeveilshare", "shadestructpanel",
             "paneldim", "paneldimramp", "shadehdr", "textswap"};
     private static String lastSources;
 

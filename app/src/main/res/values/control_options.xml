@@ -56,6 +56,7 @@
     <string name="control_option_31d64f897e37">Hybrid</string>
     <string name="control_option_7fa186bd9a0b">Identifies lens-rewritten shaders</string>
     <string name="control_option_e723a958ac2a">Same as overall blur</string>
+    <string name="control_option_3a39d8f6e4dc">Same as panel</string>
     <string name="control_option_3e59ff2f3f00">Same as pop-up</string>
     <string name="control_option_2bb7eef2ddc4">Same as the shade</string>
     <string name="control_option_9be0dc635d59">Limited slope, without folds</string>

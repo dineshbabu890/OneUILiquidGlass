@@ -286,6 +286,12 @@ public final class Applicability {
                 // running compositor reports sr:1 at optics 27 or later. Never locked: it enables the route.
                 if (!lens) return inactive(NEEDS_LENS);
                 return compiledShadeRefract(v("sf.clear")) ? ACTIVE : new Result(Kind.NEEDS_RESTART, NEEDS_SR_COMPILED);
+            case "shadecardradius":
+                // SemBlurBridge.shadeRegionRadius: the card's own radius under the structure operator. Live.
+                if (!lens) return inactive(NEEDS_LENS);
+                if (!on("shaderefract")) return inactive(NEEDS_SHADE_REFRACT);
+                if (!compiledShadeRefract(v("sf.clear"))) return new Result(Kind.NEEDS_RESTART, NEEDS_SR_COMPILED);
+                return compiledShadeStruct(v("sf.clear")) ? ACTIVE : inactive(CARD_RADIUS_NEEDS_STRUCT);
             case "shaderegionfade":
             case "shaderefractradius":
                 // SemBlurBridge.shadeRegionRadius: the tag's region radius of an admitted card. Live.
@@ -404,6 +410,7 @@ public final class Applicability {
     }
 
     static final String STRUCT_MATCHES_RADII = "Com a supressão de estruturas compilada, os cartões usam o raio do painel";
+    static final String CARD_RADIUS_NEEDS_STRUCT = "Sem a supressão de estruturas compilada, vale o Blur da região refrativa";
     static final String NEEDS_STRUCT = "Ligue a supressão de estruturas (sf.srstruct acima de 0)",
             NEEDS_STRUCT_COMPILED = "Compile a supressão de estruturas (sf.srstruct acima de 0) e reinicie o userspace";
     static final String NEEDS_CLEAR = "Usado com o vidro Transparente",

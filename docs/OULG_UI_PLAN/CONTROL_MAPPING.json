@@ -100,7 +100,7 @@
         "P": ["shadelightglass", "shadedarkglass", "shadebodylift", "panelblurcap"]
       },
       "details": {
-        "blur": ["panelblurcap@S,F,X,P", "sf.srstruct@F", "shadestructpanel@F", "sf.srstructreach@F", "sf.srstructlo@F", "sf.srstructtaps@F"],
+        "blur": ["panelblurcap@S,F,X,P", "sf.srstruct@F", "shadestructpanel@F", "shadecardradius@F", "sf.srstructreach@F", "sf.srstructlo@F", "sf.srstructtaps@F"],
         "refraction": ["shaderefract@F", "sf.shaderefract@F", "sf.sramp@F", "sf.srband@F", "sf.srbody@F", "sf.srlong@F", "shaderefractradius@F", "sf.srfilter@F", "sf.sredge@F", "sf.srcore@F", "sf.srrim@F", "sf.srlight@F", "sf.srdim@F"],
         "light": ["shadebodyneutralgain@S,F,X,P", "shadebodychromagain@S,F,X,P", "shadelinegain@S,F,X,P", "shadelinebase@S,F,X,P", "shadeedgeneutralgain@S,F,X,P", "shadeedgechromagain@S,F,X,P", "shadediffuse@S,F,X,P", "shadediffreach@S,F,X,P", "sf.shadediffuse@F", "sf.shadediffreach@F", "lightoutline@S,F,X,P", "lightedge@S", "liveoptics@S", "livesheen@S"],
         "color": ["lighttone@S,F,X,P", "panelcolor@S,F,X,P", "panelnativegray@S,F,X,P"],

@@ -18,6 +18,7 @@
     <string name="control_title_23295f63368a">Extra edge blur</string>
     <string name="control_title_ceef7c43b465">Extra core blur</string>
     <string name="control_title_f7e7d1c5c2d3">Refractive region blur</string>
+    <string name="control_title_55856966f95d">Cards\' own blur</string>
     <string name="control_title_fe0c016c9945">Additive edge (P3 compatibility)</string>
     <string name="control_title_6e66817a4666">Edge over colourful backgrounds</string>
     <string name="control_title_afaf92def85d">Edge over neutral backgrounds</string>

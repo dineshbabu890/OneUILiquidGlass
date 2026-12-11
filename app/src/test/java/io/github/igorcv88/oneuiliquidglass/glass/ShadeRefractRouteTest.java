@@ -188,6 +188,41 @@ public class ShadeRefractRouteTest {
     }
 
     /**
+     * PR 236 follow-up: under the structure operator shadecardradius sets the card's own radius (the
+     * card blurs the panel's image again); -1 (default) keeps the matched rule. Without the operator or
+     * on the disc it changes nothing. Out-of-range values are clamped to 10-60.
+     */
+    @Test public void theCardRadiusIsTheCardsOwnUnderTheStructureOperator() throws Exception {
+        String st = "o:29,t:3,sr:1,rf:0,rm:1,st:1";
+        Tuning def = tuning(config("sf.clear", st, "panelblurcap", "50"));
+        assertEquals(0, def.shadeCardRadius);
+        assertEquals(50, SemBlurBridge.shadeRegionRadius(def, 50));
+        Tuning ten = tuning(config("sf.clear", st, "panelblurcap", "50", "shadecardradius", "10", "shaderefractradius", "20"));
+        assertEquals(10, SemBlurBridge.shadeRegionRadius(ten, 50));
+        assertEquals("card", SemBlurBridge.radiiState(ten, 10, 50));
+        assertEquals("unsettled panel: the saved manual value", 20, SemBlurBridge.shadeRegionRadius(ten, -1));
+        Tuning same = tuning(config("sf.clear", st, "shadecardradius", "50"));
+        assertEquals("matched", SemBlurBridge.radiiState(same, 50, 50));
+        assertEquals(10, tuning(config("shadecardradius", "0")).shadeCardRadius);
+        assertEquals(10, tuning(config("shadecardradius", "4")).shadeCardRadius);
+        assertEquals(60, tuning(config("shadecardradius", "99")).shadeCardRadius);
+        assertEquals(0, tuning(config("shadecardradius", "-1")).shadeCardRadius);
+        assertEquals(0, tuning(config("shadecardradius", "NaN")).shadeCardRadius);
+        Tuning noStruct = tuning(config("sf.clear", "o:29,t:3,sr:1,rf:0,rm:1,st:0", "shadecardradius", "10"));
+        assertEquals(50, SemBlurBridge.shadeRegionRadius(noStruct, 50));
+        Tuning disc = tuning(config("sf.clear", "o:29,t:3,sr:1,rf:1,st:1", "shadecardradius", "10"));
+        assertEquals(SemBlurBridge.SHADE_DISC_REGION, SemBlurBridge.shadeRegionRadius(disc, 50));
+    }
+
+    /** A3's device fit: the card's region blurs the panel's image again (matched 1.41x, 10 px against 50 px ~1.02x). */
+    @Test public void theCascadeRatioFollowsA3() {
+        assertEquals(Math.sqrt(2), SemBlurBridge.cascadeSigmaRatio(50, 50), 1e-9);
+        double ten = SemBlurBridge.cascadeSigmaRatio(50, 10);
+        assertTrue(String.valueOf(ten), ten > 1.0 && ten < 1.03);
+        assertTrue(Double.isNaN(SemBlurBridge.cascadeSigmaRatio(-1, 10)));
+    }
+
+    /**
      * PR 233 final round: with shaderefractdiag off the module never sends the diagnostic level, in any
      * panel state; the two levels it does send keep their fraction under 1/16-exact radii (fp16) and
      * stay under the shader's 0.7 split. A tag that a scaled region distorts is the compositor's to

@@ -231,6 +231,7 @@ final class ControlDescriptions {
             case "shadebodylift": return R.string.control_description_shadebodylift;
             case "shadebodyneutralgain": return R.string.control_description_shadebodyneutralgain;
             case "shadecap": return R.string.control_description_shadecap;
+            case "shadecardradius": return R.string.control_description_shadecardradius;
             case "shadedarkglass": return R.string.control_description_shadedarkglass;
             case "shadediffreach": return R.string.control_description_shadediffreach;
             case "shadediffuse": return R.string.control_description_shadediffuse;

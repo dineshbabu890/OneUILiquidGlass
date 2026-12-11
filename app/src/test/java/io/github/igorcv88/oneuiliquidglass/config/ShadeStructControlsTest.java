@@ -71,6 +71,22 @@ public final class ShadeStructControlsTest {
         assertEquals(Applicability.Kind.ACTIVE, rules(CLEAR_ST, "shaderefract", "1").rule("shadestructpanel").kind);
     }
 
+    /** PR 236 follow-up: the card's own radius is live under the operator, placed with the shade blur, default -1. */
+    @Test public void theCardsOwnRadiusIsLiveUnderTheOperator() {
+        assertNotNull(Controls.get("shadecardradius"));
+        assertEquals("-1", SettingsRegistry.get("shadecardradius").defaultValue);
+        assertEquals(Applicability.Kind.INACTIVE, rules(CLEAR_ST).rule("shadecardradius").kind);
+        assertEquals(Applicability.Kind.NEEDS_RESTART, rules(null, "shaderefract", "1").rule("shadecardradius").kind);
+        Applicability.Result noStruct = rules(CLEAR29, "shaderefract", "1").rule("shadecardradius");
+        assertEquals(Applicability.Kind.INACTIVE, noStruct.kind);
+        assertEquals(Applicability.CARD_RADIUS_NEEDS_STRUCT, noStruct.reason);
+        assertEquals(Applicability.Kind.ACTIVE, rules(CLEAR_ST, "shaderefract", "1").rule("shadecardradius").kind);
+        Group blur = null;
+        for (Group g : ProductLayout.details(Controls.Surface.SHADE, Route.LENS_FROSTED)) if (g.id.equals("blur")) blur = g;
+        assertNotNull(blur);
+        assertTrue(blur.keys.contains("shadecardradius"));
+    }
+
     /** R5e: with the operator compiled the card radius follows the panel; the saved value is shown inactive. */
     @Test public void theCardRadiusIsMatchedWhileTheOperatorIsCompiled() {
         assertEquals(Applicability.Kind.ACTIVE, rules(CLEAR29, "shaderefract", "1").rule("shaderefractradius").kind);

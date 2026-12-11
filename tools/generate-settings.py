@@ -13,7 +13,7 @@ for line in text.splitlines():
  if key=='sf.clear': default=''; domain='readonly'; desc='Último programa compilado: modos Clear Glass e clareamentos efetivos (hu:<modo>,kg:<modo>,hl:<lift>,kl:<lift>,o:<optics>,t:<trace>; só hu/kg = biblioteca anterior à rodada 8); ausente = desconhecido, não confirma ativação.'
  rows[key]=(default,domain,desc or domain)
 READONLY=('sf.optics','sf.clear','sf.qslight')
-assert len(rows)==259,len(rows)
+assert len(rows)==260,len(rows)
 # Literal bounds follow Tuning; native limits are deliberately conservative UI limits, not C clamps.
 bools=set('lockedshadetone livelens shadeblur sfrefract liveblur kgwinblur kgsharedoptics pillglass textswap headertone icontone popuptone popuplock hupolicy shadelightadapt orphandraw shadelocal panelnativegray perf trace sf.norewrite sf.kgfixedrim qs.tilelight qs.tiledark qs.hideoffdiscs'.split())
 ints=set('qs.edgeblur rimhz hz hzkg tint lensmaxage lenssettle lenstransition liveradius liveshaderadius semradius semradiuslens semalpha kgblurpath shadeblurpath hublurpath kgblurradius pillblur kgoptics huoptics livedarkalpha livedarkfill kgdarkalpha kgdarkfill shadescaleveil panelblurcap sf.taps sf.kgtaps edgepremul'.split())
@@ -46,13 +46,13 @@ titles.update({'shadebodyneutralgain':'Brilho do corpo sobre fundo neutro','shad
 titles.update({'shadesample':'Cadência de detecção da central','shadelightadapt':'Brilho do corpo nas revisões','hupolicy':'Política perceptual do pop-up'})
 ints.update(('shadesample','paneldimramp'));
 titles.update({'paneldimramp':'Entrada do escurecimento do painel','shadehdr':'Contraste da central com HDR'})
-ints.update(('shaderefractradius','sf.shaderefract','sf.srfilter','sf.srdiag','sf.srstructtaps','sf.srstructdiag'))
+ints.update(('shaderefractradius','shadecardradius','sf.shaderefract','sf.srfilter','sf.srdiag','sf.srstructtaps','sf.srstructdiag'))
 # PR 235 R5 (sfhook/struct.h): oulg_fix_struct's domains.
 native.update({'srstruct':(0,1),'srstructreach':(16,96),'srstructlo':(.02,.3),'srstructtaps':(4,12),'srstructdiag':(0,1)})
 titles.update({'sf.srstruct':'Supressão de estruturas no blur','sf.srstructreach':'Alcance da supressão','sf.srstructlo':'Limiar da supressão',
                'sf.srstructtaps':'Amostras da supressão','sf.srstructdiag':'Diagnóstico da supressão','shadestructpanel':'Supressão também no painel'})
 native.update({'shaderefract':(0,1),'shaderefractdiag':(0,1),'srband':(.42,1),'sramp':(0,.5),'srbody':(0,.15),'sredge':(0,64),'srcore':(0,64),'srdim':(0,.3),'srlight':(0,2),'srfilter':(0,1),'srlong':(1,2.5),'srrim':(0,1.5),'srdiag':(0,1)})
-titles.update({'shaderefract':'Refração dos cartões','shaderefractdiag':'Diagnóstico da refração','shaderefractradius':'Blur da região refrativa',
+titles.update({'shaderefract':'Refração dos cartões','shaderefractdiag':'Diagnóstico da refração','shaderefractradius':'Blur da região refrativa','shadecardradius':'Blur próprio dos cartões',
                'sf.shaderefract':'Material refrativo do compositor','sf.srband':'Largura da banda refrativa',
                'sf.sramp':'Intensidade da refração da borda','sf.srbody':'Refração do corpo da central',
                'sf.sredge':'Blur adicional da borda','sf.srcore':'Blur adicional do miolo',
@@ -124,7 +124,7 @@ for key,(default,domain,desc) in rows.items():
  if key=='hufadecut': scope='headsup'
  if key.startswith('sf.hc'): scope='headsup'
  if key.startswith('sf.kc'): scope='keyguard'
- if key.startswith('sf.sr') or key in ('sf.shaderefract','shaderefract','shaderefractradius','shaderefractdiag','shadeveilshare'): scope='shade'
+ if key.startswith('sf.sr') or key in ('sf.shaderefract','shaderefract','shaderefractradius','shadecardradius','shaderefractdiag','shadeveilshare'): scope='shade'
  unit='px' if key.endswith('diffreach') else 'ms' if 'ms' in domain else 'Hz' if 'Hz' in domain else 'px' if 'px' in domain or sf and ('core' in key) else 'dp' if key=='headergap' else 'rad' if key=='sf.kgtilt' else ''
  advanced=sf or group in ('Captura','Diagnóstico') or key in ('semcurve','semshape','kgblurpath','shadeblurpath','hublurpath','kgwinblur','huoptics','kgsharedoptics')
  title=titles.get(key, desc.split(': ',1)[-1].split(';')[0])

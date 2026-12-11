@@ -64,6 +64,7 @@ final class ControlOptions {
             case "Híbrida": return R.string.control_option_31d64f897e37;
             case "Identifica os programas reescritos pela lente": return R.string.control_option_7fa186bd9a0b;
             case "Igual ao desfoque geral": return R.string.control_option_e723a958ac2a;
+            case "Igual ao painel": return R.string.control_option_3a39d8f6e4dc;
             case "Igual ao pop-up": return R.string.control_option_3e59ff2f3f00;
             case "Igual à central": return R.string.control_option_2bb7eef2ddc4;
             case "Inclinação limitada, sem dobras": return R.string.control_option_9be0dc635d59;
