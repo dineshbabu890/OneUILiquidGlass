@@ -254,8 +254,8 @@ public final class QuickSettingsHooks {
                 @Override protected void beforeHookedMethod(MethodHookParam p) {
                     QsDetailProbe.Snapshot detail = edge.detailProbe.capture(p.args);
                     if (detail != null) p.setObjectExtra("qsDetailProbe", detail);
-                    if (clearDuplicateDetailFill(p.args)) {
-                        p.setObjectExtra("qsPopupOutline", Boolean.TRUE);
+                    if (admitPopupDetail(p.args)) {
+                        p.setObjectExtra("oulgPopupDetail", p.args[3]);
                         return;
                     }
                     Pending q = pending.get();
@@ -301,8 +301,9 @@ public final class QuickSettingsHooks {
                         q.discRegistered=true;
                         discBackground.element(p.thisObject,q.discKind,q.nativeDiscFill,q.discModel);
                     }
-                    if (!p.hasThrowable() && p.getObjectExtra("qsPopupOutline") != null)
-                        edge.popupOutline(p.thisObject);
+                    Object popupShape = p.getObjectExtra("oulgPopupDetail");
+                    if (!p.hasThrowable() && popupShape != null)
+                        edge.element(p.thisObject, popupShape, 0f, 1f, edge.selected(QsDetailOwner.POPUP_ROLE));
                     Object outer = p.getObjectExtra("oulgOuterDetail");
                     if (!p.hasThrowable() && outer instanceof String)
                         edge.element(p.thisObject, null, 0f, 1f, edge.selected((String) outer));
@@ -398,7 +399,7 @@ public final class QuickSettingsHooks {
         }
     }
 
-    private boolean clearDuplicateDetailFill(Object[] a) {
+    private boolean admitPopupDetail(Object[] a) {
         Object composer = detailComposer.get();
         if (composer == null || a.length < 4 || !(a[0] instanceof Long)
                 || !(a[2] instanceof Float) || a[3] == null) return false;
@@ -412,11 +413,12 @@ public final class QuickSettingsHooks {
             if (content.current() != null && content.current().media) return false;
             // Capture even when disabled; restore/reapply via the existing live QS refresh.
             if (capture(composer) == null || !enabled() || !QsCapsuleOptics.available()) return false;
-            a[0] = QsDetailFillPolicy.clearFill();
+            // Keep Samsung's native fill in BackgroundElement as the fail-closed fallback;
+            // QuickSettingsEdgeLight suppresses BackgroundNode.color only on frames where optics draw.
             if (Probe.trace || !detailFillLogged) {
                 detailFillLogged = true;
-                Probe.log("QS_DETAIL_FILL", "state=applied native=" + hex(original)
-                        + " effective=" + hex((Long)a[0]) + " owner=" + QsDetailFillPolicy.METHOD);
+                Probe.log("QS_DETAIL_FILL", "state=owned native=" + hex(original)
+                        + " role=" + QsDetailOwner.POPUP_ROLE + " owner=" + QsDetailFillPolicy.METHOD);
             }
             return true;
         } catch (RuntimeException | LinkageError e) {
@@ -815,7 +817,8 @@ public final class QuickSettingsHooks {
     private void opticsResult(QsOpticsCoverage.Token token, boolean drawn, long session) {
         java.lang.ref.WeakReference<Object> ref = token.box;
         Object box = ref == null ? null : ref.get();
-        if (!litRims.report(box, drawn, session)) return;
+        boolean transientGeometry = !drawn && QuickSettingsEdgeLight.INVALID_CORNER_RADIUS.equals(token.fallback);
+        if (!litRims.report(box, drawn, session, transientGeometry)) return;
         if (Probe.trace) Probe.log("QS_RIM_OWNER", "session=" + session + " id=" + token.id + " role=" + token.role
                 + " rim=" + (drawn ? "attenuated" : "full"));
         recompose(box);

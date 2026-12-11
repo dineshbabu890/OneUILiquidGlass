@@ -36,6 +36,8 @@ public class SettingsRegistryTest {
         while (c.find()) readers.add(c.group(1));
         Set<String> registered = new TreeSet<>();
         for (SettingSpec s : SettingsRegistry.all()) registered.add(s.key);
+        // The explicit sized qslayers selector is an ephemeral string, not a saved numeric setting.
+        assertTrue(readers.remove("qslayers"));
         assertEquals(registered.size(), readers.size());
         assertEquals(readers, registered);
     }

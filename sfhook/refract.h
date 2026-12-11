@@ -935,6 +935,7 @@ struct oulg_clear {
     float sdim, slight;                             // panel dim continued when the tag asks (1 - sdim); edge-light gain
     int sfilter;                                    // optics 28: 0 native (one read), 1 optics-27 disc chain
     float slong, srim;                              // optics 29: long-edge gain G (1 = 28), rim gain (0 = none)
+    int qsproof;                                    // exact Optics 29 QS proof selector, opt-in
     int sdiag;                                      // 1: compile the s >= 0.7 diagnostic in (default 0: absent)
     // PR 235 R5: structure suppression on the shade blur (struct.h). sstruct 0: nothing emitted.
     float sstruct, sreach, slo;                     // strength k (0 off), middle ring reach (px), relative-contrast threshold
@@ -950,7 +951,7 @@ static const struct oulg_clear OULG_CLEAR_DEFAULT = {
     0.04f, 0.85f, 0.0f, 0.0f, 1.0f, 0.5f,
     {2.0f, 2.0f}, 1.05f, 0.0f, 0.0f,
     1.0f, {0.30f, 0.0f}, 0.75f, 0, 0.0f,
-    0, 0.60f, 0.30f, 0.03f, 24.0f, 44.0f, 0.08f, 0.0f, 0, 2.0f, 0.5f, 0,
+    0, 0.60f, 0.30f, 0.03f, 24.0f, 44.0f, 0.08f, 0.0f, 0, 2.0f, 0.5f, 0, 0,
     0.0f, 96.0f, 0.08f, 12, 0};
 
 static float oulg_in(float v, float lo, float hi, float fallback) { return v >= lo && v <= hi ? v : fallback; }
@@ -1594,8 +1595,22 @@ static int oulg_lib_into(char *out, size_t cap, int external, int debug, const s
                                                          (double) p[i].lwidth, (double) p[i].lfloor, (double) p[i].lcap)) return 0;
         }
         if (!oulg_append(out, cap, &at, "%s", "  return c;\n}\n")) return 0;
+        size_t edge_at = at;
         if (!oulg_append(out, cap, &at, OULG_FS_EDGE_FMT, (double) p[3].light, (double) p[3].lwidth, (double) p[3].lfloor,
                          (double) p[3].lcap, p[3].lens > 0.0f ? (double) p[3].body : 0.0)) return 0;
+        if (cl->qsproof == 1) {
+            static const char edge_head[] = "mediump vec4 oulg_edge(sampler2D s, highp vec2 uv, mediump vec4 c) {\n";
+            static const char proof[] =
+                "  if (abs(voulg_tag.y - 125.8125) < 0.025 && abs(voulg_tag.z * 2.0 - 1312.0) <= 3.0"
+                " && abs(voulg_tag.w * 2.0 - 1372.0) <= 3.0 && oulg_dp > 12.0 && oulg_dp < 20.0"
+                " && abs(voulg_vp.x) < 0.4) return vec4(0.0, 0.85, 0.2, 1.0);\n";
+            size_t insert = edge_at + sizeof(edge_head) - 1;
+            size_t length = sizeof(proof) - 1;
+            if (at + length >= cap || memcmp(out + edge_at, edge_head, sizeof(edge_head) - 1) != 0) return 0;
+            memmove(out + insert + length, out + insert, at - insert + 1);
+            memcpy(out + insert, proof, length);
+            at += length;
+        }
         const char *slot = debug == 2 ? "if (oulg_on > 0.0 && oulg_pf > 0.5 && oulg_pf < 1.5) return oulg_kg_luma_probe(s, uv);\n"
                          : debug >= 3 ? "if (oulg_on > 0.0) return oulg_map;\n" : "";
         if (!oulg_lens_text(tmp, OULG_TEXT_CAP, p, slot)) return 0;
@@ -1876,6 +1891,9 @@ static char *oulg_rewrite_clip_cl(const char *src, int debug, const struct oulg_
     oulg_fix_params(p);
     struct oulg_clear cl = clear ? *clear : OULG_CLEAR_DEFAULT;
     oulg_fix_clear(&cl);
+    // Clip programs reconstruct geometry in fragment coordinates; they have no FillRRect varying.
+    // Leave this variant executable when the FillRRect-only marker is armed.
+    cl.qsproof = 0;
     oulg_shade_profiles(p, &cl);
     int flip = strstr(src, "u_skRTFlip") != NULL;
     char block[3584];

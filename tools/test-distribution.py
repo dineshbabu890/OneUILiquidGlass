@@ -29,6 +29,11 @@ class DistributionTests(unittest.TestCase):
         c=(ROOT/'sfhook/oulg_sf.c').read_text();registry=(ROOT/'app/src/main/java/io/github/igorcv88/oneuiliquidglass/config/SettingsRegistry.java').read_text()
         readers=set(re.findall(r'(?:number|prop|color|iconColor)\("([a-z0-9.]+)"',java))|set(re.findall(r'debug\.oulg\.([a-z0-9.]+)',c))
         specs=set(re.findall(r'add\(new SettingSpec\("([a-z0-9.]+)"',registry))
+        # qslayers is an existing, explicitly armed string selector, not a persisted numeric control.
+        selector=(ROOT/'app/src/main/java/io/github/igorcv88/oneuiliquidglass/hooks/QsLayerIsolation.java').read_text()
+        self.assertIn('PROP = "debug.oulg.qslayers"', selector)
+        self.assertIn('strcmp(qs_isolation, "container@1312x1372:128") == 0', c)
+        readers.remove('qslayers')
         self.assertEqual(len(specs),len(readers));self.assertEqual(readers,specs)
     def test_compositor_defaults_are_valid_helper_decimals(self):
         catalogue=(ROOT/'docs/PROPERTY_CATALOG_2026-10-26.md').read_text()

@@ -493,6 +493,9 @@ static void clear_params(struct oulg_clear *c) {
     // PR 233 final round: .srdiag 1 compiles the shade diagnostic in (refract.h OULG_SHADE_DIAG); 0
     // (default) leaves it out of every program, so no tag can select it. Read at compile: restart.
     c->sdiag = (int) prop_float("debug.oulg.sf.srdiag", 0.0f);
+    char qs_isolation[PROP_VALUE_MAX];
+    c->qsproof = __system_property_get("debug.oulg.qslayers", qs_isolation) > 0
+            && strcmp(qs_isolation, "container@1312x1372:128") == 0;
     // PR 235 R5 (struct.h): .srstruct (structure suppression strength, 0 = nothing emitted), .srstructreach
     // (px), .srstructlo (relative-contrast threshold), .srstructtaps (4, 6, 8, 12) and .srstructdiag
     // (1 compiles the weight diagnostic in). Read at compile: restart.
@@ -678,8 +681,8 @@ void glShaderSource(GLuint shader, GLsizei count, const GLchar *const *strings, 
                 qs_recognized++; if (ok) qs_compiled++;
                 if (qs_recognized <= 8)
                     __android_log_print(ANDROID_LOG_INFO, TAG,
-                        "QS_SF_PROFILE3 sfPid=%d start=%llu got=%d rewrite=%d profileTag=3 scope=shader-capability recognized=%u compiled=%u drawn=unmeasured light=%.3f",
-                        getpid(), oulg_start(getpid()), health_got, ok, qs_recognized, qs_compiled, (double)profiles[3].light);
+                        "QS_SF_PROFILE3 sfPid=%d start=%llu got=%d rewrite=%d profileTag=3 scope=shader-capability qsProof=%d recognized=%u compiled=%u drawn=unmeasured light=%.3f",
+                        getpid(), oulg_start(getpid()), health_got, ok, clear.qsproof, qs_recognized, qs_compiled, (double)profiles[3].light);
                 pthread_mutex_unlock(&health_lock);
             }
             if (ok && lift_trace) lift_note_shader(shader, lift_bits(frag, &clear), &clear);

@@ -344,6 +344,10 @@ public final class QuickSettingsGlass {
     /** Blur radius of an edge-light region: only the luma right at the outline matters, kept local. */
     public static final int EDGE_BLUR_PX = 8;
 
+    public static int edgeBlurPx(int requested) {
+        return Math.max(1, Math.min(32, requested));
+    }
+
     /**
      * A uniform rounded rectangle cannot have a circular corner larger than half its
      * short side. Resolve before tagging (Skia would otherwise clamp away the fraction),

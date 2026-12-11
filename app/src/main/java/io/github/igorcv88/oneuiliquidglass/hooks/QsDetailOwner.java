@@ -7,10 +7,13 @@ final class QsDetailOwner {
     static final String RECTANGLE = "androidx.compose.ui.graphics.RectangleShapeKt$RectangleShape$1";
     static final String BRIGHTNESS_ROLE = "brightness-detail";
     static final String SOUND_ROLE = "sound-detail";
+    static final String POPUP_ROLE = "popup-detail";
 
     private QsDetailOwner() {}
 
-    static boolean outer(String role) { return BRIGHTNESS_ROLE.equals(role) || SOUND_ROLE.equals(role); }
+    static boolean outer(String role) {
+        return BRIGHTNESS_ROLE.equals(role) || SOUND_ROLE.equals(role) || POPUP_ROLE.equals(role);
+    }
 
     static String outerOwner(StackTraceElement[] stack) {
         for (StackTraceElement frame : stack) {

@@ -47,9 +47,14 @@ import io.github.igorcv88.oneuiliquidglass.glass.Tuning;
  * in without this display list being recorded again.</p>
  */
 final class QuickSettingsEdgeLight {
+    static final String INVALID_CORNER_RADIUS = "invalid-corner-radius";
     private static final int MIN_OPTICS = 10;
     /** Containers recoloured in one composition are bound in the same frame; more is a leak. */
     private static final int MAX_PENDING_ELEMENTS = 256;
+    private static final int MAX_POOLED_BRIDGES = 8;
+    private final ArrayList<BackgroundBlurBridge> bridgePool = new ArrayList<>(MAX_POOLED_BRIDGES);
+    private Object pooledRoot;
+    private int activePopupDetails;
     private final ClassLoader loader;
     final QsDetailProbe detailProbe = new QsDetailProbe();
     private final BooleanSupplier enabled, option, master;
@@ -103,8 +108,12 @@ final class QuickSettingsEdgeLight {
     private boolean contentBoundary;
     private static final class DrawFrame {
         final Object node, scope;
-        boolean consumed, nativeFillSuppressed;
+        boolean consumed, nativeFillSuppressed, opticsDrawn, compositorDrawn, suppressedByPopupDetail;
         float detailRadius = -1f;
+        float width, height, density;
+        int diagnosticMask;
+        boolean diagnosticAgslSkipped;
+        String opticsParameters;
         DrawFrame(Object node, Object scope) { this.node=node; this.scope=scope; }
     }
     private float ancestorAlpha, edgeFade;
@@ -157,14 +166,17 @@ final class QuickSettingsEdgeLight {
         List<Object> redraw = null;
         synchronized (this) {
             Object previous = liveShapes.put(box, shape);
-            if (previous == null || previous == shape) return;
+            if (previous == shape) return;
             for (Map.Entry<Object, Edge> en : nodes.entrySet()) {
                 Edge e = en.getValue();
                 java.lang.ref.WeakReference<Object> ref = e.spec.token.box;
                 if (ref == null || ref.get() != box || en.getKey() == null) continue;
+                if (previous == null && e.spec.shape == shape && !e.invalidTag) continue;
                 if (redraw == null) redraw = new ArrayList<>();
                 redraw.add(en.getKey());
                 e.geometryReports = 0;
+                e.invalidTag = false;
+                e.invalidCornerReported = false;
                 if (shapeRefreshLogs < 32) {
                     shapeRefreshLogs++;
                     Probe.log("QS_SHAPE_REFRESH", "session=" + coverage.session() + " id=" + e.spec.token.id
@@ -192,6 +204,8 @@ final class QuickSettingsEdgeLight {
         Spec spec;
         BackgroundBlurBridge bridge;
         int lastGeometryW = -1, lastGeometryH = -1, geometryReports;
+        int lastWidth, lastHeight, clipRetries;
+        String detailAdmitState;
         float lastGeometryRadius = -1f, lastGeometryTag = -1f;
         Object root;
         float tag = -1f;
@@ -199,6 +213,13 @@ final class QuickSettingsEdgeLight {
         final Rect region = new Rect();
         final float[] regionRadii = new float[8];
         boolean drawn, invalidTag, clipRetryPosted, brightnessFillReported, awaitingVisibleDraw;
+        WeakReference<Object> popupOutline;
+        WeakReference<Object> popupDetailOwner;
+        boolean popupCovered;
+        String diagnosticDraw;
+        int diagnosticReports;
+        int gridWidth, gridHeight, gridReports, gridViewportReports;
+        String lastGridViewportKey;
         /** Report malformed Compose corner geometry at most once for this bound node. */
         boolean invalidCornerReported;
         Edge(Spec spec) { this.spec = spec; }
@@ -213,6 +234,7 @@ final class QuickSettingsEdgeLight {
                     diagnostic.event(QuickSettingsEdgeDiagnostics.Event.REGION_RELEASED, "");
             }
             bridge = null; root = null; tag = -1f; drawn = false;
+            publishPopupCoverage(this, false);
         }
     }
 
@@ -308,7 +330,11 @@ final class QuickSettingsEdgeLight {
                     p.setObjectExtra("qsEdgePrevious", drawing.get());
                     if (nodes.containsKey(p.thisObject)) drawing.set(new DrawFrame(p.thisObject, p.args[0]));
                     else drawing.remove();
-                    if (draw(p.thisObject, p.args[0])) {
+                    boolean replaceFill = draw(p.thisObject, p.args[0]);
+                    Long fallback = popupNodes.get(p.thisObject);
+                    if (fallback != null && !popupDrawn(p.thisObject)) {
+                        setDrawColor(p, fallback);
+                    } else if (replaceFill) {
                         Field color = Reflect.field(p.thisObject.getClass(), "color");
                         if (color != null && color.getType() == long.class) {
                             try {
@@ -339,6 +365,16 @@ final class QuickSettingsEdgeLight {
                         } else {
                             Edge e = nodes.get(f.node);
                             if (e != null) result(e.spec.token, false, "background-draw-threw");
+                        }
+                    }
+                    if (f != null && f.node == p.thisObject) {
+                        Edge edge = nodes.get(f.node);
+                        if (edge != null && edge.popupOutline != null) {
+                            publishPopupCoverage(edge, !p.hasThrowable()
+                                    && (f.opticsDrawn || f.diagnosticAgslSkipped) && f.compositorDrawn);
+                            logDiagnosticDraw(edge, f);
+                        } else if (edge != null && QsDetailOwner.POPUP_ROLE.equals(edge.spec.token.role)) {
+                            logDiagnosticDraw(edge, f);
                         }
                     }
                     Object nativeColor = p.getObjectExtra("qsNativeColor");
@@ -392,16 +428,85 @@ final class QuickSettingsEdgeLight {
             diagnostic.event(QuickSettingsEdgeDiagnostics.Event.ELEMENT, "element=" + identity(element));
     }
 
-    private final WeakIdentityMap<Object, Boolean> popupElements = new WeakIdentityMap<>();
-    private final java.util.Set<Object> popupNodes = java.util.Collections.newSetFromMap(new WeakHashMap<>());
+    private final WeakIdentityMap<Object, Long> popupElements = new WeakIdentityMap<>();
+    private final WeakIdentityMap<Object, Long> popupNodes = new WeakIdentityMap<>();
+    private final WeakIdentityMap<Object, Edge> popupCoverage = new WeakIdentityMap<>();
 
-    synchronized void popupOutline(Object element) { popupElements.put(element, Boolean.TRUE); }
+    synchronized void popupOutline(Object element, long nativeColor) { popupElements.put(element, nativeColor); }
 
-    private boolean popupInset(Object node, Edge edge, int width, int height, int inset) {
-        if (!"container".equals(edge.spec.token.role) || inset <= 0) return false;
-        for (Object outline : popupNodes)
-            if (QsComposeGeometry.surrounds(outline, node, width, height, inset)) return true;
-        return false;
+    private static boolean container(Edge edge) { return "container".equals(edge.spec.token.role); }
+
+    interface Surrounds { boolean test(Object outer, Object inner, int width, int height, int inset); }
+    private Surrounds surrounds = QsComposeGeometry::surrounds;
+
+    private Object popupInset(Object node, Edge edge, int width, int height, int inset) {
+        if (!container(edge) || inset <= 0 || popupNodes.size() == 0) return null;
+        for (Object outline : popupNodes.keys())
+            if (surrounds.test(outline, node, width, height, inset)) return outline;
+        return null;
+    }
+
+    private Object activePopupDetailSurrounding(Object innerNode, Edge innerEdge, int width, int height, int inset) {
+        if (activePopupDetails == 0 || !container(innerEdge) || inset <= 0 || nodes.isEmpty()) return null;
+        for (Map.Entry<Object, Edge> entry : nodes.entrySet()) {
+            Object detailNode = entry.getKey();
+            Edge detailEdge = entry.getValue();
+            if (detailNode == null || detailNode == innerNode || detailEdge == null) continue;
+            if (!QsDetailOwner.POPUP_ROLE.equals(detailEdge.spec.token.role)) continue;
+            if (QsComposeGeometry.alpha(detailNode) <= 0f) continue;
+            if (surrounds.test(detailNode, innerNode, width, height, inset)) return detailNode;
+        }
+        return null;
+    }
+
+    private boolean surroundedByActivePopupDetail(Edge edge, boolean useTraversal) {
+        Object owner = edge.popupDetailOwner == null ? null : edge.popupDetailOwner.get();
+        if (owner == null) return false;
+        float ownerAlpha = useTraversal ? traversal.alpha(owner) : QsComposeGeometry.alpha(owner);
+        if (!nodes.containsKey(owner) || ownerAlpha <= 0f) {
+            edge.popupDetailOwner = null;
+            return false;
+        }
+        return true;
+    }
+
+    private boolean popupDrawn(Object outline) {
+        Edge edge = popupCoverage.get(outline);
+        return edge != null && edge.popupCovered && enabled.getAsBoolean() && !suppressed
+                && edge.bridge != null && edge.bridge.drawable.getAlpha() > 0;
+    }
+
+    private void associatePopup(Edge edge, Object outline) {
+        Object previous = edge.popupOutline == null ? null : edge.popupOutline.get();
+        if (previous == outline) return;
+        publishPopupCoverage(edge, false);
+        edge.popupOutline = outline == null ? null : new WeakReference<>(outline);
+    }
+
+    private void publishPopupCoverage(Edge edge, boolean covered) {
+        Object outline = edge.popupOutline == null ? null : edge.popupOutline.get();
+        if (outline == null || edge.popupCovered == covered) return;
+        edge.popupCovered = covered;
+        if (covered) popupCoverage.put(outline, edge);
+        else if (popupCoverage.get(outline) == edge) popupCoverage.remove(outline);
+        View view = host.get();
+        if (view == null || invalidateDraw == null) return;
+        WeakReference<Object> target = new WeakReference<>(outline);
+        view.postOnAnimation(() -> {
+            Object node = target.get();
+            if (node == null || popupNodes.get(node) == null || host.get() != view) return;
+            try { invalidateDraw.invoke(null, node); }
+            catch (ReflectiveOperationException | RuntimeException e) { Probe.error("QS_POPUP_FILL_REDRAW_FAILED", e); }
+        });
+    }
+
+    private static void setDrawColor(XC_MethodHook.MethodHookParam p, long value) {
+        Field color = Reflect.field(p.thisObject.getClass(), "color");
+        if (color == null || color.getType() != long.class) return;
+        try {
+            p.setObjectExtra("qsNativeColor", color.getLong(p.thisObject));
+            color.setLong(p.thisObject, value);
+        } catch (IllegalAccessException ignored) { }
     }
 
     /** SecQSPanelCompose.attachComposeView: the panel root and its expansion state. */
@@ -414,6 +519,8 @@ final class QuickSettingsEdgeLight {
             unwatch(old);
             closeRegions("host-replaced");
             nodes.clear(); elements.clear(); knownElements.clear();
+            popupNodes.clear(); popupCoverage.clear();
+            activePopupDetails = 0;
             hostGeneration++;
         }
         host = new WeakReference<>(view instanceof View ? (View) view : null);
@@ -449,8 +556,9 @@ final class QuickSettingsEdgeLight {
     private synchronized void bind(Object element, Object node) {
         if (node == null) return;
         detailProbe.bind(element, node);
-        if (popupElements.get(element) != null) popupNodes.add(node);
-        else popupNodes.remove(node);
+        Long popupColor = popupElements.get(element);
+        if (popupColor != null) popupNodes.put(node, popupColor);
+        else { popupNodes.remove(node); popupCoverage.remove(node); }
         Spec s = elements.remove(element);
         Edge e = nodes.get(node);
         if (s != null) {
@@ -473,31 +581,98 @@ final class QuickSettingsEdgeLight {
                     && diagnostic.count(QuickSettingsEdgeDiagnostics.Event.ELEMENT_UNMATCHED))
                 diagnostic.event(QuickSettingsEdgeDiagnostics.Event.ELEMENT_UNMATCHED,
                         "element=" + identity(element) + " node=" + identity(node) + " pending=" + elements.size());
-            if (e != null) { releaseNode(e); nodes.remove(node); }
+            if (e != null) {
+                if (QsDetailOwner.POPUP_ROLE.equals(e.spec.token.role) && activePopupDetails > 0) activePopupDetails--;
+                releaseNode(e); nodes.remove(node);
+            }
             return;
         }
         if (e != null && e.spec == s) return;
         if (e != null && e.spec.token.role.equals(s.token.role)) {
-            e.park();
+            if (!QsDetailOwner.outer(s.token.role)) e.park();
             e.awaitingVisibleDraw = false;
             e.spec = s;
+            associatePopup(e, null);
             e.clipRetryPosted = false;
             compatibleRebinds++;
         } else {
-            if (e != null) releaseNode(e);
+            if (e != null) {
+                if (QsDetailOwner.POPUP_ROLE.equals(e.spec.token.role) && activePopupDetails > 0) activePopupDetails--;
+                releaseNode(e);
+            }
+            if (QsDetailOwner.POPUP_ROLE.equals(s.token.role)) activePopupDetails++;
             nodes.put(node, new Edge(s));
         }
+        if (QsDetailOwner.outer(s.token.role)) suppressed = false;
         coverage.stage(s.token, "bound", "element=" + identity(element) + " node=" + identity(node));
         if (diagnostic.count(QuickSettingsEdgeDiagnostics.Event.BIND))
             diagnostic.event(QuickSettingsEdgeDiagnostics.Event.BIND,
                     "element=" + identity(element) + " node=" + identity(node));
     }
 
-    private synchronized void unbind(Object node) {
-        detailProbe.detach(node);
-        popupNodes.remove(node);
-        Edge e = nodes.isEmpty() ? null : nodes.remove(node);
-        if (e != null) releaseNode(e);
+    private void unbind(Object node) {
+        List<Object> restorePopupTiles = null;
+        synchronized (this) {
+            detailProbe.detach(node);
+            popupNodes.remove(node);
+            popupCoverage.remove(node);
+            Edge e = nodes.isEmpty() ? null : nodes.remove(node);
+            if (e != null) {
+                if (QsDetailOwner.POPUP_ROLE.equals(e.spec.token.role)) {
+                    if (activePopupDetails > 0) activePopupDetails--;
+                    for (Map.Entry<Object, Edge> en : nodes.entrySet()) {
+                        Edge other = en.getValue();
+                        if (other.popupDetailOwner != null && other.popupDetailOwner.get() == node) {
+                            other.popupDetailOwner = null;
+                            if (en.getKey() != null) {
+                                if (restorePopupTiles == null) restorePopupTiles = new ArrayList<>(2);
+                                restorePopupTiles.add(en.getKey());
+                            }
+                        }
+                    }
+                }
+                recycleNode(e);
+            }
+        }
+        if (restorePopupTiles != null && invalidateDraw != null) {
+            for (Object inner : restorePopupTiles) {
+                try { invalidateDraw.invoke(null, inner); }
+                catch (ReflectiveOperationException | RuntimeException ex) { Probe.error("QS_EDGE_REDRAW_FAILED", ex); }
+            }
+        }
+    }
+
+    private void clearPool() {
+        for (int i = 0; i < bridgePool.size(); i++) bridgePool.get(i).release();
+        bridgePool.clear();
+        pooledRoot = null;
+    }
+
+    private BackgroundBlurBridge acquirePooledBridge(Object root) {
+        if (root == null || pooledRoot != root) {
+            clearPool();
+            return null;
+        }
+        return bridgePool.isEmpty() ? null : bridgePool.remove(bridgePool.size() - 1);
+    }
+
+    private void recycleNode(Edge e) {
+        if (e.bridge != null && visible && !suppressed && active() && e.root != null
+                && (pooledRoot == null || pooledRoot == e.root)
+                && bridgePool.size() < MAX_POOLED_BRIDGES) {
+            e.park();
+            bridgePool.add(e.bridge);
+            pooledRoot = e.root;
+            e.bridge = null;
+            e.root = null;
+            e.tag = -1f;
+            e.drawn = false;
+            publishPopupCoverage(e, false);
+        } else {
+            e.release();
+        }
+        if (diagnostic.count(QuickSettingsEdgeDiagnostics.Event.NODE_RELEASED))
+            diagnostic.event(QuickSettingsEdgeDiagnostics.Event.NODE_RELEASED, "");
     }
 
     private void releaseNode(Edge e) {
@@ -509,6 +684,7 @@ final class QuickSettingsEdgeLight {
     /** Runs on every pre-draw while inactive: no copy, and release() does not touch the map. */
     private void releaseAll() {
         for (Edge e : nodes.values()) if (e.bridge != null) e.release();
+        clearPool();
     }
 
     /** Compositor edge light wanted and possible: the option, the compositor and its profile 3. */
@@ -536,16 +712,18 @@ final class QuickSettingsEdgeLight {
         // The media artwork already occupies the container: an independent SF blur contour
         // would create a second, wide halo. Its AGSL hairline follows the artwork exactly.
         if (!usesCompositor(e.spec.token.role)) { e.release(); return false; }
-        if (!active() || suppressed) { e.release(); return false; }
+        boolean outerDetail = QsDetailOwner.outer(e.spec.token.role);
+        if (!active() || (suppressed && !outerDetail)) { e.release(); return false; }
         View v = host.get();
         if (fadeHost.get() != v) fade();
         if (edgeFade <= 0f) { e.release(); return false; }
-        boolean outerDetail = QsDetailOwner.outer(e.spec.token.role);
-        boolean popupCandidate = "container".equals(e.spec.token.role) && !popupNodes.isEmpty();
-        int cachedAlpha = outerDetail ? 0 : edgeAlpha(edgeFade * traversal.alpha(node));
-        if (!outerDetail && !popupCandidate && cachedAlpha == 0) {
-            e.awaitingVisibleDraw = e.bridge != null;
+        int nodeAlpha = edgeAlpha(edgeFade * (container(e) || outerDetail
+                ? QsComposeGeometry.alpha(node) : traversal.alpha(node)));
+        if (nodeAlpha == 0) {
             e.park();
+            publishPopupCoverage(e, false);
+            if (!container(e)) e.awaitingVisibleDraw = true;
+            if (outerDetail) logDetailAdmit(e, node, "alpha-zero", -1f, -1f, 0);
             return false;
         }
         try {
@@ -556,22 +734,30 @@ final class QuickSettingsEdgeLight {
                     diagnostic.event(QuickSettingsEdgeDiagnostics.Event.INVALID_SIZE, "width=" + w + " height=" + h);
                 e.release(); return false;
             }
+            e.lastWidth = w;
+            e.lastHeight = h;
             // Samsung pads the background's box by the outline width (Compose rounds it to px).
-            int out = QuickSettingsGlass.edgeOutset(e.spec.border, (Float) getDensity.invoke(scope));
-            boolean alignPopup = popupCandidate && popupInset(node, e, w, h, out);
-            int nodeAlpha = alignPopup || outerDetail
-                    ? edgeAlpha(edgeFade * QsComposeGeometry.alpha(node)) : cachedAlpha;
-            if (nodeAlpha == 0) {
-                e.awaitingVisibleDraw = e.bridge != null;
+            float density = (Float) getDensity.invoke(scope);
+            int out = QuickSettingsGlass.edgeOutset(e.spec.border, density);
+            Object popupDetail = activePopupDetailSurrounding(node, e, w, h, out);
+            if (popupDetail != null) {
+                e.popupDetailOwner = new WeakReference<>(popupDetail);
                 e.park();
+                publishPopupCoverage(e, false);
+                DrawFrame frame = drawing.get();
+                if (frame != null && frame.node == node) frame.suppressedByPopupDetail = true;
                 return false;
             }
+            e.popupDetailOwner = null;
+            Object outline = popupInset(node, e, w, h, out);
+            associatePopup(e, outline);
+            boolean alignPopup = outline != null;
             int ow = w + 2 * out, oh = h + 2 * out;
             long outer = ((long) Float.floatToRawIntBits(ow) << 32) | (Float.floatToRawIntBits(oh) & 0xffffffffL);
             Object shape = shapeOf(e);
             Object corner = shape == null ? null : topStart.get(shape);
             float radius = corner == null ? -1f : (Float) toPx.invoke(corner, scope, outer);
-            if (outerDetail || !(radius > out)) {
+            if (!(radius > out)) {
                 float clip = QsComposeGeometry.roundedClip(node, w, h, e.clipBounds);
                 if (clip > 0f) radius = clip + out;
                 else if (outerDetail) retryDetailClip(node, e, v);
@@ -593,6 +779,17 @@ final class QuickSettingsEdgeLight {
             }
             float tag = QuickSettingsGlass.edgeTag(radius);
             long isoNow = android.os.SystemClock.uptimeMillis();
+            int gridDiagnostic = isolation.gridDiagnostic(e.spec.token.role, alignPopup, isoNow);
+            if ((gridDiagnostic & QsLayerIsolation.GRID_NO_REGION) != 0) {
+                logGridDraw(e, node, gridDiagnostic, left, top, right, bottom, -1f, 0);
+                e.release();
+                return false;
+            }
+            if (tag >= 0f && (gridDiagnostic & QsLayerIsolation.SF_PROFILE3) != 0) tag = (float) Math.floor(radius);
+            boolean popupRole = QsDetailOwner.POPUP_ROLE.equals(e.spec.token.role);
+            int diagnosticMask = (alignPopup || popupRole)
+                    ? isolation.diagnostic(e.spec.token.id, e.spec.token.role, w, h, isoNow) : 0;
+            if (tag >= 0f && (diagnosticMask & QsLayerIsolation.SF_PROOF) != 0) tag = 125.8125f;
             if (isolation.matches(e.spec.token.id, e.spec.token.role, w, h, isoNow)) learnIsolated(e);
             if (tag >= 0f && isolation.off(e.spec.token.id, e.spec.token.role, w, h, QsLayerIsolation.SF_PROFILE3, isoNow)) {
                 // Diagnostic: same region and blur, integer radius, so profile 3 is not selected.
@@ -606,6 +803,7 @@ final class QuickSettingsEdgeLight {
                 if (diagnostic.count(QuickSettingsEdgeDiagnostics.Event.INVALID_RADIUS_TAG))
                     diagnostic.event(QuickSettingsEdgeDiagnostics.Event.INVALID_RADIUS_TAG,
                             "width=" + ow + " height=" + oh + " radius=" + radius + " tag=" + tag + " eligible=false");
+                if (outerDetail) logDetailAdmit(e, node, "invalid-tag", radius, tag, nodeAlpha);
                 if (e.bridge != null && e.bridge.drawable.getAlpha() != 0) parkedTags++;
                 e.invalidTag = true;
                 e.park();
@@ -613,6 +811,8 @@ final class QuickSettingsEdgeLight {
             }
             e.invalidTag = false;
             e.awaitingVisibleDraw = false;
+            e.clipRetries = 0;
+            e.clipRetryPosted = false;
             Object canvas = contextCanvas.invoke(drawContext.invoke(scope));
             Object raw = nativeCanvas.getDeclaringClass().isInstance(canvas) ? nativeCanvas.get(canvas) : null;
             if (!(raw instanceof android.graphics.Canvas) || !((android.graphics.Canvas) raw).isHardwareAccelerated()) {
@@ -628,18 +828,24 @@ final class QuickSettingsEdgeLight {
             }
             if (e.bridge == null || e.root != root) {
                 e.release();
-                try {
-                    e.bridge = BackgroundBlurBridge.create(v);
-                } catch (ReflectiveOperationException | RuntimeException | LinkageError ex) {
-                    if (diagnostic.count(QuickSettingsEdgeDiagnostics.Event.BLUR_FACTORY_FAILED))
-                        diagnostic.event(QuickSettingsEdgeDiagnostics.Event.BLUR_FACTORY_FAILED,
-                                "error=" + ex.getClass().getSimpleName());
-                    throw ex;
+                BackgroundBlurBridge pooled = acquirePooledBridge(root);
+                if (pooled != null) {
+                    e.bridge = pooled;
+                } else {
+                    try {
+                        e.bridge = BackgroundBlurBridge.create(v);
+                    } catch (ReflectiveOperationException | RuntimeException | LinkageError ex) {
+                        if (diagnostic.count(QuickSettingsEdgeDiagnostics.Event.BLUR_FACTORY_FAILED))
+                            diagnostic.event(QuickSettingsEdgeDiagnostics.Event.BLUR_FACTORY_FAILED,
+                                    "error=" + ex.getClass().getSimpleName());
+                        throw ex;
+                    }
+                    if (diagnostic.count(QuickSettingsEdgeDiagnostics.Event.REGION_CREATED))
+                        diagnostic.event(QuickSettingsEdgeDiagnostics.Event.REGION_CREATED,
+                                "node=" + identity(node) + " drawable=" + identity(e.bridge.drawable));
                 }
                 e.root = root;
-                if (diagnostic.count(QuickSettingsEdgeDiagnostics.Event.REGION_CREATED))
-                    diagnostic.event(QuickSettingsEdgeDiagnostics.Event.REGION_CREATED,
-                            "node=" + identity(node) + " drawable=" + identity(e.bridge.drawable));
+                e.tag = -1f;
             }
             if (tag != e.tag) {
                 java.util.Arrays.fill(e.regionRadii, tag);
@@ -658,6 +864,9 @@ final class QuickSettingsEdgeLight {
             // the inner clip, and the light band then sits on Samsung's outline.
             e.region.set(left, top, right, bottom);
             e.bridge.draw((android.graphics.Canvas) raw, e.region);
+            if (gridDiagnostic != 0) logGridDraw(e, node, gridDiagnostic, left, top, right, bottom, tag, nodeAlpha);
+            if ((Probe.trace || gridDiagnostic != 0) && container(e) && right - left >= 1000)
+                logGridViewport(e, node, v, left, top, right, bottom, tag, nodeAlpha);
             if (Probe.trace && e.geometryReports < 8 && (e.lastGeometryW != right - left || e.lastGeometryH != bottom - top
                     || e.lastGeometryRadius != requestedRadius || e.lastGeometryTag != tag)) {
                 e.geometryReports++;
@@ -686,9 +895,17 @@ final class QuickSettingsEdgeLight {
                         + " sceneGain=" + sceneGain() + " expansion=" + lastExpansion);
             }
             DrawFrame frame = drawing.get();
+            if (frame != null && frame.node == node) {
+                frame.width = Float.intBitsToFloat((int) (size >>> 32));
+                frame.height = Float.intBitsToFloat((int) size);
+                frame.density = density;
+                frame.compositorDrawn = alignPopup || popupRole;
+                frame.diagnosticMask = diagnosticMask;
+            }
             if (outerDetail && frame != null && frame.node == node
                     && optics != null && QsCapsuleOptics.available()) {
                 frame.detailRadius = radius;
+                logDetailAdmit(e, node, "admitted", radius, tag, nodeAlpha);
                 return true;
             }
             return false;
@@ -698,16 +915,33 @@ final class QuickSettingsEdgeLight {
         }
     }
 
+    private static final int MAX_DETAIL_CLIP_RETRIES = 4;
+
     private void retryDetailClip(Object node, Edge e, View hostView) {
-        if (e.clipRetryPosted || invalidateDraw == null) return;
+        if (e.clipRetryPosted || e.clipRetries >= MAX_DETAIL_CLIP_RETRIES || invalidateDraw == null) return;
         e.clipRetryPosted = true;
+        e.clipRetries++;
         hostView.postOnAnimation(() -> {
             synchronized (QuickSettingsEdgeLight.this) {
+                e.clipRetryPosted = false;
                 if (nodes.get(node) != e || host.get() != hostView || invalidateDraw == null) return;
                 try { invalidateDraw.invoke(null, node); }
                 catch (ReflectiveOperationException | RuntimeException ex) { Probe.error("QS_DETAIL_REDRAW_FAILED", ex); }
             }
         });
+    }
+
+    private void logDetailAdmit(Edge e, Object node, String reason, float radius, float tag, int alphaSent) {
+        String state = Probe.trace
+                ? reason + ":" + e.lastWidth + "x" + e.lastHeight + ":" + (tag >= 0f)
+                : reason + ":" + (tag >= 0f);
+        if (state.equals(e.detailAdmitState)) return;
+        e.detailAdmitState = state;
+        Probe.log("QS_DETAIL_ADMIT", "role=" + e.spec.token.role + " token=" + e.spec.token.id
+                + " node=" + identity(node) + " reason=" + reason
+                + " size=" + e.lastWidth + "x" + e.lastHeight
+                + " radius=" + radius + " tag=" + tag + " alpha=" + alphaSent
+                + " retries=" + e.clipRetries + " bridge=" + (e.bridge != null));
     }
 
     private void fail(Throwable ex) {
@@ -769,16 +1003,63 @@ final class QuickSettingsEdgeLight {
             armIsolation();
             for (Edge e : nodes.values()) {
                 e.spec.token.attempted = false; e.spec.token.drawn = false;
+                e.gridReports = 0; e.gridViewportReports = 0; e.lastGridViewportKey = null;
                 coverage.adopt(e.spec.token);
             }
             for (Spec spec : elements.valuesSnapshot()) coverage.adopt(spec.token);
             redrawNodes();
         }
         alpha = edgeAlpha(f);
-        if (!sf || suppressed) releaseAll();
+        if (suppressed && detailOpen()) suppressed = false;
+        if (!sf) releaseAll();
+        else if (suppressed) {
+            for (Edge e : nodes.values())
+                if (e.bridge != null && !QsDetailOwner.outer(e.spec.token.role)) e.release();
+        }
         else for (Map.Entry<Object, Edge> entry : nodes.entrySet()) {
             Edge e = entry.getValue();
-            if (e.bridge == null || e.invalidTag) continue;
+            if (e.invalidTag) {
+                if (QsDetailOwner.outer(e.spec.token.role) && e.lastWidth > 0 && e.lastHeight > 0
+                        && edgeAlpha(f * traversal.alpha(entry.getKey())) > 0
+                        && QsComposeGeometry.roundedClip(entry.getKey(), e.lastWidth, e.lastHeight, e.clipBounds) > 0f) {
+                    e.invalidTag = false;
+                    e.clipRetryPosted = false;
+                    try {
+                        if (invalidateDraw != null) invalidateDraw.invoke(null, entry.getKey());
+                    } catch (ReflectiveOperationException | RuntimeException ex) {
+                        Probe.error("QS_EDGE_REDRAW_FAILED", ex);
+                    }
+                }
+                continue;
+            }
+            if (e.bridge == null) {
+                if (!container(e) && e.awaitingVisibleDraw
+                        && edgeAlpha(f * traversal.alpha(entry.getKey())) > 0) {
+                    e.awaitingVisibleDraw = false;
+                    try {
+                        if (invalidateDraw != null) invalidateDraw.invoke(null, entry.getKey());
+                    } catch (ReflectiveOperationException | RuntimeException ex) {
+                        Probe.error("QS_EDGE_REDRAW_FAILED", ex);
+                    }
+                }
+                continue;
+            }
+            if (container(e)) {
+                boolean hadPopupOwner = e.popupDetailOwner != null;
+                if (surroundedByActivePopupDetail(e, true)) {
+                    e.park();
+                    publishPopupCoverage(e, false);
+                    continue;
+                }
+                int current = edgeAlpha(f * traversal.alpha(entry.getKey()));
+                if (e.bridge.drawable.getAlpha() != current) e.bridge.drawable.setAlpha(current);
+                if (hadPopupOwner && current > 0 && invalidateDraw != null) {
+                    try { invalidateDraw.invoke(null, entry.getKey()); }
+                    catch (ReflectiveOperationException | RuntimeException ex) { Probe.error("QS_EDGE_REDRAW_FAILED", ex); }
+                }
+                if (current == 0) publishPopupCoverage(e, false);
+                continue;
+            }
             int submitted = e.bridge.drawable.getAlpha();
             if (submitted == 0 && !e.awaitingVisibleDraw) continue;
             int surfaceAlpha = edgeAlpha(f * traversal.alpha(entry.getKey()));
@@ -801,7 +1082,76 @@ final class QuickSettingsEdgeLight {
         observe(false);
     }
 
+    private void logGridDraw(Edge edge, Object node, int mode, int left, int top, int right,
+            int bottom, float tag, int alpha) {
+        int width = right - left, height = bottom - top;
+        if (edge.gridReports >= 8 || edge.gridReports > 0 && Math.abs(edge.gridWidth - width) < 32
+                && Math.abs(edge.gridHeight - height) < 32) return;
+        edge.gridReports++;
+        edge.gridWidth = width;
+        edge.gridHeight = height;
+        Probe.log("QS_BACKDROP_GRID", "mode=" + mode + " role=" + edge.spec.token.role
+                + " token=" + edge.spec.token.id + " node=" + identity(node)
+                + " boundsLocal=" + left + "," + top + "," + right + "," + bottom
+                + " size=" + width + "x" + height + " tag=" + tag + " alpha=" + alpha
+                + " blurPx=" + (tag >= 0f ? blurPx : 0)
+                + " submitted=" + (tag >= 0f) + " expansion=" + lastExpansion);
+    }
+
+    private final int[] hostScreenPos = new int[2];
+
+    /** Bounded grid viewport transition trace in real screen coordinates (opt-in trace/diagnostic only). */
+    private void logGridViewport(Edge edge, Object node, View hostView, int left, int top,
+            int right, int bottom, float tag, int alphaSent) {
+        if (edge.gridViewportReports >= 12) return;
+        int w = right - left, h = bottom - top;
+        int displayH = hostView == null || hostView.getResources() == null
+                ? 0 : hostView.getResources().getDisplayMetrics().heightPixels;
+        int hostH = hostView == null ? 0 : hostView.getHeight();
+        int screenTop = Integer.MIN_VALUE, screenBottom = Integer.MIN_VALUE;
+        long rootOrigin = QsComposeGeometry.rootOrigin(node);
+        if (hostView != null && rootOrigin != Long.MIN_VALUE) {
+            hostView.getLocationOnScreen(hostScreenPos);
+            int nodeY = Math.round(Float.intBitsToFloat((int) rootOrigin));
+            screenTop = hostScreenPos[1] + nodeY + top;
+            screenBottom = hostScreenPos[1] + nodeY + bottom;
+        }
+        boolean clippedByDisplay = displayH > 0 && screenTop != Integer.MIN_VALUE
+                && (screenTop < 0 || screenBottom > displayH);
+        boolean overHalfDisplay = displayH > 0 && h > displayH / 2;
+        String key = (h / 256) + ":" + overHalfDisplay + ":" + clippedByDisplay + ":" + blurPx;
+        if (key.equals(edge.lastGridViewportKey)) return;
+        edge.lastGridViewportKey = key;
+        edge.gridViewportReports++;
+        Probe.log("QS_GRID_VIEWPORT", "token=" + edge.spec.token.id + " node=" + identity(node)
+                + " boundsLocal=" + left + "," + top + "," + right + "," + bottom
+                + " size=" + w + "x" + h + " screenY=" + screenTop + ".." + screenBottom
+                + " hostH=" + hostH + " displayH=" + displayH
+                + " overHalfDisplay=" + overHalfDisplay + " clippedByDisplay=" + clippedByDisplay
+                + " tag=" + tag + " blurPx=" + blurPx + " alpha=" + alphaSent
+                + " expansion=" + lastExpansion);
+    }
+
+    private void logDiagnosticDraw(Edge edge, DrawFrame frame) {
+        if (frame.diagnosticMask == 0 || edge.diagnosticReports >= 3
+                || !isolation.atRequestedSize(frame.width, frame.height)) return;
+        Object outline = edge.popupOutline == null ? null : edge.popupOutline.get();
+        String event = "mode=" + frame.diagnosticMask + " token=" + edge.spec.token.id
+                + " node=" + identity(frame.node) + " outer=" + identity(outline)
+                + " size=" + frame.width + "x" + frame.height + " bounds=" + edge.region.toShortString()
+                + " tag=" + edge.tag + " alpha=" + (edge.bridge == null ? 0 : edge.bridge.drawable.getAlpha())
+                + " sfSubmitted=" + frame.compositorDrawn + " sfProfileAtDraw=unobserved"
+                + " agslRecorded=" + frame.opticsDrawn + " agslIsolated=" + frame.diagnosticAgslSkipped
+                + " outerFillReplacementAdmitted=" + popupDrawn(outline) + " innerFill=compose"
+                + " composeRimAttenuated=" + edge.spec.token.rimAttenuated + " " + frame.opticsParameters;
+        if (event.equals(edge.diagnosticDraw)) return;
+        edge.diagnosticDraw = event;
+        edge.diagnosticReports++;
+        Probe.log("QS_COMPOSITION_PROOF", event);
+    }
+
     private void closeRegions(String reason) {
+        suppressed = false;
         int before = 0;
         for (Edge e : nodes.values()) if (e.bridge != null) before++;
         releaseAll();
@@ -941,13 +1291,14 @@ final class QuickSettingsEdgeLight {
         synchronized (this) { e = nodes.isEmpty() ? null : nodes.get(node); dragging = suppressed; }
         if (e == null) return;
         DrawFrame frame = drawing.get();
+        if (frame != null && frame.node == node && frame.suppressedByPopupDetail) return;
         boolean outerDetail = QsDetailOwner.outer(e.spec.token.role);
         if (outerDetail && (frame == null || frame.node != node
                 || !frame.nativeFillSuppressed || frame.detailRadius <= 0f)) return;
         // A slider drag: Samsung fades every other capsule, and their light goes with their
         // compositor regions (suppress) instead of relying on the layer alpha alone. The dragged
         // slider's container keeps its optics. Not a failure: the outline state is left as it is.
-        if (dragging && !e.spec.token.role.equals("slider")) return;
+        if (dragging && !outerDetail && !e.spec.token.role.equals("slider")) return;
         if (o == null || !QsCapsuleOptics.available() || !enabled.getAsBoolean()) {
             coverage.stage(e.spec.token, "fallback", "disabled-or-shader"); return;
         }
@@ -955,9 +1306,11 @@ final class QuickSettingsEdgeLight {
         boolean sample = (++agslDrawCalls & 63) == 0;
         long started = sample ? android.os.SystemClock.elapsedRealtimeNanos() : 0L;
         try {
-            long size = (Long) getSize.invoke(scope);
-            float w = Float.intBitsToFloat((int) (size >>> 32)), h = Float.intBitsToFloat((int) size);
-            float density = (Float) getDensity.invoke(scope);
+            boolean recorded = frame != null && frame.node == node && frame.width > 0f;
+            long size = recorded ? 0L : (Long) getSize.invoke(scope);
+            float w = recorded ? frame.width : Float.intBitsToFloat((int) (size >>> 32));
+            float h = recorded ? frame.height : Float.intBitsToFloat((int) size);
+            float density = recorded ? frame.density : (Float) getDensity.invoke(scope);
             long isoNow = android.os.SystemClock.uptimeMillis();
             if (isolation.matches(e.spec.token.id, e.spec.token.role, w, h, isoNow)) {
                 learnIsolated(e);
@@ -966,6 +1319,8 @@ final class QuickSettingsEdgeLight {
                     if (isolation.firstHit(QsLayerIsolation.AGSL))
                         Probe.log("QS_LAYER_ISOLATION", "state=applied layer=agsl id=" + e.spec.token.id
                                 + " role=" + e.spec.token.role + " w=" + w + " h=" + h);
+                    if (frame != null && frame.node == node && frame.diagnosticMask != 0)
+                        frame.diagnosticAgslSkipped = true;
                     return;
                 }
             }
@@ -975,6 +1330,11 @@ final class QuickSettingsEdgeLight {
                 result(e.spec.token, false, "no-hardware-canvas"); return;
             }
             int out = QuickSettingsGlass.edgeOutset(e.spec.border, density);
+            if (container(e) && out > 0) {
+                synchronized (this) {
+                    if (activePopupDetailSurrounding(node, e, Math.round(w), Math.round(h), out) != null) return;
+                }
+            }
             long outer = ((long) Float.floatToRawIntBits(w + 2 * out) << 32) | (Float.floatToRawIntBits(h + 2 * out) & 0xffffffffL);
             Object shape = shapeOf(e);
             Object corner = shape == null ? null : topStart.get(shape);
@@ -1015,13 +1375,18 @@ final class QuickSettingsEdgeLight {
                             + " shape=" + (shape == null ? "ancestor-clip" : shape.getClass().getName())
                             + " hasBox=" + (e.spec.token.box != null && e.spec.token.box.get() != null));
                 }
-                result(e.spec.token, false, "invalid-corner-radius");
+                result(e.spec.token, false, INVALID_CORNER_RADIUS);
                 return;
             }
             radius = effective;
             boolean media = !usesCompositor(e.spec.token.role);
+            int agslMode = frame == null ? 0 : frame.diagnosticMask & (QsLayerIsolation.AGSL_PROOF | QsLayerIsolation.AGSL_LEGACY);
             boolean success = o.draw(node, (android.graphics.Canvas) raw, x, y, w, h, radius,
-                    density, lightScene.getAsBoolean(), rimOnlyOverlay, media, sceneGain());
+                    density, lightScene.getAsBoolean(), rimOnlyOverlay, media, sceneGain(), 1f, agslMode);
+            if (frame != null && frame.diagnosticMask != 0)
+                frame.opticsParameters = o.diagnosticUniforms(w, h, radius, density, lightScene.getAsBoolean(), sceneGain())
+                        + " order=" + (rimOnlyOverlay ? "after-node-rim" : "drawContent");
+            if (frame != null && frame.node == node) frame.opticsDrawn = success;
             boolean first = !e.spec.token.drawn;
             result(e.spec.token, success, success ? "agsl" : "shader-or-size");
             if (success && first && Probe.trace) Probe.log("QS_OPTICS_DRAWN", "session=" + coverage.session()
@@ -1049,11 +1414,25 @@ final class QuickSettingsEdgeLight {
         }
     }
 
+    private boolean detailOpen() {
+        for (Map.Entry<Object, Edge> entry : nodes.entrySet()) {
+            Edge e = entry.getValue();
+            if (QsDetailOwner.outer(e.spec.token.role)
+                    && (e.awaitingVisibleDraw || QsComposeGeometry.alpha(entry.getKey()) > 0f)) return true;
+        }
+        return false;
+    }
+
     synchronized void suppress(boolean on) {
+        if (on && detailOpen()) return;
         if (suppressed == on) return;
         suppressed = on;
         int released = 0;
-        if (on) for (Edge e : nodes.values()) if (e.bridge != null) { e.release(); released++; }
+        if (on) {
+            clearPool();
+            for (Edge e : nodes.values())
+                if (e.bridge != null && !QsDetailOwner.outer(e.spec.token.role)) { e.release(); released++; }
+        }
         Probe.log("QS_EDGE_SUPPRESS", "session=" + coverage.session() + " trigger=slider dragging=" + on + " nodes=" + nodes.size() + " released=" + released);
         // Drag start: the faded capsules' cached display lists still hold their AGSL light; draw
         // them again without it (draw invalidation only, no recomposition mid-gesture).
@@ -1129,8 +1508,9 @@ final class QuickSettingsEdgeLight {
     }
 
     synchronized void configure(int blur) {
-        if (blurPx == blur) return;
-        blurPx = Math.max(1, Math.min(32, blur));
+        int clamped = QuickSettingsGlass.edgeBlurPx(blur);
+        if (blurPx == clamped) return;
+        blurPx = clamped;
         try {
             for (Edge e : nodes.values()) if (e.bridge != null && e.tag >= 0f) {
                 float t=e.tag;

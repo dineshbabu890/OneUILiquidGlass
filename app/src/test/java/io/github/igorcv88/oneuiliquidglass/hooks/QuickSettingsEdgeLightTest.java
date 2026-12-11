@@ -48,6 +48,45 @@ public final class QuickSettingsEdgeLightTest {
         activity.finish();
     }
 
+    @Test public void closingEitherPopupKeepsTheOtherTileVisibleAndRestoresOnlyItsOwnFill() throws Exception {
+        QuickSettingsEdgeLight edge = edge(true, true, true);
+        edge.panel(new Controller(host, new Adapter()));
+        Object[] tiles = {new Object(), new Object()};
+        Object[] backgrounds = {new Object(), new Object()};
+        for (int i = 0; i < tiles.length; i++) {
+            Object element = new Object();
+            edge.element(element, new Object(), 1f, 1f, edge.selected("container"));
+            call(edge, "bind", new Class<?>[]{Object.class, Object.class}, element, tiles[i]);
+            Object outer = new Object();
+            edge.popupOutline(outer, 0x3d20314b00000000L);
+            call(edge, "bind", new Class<?>[]{Object.class, Object.class}, outer, backgrounds[i]);
+        }
+        Class<?>[] pairTypes = {nodes(edge).get(tiles[0]).getClass(), Object.class};
+        Class<?>[] coverageTypes = {pairTypes[0], boolean.class};
+        for (int i : new int[]{0, 1, 1, 0}) {
+            Object active = nodes(edge).get(tiles[i]);
+            BlurDrawable other = seed(edge, tiles[1 - i]);
+            seed(edge, tiles[i]);
+            call(edge, "associatePopup", pairTypes, active, backgrounds[i]);
+            assertFalse((Boolean) invoke(edge, "popupDrawn", backgrounds[i]));
+            call(edge, "publishPopupCoverage", coverageTypes, active, true);
+            assertTrue((Boolean) invoke(edge, "popupDrawn", backgrounds[i]));
+            assertFalse((Boolean) invoke(edge, "popupDrawn", backgrounds[1 - i]));
+            call(edge, "refresh", new Class<?>[]{});
+            assertTrue(other.getAlpha() > 0);
+            call(edge, "associatePopup", pairTypes, active, (Object) null);
+            assertFalse((Boolean) invoke(edge, "popupDrawn", backgrounds[i]));
+            call(edge, "refresh", new Class<?>[]{});
+            assertTrue(other.getAlpha() > 0);
+        }
+    }
+
+    private static Object invoke(Object target, String name, Object arg) throws Exception {
+        Method method = target.getClass().getDeclaredMethod(name, Object.class);
+        method.setAccessible(true);
+        return method.invoke(target, arg);
+    }
+
     /** Equal Compose values must remain independent; an equal unregistered value cannot bind. */
     @Test public void elementsAreMatchedByIdentityAndCompatibleRecompositionKeepsTheRegion() throws Exception {
         QuickSettingsEdgeLight edge = edge(true, true, true);
@@ -121,6 +160,55 @@ public final class QuickSettingsEdgeLightTest {
         assertEquals(1, restored[0]);
         edge.suppress(false);
         assertEquals("idempotent", 1, restored[0]);
+    }
+
+    @Test public void detailSliderDragPreservesActiveBrightnessAndSoundDetailRegions() throws Exception {
+        for (String detailRole : new String[]{QsDetailOwner.BRIGHTNESS_ROLE, QsDetailOwner.SOUND_ROLE}) {
+            QuickSettingsEdgeLight edge = edge(true, true, true);
+            edge.panel(new Controller(host, new Adapter()));
+            Object detailEl = new Object(), detailNode = new Object();
+            Object sliderEl = new Object(), sliderNode = new Object();
+            edge.element(detailEl, new Shape(), 0f, 1f, edge.selected(detailRole));
+            edge.element(sliderEl, new Shape(), 1f, 1f, edge.selected("slider"));
+            call(edge, "bind", new Class<?>[]{Object.class, Object.class}, detailEl, detailNode);
+            call(edge, "bind", new Class<?>[]{Object.class, Object.class}, sliderEl, sliderNode);
+            BlurDrawable detailBlur = seed(edge, detailNode);
+            BlurDrawable sliderBlur = seed(edge, sliderNode);
+
+            edge.suppress(true);
+            assertFalse(detailRole + " must block grid slider suppression", edge.suppressed());
+            assertNotNull(get(nodes(edge).get(detailNode), "bridge"));
+            assertNotNull(get(nodes(edge).get(sliderNode), "bridge"));
+            assertTrue(detailBlur.getAlpha() > 0);
+            assertTrue(sliderBlur.getAlpha() > 0);
+
+            call(edge, "refresh", new Class<?>[0]);
+            assertNotNull(get(nodes(edge).get(detailNode), "bridge"));
+            assertTrue(detailBlur.getAlpha() > 0);
+
+            // Closing the detail returns to the grid, where grid brightness drag suppression works again.
+            call(edge, "unbind", new Class<?>[]{Object.class}, detailNode);
+            Object tileNode = bind(edge);
+            BlurDrawable tileBlur = seed(edge, tileNode);
+            edge.suppress(true);
+            assertTrue(edge.suppressed());
+            assertReleased(tileBlur);
+            edge.suppress(false);
+            assertFalse(edge.suppressed());
+        }
+    }
+
+    @Test public void closingPanelMidDragClearsStaleSuppressionForNextSession() throws Exception {
+        QuickSettingsEdgeLight edge = edge(true, true, true);
+        MutableAdapter adapter = new MutableAdapter();
+        edge.panel(new Controller(host, adapter));
+        Object node = bind(edge);
+        seed(edge, node);
+        edge.suppress(true);
+        assertTrue(edge.suppressed());
+        adapter.expansionFraction.value = 0f;
+        edge.check();
+        assertFalse("panel exit must clear stale slider suppression", edge.suppressed());
     }
 
     public static final class DrawInvalidation {
@@ -383,6 +471,343 @@ public final class QuickSettingsEdgeLightTest {
         BlurDrawable d=seed(edge,node);
         call(edge,"bind",new Class<?>[]{Object.class,Object.class},element,node);
         assertNotNull(get(nodes(edge).get(node),"bridge"));assertTrue(d.isVisible());
+    }
+
+    /**
+     * Front B1+B2: PopupDetailSceneKt#DetailBG (popup-detail) owns optics directly with its
+     * RoundedCornerShape and parks any surrounded inner container so there is no double border;
+     * when the popup closes, tiles recover SF + AGSL + litRim across Wi-Fi <-> Bluetooth cycles.
+     */
+    @Test public void popupDetailOwnsOpticsParksInnerTileAndRecoversAfterCloseInBothOrders() throws Exception {
+        QuickSettingsEdgeLight edge = edge(true, true, true);
+        edge.panel(new Controller(host, new Adapter()));
+        edge.optics(new QsCapsuleOptics(), () -> false);
+        set(edge, "getSize", PopupScope.class.getMethod("size"));
+        set(edge, "getDensity", PopupScope.class.getMethod("density"));
+        set(edge, "drawContext", PopupScope.class.getMethod("context"));
+        set(edge, "contextCanvas", DrawContext.class.getMethod("canvas"));
+        set(edge, "nativeCanvas", CanvasWrapper.class.getField("raw"));
+        set(edge, "topStart", Shape.class.getField("corner"));
+        set(edge, "toPx", Corner.class.getMethod("radius", Object.class, long.class));
+        set(edge, "surrounds", (QuickSettingsEdgeLight.Surrounds) (outer, inner, w, h, inset) -> {
+            PopupCoordinator o = ((PopupNode) outer).coordinator;
+            PopupCoordinator i = ((PopupNode) inner).coordinator;
+            if (!QsComposeGeometry.popupSizeMatches(o.w, o.h, w, h, inset)) return false;
+            int bits = Float.floatToRawIntBits(inset);
+            long localInset = ((long) bits << 32) | (bits & 0xffffffffL);
+            return QsComposeGeometry.alignedPopupOrigin(o.localToRoot_MK_Hz9U(localInset), i.localToRoot_MK_Hz9U(0L));
+        });
+
+        QsLitRims rims = new QsLitRims();
+        Object wifiBox = new Object(), btBox = new Object();
+        Object wifiEl = new Object(), btEl = new Object();
+        PopupNode wifiNode = new PopupNode(1312, 1372, 104f, 204f);
+        PopupNode btNode = new PopupNode(1312, 1372, 104f, 204f);
+        QsOpticsCoverage.Token wifiTok = edge.selected("container");
+        wifiTok.box = new WeakReference<>(wifiBox);
+        QsOpticsCoverage.Token btTok = edge.selected("container");
+        btTok.box = new WeakReference<>(btBox);
+        edge.element(wifiEl, new Shape(), 1.25f, 1f, wifiTok);
+        edge.element(btEl, new Shape(), 1.25f, 1f, btTok);
+        call(edge, "bind", new Class<?>[]{Object.class, Object.class}, wifiEl, wifiNode);
+        call(edge, "bind", new Class<?>[]{Object.class, Object.class}, btEl, btNode);
+
+        BlurDrawable wifiBlur = seed(edge, wifiNode);
+        BlurDrawable btBlur = seed(edge, btNode);
+        rims.report(wifiBox, true, 1L);
+        rims.report(btBox, true, 1L);
+
+        edge.onOptics((token, drawn, session) -> {
+            Object box = token.box == null ? null : token.box.get();
+            boolean transientGeom = !drawn && "invalid-corner-radius".equals(token.fallback);
+            rims.report(box, drawn, session, transientGeom);
+        });
+
+        // Open Wi-Fi popup-detail surrounding wifiNode (outer 1320x1380 at 100,200; inner 1312x1372 at 104,204; inset=4).
+        // Repeat for Bluetooth and reverse order in the same session.
+        PopupNode[] tileNodes = {wifiNode, btNode};
+        BlurDrawable[] tileBlurs = {wifiBlur, btBlur};
+        Object[] tileBoxes = {wifiBox, btBox};
+        for (int idx : new int[]{0, 1, 1, 0}) {
+            Object detailEl = new Object();
+            PopupNode detailNode = new PopupNode(1320, 1380, 100f, 200f);
+            edge.element(detailEl, new Shape(), 0f, 1f, edge.selected(QsDetailOwner.POPUP_ROLE));
+            call(edge, "bind", new Class<?>[]{Object.class, Object.class}, detailEl, detailNode);
+
+            // Inner container draw while surrounded by active popup-detail must park its SF region.
+            PopupScope innerScope = new PopupScope(1312, 1372, 3.2f, true);
+            call(edge, "draw", new Class<?>[]{Object.class, Object.class}, tileNodes[idx], innerScope);
+            assertEquals("surrounded inner tile must park SF region", 0, tileBlurs[idx].getAlpha());
+
+            // Refresh must keep inner tile parked while popup-detail is active.
+            call(edge, "refresh", new Class<?>[0]);
+            assertEquals("refresh must not unpark surrounded inner tile", 0, tileBlurs[idx].getAlpha());
+            assertTrue("other tile stays visible", tileBlurs[1 - idx].getAlpha() > 0);
+
+            // Popup-detail detaches -> inner tile invalidates retained display list and recovers SF.
+            DrawInvalidation.count = 0;
+            set(edge, "invalidateDraw", DrawInvalidation.class.getMethod("invalidate", Object.class));
+            call(edge, "unbind", new Class<?>[]{Object.class}, detailNode);
+            assertEquals("unbinding popup-detail must immediately invalidate inner tile display list",
+                    1, DrawInvalidation.count);
+            call(edge, "refresh", new Class<?>[0]);
+            assertTrue("tile SF alpha restores after popup closes", tileBlurs[idx].getAlpha() > 0);
+
+            // Simulate 1 transient zero-corner frame on return to grid: holds attenuated rim without flicker.
+            assertFalse(rims.report(tileBoxes[idx], false, 1L, true));
+            assertTrue("single transient zero-corner frame must not flicker rim", rims.lit(tileBoxes[idx]));
+            assertFalse(rims.report(tileBoxes[idx], true, 1L, false));
+            assertTrue("tile litRim stays active after popup close", rims.lit(tileBoxes[idx]));
+        }
+    }
+
+    @Test public void configureClampsBlurPxAndTransientZeroCornerParksContainerBridge() throws Exception {
+        QuickSettingsEdgeLight edge = edge(true, true, true);
+        edge.panel(new Controller(host, new Adapter()));
+        assertEquals(8, ((Integer) get(edge, "blurPx")).intValue());
+        edge.configure(6);
+        assertEquals(6, ((Integer) get(edge, "blurPx")).intValue());
+        edge.configure(0);
+        assertEquals(1, ((Integer) get(edge, "blurPx")).intValue());
+        edge.configure(64);
+        assertEquals(32, ((Integer) get(edge, "blurPx")).intValue());
+
+        // Transient zero-corner frame on return from submenu must park (not destroy) the container's bridge,
+        // and shape() delivering the real shape clears invalidTag immediately.
+        Object box = new Object(), el = new Object(), node = new Object();
+        QsOpticsCoverage.Token tok = edge.selected("container");
+        tok.box = new WeakReference<>(box);
+        ZeroCornerShape flat = new ZeroCornerShape();
+        edge.element(el, flat, 1.25f, 1f, tok);
+        call(edge, "bind", new Class<?>[]{Object.class, Object.class}, el, node);
+        BlurDrawable blur = seed(edge, node);
+        set(edge, "getSize", PopupScope.class.getMethod("size"));
+        set(edge, "getDensity", PopupScope.class.getMethod("density"));
+        set(edge, "topStart", ZeroCornerShape.class.getField("corner"));
+        set(edge, "toPx", Corner.class.getMethod("radius", Object.class, long.class));
+
+        call(edge, "draw", new Class<?>[]{Object.class, Object.class},
+                node, new PopupScope(652, 282, 3.2f, true));
+        assertNotNull("transient zero-corner must park instead of destroying container bridge",
+                get(nodes(edge).get(node), "bridge"));
+        assertEquals(0, blur.getAlpha());
+        assertTrue((Boolean) get(nodes(edge).get(node), "invalidTag"));
+
+        edge.shape(box, new Shape());
+        assertFalse("shape update clears invalidTag for immediate recovery",
+                (Boolean) get(nodes(edge).get(node), "invalidTag"));
+    }
+
+    @Test public void compatibleContainerRebindParksAndBridgePoolReusesAcrossUnbindAndClearsOnClose() throws Exception {
+        QuickSettingsEdgeLight edge = edge(true, true, true);
+        MutableAdapter adapter = new MutableAdapter();
+        edge.panel(new Controller(host, adapter));
+        Object el1 = new Object(), node1 = new Object();
+        edge.element(el1, new Shape(), 1f, 1f, edge.selected("container"));
+        call(edge, "bind", new Class<?>[]{Object.class, Object.class}, el1, node1);
+        BlurDrawable blur1 = seed(edge, node1);
+        Object fakeRoot = new Object();
+        set(nodes(edge).get(node1), "root", fakeRoot);
+
+        // Compatible rebind of a container keeps its bridge parked instead of destroying via JNI.
+        Object el2 = new Object();
+        edge.element(el2, new Shape(), 1f, 1f, edge.selected("container"));
+        call(edge, "bind", new Class<?>[]{Object.class, Object.class}, el2, node1);
+        BackgroundBlurBridge retained = (BackgroundBlurBridge) get(nodes(edge).get(node1), "bridge");
+        assertNotNull("compatible container rebind must keep bridge", retained);
+        assertSame(blur1, retained.drawable);
+        assertEquals("rebound bridge is parked until next draw", 0, blur1.getAlpha());
+
+        // Unbind while panel is open recycles bridge into bounded pool for the same ViewRootImpl.
+        set(edge, "visible", true);
+        call(edge, "unbind", new Class<?>[]{Object.class}, node1);
+        assertEquals("one bridge pooled for same root", 1, ((List<?>) get(edge, "bridgePool")).size());
+        assertTrue("pooled bridge stays parked, not destroyed", blur1.isVisible());
+
+        // Acquiring for the same root pops the recycled bridge.
+        Method acquire = QuickSettingsEdgeLight.class.getDeclaredMethod("acquirePooledBridge", Object.class);
+        acquire.setAccessible(true);
+        BackgroundBlurBridge reused = (BackgroundBlurBridge) acquire.invoke(edge, fakeRoot);
+        assertSame(retained, reused);
+        assertEquals(0, ((List<?>) get(edge, "bridgePool")).size());
+
+        // Re-pool and close panel: panel exit must release every pooled bridge (zero orphans).
+        Object el3 = new Object(), node3 = new Object();
+        edge.element(el3, new Shape(), 1f, 1f, edge.selected("container"));
+        call(edge, "bind", new Class<?>[]{Object.class, Object.class}, el3, node3);
+        set(nodes(edge).get(node3), "bridge", reused);
+        set(nodes(edge).get(node3), "root", fakeRoot);
+        call(edge, "unbind", new Class<?>[]{Object.class}, node3);
+        assertEquals(1, ((List<?>) get(edge, "bridgePool")).size());
+
+        adapter.expansionFraction.value = 0f;
+        edge.check();
+        assertEquals("panel close must drain bridge pool", 0, ((List<?>) get(edge, "bridgePool")).size());
+        assertReleased(blur1);
+    }
+
+    /**
+     * P0 regression (Brightness & Sound): if the first Compose draw occurs while the opening
+     * transition GraphicsLayer has impl.alpha == 0 (bridge is still null), refresh() must
+     * invalidate the retained display list as soon as alpha becomes positive. Likewise, if the
+     * rounded clip was initially absent/zero (invalidTag), refresh() must re-evaluate once a
+     * valid clip appears without looping per frame.
+     */
+    @Test public void outerDetailRecoversFromZeroInitialAlphaAndDelayedRoundedClipOnRetainedDisplayList() throws Exception {
+        for (String role : new String[]{QsDetailOwner.BRIGHTNESS_ROLE, QsDetailOwner.SOUND_ROLE}) {
+            QuickSettingsEdgeLight edge = edge(true, true, true);
+            edge.panel(new Controller(host, new Adapter()));
+            DrawInvalidation.count = 0;
+            set(edge, "invalidateDraw", DrawInvalidation.class.getMethod("invalidate", Object.class));
+            set(edge, "getSize", PopupScope.class.getMethod("size"));
+            set(edge, "getDensity", PopupScope.class.getMethod("density"));
+            set(edge, "drawContext", PopupScope.class.getMethod("context"));
+            set(edge, "contextCanvas", DrawContext.class.getMethod("canvas"));
+            set(edge, "nativeCanvas", CanvasWrapper.class.getField("raw"));
+
+            Object detailEl = new Object();
+            PopupNode detailNode = new PopupNode(1320, 1380, 0f, 0f);
+            detailNode.coordinator.layer.graphicsLayer.impl.alpha = 0f;
+            edge.element(detailEl, null, 0f, 1f, edge.selected(role));
+            call(edge, "bind", new Class<?>[]{Object.class, Object.class}, detailEl, detailNode);
+
+            // First draw while alpha == 0: bridge remains null, awaitingVisibleDraw MUST be armed.
+            call(edge, "draw", new Class<?>[]{Object.class, Object.class},
+                    detailNode, new PopupScope(1320, 1380, 3.2f, true));
+            assertNull(get(nodes(edge).get(detailNode), "bridge"));
+            assertTrue(role + " must arm awaitingVisibleDraw even when bridge is null",
+                    (Boolean) get(nodes(edge).get(detailNode), "awaitingVisibleDraw"));
+
+            // Refresh while still alpha == 0: must not invalidate yet.
+            call(edge, "refresh", new Class<?>[0]);
+            assertEquals(0, DrawInvalidation.count);
+
+            // Opening animation brings GraphicsLayer alpha > 0 without Compose redrawing:
+            // refresh() must invalidate the retained display list once so drawBound runs again.
+            detailNode.coordinator.layer.graphicsLayer.impl.alpha = 1f;
+            call(edge, "refresh", new Class<?>[0]);
+            assertEquals(role + " must invalidate retained display list when alpha turns positive",
+                    1, DrawInvalidation.count);
+            // Second refresh without another draw must not loop per-frame invalidation.
+            call(edge, "refresh", new Class<?>[0]);
+            assertEquals(1, DrawInvalidation.count);
+
+            // Now draw with alpha == 1 but clip still missing -> invalidTag == true.
+            call(edge, "draw", new Class<?>[]{Object.class, Object.class},
+                    detailNode, new PopupScope(1320, 1380, 3.2f, true));
+            assertTrue((Boolean) get(nodes(edge).get(detailNode), "invalidTag"));
+            // When clip is still missing, refresh does not spam invalidation.
+            call(edge, "refresh", new Class<?>[0]);
+            assertEquals(1, DrawInvalidation.count);
+
+            // Once the rounded clip outline becomes available on the wrapper, refresh invalidates once.
+            android.graphics.Outline round = new android.graphics.Outline();
+            round.setRoundRect(0, 0, 1320, 1380, 144f);
+            detailNode.coordinator.layer.graphicsLayer.impl.clip = true;
+            detailNode.coordinator.layer.outlineResolver.cachedOutline = round;
+            call(edge, "refresh", new Class<?>[0]);
+            assertEquals(role + " must re-admit once wrapper rounded clip becomes valid",
+                    2, DrawInvalidation.count);
+        }
+    }
+
+    @Test public void detailOpenReadsLiveAlphaEvenWhenTraversalCachedZero() throws Exception {
+        QuickSettingsEdgeLight edge = edge(true, true, true);
+        edge.panel(new Controller(host, new Adapter()));
+        Object detailEl = new Object();
+        PopupNode detailNode = new PopupNode(1320, 1260, 0f, 0f);
+        detailNode.coordinator.layer.graphicsLayer.impl.alpha = 0f;
+        edge.element(detailEl, null, 0f, 1f, edge.selected(QsDetailOwner.SOUND_ROLE));
+        call(edge, "bind", new Class<?>[]{Object.class, Object.class}, detailEl, detailNode);
+
+        // Prime traversal cache with alpha=0f during opening frame.
+        call(edge, "refresh", new Class<?>[0]);
+        // Now detail becomes visible (alpha=1f) before the next pre-draw resets traversal.
+        detailNode.coordinator.layer.graphicsLayer.impl.alpha = 1f;
+        edge.suppress(true);
+        assertFalse("live detail alpha must block slider suppression even with stale traversal cache",
+                edge.suppressed());
+    }
+
+    @Test public void gridViewportReportBudgetsResetOnNewPanelSession() throws Exception {
+        QuickSettingsEdgeLight edge = edge(true, true, true);
+        MutableAdapter adapter = new MutableAdapter();
+        edge.panel(new Controller(host, adapter));
+        Object node = bind(edge);
+        Object e = nodes(edge).get(node);
+        set(e, "gridReports", 8);
+        set(e, "gridViewportReports", 12);
+        set(e, "lastGridViewportKey", "5:true:false:6");
+        adapter.expansionFraction.value = 0f;
+        edge.check();
+        adapter.expansionFraction.value = 1f;
+        edge.check();
+        assertEquals(0, ((Integer) get(e, "gridReports")).intValue());
+        assertEquals(0, ((Integer) get(e, "gridViewportReports")).intValue());
+        assertNull(get(e, "lastGridViewportKey"));
+    }
+
+    @Test public void activePopupDetailCountTracksBindAndUnbindAndDetailAdmitDeduplicatesMorphSizes() throws Exception {
+        QuickSettingsEdgeLight edge = edge(true, true, true);
+        edge.panel(new Controller(host, new Adapter()));
+        assertEquals(0, ((Integer) get(edge, "activePopupDetails")).intValue());
+
+        Object el1 = new Object(), node1 = new Object();
+        edge.element(el1, new Shape(), 0f, 1f, edge.selected(QsDetailOwner.POPUP_ROLE));
+        call(edge, "bind", new Class<?>[]{Object.class, Object.class}, el1, node1);
+        assertEquals(1, ((Integer) get(edge, "activePopupDetails")).intValue());
+
+        // Compatible rebind during morph keeps count at 1 and does not park popup-detail bridge.
+        BlurDrawable detailBlur = seed(edge, node1);
+        Object el2 = new Object();
+        edge.element(el2, new Shape(), 0f, 1f, edge.selected(QsDetailOwner.POPUP_ROLE));
+        call(edge, "bind", new Class<?>[]{Object.class, Object.class}, el2, node1);
+        assertEquals(1, ((Integer) get(edge, "activePopupDetails")).intValue());
+        assertTrue("popup-detail compatible rebind must not park its bridge mid-morph", detailBlur.getAlpha() > 0);
+
+        call(edge, "unbind", new Class<?>[]{Object.class}, node1);
+        assertEquals(0, ((Integer) get(edge, "activePopupDetails")).intValue());
+    }
+
+    public static final class PopupNode {
+        final PopupCoordinator coordinator;
+        PopupNode(int w, int h, float x, float y) { coordinator = new PopupCoordinator(w, h, x, y); }
+    }
+    public static final class PopupCoordinator {
+        final PopupLayer layer = new PopupLayer();
+        final PopupLayout layoutNode = new PopupLayout();
+        PopupCoordinator wrappedBy;
+        final int w, h;
+        final float x, y;
+        boolean attached = true;
+        PopupCoordinator(int w, int h, float x, float y) { this.w = w; this.h = h; this.x = x; this.y = y; }
+        public boolean isAttached$1() { return attached; }
+        public long getSize_YbymL2g() { return ((long) w << 32) | (h & 0xffffffffL); }
+        public long localToRoot_MK_Hz9U(long offset) {
+            float dx = Float.intBitsToFloat((int) (offset >>> 32));
+            float dy = Float.intBitsToFloat((int) offset);
+            return ((long) Float.floatToRawIntBits(x + dx) << 32) | (Float.floatToRawIntBits(y + dy) & 0xffffffffL);
+        }
+    }
+    public static final class PopupLayer {
+        final PopupGraphics graphicsLayer = new PopupGraphics();
+        final PopupResolver outlineResolver = new PopupResolver();
+    }
+    public static final class PopupGraphics { final PopupImpl impl = new PopupImpl(); }
+    public static final class PopupImpl {
+        float alpha = 1f;
+        boolean clip;
+    }
+    public static final class PopupResolver { android.graphics.Outline cachedOutline; }
+    public static final class PopupLayout { public boolean isPlaced() { return true; } }
+    public static final class PopupScope {
+        final int w, h;
+        final float d;
+        final DrawContext context;
+        PopupScope(int w, int h, float d, boolean hardware) { this.w = w; this.h = h; this.d = d; context = new DrawContext(hardware); }
+        public long size() { return ((long) Float.floatToRawIntBits(w) << 32) | (Float.floatToRawIntBits(h) & 0xffffffffL); }
+        public float density() { return d; }
+        public DrawContext context() { return context; }
     }
     public static class MutableAdapter { public final MutableFlow expansionFraction=new MutableFlow(); }
     public static class MutableFlow { float value=1f; public Float getValue(){return value;} }

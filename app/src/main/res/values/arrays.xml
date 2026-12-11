@@ -1,1 +1,1 @@
-<resources><string-array name="xposed_scope"><item>com.android.systemui</item><item>com.samsung.android.app.dressroom</item><item>com.samsung.android.sidegesturepad</item><item>com.google.android.packageinstaller</item></string-array></resources>
+<resources><string-array name="xposed_scope"><item>com.android.systemui</item><item>com.samsung.android.app.dressroom</item><item>com.samsung.android.sidegesturepad</item><item>com.google.android.packageinstaller</item><item>com.android.settings</item></string-array></resources>
