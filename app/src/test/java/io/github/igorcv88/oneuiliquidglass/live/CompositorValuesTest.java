@@ -269,6 +269,12 @@ public final class CompositorValuesTest {
         read.remove("norewrite");
         read.remove("clear"); // compiled-mode marker written by the library
         read.remove("qslight"); // developer-only; Termux helper accepts this, the app cannot set it
+        // Optics 30 technical kill-switches (governed automatically by sf.shaderefract/srstruct).
+        read.remove("srtonemap");
+        read.remove("qsstruct");
+        read.remove("qsxfade");
+        read.remove("dedupcompile");
+        read.remove("xfadediag"); // PR239 WP2 diagnostic, owned by the collector (installed at load, toggled live)
         assertEquals(32, CLEAR_GLASS.size());
         assertTrue(read.containsAll(CLEAR_GLASS));
         assertTrue(SfLive.WRITABLE.containsAll(CLEAR_GLASS));

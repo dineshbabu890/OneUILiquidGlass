@@ -686,6 +686,29 @@ public final class ShadePerceptualPolicy {
         return hdrDimmed(luma, model.displayDim);
     }
 
+    /**
+     * PR239 WP3: the identity body (luma code) over a grey backdrop code {@code code}: the native tint
+     * and fill and the Body brightness of the native ink (as {@link #predictedLuma} composes the native
+     * material, veil 0), whatever text polarity is drawn on it. sRGB-space blending, as the GPU.
+     */
+    public static float identityBody(float code, Model model, float weight) {
+        float c = clamp(code);
+        float[] rgb = {c, c, c}, body = new float[3], illumination = new float[3];
+        BodyLift.body(rgb, new int[]{model.nativeTint, model.fill}, body);
+        if (weight > 0f) BodyLift.delta(body, model.bodyLift(c, c, c) * weight, model.nativeLightInk, model.cap, illumination);
+        return BodyLift.luma(clamp(body[0] + illumination[0]), clamp(body[1] + illumination[1]), clamp(body[2] + illumination[2]));
+    }
+
+    /**
+     * PR239 WP3: only the optical tracking of a fresh sample (Body brightness weight and basis), for the
+     * ink-only route where {@link #offer} no longer decides any material. Returns whether it changed.
+     */
+    public boolean observe(Sample next) {
+        if (reference == null || next == null || !next.valid() || next.captured <= seen) return false;
+        seen = next.captured;
+        return track(next);
+    }
+
     /** {@link #predictedLuma}, for the surfaces that compose the card body themselves (media, region trace). */
     public static float bodyLuma(Sample sample, Material material, Model model, float weight) {
         return predictedLuma(sample, material, model, weight);

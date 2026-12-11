@@ -453,12 +453,29 @@ public final class Tuning {
      * glass takes from the colour behind it is not drawn twice.
      */
     public final boolean sfShadeRim;
+    /** Optics 30: whether the compositor compiles the regional tonal operator (sf.clear tm:1 or tm:2). */
+    public final boolean sfShadeTonemap;
+    /** PR239 WP3: the compositor decodes the fine gain scale (sf.clear tm:2); only then is a gain sent. */
+    public final boolean sfShadeTonemapFine;
+    /**
+     * PR239 WP3 (debug.oulg.shadeinkonly, default on): the unlocked shade's one foreground-first ink
+     * policy (ShadeInkPolicy): identity material for both inks, no veil, no panel dim or light style
+     * tied to the text polarity. 0 restores the PR 233/235 perceptual policy (veil + dim).
+     */
+    public final boolean shadeInkOnly;
+    /**
+     * PR239 WP3 (debug.oulg.shadeexcept, default on): the exceptional per-card correction when both inks
+     * fail after foreground adjustments, on measured evidence, and only with sf.clear tm:2.
+     */
+    public final boolean shadeExceptional;
     /**
      * PR 235 R5 (sfhook/struct.h): whether the running compositor compiled the shade structure operator
      * (sf.clear st:1: srstruct > 0 with shaderefract 1 and the native filter). Only then does the module
      * tag the shade panel's own blur for it (HeadsUpHooks / PanelStructTag).
      */
     public final boolean sfShadeStruct;
+    /** Optics 30: whether the compositor compiles QS structural suppression (sf.clear qsst:1). */
+    public final boolean sfQsStruct;
     /**
      * PR 235 R5 (debug.oulg.shadestructpanel, default on, live): with sf.clear st:1, the panel's blur in
      * the unlocked notification shade (Quick Settings collapsed) carries the operator's tag too, so the
@@ -671,7 +688,13 @@ public final class Tuning {
         sfShadeRefract = compiledShadeRefract(prop("sf.clear", ""));
         sfShadeFilter = compiledShadeFilter(prop("sf.clear", ""));
         sfShadeRim = compiledShadeRim(prop("sf.clear", ""));
+        sfShadeTonemap = compiledShadeTonemap(prop("sf.clear", ""));
+        sfShadeTonemapFine = compiledShadeTonemapFine(prop("sf.clear", ""));
+        // Technical kill-switches (not UI settings): on unless set to 0.
+        shadeInkOnly = number("shadeinkonly", KILL_SWITCH_ON) >= 1f;
+        shadeExceptional = number("shadeexcept", KILL_SWITCH_ON) >= 1f;
         sfShadeStruct = compiledShadeStruct(prop("sf.clear", ""));
+        sfQsStruct = compiledQsStruct(prop("sf.clear", ""));
         shadeStructPanel = number("shadestructpanel", 1f) >= 1f;
         headerGap = clamp(number("headergap", 7f), 0f, 8f);
         energyMode = Math.round(clamp(number("energymode", 0f), 0f, 1f));
@@ -798,7 +821,7 @@ public final class Tuning {
                 + " kgsharedoptics=" + kgSharedOptics + " popuplinegain=" + popupLineGain
                 + " kglinegain=" + lockscreenLineGain + " shadelinegain=" + shadeLineGain
                 + " popuplinebase=" + popupLineBase + " kglinebase=" + lockscreenLineBase + " shadelinebase=" + shadeLineBase
-                + " lockedshadetone=" + lockedShadeTone + " shadediffuse=" + shadeDiffuse + " shadediffreach=" + shadeDiffReach + " shadebodylift=" + shadeBodyLift
+                + " lockedshadetone=" + lockedShadeTone + " shadediffuse=" + shadeDiffuse + " shadediffreach=" + shadeDiffReach + " shadebodylift=" + shadeBodyLift + " shadeinkonly=" + shadeInkOnly + " shadeexcept=" + shadeExceptional + " tmfine=" + sfShadeTonemapFine
                 + " shadelightadapt=" + shadeLightAdapt + " shaderegionfade=" + shadeRegionFade + " shadestructpanel=" + shadeStructPanel + " sfShadeStruct=" + sfShadeStruct + " hupolicy=" + huPolicy + " shadesample=" + shadeSampleMs + " shadeinkprefer=" + shadeInkPrefer
                 + " shadebodyneutralgain=" + shadeBodyNeutralGain + " shadebodychromagain=" + shadeBodyChromaGain
                 + " shadeedgeneutralgain=" + shadeEdgeNeutralGain + " shadeedgechromagain=" + shadeEdgeChromaGain
@@ -894,10 +917,34 @@ public final class Tuning {
         return false;
     }
 
+    /** sf.clear's qsst:1 (optics 30); absent: QS structural tag not compiled. */
+    static boolean compiledQsStruct(String state) {
+        if (state == null) return false;
+        for (String raw : state.split(",")) if (raw.trim().equals("qsst:1")) return true;
+        return false;
+    }
+
     /** sf.clear's rm:1 (optics 29); absent (older binaries) or rm:0: no compositor rim. */
     static boolean compiledShadeRim(String state) {
         if (state == null) return false;
         for (String raw : state.split(",")) if (raw.trim().equals("rm:1")) return true;
+        return false;
+    }
+
+    /** Default of a technical kill-switch read with number() but not registered as a setting. */
+    private static final float KILL_SWITCH_ON = 1f;
+
+    /** sf.clear's tm:1/tm:2 (optics 30); absent (older binaries) or tm:0: no compositor regional tone. */
+    static boolean compiledShadeTonemap(String state) {
+        if (state == null) return false;
+        for (String raw : state.split(",")) if (raw.trim().equals("tm:1") || raw.trim().equals("tm:2")) return true;
+        return false;
+    }
+
+    /** sf.clear's tm:2 (PR239): the fine gain decode; tm:1 (optics 30's coarse scale) is never sent a gain. */
+    static boolean compiledShadeTonemapFine(String state) {
+        if (state == null) return false;
+        for (String raw : state.split(",")) if (raw.trim().equals("tm:2")) return true;
         return false;
     }
 

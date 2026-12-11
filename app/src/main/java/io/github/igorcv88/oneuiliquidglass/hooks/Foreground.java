@@ -86,7 +86,7 @@ final class Foreground {
         if (color == r.applied) return InkAnimator.rebind(key, color);
         if (!themeTone(color, r.lightText)) { InkAnimator.cancel(key); swapped.remove(key); if (key instanceof TextView) reshadow((TextView) key); return null; }
         r.saved = saver.apply(color);
-        r.applied = mirror(color);
+        r.applied = key instanceof TextView ? textMirror(color) : mirror(color);
         intercepted++;
         Integer intermediate = InkAnimator.rebind(key, r.applied);
         return intermediate == null ? r.applied : intermediate;
@@ -934,10 +934,16 @@ final class Foreground {
             }, timeline, false);
             return true;
         }
-        if (r != null && (now == r.applied || moving)) return false;
-        Rec leaving = restoring.remove(key);
+        // PR239 WP3: a swapped text whose secondary opacity floor changed is re-applied from its saved
+        // native colour (never re-saved: the mirrored colour on screen is not the native one).
+        boolean refloor = false;
+        if (r != null && (now == r.applied || moving)) {
+            if (moving || !(key instanceof TextView) || textMirror(ink.colorOf(r.saved)) == r.applied) return false;
+            refloor = true;
+        }
+        Rec leaving = refloor ? null : restoring.remove(key);
         boolean reversing = leaving != null && moving;
-        int nativeColor = reversing ? ink.colorOf(leaving.saved) : now;
+        int nativeColor = refloor ? ink.colorOf(r.saved) : reversing ? ink.colorOf(leaving.saved) : now;
         if (!themeTone(nativeColor, lightText)) {
             InkAnimator.cancel(key);
             if (r != null) swapped.remove(key);
@@ -946,10 +952,10 @@ final class Foreground {
         boolean fresh = r == null && !reversing;
         if (reversing) r = leaving;
         else if (r == null) r = new Rec(ink.save());
-        else r.saved = ink.save();
+        else if (!refloor) r.saved = ink.save();
         swapped.put(key, r);
         r.lightText = lightText;
-        r.applied = mirror(nativeColor);
+        r.applied = key instanceof TextView ? textMirror(nativeColor) : mirror(nativeColor);
         if (animate) InkAnimator.run(key, target(ink), r.applied, true, null, null, timeline, fresh);
         else { InkAnimator.cancel(key); ink.set(r.applied); }
         return true;
@@ -1040,6 +1046,20 @@ final class Foreground {
     /** The grey on the other side of the scale, alpha kept: white to black, a light grey to a dark one. */
     static int mirror(int c) {
         return (c & 0xff000000) | (~c & 0x00ffffff);
+    }
+
+    /**
+     * PR239 WP3 (ShadeInkPolicy, foreground first): the lowest opacity (0-255) a swapped translucent
+     * text grey is drawn with; 0 keeps every alpha. Opaque text (the primary) is never changed, so the
+     * hierarchy holds within the policy's cap. Set on the main thread by the shade's ink decision.
+     */
+    static volatile int textAlphaFloor;
+
+    /** {@link #mirror} for text, with {@link #textAlphaFloor} raising a translucent secondary grey. */
+    static int textMirror(int c) {
+        int m = mirror(c);
+        int a = c >>> 24, floor = textAlphaFloor;
+        return a < 255 && floor > a ? (floor << 24) | (m & 0x00ffffff) : m;
     }
     /** Whether a colour is the theme's notification text tone (near white or near black, greys included). */
     static boolean themeTone(int c, boolean lightText) {

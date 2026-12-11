@@ -66,5 +66,11 @@ public final class QsBackdropTest {
         assertFalse("unknown palette", QsBackdrop.fallbackOnUnavailable(1400, 1100, 0, 4));
     }
 
-}
 
+    @Test public void qsOnlyWhenTheGridHoldsTheScreen() {
+        org.junit.Assert.assertTrue(QsBackdrop.qsOnly(1.0));
+        org.junit.Assert.assertTrue(QsBackdrop.qsOnly(0.95));
+        org.junit.Assert.assertFalse(QsBackdrop.qsOnly(0.94));
+        org.junit.Assert.assertFalse(QsBackdrop.qsOnly(-1)); // closed
+    }
+}

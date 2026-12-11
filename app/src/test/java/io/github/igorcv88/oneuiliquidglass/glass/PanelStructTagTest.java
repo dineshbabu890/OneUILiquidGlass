@@ -237,4 +237,58 @@ public class PanelStructTagTest {
         assertFalse(Tuning.compiledShadeStruct(""));
         assertFalse(Tuning.compiledShadeStruct(null));
     }
+    @Test public void quickSettingsHandOffReadmitsOnTheFirstDefiniteRead() {
+        // PR239 C: lateral return from an expanded Quick Settings to the shade.
+        PanelStructTag.Hold hold = new PanelStructTag.Hold();
+        assertTrue(hold.refresh("qsOpen", true, PanelStructTag.Qs.OPEN));      // removed at once
+        assertTrue(hold.awaitingHandoff());
+        assertFalse(hold.refresh("qsOpen", false, PanelStructTag.Qs.OPEN));
+        assertTrue(hold.refresh(null, false, PanelStructTag.Qs.HIDDEN));       // first definite read
+        assertFalse(hold.awaitingHandoff());
+        // Any other closing still needs two reads to come back.
+        assertTrue(hold.refresh("qsUnknown", true, PanelStructTag.Qs.UNKNOWN));
+        assertFalse(hold.refresh(null, false, PanelStructTag.Qs.HIDDEN));
+        assertTrue(hold.refresh(null, false, PanelStructTag.Qs.HIDDEN));
+        // A collapsed (not hidden) panel after qsOpen is not the definite hand-off.
+        hold.refresh("qsOpen", true, PanelStructTag.Qs.OPEN);
+        assertFalse(hold.refresh(null, false, PanelStructTag.Qs.COLLAPSED));
+        assertTrue(hold.refresh(null, false, PanelStructTag.Qs.COLLAPSED));
+    }
+
+    @Test public void qsStructuralEquivalenceHandsOffAtomicallyWithoutDroppingTag() throws Exception {
+        assertEquals(46.25f, PanelStructTag.QS_RADIUS, 0f);
+        assertEquals(0f, (PanelStructTag.QS_RADIUS * 32f) % 1f, 0f);
+        assertTrue(Tuning.compiledQsStruct("hu:1,kg:1,o:30,sr:1,rf:0,rm:1,st:1,qsst:1"));
+        assertFalse(Tuning.compiledQsStruct("hu:1,kg:1,o:29,sr:1,rf:0,rm:1,st:1"));
+
+        // Direct Shade -> QS -> Shade ownership transfer preserves native corner radius.
+        Scalar probe = new Scalar(); probe.mBackgroundCornerRadius = PanelStructTag.SENTINEL;
+        PanelStructTag tag = new PanelStructTag(PanelStructTag.discover(probe, PanelStructTag.SENTINEL));
+        Scalar info = new Scalar(); info.mBackgroundCornerRadius = 0f;
+
+        assertEquals(PanelStructTag.Owner.SHADE,
+                PanelStructTag.resolveOwner(true, true, true, true, true, true, true, HIDDEN, 0f));
+        assertTrue(tag.apply(info, PanelStructTag.Owner.SHADE));
+        assertEquals(44.25f, info.mBackgroundCornerRadius, 0f);
+        assertEquals(PanelStructTag.Owner.SHADE, tag.owner());
+
+        assertEquals(PanelStructTag.Owner.QS,
+                PanelStructTag.resolveOwner(true, true, true, true, true, true, true, OPEN, 0f));
+        assertTrue(tag.apply(info, PanelStructTag.Owner.QS));
+        assertEquals(46.25f, info.mBackgroundCornerRadius, 0f);
+        assertEquals(PanelStructTag.Owner.QS, tag.owner());
+
+        // Returning to Shade transfers atomically back to 44.25 without untagged frame.
+        assertTrue(tag.apply(info, PanelStructTag.Owner.SHADE));
+        assertEquals(44.25f, info.mBackgroundCornerRadius, 0f);
+
+        // Closing panel restores native 0.0f.
+        assertTrue(tag.apply(info, PanelStructTag.Owner.NONE));
+        assertEquals(0f, info.mBackgroundCornerRadius, 0f);
+        assertEquals(PanelStructTag.Owner.NONE, tag.owner());
+
+        // Fail-closed when qsst:1 is not compiled (optics 29).
+        assertEquals(PanelStructTag.Owner.NONE,
+                PanelStructTag.resolveOwner(true, true, true, false, true, true, true, OPEN, 0f));
+    }
 }

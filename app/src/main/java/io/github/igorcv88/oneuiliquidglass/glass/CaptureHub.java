@@ -96,7 +96,19 @@ public final class CaptureHub {
     private static boolean ticking, inFlight, disabled;
     private static long secureUntil;
     private static int consecutiveFailures;
-    private static final Stats stats = new Stats();
+    private static final Stats stats = new Stats("ALL");
+    private static final Stats[] classStats = {
+            new Stats("A"), new Stats("P"), new Stats("L")
+    };
+    private static final long[] lastServedAt = new long[3];
+    /** Classes that had shown clients on the previous tick: one that empties flushes its stats. */
+    private static final boolean[] classActive = new boolean[3];
+    private static volatile java.util.function.BooleanSupplier qsAnimating = () -> false;
+
+    /** WP4: hooks QS animation state so PREVIEW/LENS ticks defer out of active animation frames. */
+    public static void setQsAnimating(java.util.function.BooleanSupplier supplier) {
+        qsAnimating = supplier == null ? () -> false : supplier;
+    }
 
     private CaptureHub() {}
 
@@ -122,8 +134,13 @@ public final class CaptureHub {
     public static void register(Client client) {
         clients.add(new WeakReference<>(client));
         ticking = true;
-        MAIN.removeCallbacks(TICK);
-        MAIN.post(TICK);
+        // Only preempt the scheduled tick immediately for acquisition one-shots or when no tick
+        // is already due soon, preventing observedHz from inflating above the declared 8 Hz cap.
+        boolean immediate = client != null && (client.evenHidden() && (!client.fullDisplayCapture() || client.hz() > PreviewGate.HZ));
+        if (immediate || lastRequestedAt == 0L) {
+            MAIN.removeCallbacks(TICK);
+            MAIN.post(TICK);
+        }
     }
 
     public static void unregister(Client client) {
@@ -165,41 +182,77 @@ public final class CaptureHub {
         }
         if (clients.isEmpty()) {
             ticking = false; stats.flush("idle");
+            for (Stats cs : classStats) cs.flush("idle");
             if (latest != null) { latest.supersede(); latest = null; }
             return;
         }
-        // A client asking 0 Hz wants no frames for now (a lens band blocked by motion) but may soon:
-        // the loop keeps polling every IDLE_POLL_MS, capturing nothing, so it resumes promptly.
-        int hz = 0;
+        // WP4: partition active clients by class (ACQUISITION > PREVIEW > LENS) so each class keeps
+        // its own cadence, scale and crop without cross-class inflation.
+        long now = SystemClock.uptimeMillis();
         boolean anyShown = !shown.isEmpty();
-        float scale = 0f;
-        for (int i = shown.size() - 1; i >= 0; i--) {
-            int h = shown.get(i).hz();
-            if (h <= 0) shown.remove(i); else { hz = Math.max(hz, h); scale = Math.max(scale, shown.get(i).scale()); }
+        List<Client> acq = new ArrayList<>(), preview = new ArrayList<>(), lens = new ArrayList<>();
+        int acqHz = 0, previewHz = 0, lensHz = 0;
+        for (Client c : shown) {
+            int h = c.hz();
+            if (h <= 0) continue;
+            CaptureScheduler.CaptureClass cls = CaptureScheduler.classify(
+                    c.evenHidden(), c.fullDisplayCapture(), h, c.scale());
+            if (cls == CaptureScheduler.CaptureClass.ACQUISITION) { acq.add(c); acqHz = Math.max(acqHz, h); }
+            else if (cls == CaptureScheduler.CaptureClass.PREVIEW) { preview.add(c); previewHz = Math.max(previewHz, h); }
+            else { lens.add(c); lensHz = Math.max(lensHz, h); }
         }
-        float captureScale = scale > 0f ? Math.min(SCALE, scale) : SCALE;
-        MAIN.postDelayed(TICK, hz > 0 ? 1000L / hz : anyShown ? IDLE_POLL_MS : 500L);
-        boolean oneShot = false;
-        for (Client c : shown) if (c.evenHidden()) { oneShot = true; break; }
-        if (shown.isEmpty()) { skipped(anyShown ? "zeroHz" : "noneShown", oneShot); return; }
+        boolean deferOn = CaptureScheduler.qsDeferEnabled();
+        boolean animating = false;
+        try { animating = qsAnimating.getAsBoolean(); } catch (RuntimeException ignored) { }
+        flushInactive(!acq.isEmpty(), !preview.isEmpty(), !lens.isEmpty());
+        CaptureScheduler.CaptureClass chosen = CaptureScheduler.pickDue(
+                now, !acq.isEmpty(), previewHz, lastServedAt[1], lensHz, lastServedAt[2], deferOn, animating);
+        countDeferred(now, chosen, previewHz, lensHz, deferOn, animating);
+        long delay = CaptureScheduler.nextTickDelayMs(
+                now, !acq.isEmpty(), previewHz, lastServedAt[1], lensHz, lastServedAt[2],
+                deferOn, animating, anyShown ? IDLE_POLL_MS : 500L);
+        MAIN.removeCallbacks(TICK);
+        MAIN.postDelayed(TICK, delay);
+        boolean oneShot = !acq.isEmpty();
+        if (acq.isEmpty() && preview.isEmpty() && lens.isEmpty()) {
+            skipped(anyShown ? "zeroHz" : "noneShown", oneShot);
+            return;
+        }
+        if (chosen == null) return;
         if (inFlight) {
-            // inFlight is cleared by deliver(); a capture is bounded by TIMEOUT_MS, so one this old is stuck.
-            if (SystemClock.uptimeMillis() - lastRequestedAt > 4 * TIMEOUT_MS) skipped("inFlightStuck", oneShot);
+            if (now - lastRequestedAt > 4 * TIMEOUT_MS) skipped("inFlightStuck", oneShot);
             return;
         }
         if (!available()) { skipped("unavailable:" + unavailableReason(), oneShot); return; }
-        View first = shown.get(0).view();
+        List<Client> batch = chosen == CaptureScheduler.CaptureClass.ACQUISITION ? acq
+                : chosen == CaptureScheduler.CaptureClass.PREVIEW ? preview : lens;
+        View first = batch.get(0).view();
         PowerManager pm = first.getContext().getSystemService(PowerManager.class);
         if (pm != null && !pm.isInteractive()) { skipped("notInteractive", oneShot); return; }
-        Rect display = displayBounds(first), crop = null;
+        Rect display = displayBounds(first);
+        // Merge PREVIEW + LENS only if both are due and lens union covers >= 50% of display.
+        boolean mergedPreview = false;
+        if (chosen == CaptureScheduler.CaptureClass.PREVIEW && !lens.isEmpty()
+                && CaptureScheduler.dueInMs(now, lastServedAt[2], lensHz) == 0L
+                && !(deferOn && animating)) {
+            Rect lensUnion = unionRect(lens);
+            long displayArea = (long) display.width() * display.height();
+            long lensArea = lensUnion == null ? 0L : (long) lensUnion.width() * lensUnion.height();
+            if (CaptureScheduler.shouldMergePreviewAndLens(lensArea, displayArea)) {
+                batch = new ArrayList<>(preview.size() + lens.size());
+                batch.addAll(preview);
+                batch.addAll(lens);
+                mergedPreview = true;
+            }
+        }
+        float scale = 0f;
+        for (Client c : batch) scale = Math.max(scale, c.scale());
+        float captureScale = scale > 0f ? Math.min(SCALE, scale) : SCALE;
+        Rect crop = null;
         int[] xy = new int[2];
         Map<Object, SurfaceControl> windows = new IdentityHashMap<>();
-        // PR 235 R5e: clients whose window has no surface at all (read without error, none valid). The
-        // closed shade's window is in that state: R5d's 16 openings all found the
-        // shared preview 1.2-3 s old and no pre-open capture, because every capture while the shade was
-        // closed stopped here (CAPTURE_SKIP reason=noWindowSurface) for want of a window to exclude.
         int surfaceless = 0;
-        for (Client c : shown) {
+        for (Client c : batch) {
             View v = c.view();
             v.getLocationOnScreen(xy);
             Rect r = new Rect(xy[0] - MARGIN_PX, xy[1] - MARGIN_PX, xy[0] + v.getWidth() + MARGIN_PX, xy[1] + v.getHeight() + MARGIN_PX);
@@ -214,10 +267,7 @@ public final class CaptureHub {
             } catch (ReflectiveOperationException | RuntimeException e) { stats.note(e.getClass().getSimpleName()); }
         }
         boolean full = false;
-        for (Client c : shown) if (c.fullDisplayCapture()) { crop = new Rect(display); full = true; break; }
-        // Without excluding our own window the capture would contain the glass it is drawn into. A window
-        // without a surface has no layer that could appear in the capture: when no client's window has
-        // one, a full-display capture needs nothing excluded (and is dropped if one appears meanwhile).
+        for (Client c : batch) if (c.fullDisplayCapture()) { crop = new Rect(display); full = true; break; }
         boolean noSurface = windows.isEmpty() && full && surfaceless > 0;
         if (crop == null || (windows.isEmpty() && !noSurface) || !crop.intersect(display)) {
             release(windows.values());
@@ -235,10 +285,55 @@ public final class CaptureHub {
         }
         inFlight = true;
         unexcluded.clear();
-        if (exclude.length == 0) for (Client c : shown) unexcluded.add(new WeakReference<>(c.view()));
+        if (exclude.length == 0) for (Client c : batch) unexcluded.add(new WeakReference<>(c.view()));
         long requestedAt = SystemClock.uptimeMillis();
         lastRequestedAt = requestedAt;
-        worker.post(() -> capture(displayId, finalCrop, exclude, captureScale, requestedAt));
+        int hzChosen = chosen == CaptureScheduler.CaptureClass.PREVIEW ? previewHz
+                : chosen == CaptureScheduler.CaptureClass.LENS ? lensHz : 0;
+        classStats[chosen.ordinal()].late(CaptureScheduler.latenessMs(requestedAt, lastServedAt[chosen.ordinal()], hzChosen));
+        lastServedAt[chosen.ordinal()] = requestedAt;
+        if (mergedPreview) {
+            classStats[2].late(CaptureScheduler.latenessMs(requestedAt, lastServedAt[2], lensHz));
+            lastServedAt[CaptureScheduler.CaptureClass.LENS.ordinal()] = requestedAt;
+        }
+        final CaptureScheduler.CaptureClass targetClass = chosen;
+        final List<Client> targetBatch = new ArrayList<>(batch);
+        final long areaPx = (long) finalCrop.width() * finalCrop.height();
+        worker.post(() -> capture(displayId, finalCrop, exclude, captureScale, requestedAt, targetClass, targetBatch, areaPx));
+    }
+
+    /** A class whose clients all left flushes its partial stats now, not at the next global idle. */
+    private static void flushInactive(boolean acq, boolean preview, boolean lens) {
+        boolean[] now = { acq, preview, lens };
+        for (int i = 0; i < 3; i++) {
+            if (classActive[i] && !now[i]) classStats[i].flush("classIdle");
+            classActive[i] = now[i];
+        }
+    }
+
+    /** A due PREVIEW or LENS held back by the QS animation this tick. */
+    private static void countDeferred(long now, CaptureScheduler.CaptureClass chosen, int previewHz, int lensHz,
+                                      boolean deferOn, boolean animating) {
+        if (chosen == CaptureScheduler.CaptureClass.ACQUISITION) return;
+        if (previewHz > 0 && chosen != CaptureScheduler.CaptureClass.PREVIEW
+                && CaptureScheduler.dueInMs(now, lastServedAt[1], previewHz) == 0L
+                && CaptureScheduler.shouldDeferPreview(deferOn, animating, now, lastServedAt[1])) classStats[1].deferred++;
+        if (lensHz > 0 && chosen != CaptureScheduler.CaptureClass.LENS
+                && CaptureScheduler.dueInMs(now, lastServedAt[2], lensHz) == 0L
+                && CaptureScheduler.shouldDeferLens(deferOn, animating, now, lastServedAt[2])) classStats[2].deferred++;
+    }
+
+    private static Rect unionRect(List<Client> list) {
+        Rect out = null;
+        int[] xy = new int[2];
+        for (Client c : list) {
+            View v = c.view();
+            if (v == null) continue;
+            v.getLocationOnScreen(xy);
+            Rect r = new Rect(xy[0] - MARGIN_PX, xy[1] - MARGIN_PX, xy[0] + v.getWidth() + MARGIN_PX, xy[1] + v.getHeight() + MARGIN_PX);
+            if (out == null) out = r; else out.union(r);
+        }
+        return out;
     }
 
     /**
@@ -273,7 +368,8 @@ public final class CaptureHub {
         return false;
     }
 
-    private static void capture(int displayId, Rect crop, SurfaceControl[] exclude, float scale, long requestedAt) {
+    private static void capture(int displayId, Rect crop, SurfaceControl[] exclude, float scale, long requestedAt,
+                                CaptureScheduler.CaptureClass cls, List<Client> batch, long areaPx) {
         long perfToken = Perf.start(Perf.CAPTURE_IO);
         CaptureApi api = CaptureApi.get();
         long t0 = SystemClock.elapsedRealtimeNanos();
@@ -314,21 +410,23 @@ public final class CaptureHub {
                 } finally { if (hb != null) hb.close(); }
             }
             Frame f = frame; boolean sec = secure; String err = error;
-            MAIN.post(() -> deliver(f, sec, err, ms));
+            MAIN.post(() -> deliver(f, sec, err, ms, cls, batch, areaPx, scale));
         } catch (ReflectiveOperationException | RuntimeException | LinkageError | InterruptedException e) {
             String name = e instanceof java.lang.reflect.InvocationTargetException && e.getCause() != null
                     ? e.getCause().getClass().getSimpleName() + ":" + e.getCause().getMessage() : e.getClass().getSimpleName();
-            MAIN.post(() -> deliver(null, false, name, -1));
+            MAIN.post(() -> deliver(null, false, name, -1, cls, batch, areaPx, scale));
         } finally {
             release(java.util.Arrays.asList(exclude));
             Perf.end(Perf.CAPTURE_IO, perfToken);
         }
     }
 
-    private static void deliver(Frame frame, boolean secure, String error, double ms) {
+    private static void deliver(Frame frame, boolean secure, String error, double ms,
+                                CaptureScheduler.CaptureClass cls, List<Client> batch, long areaPx, float scale) {
         inFlight = false;
         lastDeliveredAt = SystemClock.uptimeMillis();
-        stats.add(ms, error, secure);
+        stats.add(ms, error, secure, areaPx, scale);
+        classStats[cls.ordinal()].add(ms, error, secure, areaPx, scale);
         // A failure below MAX_CONSECUTIVE_FAILURES was silent: logged once per new error.
         if (error != null && !error.equals(lastError)) Probe.log("CAPTURE_FAILED", "error=" + error + " consecutive=" + (consecutiveFailures + 1));
         lastError = error;
@@ -357,8 +455,9 @@ public final class CaptureHub {
             return;
         }
         unexcluded.clear();
-        for (WeakReference<Client> ref : new ArrayList<>(clients)) {
-            Client c = ref.get();
+        // Targeted delivery: only clients in the served class batch receive this frame (preventing
+        // low-res full-display previews from feeding lens clients or local crops from feeding previews).
+        for (Client c : batch) {
             if (c != null) c.onFrame(frame);
         }
         Frame previous = latest;
@@ -391,33 +490,50 @@ public final class CaptureHub {
                 : wm.getMaximumWindowMetrics().getBounds();
     }
 
-    /** Latency and outcome counters, logged every 120 captures and when the loop goes idle. */
+    /** Latency and outcome counters per capture class, logged every 120 captures and on idle. */
     private static final class Stats {
+        final String label;
         final List<Double> ready = new ArrayList<>();
         int failed, secure;
+        long totalAreaPx;
+        float lastScale;
         String firstError;
         long firstAt, lastAt;
+        /** Ticks held back by the QS animation, and the worst lateness past the class deadline. */
+        int deferred;
+        long maxLateMs;
+
+        void late(long ms) { if (ms > maxLateMs) maxLateMs = ms; }
+
+        Stats(String label) { this.label = label; }
 
         void note(String error) { if (firstError == null) firstError = error; }
 
-        void add(double ms, String error, boolean sec) {
+        void add(double ms, String error, boolean sec, long areaPx, float scale) {
             long now = SystemClock.uptimeMillis();
             if (firstAt == 0) firstAt = now;
             lastAt = now;
+            lastScale = scale;
             if (sec) secure++;
             if (error != null) { failed++; note(error); }
-            else if (ms >= 0) ready.add(ms);
+            else if (ms >= 0) { ready.add(ms); totalAreaPx += Math.max(0L, areaPx); }
             if (ready.size() + failed + secure >= 120) flush("periodic");
         }
 
         void flush(String why) {
-            if (ready.isEmpty() && failed == 0 && secure == 0) return;
+            if (ready.isEmpty() && failed == 0 && secure == 0 && deferred == 0) return;
             int total = ready.size() + failed + secure;
             long elapsed = Math.max(1L, lastAt - firstAt);
-            Probe.log("CAPTURE_STATS", "reason=" + why + " ok=" + ready.size() + " failed=" + failed + " secure=" + secure
+            long avgArea = ready.isEmpty() ? 0L : totalAreaPx / ready.size();
+            Probe.log("CAPTURE_STATS", "class=" + label + " reason=" + why + " ok=" + ready.size()
+                    + " failed=" + failed + " secure=" + secure
                     + " observedHz=" + String.format(java.util.Locale.ROOT, "%.1f", (total - 1) * 1000.0 / elapsed)
-                    + " readyP50=" + pct(50) + " readyP95=" + pct(95) + " readyMax=" + pct(100) + " firstError=" + firstError);
-            ready.clear(); failed = 0; secure = 0; firstError = null; firstAt = 0; lastAt = 0;
+                    + " readyP50=" + pct(50) + " readyP95=" + pct(95) + " readyMax=" + pct(100)
+                    + " areaPx=" + avgArea + " scale=" + String.format(java.util.Locale.ROOT, "%.3f", lastScale)
+                    + " deferred=" + deferred + " maxLateMs=" + maxLateMs
+                    + " firstError=" + firstError);
+            ready.clear(); failed = 0; secure = 0; totalAreaPx = 0L; firstError = null; firstAt = 0; lastAt = 0;
+            deferred = 0; maxLateMs = 0L;
         }
 
         String pct(int p) {

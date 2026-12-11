@@ -32,8 +32,24 @@ import java.util.List;
  * </ul>
  */
 public final class PanelStructTag {
-    /** struct.h OULG_STRUCT_PANEL_R. */
+    /** struct.h OULG_STRUCT_PANEL_R (Shade) and OULG_STRUCT_QS_R (Quick Settings, optics 30). */
     public static final float RADIUS = 44.25f;
+    public static final float QS_RADIUS = 46.25f;
+    /** Technical kill-switch for QS structural suppression equivalence (default on; 0 disables). */
+    public static final String QS_STRUCT_PROP = "debug.oulg.qsstructpanel";
+    /** Distinct structural-suppression owner for the shared global r=50 panel blur. */
+    public enum Owner { NONE, SHADE, QS }
+
+    public static boolean qsStructEnabled() {
+        try {
+            Class<?> props = Class.forName("android.os.SystemProperties");
+            String v = (String) props.getMethod("get", String.class, String.class)
+                    .invoke(null, QS_STRUCT_PROP, "");
+            return !"0".equals(v);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
+            return true;
+        }
+    }
     /** An unlikely corner radius, used only to find the storage the single-radius setter writes. */
     public static final float SENTINEL = 37.375f;
     /** Distinct unlikely corners for the four-corner setter, in its argument order. */
@@ -206,7 +222,38 @@ public final class PanelStructTag {
         return reason(compiled, panelSwitch, cardsRefract, unlockedShadeOpen, qs, ambientQs) == null;
     }
 
-    /** Why the gate is closed (null: open), for PANEL_STRUCT. ambientQs: -1 unreadable (no veto). */
+    /** Why the QS structural gate is closed (null: open). */
+    public static String qsReason(boolean qsCompiled, boolean qsSwitch, boolean qsEnabled,
+                                  boolean unlockedOpen, Qs qs, float ambientQs) {
+        if (!qsCompiled) return "qsNotCompiled";
+        if (!qsSwitch) return "qsSwitchOff";
+        if (!qsEnabled) return "qsDisabled";
+        if (!unlockedOpen) return "panelNotOpen";
+        if (qs == Qs.OPEN || ambientQs > QS_CLOSED) return null;
+        return qs == Qs.UNKNOWN ? "qsUnknown" : "qsNotOpen";
+    }
+
+    /**
+     * Resolves the unambiguous structural-suppression owner for the shared global blur layer.
+     * During QS <-> Shade lateral transitions, ownership transfers directly between SHADE (44.25)
+     * and QS (46.25) on the same frame without an intermediate untagged frame.
+     */
+    public static Owner resolveOwner(boolean shadeCompiled, boolean shadeSwitch, boolean cardsRefract,
+                                     boolean qsCompiled, boolean qsSwitch, boolean qsEnabled,
+                                     boolean unlockedOpen, Qs qs, float ambientQs) {
+        if (reason(shadeCompiled, shadeSwitch, cardsRefract, unlockedOpen, qs, ambientQs) == null)
+            return Owner.SHADE;
+        if (qsReason(qsCompiled, qsSwitch, qsEnabled, unlockedOpen, qs, ambientQs) == null)
+            return Owner.QS;
+        return Owner.NONE;
+    }
+
+    /** Target corner radius for an owner (0 when NONE). */
+    public static float radiusFor(Owner owner) {
+        if (owner == Owner.SHADE) return RADIUS;
+        if (owner == Owner.QS) return QS_RADIUS;
+        return 0f;
+    }
     public static String reason(boolean compiled, boolean panelSwitch, boolean cardsRefract, boolean unlockedShadeOpen,
                                 Qs qs, float ambientQs) {
         if (!compiled) return "notCompiled";
@@ -226,43 +273,75 @@ public final class PanelStructTag {
      */
     public static final class Hold {
         private int pending;
+        /** Why the gate was last closed (null: open, or never read). */
+        private String closedBy;
         /** Whether to apply the panel's info again now. */
         public boolean refresh(boolean want, boolean tagged) {
+            return refresh(want ? null : "closed", tagged, Qs.UNKNOWN);
+        }
+        /**
+         * PR239 C: the owner hand-off (Quick Settings on screen expanded, then read HIDDEN, a definite
+         * state) re-admits on that first read: the lateral return to the shade drew ~236 ms without the
+         * tag while two 120 ms polls confirmed it. Every other re-admission still needs two reads.
+         */
+        public boolean refresh(String gate, boolean tagged, Qs qs) {
+            boolean want = gate == null;
+            boolean handoff = want && qs == Qs.HIDDEN && awaitingHandoff();
+            if (gate != null || want == tagged) closedBy = gate;
             if (want == tagged) { pending = 0; return false; }
-            if (!want || ++pending >= 2) { pending = 0; return true; }
+            if (!want) { pending = 0; return true; }
+            if (handoff || ++pending >= 2) { pending = 0; closedBy = null; return true; }
             return false;
         }
-        public void reset() { pending = 0; }
+        /** Whether the gate is closed by an expanded Quick Settings, the one hand-off read faster. */
+        public boolean awaitingHandoff() { return "qsOpen".equals(closedBy) || "qsAmbientOpen".equals(closedBy); }
+        public void reset() { pending = 0; closedBy = null; }
     }
 
     private final Slot slot;
     /** SystemUI's own values in the info last tagged: one per scalar field, or the array's copy. */
     private float[] nativeValue;
     private Object taggedInfo;
+    private Owner taggedOwner = Owner.NONE;
 
     public PanelStructTag(Slot slot) { this.slot = slot; }
 
     public Slot slot() { return slot; }
 
-    /** Whether the info handed last to {@link #apply} carries the tag. */
+    /** Whether the info handed last to {@link #apply} carries any structural tag. */
     public boolean tagged() { return taggedInfo != null; }
 
+    /** Which owner's structural tag is currently applied (NONE, SHADE, or QS). */
+    public Owner owner() { return taggedOwner; }
+
     /**
-     * Sets or clears the tag on {@code info} (the object about to be applied). A value other than the
-     * tag found there is SystemUI's own and is what a clear restores. Returns whether the info changed.
+     * Sets or clears the Shade tag on {@code info}. Returns whether the info changed.
      */
     public boolean apply(Object info, boolean want) throws IllegalAccessException {
+        return apply(info, want ? Owner.SHADE : Owner.NONE);
+    }
+
+    /**
+     * Sets the tag for {@code owner} (SHADE=44.25, QS=46.25) or restores SystemUI's native corner
+     * radius when {@code owner == Owner.NONE}. Switching SHADE <-> QS preserves {@code nativeValue}
+     * and transfers ownership atomically in one write.
+     */
+    public boolean apply(Object info, Owner owner) throws IllegalAccessException {
         if (slot == null || info == null) return false;
+        Owner next = owner == null ? Owner.NONE : owner;
         float[] now = read(info);
         boolean isTag = isTag(now);
         if (!isTag) nativeValue = now == null ? null : now.clone();
-        if (want) {
+        if (next != Owner.NONE) {
+            float target = radiusFor(next);
             taggedInfo = info;
-            if (isTag) return false;
-            write(info);
+            taggedOwner = next;
+            if (isRadius(now, target)) return false;
+            write(info, target);
             return true;
         }
         taggedInfo = null;
+        taggedOwner = Owner.NONE;
         if (!isTag) return false;
         restore(info);
         return true;
@@ -279,23 +358,27 @@ public final class PanelStructTag {
         return out;
     }
 
-    private static boolean isTag(float[] v) {
+    private static boolean isRadius(float[] v, float r) {
         if (v == null || v.length == 0) return false;
-        for (float f : v) if (f != RADIUS) return false;
+        for (float f : v) if (f != r) return false;
         return true;
     }
 
-    private void write(Object info) throws IllegalAccessException {
+    private static boolean isTag(float[] v) {
+        return isRadius(v, RADIUS) || isRadius(v, QS_RADIUS);
+    }
+
+    private void write(Object info, float radius) throws IllegalAccessException {
         if (slot.isArray()) {
             float[] v = (float[]) slot.array.get(info);
             int n = v != null && v.length > 0 ? v.length : nativeValue != null ? nativeValue.length : 0;
             if (n == 0) return;
             float[] out = new float[n];
-            Arrays.fill(out, RADIUS);
+            Arrays.fill(out, radius);
             slot.array.set(info, out);
             return;
         }
-        for (Field f : slot.fields) f.setFloat(info, RADIUS);
+        for (Field f : slot.fields) f.setFloat(info, radius);
     }
 
     private void restore(Object info) throws IllegalAccessException {
@@ -309,6 +392,7 @@ public final class PanelStructTag {
     }
 
     public String describe() {
-        return "slot=" + (slot == null ? "none" : slot) + " tagged=" + tagged() + " native=" + Arrays.toString(nativeValue);
+        return "slot=" + (slot == null ? "none" : slot) + " owner=" + taggedOwner
+                + " tagged=" + tagged() + " native=" + Arrays.toString(nativeValue);
     }
 }

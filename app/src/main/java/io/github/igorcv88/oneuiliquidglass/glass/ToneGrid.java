@@ -231,6 +231,35 @@ public final class ToneGrid {
         return java.util.Arrays.copyOf(out, k);
     }
 
+    /**
+     * PR239 WP3: the cell means under {@code rect} (left, top, right, bottom) as sRGB luma codes,
+     * each weighted by its overlap area, appended to {@code codes}/{@code weights} from {@code at};
+     * returns the next free index. A cell is about the scale of the glass's blur, so its mean stands
+     * for what the blurred body shows there (the raw in-cell histogram would overstate the spread).
+     * No allocation; cells without samples are skipped.
+     */
+    public int cellMeans(int[] rect, float[] codes, float[] weights, int at) {
+        if (cells == null || rect == null || rect.length < 4) return at;
+        int x0 = Math.max(rect[0], cells.left), x1 = Math.min(rect[2], cells.left + cells.cellW * cells.cols);
+        int y0 = Math.max(rect[1], top), y1 = Math.min(rect[3], top + band * cells.rows);
+        if (x1 <= x0 || y1 <= y0) return at;
+        for (int row = (y0 - top) / band; row < cells.rows && top + row * band < y1; row++) {
+            int oy = Math.min(y1, top + (row + 1) * band) - Math.max(y0, top + row * band);
+            if (oy <= 0) continue;
+            for (int col = (x0 - cells.left) / cells.cellW; col < cells.cols && cells.left + col * cells.cellW < x1; col++) {
+                int ox = Math.min(x1, cells.left + (col + 1) * cells.cellW) - Math.max(x0, cells.left + col * cells.cellW);
+                if (ox <= 0) continue;
+                int c = row * cells.cols + col;
+                if (cells.count[c] == 0) continue;
+                if (at >= codes.length || at >= weights.length) return at;
+                codes[at] = cells.luma[c];
+                weights[at] = (float) ox * oy;
+                at++;
+            }
+        }
+        return at;
+    }
+
     /** Statistics of an area of the capture (see {@link #region}); values are 0-1 sRGB. */
     public static final class Region {
         /** Screen pixels covered (overlapping rectangles counted twice). */

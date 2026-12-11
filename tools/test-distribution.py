@@ -34,6 +34,10 @@ class DistributionTests(unittest.TestCase):
         self.assertIn('PROP = "debug.oulg.qslayers"', selector)
         self.assertIn('strcmp(qs_isolation, "container@1312x1372:128") == 0', c)
         readers.remove('qslayers')
+        # Optics 30 technical kill-switches (governed automatically by sf.shaderefract/srstruct; not UI controls).
+        # PR239: shadeinkonly/shadeexcept are kill-switches; sf.xfadediag is the collector-owned diagnostic.
+        for k in ('sf.srtonemap', 'sf.qsstruct', 'sf.qsxfade', 'sf.dedupcompile', 'sf.xfadediag', 'shadeinkonly', 'shadeexcept'):
+            readers.discard(k)
         self.assertEqual(len(specs),len(readers));self.assertEqual(readers,specs)
     def test_compositor_defaults_are_valid_helper_decimals(self):
         catalogue=(ROOT/'docs/PROPERTY_CATALOG_2026-10-26.md').read_text()

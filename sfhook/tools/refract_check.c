@@ -93,6 +93,9 @@ int main(int argc, char **argv) {
         else if (!strcmp(kv, "srstruct")) clear.sstruct = v; else if (!strcmp(kv, "srstructreach")) clear.sreach = v;
         else if (!strcmp(kv, "srstructlo")) clear.slo = v; else if (!strcmp(kv, "srstructtaps")) clear.staps = (int) v;
         else if (!strcmp(kv, "srstructdiag")) clear.stdiag = (int) v;
+        else if (!strcmp(kv, "srtonemap")) clear.srtonemap = (int) v;
+        else if (!strcmp(kv, "qsstruct")) clear.qsst = (int) v;
+        else if (!strcmp(kv, "qsxfade")) clear.qsxfade = v;
         else if (kv[0] == 'h' && kv[1] == 'c') clear_key(&clear, 0, kv + 2, v);
         else if (kv[0] == 'k' && kv[1] == 'c') clear_key(&clear, 1, kv + 2, v);
     }
@@ -113,10 +116,11 @@ int main(int argc, char **argv) {
         int vertex = strstr(src, "gl_Position") != NULL;
         const char *ext = vertex ? "vert" : "frag";
         put(argv[2], "orig", idx, ext, src);
-        char *out = vertex ? oulg_rewrite_vertex(src, 1) : oulg_rewrite_fragment_cl(src, dbg, prof, &clear);
+        int tm = oulg_tonemap_on(&clear);
+        char *out = vertex ? oulg_rewrite_vertex_ex(src, 1, tm) : oulg_rewrite_fragment_cl(src, dbg, prof, &clear);
         if (!out && !vertex) out = oulg_rewrite_clip_cl(src, dbg, prof, &clear);
         if (out) { put(argv[2], "mod", idx, ext, out); free(out); if (vertex) vs++; else fs++; }
-        if (vertex && (out = oulg_rewrite_vertex(src, 0))) { put(argv[2], "min", idx, ext, out); free(out); }
+        if (vertex && (out = oulg_rewrite_vertex_ex(src, 0, tm))) { put(argv[2], "min", idx, ext, out); free(out); }
         free(src); p = next;
     }
     printf("total=%d vertex=%d fragment=%d\n", total, vs, fs);

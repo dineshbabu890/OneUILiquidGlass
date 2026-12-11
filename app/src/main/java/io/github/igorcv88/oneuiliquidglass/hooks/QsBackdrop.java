@@ -162,6 +162,16 @@ final class QsBackdrop {
         ShadeTone.observe(v, enabled);
     }
 
+    /** The QS expansion while the panel is open, -1 while closed (WP4: read by the shade loop). */
+    private static volatile double heldExpansion = -1;
+
+    /** QS alone holds the screen: the shade under it is hidden (WP4, HANDOFF §5 item 3). */
+    static boolean qsOnly() { return qsOnly(heldExpansion); }
+
+    static boolean qsOnly(double expansion) { return expansion >= QS_ONLY_EXPANSION; }
+
+    static final double QS_ONLY_EXPANSION = 0.95;
+
     /** Open: shown and expanded at all; with no readable expansion, shown. */
     static boolean open(boolean shown, double expansion) {
         return shown && (expansion < 0 || expansion > 0);
@@ -210,7 +220,9 @@ final class QsBackdrop {
     private void poll() {
         if (!enabled.getAsBoolean()) return; // Off: no expansion read, capture or publish per frame.
         View v = host.get();
-        boolean now = open(v != null && v.isShown(), expansion.getAsDouble());
+        double fraction = expansion.getAsDouble();
+        boolean now = open(v != null && v.isShown(), fraction);
+        heldExpansion = now ? fraction : -1;
         if (now && !shown) opened();
         if (!now && shown) retire();
         shown = now;

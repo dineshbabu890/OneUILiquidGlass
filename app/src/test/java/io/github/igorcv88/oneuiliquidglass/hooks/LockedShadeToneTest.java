@@ -128,7 +128,8 @@ public class LockedShadeToneTest {
         assertTrue(src.contains("if (quickSettings != null && lockedOpenings != shadeOpens) quickSettings.shadeBackdrop(whole,"));
         // Round 11: the header and the panel dim follow the unlocked shade.
         assertTrue(src.contains("        headerTone(grid);\n"));
-        assertTrue(src.contains("        panelDim(shadeConfigEnabled() && Tuning.get().textSwap && shadeSwap());"));
+        // PR239 WP3: on the ink-only route the unlocked text polarity never turns the dim on.
+        assertTrue(src.contains("            panelDim(shadeConfigEnabled() && Tuning.get().textSwap && shadeSwap() && (lockedOpening || !inkRoute()));"));
         assertFalse(src.contains("if (!lockedOpening) headerTone(grid);"));
         // Locked: the opening is marked locked before anything is adopted, takes the clock's
         // measurement of the wallpaper shown now (scene-checked), then its own capture, and returns

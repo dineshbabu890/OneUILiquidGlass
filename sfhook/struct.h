@@ -43,13 +43,19 @@
 // ends at 0.21, and profile 1's, from 0.29); exact in fp16 (1/32 steps between 32 and 64 px), and so
 // its clip uniform r + 0.5 = 44.75.
 #define OULG_STRUCT_PANEL_R 44.25
+#define OULG_STRUCT_QS_R 46.25
 #define OULG_STRUCT_GLOBAL "highp float oulg_sp = 0.0;\n"
 // The panel decode, appended to main()'s block of each program family (oulg_on: no card tag).
 #define OULG_STRUCT_PANEL_VS \
     "oulg_sp = oulg_on < 0.5 && abs(voulg_tag.y - 44.25) < 0.03" \
     " && all(lessThan(abs(fract(voulg_tag.zw * 2.0 + 0.5) - 0.5), vec2(0.02))) ? 1.0 : 0.0;\n"
+#define OULG_STRUCT_PANEL_VS_QS \
+    "oulg_sp = oulg_on < 0.5 && (abs(voulg_tag.y - 44.25) < 0.03 || abs(voulg_tag.y - 46.25) < 0.03)" \
+    " && all(lessThan(abs(fract(voulg_tag.zw * 2.0 + 0.5) - 0.5), vec2(0.02))) ? 1.0 : 0.0;\n"
 #define OULG_STRUCT_PANEL_CLIP \
     "oulg_sp = oulg_on < 0.5 && abs(oulg_rph - 44.75) < 0.03 && oulg_d.x < 0.02 && oulg_d.y < 0.02 ? 1.0 : 0.0;\n"
+#define OULG_STRUCT_PANEL_CLIP_QS \
+    "oulg_sp = oulg_on < 0.5 && (abs(oulg_rph - 44.75) < 0.03 || abs(oulg_rph - 46.75) < 0.03) && oulg_d.x < 0.02 && oulg_d.y < 0.02 ? 1.0 : 0.0;\n"
 #define OULG_STRUCT_READ_AT "  mediump vec4 c = textureLod(s, uv, 0.0);\n"
 #define OULG_STRUCT_READ_TO "  mediump vec4 c = textureLod(s, uv, 0.0);\n  c = oulg_struct(s, uv, c);\n"
 #define OULG_STRUCT_SAMPLE_AT ": texture(s, uv);\n"
@@ -95,9 +101,11 @@ static void oulg_fix_struct(struct oulg_clear *c) {
     if (!oulg_struct_taps_ok(c->staps)) c->staps = 12;
     if (c->smode != 1 || c->sfilter != 0) c->sstruct = 0.0f;
     if (c->stdiag != 1 || c->sstruct <= 0.0f) c->stdiag = 0;
+    if (c->qsst != 1 || c->sstruct <= 0.0f) c->qsst = 0;
 }
 
 static inline int oulg_struct_on(const struct oulg_clear *c) { return c && c->sstruct > 0.0f; }
+static inline int oulg_qs_struct_on(const struct oulg_clear *c) { return oulg_struct_on(c) && c->qsst == 1; }
 static inline int oulg_struct_reads(const struct oulg_clear *c) { return oulg_struct_on(c) ? 1 + c->staps : 1; }
 
 // The operator: N unrolled taps at compile-time offsets (no per-pixel trigonometry, no loop).

@@ -86,10 +86,19 @@ final class QsTileBoxHooks {
                     if(!ready||p.hasThrowable())return;
                     try {
                         Object tile=item.get(p.thisObject);
-                        int state=available.get(tile)!=null?1:tileState.getInt(getState.invoke(delegate.get(p.thisObject)));
+                        if(tile==null)return;
+                        // A tile between bindings may have no delegate, state, result or picker yet
+                        // (QS_TILEBOX_ITEM_FAILED NPE): keep the native colour for that call.
+                        Object avail=available.get(tile);
+                        Object rawState=avail!=null?null:delegate.get(p.thisObject);
+                        Object stateValue=rawState==null?null:getState.invoke(rawState);
+                        if(avail==null&&stateValue==null)return;
+                        int state=stateValue==null?1:tileState.getInt(stateValue);
+                        Object result=p.getResult(),colors=picker.get(p.thisObject);
+                        if(result==null||colors==null)return;
                         states.put(tile,state);
-                        long nativeInk=value.getLong(p.getResult());
-                        long nativeBg=(Long)circle.invoke(picker.get(p.thisObject),state);
+                        long nativeInk=value.getLong(result);
+                        long nativeBg=(Long)circle.invoke(colors,state);
                         if(!QuickSettingsGlass.srgb(nativeInk)||!QuickSettingsGlass.srgb(nativeBg))return;
                         int bg=background(state,QuickSettingsGlass.argb(nativeBg));
                         int originalInk=QuickSettingsGlass.argb(nativeInk);
@@ -117,7 +126,7 @@ final class QsTileBoxHooks {
                         }
                         if(Probe.trace&&covered.put(model.get(),true)==null)Probe.log("QS_TILEBOX_COVERAGE",
                                 "revision="+coverageRevision+" captured="+covered.size()+" model="+id(model.get())+" painter="+id(icon)
-                                +" iconClass="+p.args[0].getClass().getName()+" imageLayerFilter="+layer.getBoolean(p.getResult()));
+                                +" iconClass="+(p.args[0]==null?"null":p.args[0].getClass().getName())+" imageLayerFilter="+layer.getBoolean(p.getResult()));
                     }catch(ReflectiveOperationException|RuntimeException e){runtimeFailure(e);}
                 }
             });

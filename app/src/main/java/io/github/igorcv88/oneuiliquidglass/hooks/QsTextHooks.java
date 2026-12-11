@@ -128,7 +128,7 @@ final class QsTextHooks {
         Probe.log("QS_TEXT_STATUS","ready="+ready+" families="+families+" paintHooks="+paints
                 +" headerIcons="+headerReady+" invalidateDraw="+(invalidate!=null));
         // Constructors may be inlined into BasicText by ART; deoptimize their caller only.
-        try{
+        if(QsDeopt.broad())try{
             Class<?> basic=Class.forName("androidx.compose.foundation.text.BasicTextKt",false,loader);
             for(Method m:basic.getDeclaredMethods())if(m.getName().startsWith("BasicText"))try{
                 XposedBridge.class.getMethod("deoptimizeMethod",java.lang.reflect.Member.class).invoke(null,m);
@@ -161,6 +161,7 @@ final class QsTextHooks {
         QsNodeAbi abi=QsNodeAbi.resolve(element,node,scope);
         XposedBridge.hookAllConstructors(element,new XC_MethodHook(){
             @Override protected void afterHookedMethod(MethodHookParam p){
+                QsDeopt.textHit();
                 QsContentHooks.Frame f=content.get();
                 if(f!=null) {
                     elements.put(p.thisObject,f.header);

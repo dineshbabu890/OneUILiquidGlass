@@ -95,8 +95,28 @@ public final class BackgroundBlurBridge implements Backdrop {
     public boolean shadeRefracting() { return "on".equals(shadeRefract); }
     private int lastPx, lastTint;
     private final float[] lastRadii = new float[8];
+    private float regionalGain = 1f;
     private boolean built;
     private boolean wakeParked;
+
+    /**
+     * PR239 WP3 (sf.clear tm:2): sets the exceptional regional tonal gain for this refracting shade card.
+     * Encoded into the TR corner radius's FP16-safe band [0.25..0.875] when compiled; no-op on optics 29.
+     */
+    public void setRegionalGain(float gain) throws ReflectiveOperationException {
+        // PR239 WP3: only the fine transport (sf.clear tm:2) carries a gain; it is exactly 1 otherwise.
+        float clamped = Float.isFinite(gain) ? Math.max(RegionalTone.FINE_MIN, Math.min(RegionalTone.FINE_MAX, gain)) : 1f;
+        if (clamped == regionalGain || RegionalTone.fineSlot(clamped) == RegionalTone.fineSlot(regionalGain)) {
+            regionalGain = clamped;
+            return;
+        }
+        regionalGain = clamped;
+        if (built && shadeRefracting() && Tuning.get().sfShadeTonemapFine) {
+            update(lastPx, lastTint, lastRadii);
+        }
+    }
+
+    public float regionalGain() { return regionalGain; }
     private BackgroundBlurBridge(Drawable d, boolean lensMode) throws ReflectiveOperationException {
         drawable = d;
         this.lensMode = lensMode;
@@ -280,6 +300,9 @@ public final class BackgroundBlurBridge implements Backdrop {
             }
             tl = SemBlurBridge.cornerTag(tl, profile); tr = SemBlurBridge.cornerTag(tr, profile);
             bl = SemBlurBridge.cornerTag(bl, profile); br = SemBlurBridge.cornerTag(br, profile);
+            if (refract && t.sfShadeTonemapFine && !pill && !nowBar) {
+                tr = RegionalTone.encodeGainRadiusFine(tl, regionalGain);
+            }
             boolean profileEncoded = false;
             if (nowBar && profile == 1 && t.sfOptics >= 15
                     && radii[0] == radii[2] && radii[0] == radii[4] && radii[0] == radii[6]) {
