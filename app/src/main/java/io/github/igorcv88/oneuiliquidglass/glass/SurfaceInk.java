@@ -84,55 +84,6 @@ public final class SurfaceInk {
         return onBody(over(luma, alpha, back), previous);
     }
 
-    /**
-     * PR 235 R5h: the ink over several areas of one surface (the media card's title and controls over
-     * the art as cropped on screen, a footer label over its own area): white is judged on each area's
-     * bright side ({@code highs}), black on its dark side ({@code lows}), and the ink with the larger
-     * worst-area contrast is taken, {@code previous} kept within HOLD. SCENE when no area is known.
-     * Device R5g gen 48: the art's whole mean (0.498 at 70% over 0.420) chose black, while the title
-     * sat over the art's dark teal at the top left.
-     */
-    public static Decision onAreas(float[] lows, float[] highs, Decision previous) {
-        if (lows == null || highs == null || lows.length == 0 || lows.length != highs.length) return Decision.SCENE;
-        float white = Float.POSITIVE_INFINITY, black = Float.POSITIVE_INFINITY;
-        for (int i = 0; i < lows.length; i++) {
-            if (!Float.isFinite(lows[i]) || !Float.isFinite(highs[i])) return Decision.SCENE;
-            white = Math.min(white, whiteContrast(highs[i]));
-            black = Math.min(black, blackContrast(lows[i]));
-        }
-        if (previous == Decision.LIGHT && black < white * HOLD) return Decision.LIGHT;
-        if (previous == Decision.DARK && white < black * HOLD) return Decision.DARK;
-        return white >= black ? Decision.LIGHT : Decision.DARK;
-    }
-
-    /**
-     * R5h: {mean, p10, p90, coverage} of a luma cell map ({@code cols} x {@code rows} over a w x h view,
-     * NaN where the image does not cover) under [x0, x1) x [y0, y1) in view pixels; coverage is the
-     * share of the overlapped cells the image covers. Null if no cell overlaps.
-     */
-    public static float[] mapArea(float[] map, int cols, int rows, int w, int h, int x0, int y0, int x1, int y1) {
-        if (map == null || w <= 0 || h <= 0) return null;
-        int c0 = Math.max(0, (int) Math.floor(x0 * (double) cols / w)), c1 = Math.min(cols, (int) Math.ceil(x1 * (double) cols / w));
-        int r0 = Math.max(0, (int) Math.floor(y0 * (double) rows / h)), r1 = Math.min(rows, (int) Math.ceil(y1 * (double) rows / h));
-        if (c1 <= c0 || r1 <= r0) return null;
-        float[] values = new float[(c1 - c0) * (r1 - r0)];
-        int n = 0, cells = 0;
-        double sum = 0;
-        for (int r = r0; r < r1; r++) for (int c = c0; c < c1; c++) {
-            cells++;
-            float v = map[r * cols + c];
-            if (Float.isNaN(v)) continue;
-            values[n++] = v; sum += v;
-        }
-        if (n == 0) return new float[] {Float.NaN, Float.NaN, Float.NaN, 0f};
-        java.util.Arrays.sort(values, 0, n);
-        return new float[] {(float) (sum / n), values[Math.min(n - 1, (int) (n * .1f))],
-                values[Math.min(n - 1, (int) (n * .9f))], n / (float) cells};
-    }
-
-    /** Source-over of a front value at {@code alpha} on a back value (sRGB), public for the hooks' areas. */
-    public static float composite(float front, float alpha, float back) { return over(front, alpha, back); }
-
     /** The swap to request for a decision, given the theme's own ink (true: light text). */
     public static boolean swap(Decision d, boolean nativeLightText, boolean sceneSwap) {
         switch (d) {

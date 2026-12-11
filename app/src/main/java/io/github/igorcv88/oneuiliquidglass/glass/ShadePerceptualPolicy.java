@@ -29,7 +29,7 @@ public final class ShadePerceptualPolicy {
     /**
      * A backdrop sample. {@code mean}, {@code bright} and the colour are the whole viewport's: they
      * give the Body brightness weight and its colour, as the cards draw them (one basis per opening).
-     * {@code legibility} (PR 235 R5h, null: none) is what each ink is judged on where text actually
+     * {@code legibility} (PR 235 R5i, null: none) is what each ink is judged on where text actually
      * sits (ShadeSpatialContrast); without it each ink is judged on the whole viewport, as before.
      */
     public record Sample(long captured, float mean, float bright, float r, float g, float b, Legibility legibility) {
@@ -50,7 +50,7 @@ public final class ShadePerceptualPolicy {
     }
 
     /**
-     * PR 235 R5h: the backdrop each ink is judged on, as sRGB colours with the ink's shoulder already
+     * PR 235 R5i: the backdrop each ink is judged on, as sRGB colours with the ink's shoulder already
      * applied: the light ink over the bright side of the areas under text (the whole viewport's rule,
      * mean pulled towards the bright quantile), the dark ink over their dark side (mean pulled towards
      * the dark quantile). Device gen 48 judged both inks on the whole viewport (0.457/0.740): the
@@ -676,7 +676,7 @@ public final class ShadePerceptualPolicy {
         BodyLift.limitHighlights(illumination, sample.bright);
         Legibility l = sample.legibility;
         if (l != null) {
-            // R5h: the card's Body brightness is one light for the whole card, taken from the whole
+            // R5i: the card's Body brightness is one light for the whole card, taken from the whole
             // viewport (the basis the cards draw it from); the glass under the text is local.
             float[] local = lightInk ? new float[]{l.lightR, l.lightG, l.lightB} : new float[]{l.darkR, l.darkG, l.darkB};
             BodyLift.body(local, layers, body);
@@ -692,7 +692,7 @@ public final class ShadePerceptualPolicy {
     }
 
     /**
-     * R5h: the margin (luma, >= 0 legible) of {@code material} on {@code sample} with the panel dim
+     * R5i: the margin (luma, >= 0 legible) of {@code material} on {@code sample} with the panel dim
      * {@code dimOn} (a card of an opening whose palette turned the dim on keeps it, whatever its own ink).
      */
     public static float marginUnder(Sample sample, Material material, Model model, float weight, boolean dimOn, float gain) {

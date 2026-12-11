@@ -627,15 +627,6 @@ final class Foreground {
      */
     static int apply(View root, boolean swap, boolean lightText, java.util.List<View> tracked,
                      boolean animate, InkAnimator.Timeline transition, View leasedIcon, float back, boolean ownFill) {
-        return apply(root, swap, lightText, tracked, animate, transition, leasedIcon, back, ownFill, null);
-    }
-    /**
-     * R5h: {@code area}: the body under a text view of an own-fill walk, {low, high} sRGB luma of the
-     * shade's glass there (null unknown), for a label whose fill is transparent or not its own.
-     */
-    static int apply(View root, boolean swap, boolean lightText, java.util.List<View> tracked,
-                     boolean animate, InkAnimator.Timeline transition, View leasedIcon, float back, boolean ownFill,
-                     java.util.function.Function<View, float[]> area) {
         if (tracked != null) tracked.clear();
         if (root == null) return 0;
         host = root.getContext().getPackageName();
@@ -644,89 +635,42 @@ final class Foreground {
         View previousIcon = excludedIcon;
         boolean previousOwn = ownFillWalk;
         float previousBack = ownFillBack;
-        java.util.function.Function<View, float[]> previousArea = ownFillArea;
-        View previousRoot = ownFillRoot;
         applying = true; animating = animate; timeline = transition; excludedIcon = leasedIcon;
-        ownFillWalk = ownFill; ownFillBack = back; ownFillArea = area; ownFillRoot = root;
+        ownFillWalk = ownFill; ownFillBack = back;
         try { return walk(root, swap, lightText, tracked); }
         finally {
             applying = false; animating = before; timeline = previous; excludedIcon = previousIcon;
-            ownFillWalk = previousOwn; ownFillBack = previousBack; ownFillArea = previousArea; ownFillRoot = previousRoot;
+            ownFillWalk = previousOwn; ownFillBack = previousBack;
         }
     }
     private static boolean ownFillWalk;
     private static float ownFillBack = Float.NaN;
-    private static java.util.function.Function<View, float[]> ownFillArea;
-    private static View ownFillRoot;
-    /** R5h: ancestors searched for the layer that draws a label's pill (device R5g: the label had none of its own). */
-    static final int FILL_ANCESTORS = 3;
-    /**
-     * R5h: the background that draws under {@code v}: its own, or the nearest ancestor's (within
-     * FILL_ANCESTORS, below the walk's root) whose bounds contain it. {@code depth} gets 0 for its own,
-     * n for the n-th ancestor, -1 for none.
-     */
-    static android.graphics.drawable.Drawable fillLayer(View v, View root, int[] depth) {
-        depth[0] = -1;
-        if (v.getBackground() != null) { depth[0] = 0; return v.getBackground(); }
-        View child = v;
-        android.view.ViewParent p = v.getParent();
-        for (int i = 1; i <= FILL_ANCESTORS && p instanceof View && p != root; i++, p = p.getParent()) {
-            View a = (View) p;
-            android.graphics.drawable.Drawable bg = a.getBackground();
-            if (bg != null && containsChild(a, v)) { depth[0] = i; return bg; }
-            child = a;
-        }
-        return null;
-    }
-    private static boolean containsChild(View ancestor, View v) {
-        int[] a = new int[2], c = new int[2];
-        ancestor.getLocationOnScreen(a);
-        v.getLocationOnScreen(c);
-        return c[0] >= a[0] && c[1] >= a[1] && c[0] + v.getWidth() <= a[0] + ancestor.getWidth()
-                && c[1] + v.getHeight() <= a[1] + ancestor.getHeight();
-    }
     /** A view's own fill as last read, keyed by its background and size (read again only when either changes). */
     private static final WeakHashMap<View, long[]> fills = new WeakHashMap<>();
     private static final WeakHashMap<View, io.github.igorcv88.oneuiliquidglass.glass.SurfaceInk.Decision> fillInk = new WeakHashMap<>();
     private static int fillLogs;
     /** The swap a text view takes in an own-fill walk: its fill's ink, or the scene's when it has none. */
     static boolean ownFillSwap(View v, boolean sceneSwap, boolean lightText) {
-        int[] depth = new int[1];
-        android.graphics.drawable.Drawable bg = fillLayer(v, ownFillRoot, depth);
-        int fill = 0;
-        if (bg != null) {
-            View owner = v;
-            for (int i = 0; i < depth[0]; i++) owner = (View) owner.getParent();
-            long key = ((long) System.identityHashCode(bg) << 32) ^ ((long) owner.getWidth() << 16) ^ owner.getHeight()
-                    ^ ((long) java.util.Arrays.hashCode(bg.getState()) << 8) ^ depth[0];
-            long[] cached = fills.get(v);
-            if (cached != null && cached[0] == key) fill = (int) cached[1];
-            else {
-                fill = DrawnColour.centre(bg);
-                fills.put(v, new long[] {key, fill});
-            }
+        android.graphics.drawable.Drawable bg = v.getBackground();
+        if (bg == null) return sceneSwap;
+        long key = ((long) System.identityHashCode(bg) << 32) ^ ((long) v.getWidth() << 16) ^ v.getHeight()
+                ^ ((long) java.util.Arrays.hashCode(bg.getState()) << 8);
+        long[] cached = fills.get(v);
+        int fill;
+        if (cached != null && cached[0] == key) fill = (int) cached[1];
+        else {
+            fill = DrawnColour.centre(bg);
+            fills.put(v, new long[] {key, fill});
         }
         io.github.igorcv88.oneuiliquidglass.glass.SurfaceInk.Decision previous = fillInk.get(v);
-        io.github.igorcv88.oneuiliquidglass.glass.SurfaceInk.Decision held =
-                previous == io.github.igorcv88.oneuiliquidglass.glass.SurfaceInk.Decision.SCENE ? null : previous;
-        // R5h: the label's body there (shade glass under it), for the fill's back and for a label without one.
-        float[] area = ownFillArea == null ? null : ownFillArea.apply(v);
-        float back = area != null ? .5f * (area[0] + area[1]) : ownFillBack;
         io.github.igorcv88.oneuiliquidglass.glass.SurfaceInk.Decision d =
-                io.github.igorcv88.oneuiliquidglass.glass.SurfaceInk.onFill(fill, back, held);
-        String route = bg == null ? "none" : depth[0] == 0 ? "self" : "parent" + depth[0];
-        if (d == io.github.igorcv88.oneuiliquidglass.glass.SurfaceInk.Decision.SCENE && area != null) {
-            // No fill of its own (none drawn, or under OWNED): the label sits on the shade's glass there.
-            d = io.github.igorcv88.oneuiliquidglass.glass.SurfaceInk.onAreas(new float[] {area[0]}, new float[] {area[1]}, held);
-            route += ":area";
-        }
+                io.github.igorcv88.oneuiliquidglass.glass.SurfaceInk.onFill(fill, ownFillBack,
+                        previous == io.github.igorcv88.oneuiliquidglass.glass.SurfaceInk.Decision.SCENE ? null : previous);
         if (d != previous) {
             fillInk.put(v, d);
             if (fillLogs++ < 24 || io.github.igorcv88.oneuiliquidglass.diagnostics.Probe.trace)
                 io.github.igorcv88.oneuiliquidglass.diagnostics.Probe.log("OWN_FILL_INK", describe(v) + " fill=" + Integer.toHexString(fill)
-                        + " layer=" + route + " back=" + back
-                        + " area=" + (area == null ? "none" : String.format(java.util.Locale.ROOT, "%.3f/%.3f", area[0], area[1]))
-                        + " decision=" + d + " from=" + previous + " sceneSwap=" + sceneSwap);
+                        + " back=" + ownFillBack + " decision=" + d + " from=" + previous + " sceneSwap=" + sceneSwap);
         }
         return io.github.igorcv88.oneuiliquidglass.glass.SurfaceInk.swap(d, lightText, sceneSwap);
     }
@@ -864,6 +808,17 @@ final class Foreground {
         }
         lastDrift = null;
         return null;
+    }
+    /**
+     * PR 235 R5i: the colour {@code t} rests at: the one this class gave it (also while animating
+     * towards it), the one it is being restored to, or its own.
+     */
+    static int restingTextColor(TextView t) {
+        Rec r = swapped.get(t);
+        if (r != null) return r.applied;
+        Rec leaving = restoring.get(t);
+        if (leaving != null) return new Text(t).colorOf(leaving.saved);
+        return t.getCurrentTextColor();
     }
     /** Whether a view swapped by this class shows a colour other than the one it was given. */
     static boolean drifted(Ink ink, Map<Object, Rec> swapped) {

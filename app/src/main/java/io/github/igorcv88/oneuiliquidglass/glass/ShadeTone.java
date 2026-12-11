@@ -249,7 +249,7 @@ public final class ShadeTone implements CaptureHub.Client {
     private static void scheduleDrop() { MAIN.removeCallbacks(DROP); MAIN.postDelayed(DROP, 1000); }
     static final int BANDS = 32;
     /**
-     * R5h: the shade glass's blur radius (screen px): the panel region's while it is known (the card
+     * R5i: the shade glass's blur radius (screen px): the panel region's while it is known (the card
      * radius is matched to it, SHADE_RADII_MATCHED), else the configured cap (debug.oulg.panelblurcap).
      */
     static float glassBlurPx() {
@@ -261,7 +261,7 @@ public final class ShadeTone implements CaptureHub.Client {
     static final float PREFETCH_SCALE = 0.125f;
     /** Luminance bands of the whole frame (screen coordinates), or null. Worker thread. */
     /**
-     * R5h: {@code blurPx}, the shade glass's blur radius in screen px (read on the main thread when the
+     * R5i: {@code blurPx}, the shade glass's blur radius in screen px (read on the main thread when the
      * frame is handed over): the cells' quantiles are those of the backdrop as the glass blurs it.
      */
     private static ToneGrid grid(CaptureHub.Frame frame, int generation, float blurPx) {

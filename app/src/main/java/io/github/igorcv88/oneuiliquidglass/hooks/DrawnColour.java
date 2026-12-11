@@ -80,57 +80,6 @@ public final class DrawnColour {
         }
     }
 
-    /**
-     * PR 235 R5h: the image of {@code view} as it is shown (its image matrix: crop, fit, padding),
-     * reduced to {@code cols} x {@code rows} cells over the view's bounds: sRGB luma per cell, NaN where
-     * the image does not cover the cell (alpha under 1/16). Null when it cannot be read. Read once per
-     * image or size (MediaArtGlass), never per frame.
-     */
-    public static float[] shownLuma(android.widget.ImageView view, int cols, int rows) {
-        Drawable d = view == null ? null : view.getDrawable();
-        int w = view == null ? 0 : view.getWidth(), h = view == null ? 0 : view.getHeight();
-        if (d == null || w <= 0 || h <= 0 || cols <= 0 || rows <= 0) return null;
-        Bitmap src = null;
-        boolean copied = false;
-        Bitmap bm = Bitmap.createBitmap(cols, rows, Bitmap.Config.ARGB_8888);
-        try {
-            Canvas c = new Canvas(bm);
-            c.scale(cols / (float) w, rows / (float) h);
-            c.translate(view.getPaddingLeft(), view.getPaddingTop());
-            android.graphics.Matrix m = view.getImageMatrix();
-            if (d instanceof BitmapDrawable) {
-                src = ((BitmapDrawable) d).getBitmap();
-                if (src != null && android.os.Build.VERSION.SDK_INT >= 26 && src.getConfig() == Bitmap.Config.HARDWARE) {
-                    src = src.copy(Bitmap.Config.ARGB_8888, false);
-                    copied = true;
-                }
-            }
-            if (src != null) {
-                // The drawable's own bounds map the bitmap into the image matrix's space.
-                Rect b = d.getBounds();
-                c.concat(m);
-                c.drawBitmap(src, null, b.isEmpty() ? new Rect(0, 0, src.getWidth(), src.getHeight()) : b,
-                        new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG));
-            } else {
-                c.concat(m);
-                d.draw(c);
-            }
-            float[] out = new float[cols * rows];
-            for (int y = 0; y < rows; y++) for (int x = 0; x < cols; x++) {
-                int p = bm.getPixel(x, y);
-                out[y * cols + x] = (p >>> 24) < 16 ? Float.NaN
-                        : io.github.igorcv88.oneuiliquidglass.glass.SurfaceInk.luma(((p >> 16) & 255) / 255f,
-                        ((p >> 8) & 255) / 255f, (p & 255) / 255f);
-            }
-            return out;
-        } catch (RuntimeException e) {
-            return null;
-        } finally {
-            bm.recycle();
-            if (copied && src != null) src.recycle();
-        }
-    }
-
     /** Alpha-weighted mean colour of the square [from, to) of a bitmap, unpremultiplied, with the mean alpha. */
     private static int mean(Bitmap bm, int from, int to) {
         long r = 0, g = 0, b = 0, a = 0;

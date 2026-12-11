@@ -21,7 +21,7 @@ public final class ToneGrid {
     /** Uptime (ms) the capture was requested: the backdrop is at least this old. */
     public final long takenAt;
     /**
-     * PR 235 R5h: the same reduction in two dimensions (null: bands only, e.g. the lock wallpaper).
+     * PR 235 R5i: the same reduction in two dimensions (null: bands only, e.g. the lock wallpaper).
      * The bands average whole rows; text on a card sits over one part of them (device gen 48:
      * dark teal under the text at the left, bright strokes at the right of the same rows).
      */
@@ -81,7 +81,7 @@ public final class ToneGrid {
         float[] mean = new float[n], p90 = new float[n], rgb = new float[3 * n];
         int[] row = new int[w];
         float[] samples = new float[(bandPx / step + 1) * (w / step + 1)];
-        // R5h: the same samples, also per column cell, in the same pass.
+        // R5i: the same samples, also per column cell, in the same pass.
         int cols = Cells.COLS, cellPx = Math.max(1, (w + cols - 1) / cols);
         int[] cellCount = new int[cols * n];
         double[] cellLuma = new double[cols * n], cellRgb = new double[3 * cols * n];
@@ -169,7 +169,7 @@ public final class ToneGrid {
     public boolean spatial() { return cells != null; }
 
     /**
-     * PR 235 R5h: luma statistics of the backdrop under a set of screen rectangles ({@code rects}:
+     * PR 235 R5i: luma statistics of the backdrop under a set of screen rectangles ({@code rects}:
      * left, top, right, bottom, repeated), each cell weighted by its overlap; null when the grid has
      * no cells or no rectangle overlaps the capture. Overlapping rectangles count twice.
      */
@@ -206,6 +206,29 @@ public final class ToneGrid {
         if (weight <= 0) return null;
         return new Region((float) area, (float) (sum / weight), (float) (r / weight), (float) (g / weight), (float) (b / weight), hist,
                 lo, Math.max(lo, hi));
+    }
+
+    /**
+     * PR 235 R5i: the capture's cells clipped to {@code rect} (left, top, right, bottom), as screen
+     * rectangles (repeated quadruples), for one {@link #region} per cell; empty without cells.
+     */
+    public int[] cellRects(int[] rect) {
+        if (cells == null || rect == null || rect.length < 4) return new int[0];
+        int x0 = Math.max(rect[0], cells.left), x1 = Math.min(rect[2], cells.left + cells.cellW * cells.cols);
+        int y0 = Math.max(rect[1], top), y1 = Math.min(rect[3], top + band * cells.rows);
+        if (x1 <= x0 || y1 <= y0) return new int[0];
+        int[] out = new int[4 * cells.cols * cells.rows];
+        int k = 0;
+        for (int row = (y0 - top) / band; row < cells.rows && top + row * band < y1; row++) {
+            int cy0 = Math.max(y0, top + row * band), cy1 = Math.min(y1, top + (row + 1) * band);
+            if (cy1 <= cy0) continue;
+            for (int col = (x0 - cells.left) / cells.cellW; col < cells.cols && cells.left + col * cells.cellW < x1; col++) {
+                int cx0 = Math.max(x0, cells.left + col * cells.cellW), cx1 = Math.min(x1, cells.left + (col + 1) * cells.cellW);
+                if (cx1 <= cx0) continue;
+                out[k++] = cx0; out[k++] = cy0; out[k++] = cx1; out[k++] = cy1;
+            }
+        }
+        return java.util.Arrays.copyOf(out, k);
     }
 
     /** Statistics of an area of the capture (see {@link #region}); values are 0-1 sRGB. */

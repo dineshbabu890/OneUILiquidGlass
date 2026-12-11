@@ -1,36 +1,33 @@
 package io.github.igorcv88.oneuiliquidglass.glass;
 
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 
 /**
- * PR 235 R5h: where the unlocked shade's text sits, and what each ink is judged on there.
+ * PR 235 R5i: the unlocked shade's legibility over a heterogeneous backdrop, without per-card palettes.
  *
- * <p>Device R5g, SoundCloud (gens 48 and 49): the whole viewport read 0.457 with a 0.740 p90. The
- * opening judged both inks on that one sample: the light ink with the whole viewport's bright shoulder
- * (bright strokes across the right half of the backdrop) at -0.080, the dark ink at +0.022, and every
- * card took black text. The bands the cards covered read 0.30-0.47 (MATERIAL_BASIS), the text column
- * at their left darker still: the decision was made on areas no text was over.</p>
- *
- * <p>Rules (pure; the hooks measure areas and geometry):
+ * <p>R5h (device: rejected) gave each card its own material, decided on geometry cached from the
+ * previous session and confirmed on its own clock: cards of one stack showed different glass, and
+ * corrections landed 0.5-2 s after the opening. R5i keeps one material per generation (the R5g
+ * collective decision) and uses the capture's two-dimensional cells in two stateless ways:</p>
  * <ul>
- * <li>a {@link Reading} is one card's text and icons (its admitted area under them, in the capture's
- *   two-dimensional cells), with the dark and bright quantiles of that area;</li>
- * <li>the light ink is judged on the bright side of an area (mean pulled half-way to its 90th
- *   percentile, the whole viewport's rule, BodyLift.effectiveLuma), the dark ink on its dark side
- *   (mean pulled half-way to its 10th percentile);</li>
- * <li>the common palette is chosen on {@link #aggregate}: for each ink the area-weighted {@link #RISK}
- *   quantile of the readings' risk, so one card's corner cannot choose for the stack, while an ink that
- *   fails under a fifth of the text area or more is judged on that part;</li>
- * <li>a card whose own area is still short under the common palette takes the other ink there (or the
- *   smallest neutral veil, if the other ink is short too), see {@link Local}.</li>
+ * <li>{@link #stack}: the cells of the stack's predictable region (from the live stack, never a
+ *   previous session) as readings; {@link #aggregate} turns them into the common decision's basis
+ *   (light ink judged on the bright side of an area, dark ink on its dark side, at the area-weighted
+ *   {@link #RISK} quantile). The optical weight and the illumination stay whole-viewport.</li>
+ * <li>{@link #plate}: where the common material still leaves a card's text short (a bright part of the
+ *   backdrop under light ink, a dark part under dark ink), the smallest uniform plate behind that
+ *   card's text (black under light ink, white under dark ink) that brings the area to the model's own
+ *   threshold (shadecap / shadelift). It is a function of the generation's capture, the decision and
+ *   the text's position now: no state, no timer, no confirmation; homogeneous backdrops get none.</li>
  * </ul>
- * Luma here is Rec. 709 on sRGB codes, as everywhere in the shade's model (BodyLift.luma): a proxy,
- * not relative luminance. WCAG contrast is reported by the tests as a check, not promised per pixel.</p>
+ * <p>Offline (R5i notes): an Android text shadow gains 0.1-0.6 of WCAG contrast on 0.45-0.85 bodies
+ * (thin strokes); not enough, so the protection is a feathered plate, not a halo.</p>
+ *
+ * <p>Luma is Rec. 709 on sRGB codes, as everywhere in the shade's model. The plate composes in the same
+ * code space (src-over in HWUI), so the body under it is exactly {@code L (1 - a)} (black) or
+ * {@code L + a (1 - L)} (white).</p>
  */
 public final class ShadeSpatialContrast {
     private ShadeSpatialContrast() { }
@@ -41,10 +38,14 @@ public final class ShadeSpatialContrast {
     public static final float PULL = BodyLift.BRIGHT_PULL;
     /** Share of the text area an ink's basis is taken at (area-weighted, worst side). */
     public static final float RISK = .80f;
-    /** An area smaller than this (screen px) does not take part in the common palette. */
+    /** Readings covering less than this (screen px) leave the whole viewport as the basis. */
     public static final float MIN_AREA = 4_000f;
+    /** The strongest plate (alpha); beyond it the card is reported short, never re-coloured. */
+    public static final float PLATE_MAX = .40f;
+    /** Plate alpha steps (no sub-step jitter as a card moves across cells). */
+    public static final float PLATE_STEP = 1f / 64f;
 
-    /** One card's area under its text and icons, as read from one capture. */
+    /** One area of the backdrop, as read from one capture. */
     public record Reading(Object key, String label, float area, float mean, float low, float high,
                           float r, float g, float b) {
         public static Reading of(Object key, String label, ToneGrid.Region region) {
@@ -56,7 +57,6 @@ public final class ShadeSpatialContrast {
         public float lightLuma() { return clamp(mean + PULL * Math.max(0f, high - mean)); }
         /** What the dark ink is judged on: the mean pulled towards the dark quantile. */
         public float darkLuma() { return clamp(mean - PULL * Math.max(0f, mean - low)); }
-        boolean relevant() { return area >= MIN_AREA && Float.isFinite(mean); }
         /** This area alone as a legibility basis. */
         public ShadePerceptualPolicy.Legibility legibility() {
             float dl = lightLuma() - mean, dd = darkLuma() - mean;
@@ -70,27 +70,41 @@ public final class ShadeSpatialContrast {
     }
 
     /**
-     * The legibility basis of the stack: each ink's side at the area-weighted {@link #RISK} quantile of
-     * the relevant readings (light: brightest first; dark: darkest first). Null when no reading is
-     * relevant (the caller keeps the whole viewport).
+     * The stack's region {@code region} (left, top, right, bottom on screen) as one reading per cell of
+     * {@code grid}; empty without cells or region.
+     */
+    public static List<Reading> stack(ToneGrid grid, int[] region) {
+        List<Reading> out = new ArrayList<>();
+        if (grid == null || !grid.spatial() || region == null) return out;
+        int[] cells = grid.cellRects(region);
+        for (int k = 0; k + 3 < cells.length; k += 4) {
+            Reading r = Reading.of(null, "cell", grid.region(new int[] {cells[k], cells[k + 1], cells[k + 2], cells[k + 3]}));
+            if (r != null) out.add(r);
+        }
+        return out;
+    }
+
+    /**
+     * The legibility basis of a set of areas: each ink's side at the area-weighted {@link #RISK}
+     * quantile (light: brightest first; dark: darkest first). Null when the readings cover less than
+     * {@link #MIN_AREA} (the caller keeps the whole viewport).
      */
     public static ShadePerceptualPolicy.Legibility aggregate(List<Reading> readings) {
-        List<Reading> relevant = new ArrayList<>();
-        if (readings != null) for (Reading r : readings) if (r != null && r.relevant()) relevant.add(r);
-        if (relevant.isEmpty()) return null;
-        Reading light = atRisk(relevant, true), dark = atRisk(relevant, false);
+        List<Reading> valid = new ArrayList<>();
+        double total = 0;
+        if (readings != null) for (Reading r : readings) if (r != null && Float.isFinite(r.mean) && r.area > 0f) { valid.add(r); total += r.area; }
+        if (valid.isEmpty() || total < MIN_AREA) return null;
+        Reading light = atRisk(valid, true), dark = atRisk(valid, false);
         ShadePerceptualPolicy.Legibility l = light.legibility(), d = dark.legibility();
         return new ShadePerceptualPolicy.Legibility(l.lightR(), l.lightG(), l.lightB(), d.darkR(), d.darkG(), d.darkB());
     }
 
     /** The reading at the RISK share of the area, ordered from the ink's worst side. */
-    static Reading atRisk(List<Reading> relevant, boolean light) {
-        List<Reading> sorted = new ArrayList<>(relevant);
-        // Worst first: the brightest basis for the light ink, the darkest for the dark ink.
+    static Reading atRisk(List<Reading> readings, boolean light) {
+        List<Reading> sorted = new ArrayList<>(readings);
         sorted.sort((a, b) -> light ? Float.compare(b.lightLuma(), a.lightLuma()) : Float.compare(a.darkLuma(), b.darkLuma()));
         double total = 0;
         for (Reading r : sorted) total += r.area;
-        // The worst part covering (1 - RISK) of the area decides: with RISK 0.8, a fifth.
         double needed = (1.0 - RISK) * total, seen = 0;
         for (Reading r : sorted) {
             seen += r.area;
@@ -100,129 +114,49 @@ public final class ShadeSpatialContrast {
     }
 
     /**
-     * Per-card departures from the common palette, with their own clock: a card short under the common
-     * palette by more than DEAD_BAND takes the other ink when that one is legible there (otherwise the
-     * smallest neutral veil over the common material, within maxVeil, or the other ink if that is less
-     * short). In an opening the departure is immediate (decided before the first draw); in a session it
-     * is confirmed over the surface's Timing on the captures' timestamps, a contrary sample cancels it,
-     * and it is removed once the common palette has RELEVANT of margin there for relaxMs. A card without
-     * a reading (moving, not laid out) keeps what it has.
+     * The plate (alpha, 0 when none) behind text over {@code local} under {@code material}: the
+     * smallest alpha, in {@link #PLATE_STEP} steps up to {@link #PLATE_MAX}, that brings the area's
+     * body (as {@link ShadePerceptualPolicy#marginUnder} draws it, with the panel dim {@code dimOn} and
+     * {@code gain}) to the model's threshold. Black under light ink, white under dark ink ({@link
+     * #plateLight}).
      */
-    public static final class Local {
-        private static final class Entry {
-            Material material;
-            long pendingSince = -1;
-            Material pending;
-            long relaxSince = -1;
-        }
-        private final Map<Object, Entry> entries = new IdentityHashMap<>();
-        private final List<String> trace = new ArrayList<>();
-
-        /** Forgets every departure (a new opening). */
-        public void reset() { entries.clear(); trace.clear(); }
-
-        /** One line per reading evaluated by the last {@link #decide} (SHADE_SPATIAL_REGION). */
-        public List<String> trace() { return Collections.unmodifiableList(trace); }
-
-        /** The departures in force (card key to material). */
-        public Map<Object, Material> overrides() {
-            Map<Object, Material> out = new IdentityHashMap<>();
-            for (Map.Entry<Object, Entry> e : entries.entrySet()) if (e.getValue().material != null) out.put(e.getKey(), e.getValue().material);
-            return out;
-        }
-
-        /**
-         * Evaluates the readings of one capture against {@code common} (drawn with the panel dim it
-         * turns on). {@code otherInk}: the other ink's material for a reading. Returns whether the
-         * departures in force changed.
-         */
-        public boolean decide(List<Reading> readings, ShadePerceptualPolicy.Sample whole, Material common,
-                              ShadePerceptualPolicy.Model model, float weight, float gain,
-                              java.util.function.BiFunction<Reading, Material, Material> otherInk,
-                              boolean opening, ShadePerceptualPolicy.Timing timing) {
-            trace.clear();
-            if (opening) entries.clear();
-            boolean changed = false;
-            if (readings == null || whole == null || common == null) return false;
-            boolean dimOn = common.swap;
-            for (Reading reading : readings) {
-                if (reading == null || !reading.relevant()) continue;
-                ShadePerceptualPolicy.Sample s = whole.with(reading.legibility());
-                float mc = ShadePerceptualPolicy.marginUnder(s, common, model, weight, dimOn, gain);
-                Material candidate = null;
-                float mCand = Float.NaN;
-                if (mc < -ShadePerceptualPolicy.DEAD_BAND) {
-                    Material other = otherInk.apply(reading, common);
-                    float mo = other == null || other.swap == common.swap ? Float.NEGATIVE_INFINITY
-                            : ShadePerceptualPolicy.marginUnder(s, other, model, weight, dimOn, gain);
-                    if (mo >= 0f) { candidate = other; mCand = mo; }
-                    else {
-                        Material veiled = veiled(s, common, model, weight, dimOn, gain);
-                        float mv = ShadePerceptualPolicy.marginUnder(s, veiled, model, weight, dimOn, gain);
-                        if (veiled != common && (mv >= 0f || mv >= mo)) { candidate = veiled; mCand = mv; }
-                        else if (mo > mc) { candidate = other; mCand = mo; }
-                    }
-                    if (candidate != null && mCand - mc <= ShadePerceptualPolicy.DEAD_BAND) candidate = null;
-                }
-                Entry e = entries.get(reading.key);
-                String step;
-                long at = whole.captured();
-                if (e != null && e.material != null) {
-                    float mHeld = ShadePerceptualPolicy.marginUnder(s, e.material, model, weight, dimOn, gain);
-                    if (mc >= ShadePerceptualPolicy.RELEVANT || mHeld < mc) {
-                        // The common palette is comfortable here again (or the departure no longer helps).
-                        if (e.relaxSince < 0) { e.relaxSince = at; step = "relax:start"; }
-                        else if (at - e.relaxSince >= timing.relaxMs()) { e.material = null; e.relaxSince = -1; changed = true; step = "relax:removed"; }
-                        else step = "relax:waiting";
-                    } else {
-                        e.relaxSince = -1;
-                        if (candidate != null && !same(candidate, e.material) && mCand - mHeld > ShadePerceptualPolicy.RELEVANT) {
-                            e.material = candidate; changed = true; step = "held:replaced";
-                        } else step = "held";
-                    }
-                    e.pendingSince = -1; e.pending = null;
-                } else if (candidate == null) {
-                    if (e != null) { e.pendingSince = -1; e.pending = null; }
-                    step = mc < -ShadePerceptualPolicy.DEAD_BAND ? "short:noRepair" : "common";
-                } else if (opening) {
-                    e = entries.computeIfAbsent(reading.key, k -> new Entry());
-                    e.material = candidate; changed = true; step = "opening";
-                } else {
-                    e = entries.computeIfAbsent(reading.key, k -> new Entry());
-                    if (e.pendingSince < 0 || e.pending == null || e.pending.swap != candidate.swap) {
-                        e.pendingSince = at; e.pending = candidate; step = "pending:start";
-                    } else if (at - e.pendingSince >= timing.confirm(-mc)) {
-                        e.material = candidate; e.pendingSince = -1; e.pending = null; changed = true; step = "confirmed";
-                    } else step = "pending:waiting";
-                }
-                Material shown = e == null || e.material == null ? common : e.material;
-                trace.add(reading.describe() + String.format(Locale.ROOT, " marginCommon=%.4f candidate=%s marginCandidate=%.4f step=%s material=%s/%s",
-                        mc, candidate == null ? "none" : candidate.style() + "/" + Integer.toHexString(candidate.veil), mCand, step,
-                        shown.style(), Integer.toHexString(shown.veil)));
-            }
-            return changed;
-        }
+    public static float plate(ShadePerceptualPolicy.Sample whole, Reading local, Material material,
+                              ShadePerceptualPolicy.Model model, float weight, boolean dimOn, float gain) {
+        return alphaFor(margin(whole, local, material, model, weight, dimOn, gain), model, !plateLight(material, model));
     }
 
-    /** The smallest neutral veil over {@code m} (within maxVeil) legible on {@code s} under the panel dim. */
-    static Material veiled(ShadePerceptualPolicy.Sample s, Material m, ShadePerceptualPolicy.Model model,
-                           float weight, boolean dimOn, float gain) {
-        boolean lightInk = model.nativeLightInk() != m.swap;
-        float max = Math.max(0f, Math.min(.75f, model.maxVeil()));
-        float previous = (m.veil >>> 24) / 255f;
-        int upper = Math.round(255f * Math.max(0f, (max - previous) / Math.max(.001f, 1f - previous)));
-        int low = 0, high = upper;
-        while (low < high) {
-            int mid = (low + high) >>> 1;
-            Material test = new Material(VeilMath.over((mid << 24) | (lightInk ? 0 : 0x00ffffff), m.veil), m.swap, m.light);
-            if (ShadePerceptualPolicy.marginUnder(s, test, model, weight, dimOn, gain) >= 0f) high = mid;
-            else low = mid + 1;
-        }
-        return low == 0 ? m : new Material(VeilMath.over((low << 24) | (lightInk ? 0 : 0x00ffffff), m.veil), m.swap, m.light);
+    /** The margin (luma, negative short) of {@code material} over {@code local}; NaN when unknown. */
+    public static float margin(ShadePerceptualPolicy.Sample whole, Reading local, Material material,
+                               ShadePerceptualPolicy.Model model, float weight, boolean dimOn, float gain) {
+        if (whole == null || local == null || material == null || model == null || !Float.isFinite(local.mean)) return Float.NaN;
+        return ShadePerceptualPolicy.marginUnder(whole.with(local.legibility()), material, model, weight, dimOn, gain);
     }
 
-    static boolean same(Material a, Material b) {
-        return a == b || (a != null && b != null && a.veil == b.veil && a.swap == b.swap && a.light == b.light);
+    /** The alpha that closes {@code margin} (luma, negative short) for light ink ({@code lightInk}) or dark ink. */
+    public static float alphaFor(float margin, ShadePerceptualPolicy.Model model, boolean lightInk) {
+        if (!Float.isFinite(margin) || margin >= 0f) return 0f;
+        float a;
+        if (lightInk) {
+            // Body above the cap: a black plate scales it, L (1 - a) <= cap.
+            float body = model.cap() - margin;
+            a = body <= 0f ? 0f : -margin / body;
+        } else {
+            // Body below the lift: a white plate raises it, L + a (1 - L) >= lift.
+            float body = model.lift() + margin;
+            a = body >= 1f ? 0f : -margin / (1f - body);
+        }
+        a = (float) Math.ceil(a / PLATE_STEP - 1e-4) * PLATE_STEP;
+        return Math.max(0f, Math.min(PLATE_MAX, a));
+    }
+
+    /** The body under a plate of {@code alpha}: black scales it, white raises it. */
+    public static float underPlate(float body, float alpha, boolean light) {
+        return light ? body + alpha * (1f - body) : body * (1f - alpha);
+    }
+
+    /** Whether the plate is white (dark ink) rather than black (light ink). */
+    public static boolean plateLight(Material material, ShadePerceptualPolicy.Model model) {
+        return model.nativeLightInk() == material.swap;
     }
 
     private static float clamp(float v) { return Math.max(0f, Math.min(1f, v)); }
