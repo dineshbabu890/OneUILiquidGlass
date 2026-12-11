@@ -16,6 +16,7 @@ final class ControlTitles {
             case "Alcance da luz": return R.string.control_title_46d2388cabed;
             case "Alcance da luz dinâmica": return R.string.control_title_1a9d1f6ff979;
             case "Alcance da supressão": return R.string.control_title_64202c3c0b38;
+            case "Alcance do véu comum": return R.string.control_title_f328df3c4a08;
             case "Amostras da supressão": return R.string.control_title_dda782810a2f;
             case "Amostras do bloqueio": return R.string.control_title_9cbee42ce9d4;
             case "Amostras do pop-up": return R.string.control_title_e8d1e327dbeb;

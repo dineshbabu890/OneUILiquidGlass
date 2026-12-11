@@ -501,6 +501,11 @@ public final class Controls {
                 .help("Limite do véu medido sobre o fundo. Mais proteção deixa o texto legível"
                         + " sobre fundos difíceis; menos mantém o vidro mais transparente.")
                 .show(FAITH, Channel.VEIL));
+        put(c("shadeveilshare", "Alcance do véu comum").fmt(Format.PERCENT_1).in(COLOR, ADV).on(SH).step(.05)
+                .help("Parte da pilha de notificações que o véu comum precisa deixar legível. 50%: decide o trecho"
+                        + " típico; os cartões sobre partes claras ganham uma placa só atrás do texto e o resto fica"
+                        + " sem véu. 80%: a parte mais clara decide e todos os cartões recebem o véu (R5i). A cor do"
+                        + " texto continua uma só para todos os cartões. Ao vivo."));
         put(c("popuptone", "Contraste medido no pop-up").fmt(Format.TOGGLE).in(COLOR, Tier.STANDARD)
                 .on(HU).feature("tonemap")
                 .hint("Mede o fundo sob o pop-up")

@@ -246,6 +246,7 @@
     <string name="control_description_shadescaleveil">Adjusts the fallback contrast veil while a shade card is resized.</string>
     <string name="control_description_shadestructpanel">Round R5. With the structure suppression compiled (sf.clear st:1), the panel\'s own blur in the unlocked notification shade carries its tag too while Quick Settings is collapsed, so the panel around and between the cards gets the same treatment and stays continuous with them. Live. Off: cards only.</string>
     <string name="control_description_shadetone">Selects how notification shade cards protect text contrast.</string>
+    <string name="control_description_shadeveilshare">Round R5j. The share of the notification stack\'s area that the common veil keeps legible. 50%: the typical part decides; cards over bright parts get a plate behind their text only and the rest stays unveiled. 80%: the brightest part decides and every card gets the veil (R5i). The text keeps one colour for every card. Live.</string>
     <string name="control_description_statusdarkink">Used over dark or colored backgrounds when the status bar uses two custom colors.</string>
     <string name="control_description_statusfixedink">Used when status bar color is set to Fixed.</string>
     <string name="control_description_statusiconsize">Scales only eligible treated notification glyphs in the status bar; preserves the other icons and the native slot width.</string>

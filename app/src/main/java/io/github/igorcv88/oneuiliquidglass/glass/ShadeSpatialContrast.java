@@ -36,8 +36,19 @@ public final class ShadeSpatialContrast {
     public static final float LOW_Q = .10f, HIGH_Q = .90f;
     /** How far an ink's basis moves from the area's mean towards its quantile (BodyLift.BRIGHT_PULL). */
     public static final float PULL = BodyLift.BRIGHT_PULL;
-    /** Share of the text area an ink's basis is taken at (area-weighted, worst side). */
+    /**
+     * Share of the text area an ink's basis is taken at (area-weighted, worst side): R5i's 0.80, the
+     * brightest fifth of the stack deciding the common veil for every card.
+     */
     public static final float RISK = .80f;
+    /**
+     * R5j (shadeveilshare's default): the stack's typical area decides the common material; text over
+     * brighter (or darker) parts is protected by its own card's plate. Device (R5i, colourful
+     * wallpaper): cards drawn at 0.74-0.78 of the panel's luma by a common veil at veilmax that most of
+     * the stack did not need. Replay of the R5h generations: same ink in every generation, common veil
+     * 0.25 to 0-0.075, plates on 4-6 of 7-9 cards (up to 0.36), every card at the model's threshold.
+     */
+    public static final float TYPICAL = .50f;
     /** Readings covering less than this (screen px) leave the whole viewport as the basis. */
     public static final float MIN_AREA = 4_000f;
     /** The strongest plate (alpha); beyond it the card is reported short, never re-coloured. */
@@ -90,22 +101,40 @@ public final class ShadeSpatialContrast {
      * {@link #MIN_AREA} (the caller keeps the whole viewport).
      */
     public static ShadePerceptualPolicy.Legibility aggregate(List<Reading> readings) {
+        return aggregate(readings, RISK);
+    }
+
+    /** {@link #aggregate(List)} at the area share {@code risk} instead of {@link #RISK}. */
+    public static ShadePerceptualPolicy.Legibility aggregate(List<Reading> readings, float risk) {
         List<Reading> valid = new ArrayList<>();
         double total = 0;
         if (readings != null) for (Reading r : readings) if (r != null && Float.isFinite(r.mean) && r.area > 0f) { valid.add(r); total += r.area; }
         if (valid.isEmpty() || total < MIN_AREA) return null;
-        Reading light = atRisk(valid, true), dark = atRisk(valid, false);
+        Reading light = atRisk(valid, true, risk), dark = atRisk(valid, false, risk);
         ShadePerceptualPolicy.Legibility l = light.legibility(), d = dark.legibility();
+        if (risk < RISK) {
+            // R5j floor: the area R5i decided on must stay closable by its own plate (<= PLATE_MAX). Light
+            // ink: a black plate scales the body, L (1 - P) <= cap, so that area counts as L (1 - P); dark
+            // ink: a white plate raises it, L + P (1 - L) >= lift. The basis is the worse of the typical
+            // area and that bound; uniform backdrops are unaffected (the typical area is the worse one).
+            ShadePerceptualPolicy.Legibility rl = atRisk(valid, true, RISK).legibility(), rd = atRisk(valid, false, RISK).legibility();
+            float k = 1f - PLATE_MAX;
+            if (rl.lightLuma() * k > l.lightLuma()) l = new ShadePerceptualPolicy.Legibility(
+                    rl.lightR() * k, rl.lightG() * k, rl.lightB() * k, l.darkR(), l.darkG(), l.darkB());
+            if (1f - k * (1f - rd.darkLuma()) < d.darkLuma()) d = new ShadePerceptualPolicy.Legibility(
+                    d.lightR(), d.lightG(), d.lightB(),
+                    1f - k * (1f - rd.darkR()), 1f - k * (1f - rd.darkG()), 1f - k * (1f - rd.darkB()));
+        }
         return new ShadePerceptualPolicy.Legibility(l.lightR(), l.lightG(), l.lightB(), d.darkR(), d.darkG(), d.darkB());
     }
 
     /** The reading at the RISK share of the area, ordered from the ink's worst side. */
-    static Reading atRisk(List<Reading> readings, boolean light) {
+    static Reading atRisk(List<Reading> readings, boolean light, float risk) {
         List<Reading> sorted = new ArrayList<>(readings);
         sorted.sort((a, b) -> light ? Float.compare(b.lightLuma(), a.lightLuma()) : Float.compare(a.darkLuma(), b.darkLuma()));
         double total = 0;
         for (Reading r : sorted) total += r.area;
-        double needed = (1.0 - RISK) * total, seen = 0;
+        double needed = (1.0 - risk) * total, seen = 0;
         for (Reading r : sorted) {
             seen += r.area;
             if (seen >= needed - 1e-6) return r;

@@ -90,13 +90,16 @@ public final class HeadsUpHooks {
     /**
      * PR 235 R5i: the whole-viewport sample with the legibility basis of the stack's predictable
      * region ({@link #stackRegion}); the whole viewport alone when the region is not known (R5g).
-     * One decision for every card; the optical weight and illumination stay whole-viewport.
+     * One decision for every card; the optical weight and illumination stay whole-viewport. R5j: the
+     * basis is the area share shadeveilshare (default 0.50, the stack's typical area); the cards' plates
+     * protect text over the rest.
      */
     private ShadePerceptualPolicy.Sample shadeSample(ToneGrid grid, int[] region) {
         ShadePerceptualPolicy.Sample s = shadeSample(grid);
         ShadePerceptualPolicy.Legibility l = region == null ? null
                 : io.github.igorcv88.oneuiliquidglass.glass.ShadeSpatialContrast.aggregate(
-                        io.github.igorcv88.oneuiliquidglass.glass.ShadeSpatialContrast.stack(grid, region));
+                        io.github.igorcv88.oneuiliquidglass.glass.ShadeSpatialContrast.stack(grid, region),
+                        Tuning.get().shadeVeilShare);
         return l == null ? s : s.with(l);
     }
     /** R5i: how the last {@link #stackRegion} was found (SHADE_SPATIAL). */
@@ -153,7 +156,7 @@ public final class HeadsUpHooks {
     private void logSpatial(String why, ShadePerceptualPolicy.Sample sample, Material material) {
         ShadePerceptualPolicy.Legibility l = sample.legibility();
         Probe.log("SHADE_SPATIAL", "generation=" + shadeOpens + " why=" + why + " captured=" + sample.captured()
-                + " source=" + stackSource + " " + (l == null ? "basis=whole" : "basis=stack " + l.describe())
+                + " source=" + stackSource + " share=" + Tuning.get().shadeVeilShare + " " + (l == null ? "basis=whole" : "basis=stack " + l.describe())
                 + " material=" + material.style() + "/" + Integer.toHexString(material.veil));
     }
 

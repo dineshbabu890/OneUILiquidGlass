@@ -254,6 +254,7 @@ final class ControlDescriptions {
             case "shadescaleveil": return R.string.control_description_shadescaleveil;
             case "shadestructpanel": return R.string.control_description_shadestructpanel;
             case "shadetone": return R.string.control_description_shadetone;
+            case "shadeveilshare": return R.string.control_description_shadeveilshare;
             case "statusdarkink": return R.string.control_description_statusdarkink;
             case "statusfixedink": return R.string.control_description_statusfixedink;
             case "statusiconsize": return R.string.control_description_statusiconsize;

@@ -246,6 +246,7 @@
     <string name="control_description_shadescaleveil">Ajusta o véu de contraste usado enquanto um cartão da central muda de tamanho.</string>
     <string name="control_description_shadestructpanel">Rodada R5. Com a supressão de estruturas compilada (sf.clear st:1), o blur do próprio painel da central de notificações desbloqueada também recebe a marca enquanto o Quick Settings está recolhido, então o painel em volta e entre os cartões recebe o mesmo tratamento e continua com eles. Ao vivo. Desligado: só os cartões.</string>
     <string name="control_description_shadetone">Seleciona como os cartões da central protegem o contraste do texto.</string>
+    <string name="control_description_shadeveilshare">Rodada R5j. Parte da área da pilha de notificações que o véu comum deixa legível. 50%: decide o trecho típico; os cartões sobre partes claras ganham uma placa só atrás do texto e o resto fica sem véu. 80%: a parte mais clara decide e todos os cartões recebem o véu (R5i). A cor do texto continua uma só para todos os cartões. Ao vivo.</string>
     <string name="control_description_statusdarkink">Usada sobre fundos escuros ou coloridos quando a barra de status usa duas cores personalizadas.</string>
     <string name="control_description_statusfixedink">Usada quando a cor da barra de status está em Fixa.</string>
     <string name="control_description_statusiconsize">Ajusta só os ícones de notificação tratados na barra superior; mantém os demais e a largura nativa dos espaços.</string>

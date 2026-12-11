@@ -77,6 +77,7 @@ O interruptor `sfrefract` **não comprova** que o binário nativo foi carregado:
 | `shadecap` | 0.55 | 0.2–1 | Teto de luminância média para texto claro no shade adaptativo |
 | `shadelift` | 0.45 | 0–0.8 | Piso de luminância para texto escuro no shade adaptativo |
 | `veilmax` | 0.25 | 0–0.75 | Alpha máximo do véu de contraste |
+| `shadeveilshare` | 0.50 | 0.5–0.9 | Central desbloqueada: parte da área da pilha que o véu comum deixa legível (R5j; 0.50 = trecho típico, placas atrás do texto no resto; 0.80 = R5i); ao vivo |
 | `stylelo` | 0.48 | 0.2–1, limitado por `stylehi` | Threshold inferior de estilo claro/escuro |
 | `stylehi` | 0.62 | 0.3–1 | Threshold superior com histerese |
 | `lightglass` | 0.75 | 0–0.95 | Alpha do vidro claro em pop-up/lockscreen |

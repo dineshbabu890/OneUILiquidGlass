@@ -138,6 +138,10 @@
     "Limits the contrast veil calculated from the background.",
     "Limita o véu de contraste calculado a partir do fundo."
   ],
+  "shadeveilshare": [
+    "Round R5j. The share of the notification stack's area that the common veil keeps legible. 50%: the typical part decides; cards over bright parts get a plate behind their text only and the rest stays unveiled. 80%: the brightest part decides and every card gets the veil (R5i). The text keeps one colour for every card. Live.",
+    "Rodada R5j. Parte da área da pilha de notificações que o véu comum deixa legível. 50%: decide o trecho típico; os cartões sobre partes claras ganham uma placa só atrás do texto e o resto fica sem véu. 80%: a parte mais clara decide e todos os cartões recebem o véu (R5i). A cor do texto continua uma só para todos os cartões. Ao vivo."
+  ],
   "popuptone": [
     "Measures the background to adjust contrast on pop-ups.",
     "Mede o fundo para ajustar o contraste dos pop-ups."
