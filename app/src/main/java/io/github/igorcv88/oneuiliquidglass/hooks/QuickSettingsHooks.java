@@ -483,6 +483,9 @@ public final class QuickSettingsHooks {
         }
     }
 
+    /** PR 235 R5c: QuickSettingsEdgeLight.surface, for the shade's panel-struct gate. */
+    float[] surface(float[] out) { return edge.surface(out); }
+
     /** Proves which panel the device shows, and hands its root and expansion to the edge light. */
     private void hookPanel() {
         Class<?> panel = resolve(PANEL);

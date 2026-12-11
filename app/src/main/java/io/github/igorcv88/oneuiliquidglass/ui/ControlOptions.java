@@ -9,7 +9,12 @@ final class ControlOptions {
         if (value == null || value.isEmpty()) return 0;
         switch (value) {
             case "10 %": return R.string.control_option_ec6472de3478;
+            case "12": return R.string.control_option_7b52009b64fd;
+            case "13 leituras por pixel": return R.string.control_option_c9a11e491b3a;
             case "25 %": return R.string.control_option_4d04d593eab2;
+            case "4": return R.string.control_option_1b6453892473;
+            case "6": return R.string.control_option_c1dfd96eea8c;
+            case "8": return R.string.control_option_fe5dbbcea5ce;
             case "Abaixo do limite": return R.string.control_option_20d73871dda7;
             case "Acompanha o cartão durante gestos": return R.string.control_option_3c5d28cf50f3;
             case "Adaptativa": return R.string.control_option_8d954776f1cd;
@@ -62,6 +67,7 @@ final class ControlOptions {
             case "Igual ao pop-up": return R.string.control_option_3e59ff2f3f00;
             case "Igual à central": return R.string.control_option_2bb7eef2ddc4;
             case "Inclinação limitada, sem dobras": return R.string.control_option_9be0dc635d59;
+            case "Intermediário": return R.string.control_option_b80239054c48;
             case "Lente durante a maior parte do deslize": return R.string.control_option_a7431bcd75a7;
             case "Lente suave": return R.string.control_option_c908bfdb54ef;
             case "Ligado": return R.string.control_option_45a84ec51636;
@@ -75,6 +81,7 @@ final class ControlOptions {
             case "Material do bloqueio": return R.string.control_option_ce65364887ca;
             case "Material do pop-up": return R.string.control_option_b5ac2d86fb77;
             case "Mede o fundo ao abrir a central": return R.string.control_option_966831833a8c;
+            case "Menor custo, mais padrão fixo": return R.string.control_option_7b02c7b70b91;
             case "Menos estrutura de texto e menos espalhamento de brancos": return R.string.control_option_bb7b090dd8dc;
             case "Mesmo véu em todos os cartões": return R.string.control_option_b9ef5b172a58;
             case "Modelo de Snell com índice de refração": return R.string.control_option_3b1d364412af;
@@ -101,6 +108,7 @@ final class ControlOptions {
             case "Qualquer toque": return R.string.control_option_5e752f3cd7ac;
             case "Quatro cantos": return R.string.control_option_5a83874989ff;
             case "Raio único": return R.string.control_option_808eb0b380d3;
+            case "Referência: 9 leituras por pixel": return R.string.control_option_7985ab762c41;
             case "Região do sistema; padrão atual": return R.string.control_option_0098cc642404;
             case "Região inteira já no primeiro quadro": return R.string.control_option_326b1b817735;
             case "Remove mais estrutura; formas grandes ficam mais suaves": return R.string.control_option_d28c21104d9d;
@@ -123,6 +131,7 @@ final class ControlOptions {
             case "Ultra": return R.string.control_option_50050d5b621c;
             case "Uma cor para todos os fundos": return R.string.control_option_fa23538ab231;
             case "Uma leitura do blur do próprio painel": return R.string.control_option_addbf1db699d;
+            case "Vermelho = peso da supressão; azul = painel identificado": return R.string.control_option_f863e80cb04c;
             case "Vidro padrão sem captura": return R.string.control_option_d20532b2986d;
             case "Véu fixo": return R.string.control_option_d7f8ab68ea2b;
             default: return 0;

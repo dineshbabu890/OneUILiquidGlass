@@ -807,9 +807,56 @@ static void meniscus_text(void) {
     free(buf); free(ref);
 }
 
+// PR 235 R5 (struct.h): domains, emission only with the refracting native shade path, headroom of every
+// combination with the largest operator (12 taps + diagnostic) and the text of everything else.
+static void structure(void) {
+    char *buf = malloc(1 << 17), *ref = malloc(1 << 17); size_t most = 0;
+    struct oulg_profile p[OULG_PROFILES] = {OULG_PROFILES_DEFAULT[0], OULG_PROFILES_DEFAULT[1], OULG_PROFILES_DEFAULT[2], OULG_PROFILES_DEFAULT[3]};
+    p[0].bloom = 1.5f;
+    struct oulg_clear d = OULG_CLEAR_DEFAULT; d.smode = 1;
+    oulg_fix_clear(&d);
+    CHECK(!oulg_struct_on(&d) && d.sreach == 96.0f && d.slo == 0.08f && d.staps == 12 && d.stdiag == 0, "struct: defaults");
+    float bad[] = {-0.1f, 1.5f, NAN};
+    for (int i = 0; i < 3; i++) {
+        struct oulg_clear c = d; c.sstruct = bad[i]; c.sreach = bad[i] * 100; c.slo = bad[i]; c.staps = 5; c.stdiag = 2;
+        oulg_fix_clear(&c);
+        CHECK(c.sstruct == 0.0f && c.sreach == 96.0f && c.slo == 0.08f && c.staps == 12 && c.stdiag == 0, "struct: domain %d", i);
+    }
+    struct oulg_clear c = d; c.sstruct = 0.85f; c.sfilter = 1; c.stdiag = 1; oulg_fix_clear(&c);
+    CHECK(!oulg_struct_on(&c) && c.stdiag == 0, "struct: emitted under the disc filter");
+    c = d; c.smode = 0; c.sstruct = 0.85f; oulg_fix_clear(&c);
+    CHECK(!oulg_struct_on(&c), "struct: emitted with shaderefract 0");
+    c = d; c.sstruct = 0.85f; c.staps = 12; c.sreach = 96; c.slo = 0.3f; c.stdiag = 1;
+    struct oulg_clear c0 = c; oulg_fix_clear(&c);
+    CHECK(memcmp(&c, &c0, sizeof c) == 0, "struct: in-range bounds were changed");
+    CHECK(oulg_struct_reads(&c) == 13 && oulg_struct_reads(&d) == 1, "struct: reads");
+    for (int hu = 0; hu < 3; hu++) for (int kg = 0; kg < 3; kg++) for (int dbg = 0; dbg <= 4; dbg++) for (int ext = 0; ext < 2; ext++)
+    for (int rim = 0; rim < 2; rim++) {
+        struct oulg_clear on = c; on.mode[0] = hu; on.mode[1] = kg; on.srim = rim ? 0.5f : 0.0f;
+        CHECK(oulg_lib(buf, 1 << 17, ext, dbg, p, &on), "struct: library failed hu %d kg %d debug %d ext %d", hu, kg, dbg, ext);
+        size_t n = strlen(buf), cap = oulg_lib_cap(dbg, &on, p);
+        CHECK(n * 4 <= cap * 3, "struct size: hu %d kg %d debug %d ext %d uses %zu of %zu", hu, kg, dbg, ext, n, cap);
+        if (n > most) most = n;
+        CHECK(strstr(buf, OULG_STRUCT_GLOBAL) != NULL, "struct: global missing (ext %d)", ext);
+        int fn = strstr(buf, "mediump vec4 oulg_struct(") != NULL, card = strstr(buf, OULG_STRUCT_READ_TO) != NULL;
+        int panel = strstr(buf, OULG_STRUCT_SAMPLE_TO) != NULL && strstr(buf, OULG_STRUCT_SAMPLE_BIAS_TO) != NULL;
+        CHECK(fn == !ext && card == !ext && panel == !ext, "struct: presence wrong hu %d kg %d debug %d ext %d", hu, kg, dbg, ext);
+        CHECK(oulg_count(buf, "textureLod(s, uv + oulg_jx * ") >= (ext ? 0 : 12), "struct: taps");
+        // Without the operator: the optics-29 text exactly.
+        struct oulg_clear off = on; off.sstruct = 0; off.stdiag = 0;
+        oulg_lib(ref, 1 << 17, ext, dbg, p, &off);
+        struct oulg_clear plain = OULG_CLEAR_DEFAULT; plain.smode = 1; plain.mode[0] = hu; plain.mode[1] = kg; plain.srim = on.srim;
+        oulg_lib(buf, 1 << 17, ext, dbg, p, &plain);
+        CHECK(strcmp(ref, buf) == 0, "struct: srstruct 0 changed the text hu %d kg %d debug %d ext %d", hu, kg, dbg, ext);
+    }
+    printf("struct: domains, native-path only, global/operator/card/panel routes present exactly where expected; "
+           "largest library with 12 taps + diagnostic %zu of 32768 bytes; srstruct 0 keeps the optics-29 text\n", most);
+    free(buf); free(ref);
+}
+
 int main(void) {
     u1_u2(); u3_u4(); u5(); u6(); u7(); u8(); fix_ranges(); sizes(); text_invariance();
-    m1(); m2_m3_m4(); hu_material(); hu_adapt(); hu_kernel(); kg_meniscus_and_lift(); meniscus_text();
+    m1(); m2_m3_m4(); hu_material(); hu_adapt(); hu_kernel(); kg_meniscus_and_lift(); meniscus_text(); structure();
     if (fails) { printf("clear_check: %d FAILURES\n", fails); return 1; }
     printf("clear_check: all checks passed\n");
     return 0;

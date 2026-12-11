@@ -88,6 +88,12 @@ public final class ShadeTone implements CaptureHub.Client {
         return fresh?grid:null;
     }
 
+    /** Age of the shared preview's latest grid in ms (-1: none), any age (diagnostics; SHADE_OPEN_BEGIN). */
+    public static long liveAge() {
+        ToneGrid grid=liveGrid;
+        return grid==null?-1:android.os.SystemClock.uptimeMillis()-grid.takenAt;
+    }
+
     /** Read the palette paired with a live preview without advancing the scene's tone gate.
      * The shelf can use this when its own shade-opening callback has not committed a grid yet. */
     public static Boolean liveBodyLight(ToneGrid grid) {
@@ -105,7 +111,7 @@ public final class ShadeTone implements CaptureHub.Client {
         @Override public void onViewAttachedToWindow(View v) {registeredAt=android.os.SystemClock.uptimeMillis();CaptureHub.register(this);}
         @Override public void onViewDetachedFromWindow(View v) {CaptureHub.unregister(this);}
         @Override public View view() {return anchor.get();}
-        @Override public int hz() {return enabled.getAsBoolean()?8:0;}
+        @Override public int hz() {return enabled.getAsBoolean()?PreviewGate.HZ:0;}
         @Override public boolean evenHidden() {return true;}
         @Override public boolean fullDisplayCapture() {return true;}
         @Override public float scale() {return PREFETCH_SCALE;}
@@ -118,13 +124,14 @@ public final class ShadeTone implements CaptureHub.Client {
             android.view.WindowManager wm=v.getContext().getSystemService(android.view.WindowManager.class);
             if(wm==null||!frame.crop.contains(wm.getMaximumWindowMetrics().getBounds()))return;
             if(previewWorking || previewFrameAt==frame.capturedAt
-                    || frame.capturedAt-previewAcceptedAt<125)return;
+                    || !PreviewGate.accept(frame.capturedAt,previewAcceptedAt))return;
             previewWorking=true;previewFrameAt=frame.capturedAt;
             int epoch=previewEpoch;
             previewAcceptedAt=frame.capturedAt;
             frame.retain();
+            float blur=glassBlurPx();
             worker().post(() -> {
-                ToneGrid grid=grid(frame,-1);
+                ToneGrid grid=grid(frame,-1,blur);
                 MAIN.post(() -> {
                     frame.release();previewWorking=false;
                     if(epoch==previewEpoch)publish(grid);
@@ -134,6 +141,8 @@ public final class ShadeTone implements CaptureHub.Client {
     }
     private final WeakReference<View> view;
     private final java.util.function.DoubleConsumer result;
+    /** Stage 2 (hupolicy): the whole reading instead of the mean alone (see {@link #measureSample}). */
+    private java.util.function.Consumer<float[]> stats;
     private boolean done;
     private boolean cancelled;
     private long freshAfter = -1;
@@ -144,6 +153,18 @@ public final class ShadeTone implements CaptureHub.Client {
     public static void measure(View card, java.util.function.DoubleConsumer result) {
         if (!CaptureHub.available()) { Probe.log("SHADE_TONE", "capture=unavailable"); return; }
         CaptureHub.register(new ShadeTone(card, result));
+    }
+
+    /**
+     * As {@link #measure}, with the reading the heads-up policy weighs: {@code {mean, p90, r, g, b}}
+     * (luma and mean sRGB channels, 0-1) of the same pixels {@link #measure} averages. Its mean is
+     * {@link #measure}'s value; the p90 and the colour come from the same pass (no second read).
+     */
+    public static void measureSample(View card, java.util.function.Consumer<float[]> result) {
+        if (!CaptureHub.available()) { Probe.log("SHADE_TONE", "capture=unavailable"); return; }
+        ShadeTone measurement = new ShadeTone(card, null);
+        measurement.stats = result;
+        CaptureHub.register(measurement);
     }
 
     /** A cancellable, fresh one-shot for transient surfaces. The returned lease also holds
@@ -210,8 +231,9 @@ public final class ShadeTone implements CaptureHub.Client {
             done = true;
             CaptureHub.unregister(this);
             frame.retain();
+            float blur = glassBlurPx();
             worker().post(() -> {
-                ToneGrid grid = grid(frame, generation);
+                ToneGrid grid = grid(frame, generation, blur);
                 MAIN.post(() -> { frame.release(); if (!cancelled) { if(epoch==previewEpoch)publish(grid); result.accept(epoch==previewEpoch?grid:null); } scheduleDrop(); });
             });
         }
@@ -226,45 +248,31 @@ public final class ShadeTone implements CaptureHub.Client {
     }
     private static void scheduleDrop() { MAIN.removeCallbacks(DROP); MAIN.postDelayed(DROP, 1000); }
     static final int BANDS = 32;
+    /**
+     * R5h: the shade glass's blur radius (screen px): the panel region's while it is known (the card
+     * radius is matched to it, SHADE_RADII_MATCHED), else the configured cap (debug.oulg.panelblurcap).
+     */
+    static float glassBlurPx() {
+        int r = ShadePanelState.SHADE.regionRadius();
+        if (r > 0) return r;
+        int cap = Tuning.get().panelBlurCap;
+        return cap > 0 ? cap : 0f;
+    }
     static final float PREFETCH_SCALE = 0.125f;
     /** Luminance bands of the whole frame (screen coordinates), or null. Worker thread. */
-    private static ToneGrid grid(CaptureHub.Frame frame, int generation) {
+    /**
+     * R5h: {@code blurPx}, the shade glass's blur radius in screen px (read on the main thread when the
+     * frame is handed over): the cells' quantiles are those of the backdrop as the glass blurs it.
+     */
+    private static ToneGrid grid(CaptureHub.Frame frame, int generation, float blurPx) {
         try {
             if (!software(frame)) return null;
             int w = soft.getWidth(), h = soft.getHeight();
-            int bandPx = Math.max(1, (h + BANDS - 1) / BANDS);
-            int n = (h + bandPx - 1) / bandPx;
-            float[] mean = new float[n], p90 = new float[n], rgb = new float[3 * n];
-            int[] row = new int[w];
             // Every pixel of a low-resolution prefetch, every third of a full one.
             int step = frame.scale < 0.3f ? 1 : 3;
-            float[] samples = new float[(bandPx / step + 1) * (w / step + 1)];
-            for (int b = 0; b < n; b++) {
-                int count = 0;
-                long sr = 0, sg = 0, sb = 0;
-                for (int y = b * bandPx; y < Math.min(h, (b + 1) * bandPx); y += step) {
-                    soft.getPixels(row, 0, w, 0, y, w, 1);
-                    for (int x = 0; x < w; x += step) {
-                        int c = row[x];
-                        samples[count++] = luma(c);
-                        sr += (c >> 16) & 255; sg += (c >> 8) & 255; sb += c & 255;
-                    }
-                }
-                double sum = 0;
-                for (int i = 0; i < count; i++) sum += samples[i];
-                mean[b] = count == 0 ? 0f : (float) (sum / count);
-                rgb[3 * b] = count == 0 ? 0f : (float) (sr / (255.0 * count));
-                rgb[3 * b + 1] = count == 0 ? 0f : (float) (sg / (255.0 * count));
-                rgb[3 * b + 2] = count == 0 ? 0f : (float) (sb / (255.0 * count));
-                java.util.Arrays.sort(samples, 0, count);
-                p90[b] = count == 0 ? 0f : samples[Math.min(count - 1, (int) (count * 0.9f))];
-            }
-            // Bands in screen px: the frame is the capture crop scaled by frame.scale.
-            return new ToneGrid(frame.crop.top, Math.max(1, Math.round(bandPx / frame.scale)), mean, p90, rgb, generation, frame.capturedAt);
+            return ToneGrid.reduce((y, row) -> soft.getPixels(row, 0, w, 0, y, w, 1), w, h, step, BANDS,
+                    frame.crop.left, frame.crop.top, frame.scale, blurPx, generation, frame.capturedAt);
         } catch (RuntimeException e) { Probe.error("SHADE_PREFETCH_FAILED", e); return null; }
-    }
-    private static float luma(int c) {
-        return (float) ((0.2126 * ((c >> 16) & 255) + 0.7152 * ((c >> 8) & 255) + 0.0722 * (c & 255)) / 255.0);
     }
     /** Keeps a software copy of the frame in {@link #soft}; false if it cannot. Worker thread. */
     private static boolean software(CaptureHub.Frame frame) {
@@ -304,7 +312,16 @@ public final class ShadeTone implements CaptureHub.Client {
         v.getLocationOnScreen(xy);
         Rect r = new Rect(xy[0], xy[1], xy[0] + v.getWidth(), xy[1] + v.getHeight());
         frame.retain();
+        java.util.function.Consumer<float[]> whole = stats;
         worker().post(() -> {
+            if (whole != null) {
+                float[] reading = sampleStats(frame, r);
+                MAIN.post(() -> {
+                    frame.release();
+                    if (!cancelled && reading != null) whole.accept(reading);
+                });
+                return;
+            }
             float luma = meanLuma(frame, r);
             MAIN.post(() -> {
                 frame.release();
@@ -335,6 +352,40 @@ public final class ShadeTone implements CaptureHub.Client {
             }
             return n == 0 ? -1f : (float) (sum / n / 255.0);
         } catch (RuntimeException e) { Probe.error("SHADE_TONE_FAILED", e); return -1f; }
+    }
+
+    /**
+     * {@code {mean, p90, r, g, b}} of the frame under the screen rect r on {@link #meanLuma}'s grid
+     * (every third pixel), or null if r lies outside it. Worker thread. The p90 comes from a
+     * 256-bin luma histogram.
+     */
+    private static float[] sampleStats(CaptureHub.Frame frame, Rect r) {
+        try {
+            if (!software(frame)) return null;
+            r = new Rect(r);
+            if (!r.intersect(frame.crop)) return null;
+            int x0 = Math.round((r.left - frame.crop.left) * frame.scale), y0 = Math.round((r.top - frame.crop.top) * frame.scale);
+            int x1 = Math.min(soft.getWidth(), Math.round((r.right - frame.crop.left) * frame.scale));
+            int y1 = Math.min(soft.getHeight(), Math.round((r.bottom - frame.crop.top) * frame.scale));
+            int[] histogram = new int[256];
+            double sum = 0; long sr = 0, sg = 0, sb = 0; int n = 0;
+            for (int y = Math.max(0, y0); y < y1; y += 3) {
+                for (int x = Math.max(0, x0); x < x1; x += 3) {
+                    int c = soft.getPixel(x, y);
+                    int red = (c >> 16) & 255, green = (c >> 8) & 255, blue = c & 255;
+                    double l = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+                    sum += l;
+                    histogram[Math.min(255, (int) Math.round(l))]++;
+                    sr += red; sg += green; sb += blue;
+                    n++;
+                }
+            }
+            if (n == 0) return null;
+            int rank = Math.min(n - 1, (int) (n * 0.9f)), seen = 0, bin = 0;
+            for (; bin < 255; bin++) { seen += histogram[bin]; if (seen > rank) break; }
+            return new float[] {(float) (sum / n / 255.0), bin / 255f,
+                    (float) (sr / (255.0 * n)), (float) (sg / (255.0 * n)), (float) (sb / (255.0 * n))};
+        } catch (RuntimeException e) { Probe.error("SHADE_TONE_FAILED", e); return null; }
     }
 
     /**

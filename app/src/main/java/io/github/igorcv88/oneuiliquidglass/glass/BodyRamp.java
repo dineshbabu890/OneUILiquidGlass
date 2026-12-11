@@ -62,6 +62,27 @@ public final class BodyRamp {
         return p >= 1f ? to[i] : from[i] + (to[i] - from[i]) * p;
     }
 
+    /**
+     * Round R2: why the owner's card is not on screen (null: it is). The drawable used to infer
+     * visibility from its last draw (within 100 ms): a settled card in the open shade is not redrawn
+     * while nothing about it changes, so every revision after the opening took effect at once (gen
+     * 92: 96 BODY_LIFT prepare/0, no later-ease). The owner knows its view's real state.
+     */
+    public static String hiddenReason(boolean hasView, boolean attached, boolean windowVisible, boolean shown,
+                                      float effectiveAlpha, boolean onScreen) {
+        if (!hasView) return "noView";
+        if (!attached) return "detached";
+        if (!windowVisible) return "window";
+        if (!shown) return "notShown";
+        if (!(effectiveAlpha > .01f)) return "alpha";
+        if (!onScreen) return "clipped";
+        return null;
+    }
+    /** The ramp's visibility: the owner's when it reports one, else the drawable's last draw within 100 ms. */
+    public static boolean visible(Boolean owner, long drawnAt, long now) {
+        return owner != null ? owner : drawnAt != 0 && now - drawnAt < 100;
+    }
+
     public boolean known() { return known; }
     /**
      * Whether new inputs count as known: a measured backdrop with some lift, or with none once the ramp

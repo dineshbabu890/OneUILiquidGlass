@@ -53,7 +53,9 @@ public final class ShadePerceptualPolicyTest {
     }
 
     @Test public void persistentBlackWhiteBlackChangesInkButNotTheBodyGain() {
+        // PR 233 behaviour, kept by shadelightadapt=0 (ShadeLightCalibrationTest covers 1).
         ShadePerceptualPolicy policy = new ShadePerceptualPolicy();
+        policy.reweighOnRevision(false);
         policy.start(sample(0, .03f), NATIVE);
         float weight = policy.bodyWeight();
         assertNull(policy.offer(sample(900, .98f), LIGHT, MODEL));
@@ -65,5 +67,17 @@ public final class ShadePerceptualPolicyTest {
         assertNull(policy.offer(sample(2700, .03f), NATIVE, MODEL));
         assertSame(NATIVE, policy.offer(sample(3600, .03f), NATIVE, MODEL));
         assertEquals(weight, policy.bodyWeight(), 0f);
+    }
+
+    @Test public void persistentBlackWhiteBlackReweighsTheBodyGainWithEachRevision() {
+        ShadePerceptualPolicy policy = new ShadePerceptualPolicy();
+        policy.start(sample(0, .03f), NATIVE);
+        assertEquals(1f, policy.bodyWeight(), 0f);
+        assertNull(policy.offer(sample(900, .98f), LIGHT, MODEL));
+        assertSame(LIGHT, policy.offer(sample(1800, .98f), LIGHT, MODEL));
+        assertEquals(BodyLift.adaptiveWeight(.98f, .98f), policy.bodyWeight(), 0f);
+        assertNull(policy.offer(sample(2700, .03f), NATIVE, MODEL));
+        assertSame(NATIVE, policy.offer(sample(3600, .03f), NATIVE, MODEL));
+        assertEquals(1f, policy.bodyWeight(), 0f);
     }
 }

@@ -124,6 +124,17 @@ final class CardExit {
     static float drawableFade(float shown, float cut) {
         return cut > 0f ? (shown >= cut ? 1f : 0f) : shown;
     }
+    /**
+     * Round R4: the drawable path's region alpha in the unlocked shade. A refracting region (continuous:
+     * its radius is the panel's, at least 10 px, so a partial alpha blends it with the panel's blurred
+     * image rather than the sharp backdrop) follows the shown alpha times the share of the panel's blur
+     * left while it departs; any other region keeps the cut. Never the content alpha twice: shown already
+     * holds the ancestors' alpha and, while leaving, the exit's.
+     */
+    static float regionFade(float shown, float cut, boolean continuous, float departure) {
+        if (!continuous) return drawableFade(shown, cut);
+        return clamp(shown) * (Float.isNaN(departure) ? 0f : clamp(departure));
+    }
     /** The Samsung path's cut: the shade's, or SAMSUNG_CUT for a leaving card when the shade has none. */
     static float samsungCut(float cut, boolean leaving) {
         return cut > 0f ? cut : leaving ? SAMSUNG_CUT : 0f;

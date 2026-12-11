@@ -1,11 +1,14 @@
 package io.github.igorcv88.oneuiliquidglass.hooks;
 
+import io.github.igorcv88.oneuiliquidglass.glass.DimRamp;
+
 import android.content.res.Configuration;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.drawable.Drawable;
 import android.view.View;
 import android.widget.ImageView;
+import android.widget.TextView;
 import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.view.WindowManager;
@@ -15,6 +18,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.function.Consumer;
@@ -49,8 +53,10 @@ import io.github.igorcv88.oneuiliquidglass.glass.GlassDrawable;
 import io.github.igorcv88.oneuiliquidglass.glass.GlassSpec;
 import io.github.igorcv88.oneuiliquidglass.glass.P3EdgeSelection;
 import io.github.igorcv88.oneuiliquidglass.glass.P3ModeBus;
+import io.github.igorcv88.oneuiliquidglass.glass.ShadeColorReconcile;
 import io.github.igorcv88.oneuiliquidglass.glass.NotificationEdgeLineGain;
 import io.github.igorcv88.oneuiliquidglass.glass.CornerGeometry;
+import io.github.igorcv88.oneuiliquidglass.glass.PanelStructTag;
 import io.github.igorcv88.oneuiliquidglass.hooks.ongoing.LiveSurfaceHooks.CardInk;
 import io.github.igorcv88.oneuiliquidglass.hooks.ongoing.MediaArtGlass;
 
@@ -82,14 +88,206 @@ public final class HeadsUpHooks {
                 rgb[0], rgb[1], rgb[2]);
     }
 
+    /** R5h: the whole-viewport sample with the stack's legibility basis (none: the whole viewport, as before). */
+    private static ShadePerceptualPolicy.Sample shadeSample(ToneGrid grid,
+                                                            java.util.List<io.github.igorcv88.oneuiliquidglass.glass.ShadeSpatialContrast.Reading> readings) {
+        ShadePerceptualPolicy.Sample s = shadeSample(grid);
+        ShadePerceptualPolicy.Legibility l = io.github.igorcv88.oneuiliquidglass.glass.ShadeSpatialContrast.aggregate(readings);
+        return l == null ? s : s.with(l);
+    }
+
+    /** R5h: per-card departures from the common palette, with their own confirmation. */
+    private final io.github.igorcv88.oneuiliquidglass.glass.ShadeSpatialContrast.Local shadeLocal =
+            new io.github.igorcv88.oneuiliquidglass.glass.ShadeSpatialContrast.Local();
+    /** R5h: States created so far, and that count when the stack's resting geometry was last read live. */
+    private int stateCreations, restCreations = -1;
+    /** R5h: the last stack column read live (left, top, right, bottom; null: none yet), the opening's fallback. */
+    private int[] lastColumn;
+    /** R5h: the readings of the sample a revision is evaluating (adoptGrid re-decides departures on them). */
+    private java.util.List<io.github.igorcv88.oneuiliquidglass.glass.ShadeSpatialContrast.Reading> lastReadings =
+            java.util.Collections.emptyList();
+    private String spatialSource = "none";
+
+    /**
+     * R5h: one reading per card of the stack, under its text and icons, from {@code grid}'s cells. In
+     * an opening (before the cards have drawn at rest) each card's resting area from the last session
+     * is used if nothing has been added, removed or resized since; otherwise (stale or never seen) the
+     * last stack column, or the middle of the screen, stands for the stack. In a session only cards at
+     * rest are read. Main thread; never per frame.
+     */
+    private java.util.List<io.github.igorcv88.oneuiliquidglass.glass.ShadeSpatialContrast.Reading> spatialReadings(ToneGrid grid, boolean opening) {
+        java.util.List<io.github.igorcv88.oneuiliquidglass.glass.ShadeSpatialContrast.Reading> out = new ArrayList<>();
+        if (grid == null || !grid.spatial()) { spatialSource = "bands"; return out; }
+        long now = android.os.SystemClock.uptimeMillis();
+        boolean cacheValid = opening && restCreations == stateCreations;
+        int live = 0, cached = 0, moving = 0, stale = 0, unknown = 0;
+        int[] column = null;
+        // Samsung draws a row with several background layers (one State each): one reading per row.
+        java.util.Set<View> rows = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        for (State st : stateSnapshot()) {
+            View rowView = st.row.get();
+            if (rowView == null || rows.contains(rowView)) continue;
+            int[] rects = st.inkArea(opening, now, cacheValid);
+            if (rects != null) rows.add(rowView);
+            String src = st.inkSource;
+            if ("live".equals(src)) live++; else if ("cached".equals(src)) cached++; else if ("moving".equals(src)) moving++;
+            else if ("stale".equals(src)) stale++; else if ("unknown".equals(src)) unknown++;
+            if (rects == null) continue;
+            io.github.igorcv88.oneuiliquidglass.glass.ShadeSpatialContrast.Reading r = io.github.igorcv88.oneuiliquidglass.glass.ShadeSpatialContrast.Reading
+                    .of(rowView, (st.pill ? "shelf:" : "card:") + Integer.toHexString(System.identityHashCode(rowView)) + ":" + src, grid.region(rects));
+            if (r == null) continue;
+            out.add(r);
+            for (int k = 0; k + 3 < rects.length; k += 4) {
+                if (column == null) column = new int[] {rects[k], rects[k + 1], rects[k + 2], rects[k + 3]};
+                else { column[0] = Math.min(column[0], rects[k]); column[1] = Math.min(column[1], rects[k + 1]);
+                    column[2] = Math.max(column[2], rects[k + 2]); column[3] = Math.max(column[3], rects[k + 3]); }
+            }
+        }
+        String reason;
+        // Rejected whole: one card added, removed or resized since moves the others too.
+        if (opening && stale > 0) { out.clear(); reason = "stale"; }
+        else reason = out.isEmpty() ? "none" : "ok";
+        if (!opening && live > 0) { restCreations = stateCreations; if (column != null) lastColumn = column; }
+        if (out.isEmpty() && opening) {
+            // Geometry unknown before the first draw: the stack's last column, else the middle of the screen.
+            int[] c = lastColumn;
+            if (c == null) {
+                int top = grid.top, bottom = grid.bottom();
+                int width = grid.right();
+                c = new int[] {Math.round(width * .04f), top + Math.round((bottom - top) * .12f),
+                        Math.round(width * .96f), top + Math.round((bottom - top) * .70f)};
+            }
+            io.github.igorcv88.oneuiliquidglass.glass.ShadeSpatialContrast.Reading r = io.github.igorcv88.oneuiliquidglass.glass.ShadeSpatialContrast.Reading
+                    .of(FALLBACK_KEY, "column:" + (lastColumn == null ? "default" : "last"), grid.region(c));
+            if (r != null) out.add(r);
+            reason = "fallback:" + reason;
+        }
+        spatialSource = reason + " live=" + live + " cached=" + cached + " moving=" + moving + " stale=" + stale + " unknown=" + unknown
+                + " regions=" + out.size();
+        return out;
+    }
+    private static final Object FALLBACK_KEY = new Object();
+
+    /**
+     * R5h: {low, high} of the shade's panel under a footer label (the backdrop's dark and bright
+     * quantiles there under the panel dim as drawn), null when the opening's cells are not known.
+     */
+    float[] footerArea(View label) {
+        ToneGrid grid = shadeGrid;
+        if (grid == null || !grid.spatial() || grid.generation != shadeOpens || label == null || !label.isShown()) return null;
+        int[] xy = new int[2];
+        label.getLocationOnScreen(xy);
+        ToneGrid.Region r = grid.region(new int[] {xy[0], xy[1], xy[0] + label.getWidth(), xy[1] + label.getHeight()});
+        if (r == null) return null;
+        Tuning t = Tuning.get();
+        float keep = io.github.igorcv88.oneuiliquidglass.glass.ShadePanelState.SHADE.dimmed() ? 1f - Math.max(0f, Math.min(1f, t.panelDim)) : 1f;
+        return new float[] {r.quantile(io.github.igorcv88.oneuiliquidglass.glass.ShadeSpatialContrast.LOW_Q) * keep,
+                r.quantile(io.github.igorcv88.oneuiliquidglass.glass.ShadeSpatialContrast.HIGH_Q) * keep};
+    }
+    /** R5h: a card's text footprint is read again after this long at rest (a rebind, a resize re-read at once). */
+    static final long INK_FOOTPRINT_MS = 1000;
+    static final int INK_MAX_RECTS = 24;
+    static boolean sameMaterial(Material a, Material b) {
+        return a == b || (a != null && b != null && a.veil == b.veil && a.swap == b.swap && a.light == b.light);
+    }
+
+    /** R5h: the other ink's material for a card's own area (the opening's rules for that area). */
+    private Material otherInk(io.github.igorcv88.oneuiliquidglass.glass.ShadeSpatialContrast.Reading reading, Material common,
+                              ShadePerceptualPolicy.Sample whole, ShadePerceptualPolicy.Model model) {
+        return ShadePerceptualPolicy.initial(whole.with(reading.legibility()),
+                ShadeTone.oppositeFor(reading.mean(), common, true), model);
+    }
+
+    /** R5h: re-decides the per-card departures for {@code readings}; returns whether they changed. */
+    private boolean decideLocal(java.util.List<io.github.igorcv88.oneuiliquidglass.glass.ShadeSpatialContrast.Reading> readings,
+                                ShadePerceptualPolicy.Sample sample, Material common, boolean opening, String why) {
+        if (common == null || sample == null) return false;
+        ShadePerceptualPolicy.Model model = shadeModel();
+        boolean changed = shadeLocal.decide(readings, sample, common, model, shadePolicy.bodyWeight(), acquireSwapGain(),
+                (r, c) -> otherInk(r, c, sample, model), opening, shadePolicy.timing());
+        if (opening || changed || Probe.trace) {
+            Probe.log("SHADE_SPATIAL", "generation=" + shadeOpens + " why=" + why + " captured=" + sample.captured()
+                    + " source=" + spatialSource + " " + (sample.legibility() == null ? "lightBasis=nan darkBasis=nan" : sample.legibility().describe())
+                    + " common=" + common.style() + "/" + Integer.toHexString(common.veil) + " departures=" + shadeLocal.overrides().size()
+                    + " changed=" + changed);
+            for (String line : shadeLocal.trace()) Probe.log("SHADE_SPATIAL_REGION", "generation=" + shadeOpens + " " + line);
+        }
+        return changed;
+    }
+
     private ShadePerceptualPolicy.Model shadeModel() {
         Tuning t = Tuning.get();
         boolean lightInk = ShadeTone.lightText();
         int tint = lightInk ? (t.live ? spec.liveShadeDarkColor : spec.samsungDarkColor)
                 : spec.samsungLightColor;
         if (t.semAlpha >= 0) tint = (t.semAlpha << 24) | (tint & 0x00ffffff);
+        shadeHdrRatio = hdrSdrRatio();
         return new ShadePerceptualPolicy.Model(lightInk, tint, lightInk ? spec.shadeDarkFill : spec.shadeLightFill,
-                t.shadeCap, t.shadeLift, t.veilMax, t.shadeBodyLift);
+                t.shadeCap, t.shadeLift, t.veilMax, t.shadeBodyLift, true, t.shadeBodyNeutralGain, t.shadeBodyChromaGain,
+                t.shadeHdr ? ShadePerceptualPolicy.displayDim(shadeHdrRatio) : 1f);
+    }
+
+    /**
+     * PR 235 R5: the gain a swapped-ink card body takes in this opening if the swapped palette is chosen.
+     * The panel dim follows the swapped palette (adoptGrid -> panelDim), and refracting cards continue it
+     * as profile 2's level 1 (1 - sf.srdim). Non-refracting cards do not take the panel's colour: 1.
+     */
+    private float acquireSwapGain() {
+        Tuning t = Tuning.get();
+        boolean dims = t.textSwap && t.panelDim > 0f;
+        boolean refracting = t.shadeRefract && t.sfShadeRefract && !t.shadeRefractDiag;
+        return dims && refracting ? 1f - t.sfShadeDim : 1f;
+    }
+
+    /** The last display HDR/SDR ratio the shade's model was built with (1: none or unknown). */
+    private float shadeHdrRatio = 1f;
+    /**
+     * PR 235 R5 (HDR): the shade display's current HDR/SDR ratio (Display.getHdrSdrRatio, API 34), or 1
+     * when unknown or not available. Read when the model is built (acquisition and each sample).
+     */
+    private float hdrSdrRatio() {
+        if (android.os.Build.VERSION.SDK_INT < 34) return 1f;
+        View v = panelHost == null ? null : panelHost.get();
+        if (v == null && panelView != null) v = panelView.get();
+        android.view.Display d = v == null ? null : v.getDisplay();
+        try {
+            if (d == null || !d.isHdrSdrRatioAvailable()) return 1f;
+            float r = d.getHdrSdrRatio();
+            return Float.isFinite(r) && r >= 1f ? r : 1f;
+        } catch (RuntimeException e) { return 1f; }
+    }
+
+    /** The shade's clock with the detection cadence of debug.oulg.shadesample (round R2); confirmations unchanged. */
+    static ShadePerceptualPolicy.Timing shadeTiming(long idleMs) {
+        ShadePerceptualPolicy.Timing s = ShadePerceptualPolicy.SHADE;
+        return new ShadePerceptualPolicy.Timing(s.persistentMs(), s.extremeMs(), s.relaxMs(), s.minSampleMs(), idleMs);
+    }
+    /** Round R2: the policy's rules for this sample (clock, optics tracking, re-weighing), from the tuning. */
+    private void configureShadePolicy() {
+        Tuning t = Tuning.get();
+        shadePolicy.retime(shadeTiming(t.shadeSampleMs));
+        shadePolicy.reweighOnRevision(t.shadeLightAdapt);
+        shadePolicy.trackOptics(t.shadeLightAdapt);
+        shadePolicy.preferInk(t.shadeInkPrefer);
+    }
+    /**
+     * Round R2: the capture whose whole-viewport basis the cards' Body brightness was last taken
+     * from outside an accepted revision (SHADE_OPTICS), and the policy's optical revision applied.
+     */
+    private ToneGrid shadeOpticsGrid;
+    private int appliedOpticalRevision;
+    /** Uptime of the last keyguard to unlocked-shade transition (the secure capture backoff window). */
+    private long unlockedAt;
+    /** A held palette may cover the opening only within this time of an unlock, or while capture is unavailable. */
+    static final long UNLOCK_HOLD_MS = 2500;
+    /**
+     * Round R2: when the previous opening's palette may stand in for the first frames. The device
+     * held it over a different backdrop of the same app (gen 95: held native/light at 89-92 ms,
+     * then the opening's own dark capture at 231 ms), so it is kept for the cases it was made for:
+     * capture unavailable, or the secure lockscreen's capture gap right after an unlock.
+     */
+    static boolean paletteHoldAllowed(boolean captureAvailable, long sinceUnlockMs) {
+        return !captureAvailable || (sinceUnlockMs >= 0 && sinceUnlockMs <= UNLOCK_HOLD_MS);
     }
 
     private static final class ShadeDecision {
@@ -99,8 +297,20 @@ public final class HeadsUpHooks {
         final float luma, bright;
         final float[] color = new float[3];
         final Material material;
+        /**
+         * PR 235 R5h: cards whose own text area departs from the common palette (ShadeSpatialContrast.Local),
+         * keyed by State; {@code base}: the decision these departures were added to (itself when none).
+         */
+        final java.util.Map<Object, Material> overrides;
+        final ShadeDecision base;
 
         ShadeDecision(ToneGrid grid, int first, int last, java.util.Set<Integer> participants, float luma, Material material) {
+            this(grid, first, last, participants, luma, material, java.util.Collections.emptyMap(), null);
+        }
+        private ShadeDecision(ToneGrid grid, int first, int last, java.util.Set<Integer> participants, float luma, Material material,
+                              java.util.Map<Object, Material> overrides, ShadeDecision base) {
+            this.overrides = overrides;
+            this.base = base == null ? this : base;
             this.grid = grid;
             this.first = first;
             this.last = last;
@@ -122,6 +332,17 @@ public final class HeadsUpHooks {
         }
 
         boolean spatial() { return last > first; }
+
+        /** The same decision with {@code next} as its per-card departures. */
+        ShadeDecision withOverrides(java.util.Map<Object, Material> next) {
+            return new ShadeDecision(grid, first, last, participants, luma, material,
+                    next == null || next.isEmpty() ? java.util.Collections.emptyMap() : next, base);
+        }
+        /** The material {@code card} draws: its departure, or the common one. */
+        Material materialFor(Object card) {
+            Material m = overrides.get(card);
+            return m == null ? material : m;
+        }
     }
 
     private java.util.List<State> stateSnapshot() {
@@ -636,6 +857,136 @@ public final class HeadsUpHooks {
             });
         });
     }
+    // R5e edge addendum: the open unlocked shade's own colour-mode watcher (ShadeColorReconcile).
+    // Same worker, signal and cadence as the heads-up watcher, which runs only collapsed; this
+    // one runs only expanded, so they never run together and the heads-up path is unchanged.
+    private final Runnable shadeColorTick = this::sampleShadeColorAsync;
+    private boolean shadeColorWatching, shadeColorInFlight, shadeColorUnknown;
+    private int shadeColorGeneration, shadeColorSamples, shadeColorFailures, shadeColorChanges;
+    private long shadeColorStartedAt, shadeColorQueryMaxUs;
+
+    private View shadeColorAnchor() {
+        View panel = panelView == null ? null : panelView.get();
+        if (panel != null && panel.isAttachedToWindow()) return panel;
+        for (State s : stateSnapshot()) {
+            View v = s.background.get();
+            if (v != null && v.isAttachedToWindow()) return v;
+        }
+        return null;
+    }
+    private boolean shadeColorEligible() {
+        return ShadeColorReconcile.watch(enabled && P3DisplayProbe.edgeCompatEnabled(),
+                Boolean.TRUE.equals(shadeExpanded),
+                barState != null && barState == Eligibility.BAR_SHADE, shadeColorAnchor() != null);
+    }
+    private void startShadeColorWatch() {
+        if (shadeColorWatching || !shadeColorEligible()) return;
+        shadeColorWatching = true;
+        shadeColorInFlight = shadeColorUnknown = false;
+        shadeColorSamples = shadeColorFailures = shadeColorChanges = 0;
+        shadeColorQueryMaxUs = 0;
+        shadeColorStartedAt = android.os.SystemClock.uptimeMillis();
+        Probe.log("SHADE_COLOR_WATCH", "state=start generation=" + shadeColorGeneration
+                + " mode=" + shadeActiveColorMode + " intervalMs=" + ShadeColorReconcile.INTERVAL_MS);
+        main.postDelayed(shadeColorTick, ShadeColorReconcile.INTERVAL_MS);
+    }
+    private void stopShadeColorWatch(String why) {
+        if (!shadeColorWatching) return;
+        shadeColorWatching = false;
+        shadeColorInFlight = false;
+        shadeColorGeneration++;
+        main.removeCallbacks(shadeColorTick);
+        Probe.log("SHADE_COLOR_WATCH", "state=stop why=" + why
+                + " elapsedMs=" + (android.os.SystemClock.uptimeMillis() - shadeColorStartedAt)
+                + " samples=" + shadeColorSamples + " failures=" + shadeColorFailures
+                + " changes=" + shadeColorChanges + " maxQueryUs=" + shadeColorQueryMaxUs
+                + " mode=" + shadeActiveColorMode);
+    }
+    /** An event that may switch the display (a task change): sample now instead of at the tick. */
+    private void kickShadeColor() {
+        if (!shadeColorWatching || shadeColorInFlight) return;
+        main.removeCallbacks(shadeColorTick);
+        main.post(shadeColorTick);
+    }
+    private void sampleShadeColorAsync() {
+        if (!shadeColorWatching || shadeColorInFlight) return;
+        if (!shadeColorEligible()) { stopShadeColorWatch("ineligible"); return; }
+        View anchor = shadeColorAnchor();
+        Context context = anchor.getContext();
+        int generation = shadeColorGeneration;
+        long sampleStarted = android.os.SystemClock.uptimeMillis();
+        shadeColorInFlight = true;
+        p3PopupWorker.execute(() -> {
+            long queryStarted = android.os.SystemClock.elapsedRealtimeNanos();
+            int mode = P3DisplayProbe.activeColorMode(context);
+            long queryUs = (android.os.SystemClock.elapsedRealtimeNanos() - queryStarted) / 1000;
+            main.post(() -> {
+                ShadeColorReconcile.Outcome outcome = ShadeColorReconcile.accept(
+                        shadeColorWatching, generation, shadeColorGeneration, mode, shadeActiveColorMode);
+                if (outcome == ShadeColorReconcile.Outcome.STALE) return;
+                shadeColorInFlight = false;
+                shadeColorSamples++;
+                shadeColorQueryMaxUs = Math.max(shadeColorQueryMaxUs, queryUs);
+                try {
+                    if (outcome == ShadeColorReconcile.Outcome.UNKNOWN) {
+                        shadeColorFailures++;
+                        if (!shadeColorUnknown) Probe.log("SHADE_COLOR_UNKNOWN", "kept=" + shadeActiveColorMode
+                                + " generation=" + generation + " queryUs=" + queryUs);
+                        shadeColorUnknown = true;
+                    } else {
+                        shadeColorUnknown = false;
+                        int previous = shadeActiveColorMode;
+                        shadeActiveColorMode = ShadeColorReconcile.next(outcome, mode, previous);
+                        boolean p3Enabled = P3DisplayProbe.edgeCompatEnabled();
+                        // R5f: a sample that changes nothing (almost every one, 30 per second while
+                        // the shade is open) builds no card wrappers: they are made only when a
+                        // card's edge does not follow the mode.
+                        List<State> snapshot = stateSnapshot();
+                        boolean stale = false;
+                        for (State s : snapshot) if (s.glass != null && s.p3LastMode != shadeActiveColorMode) { stale = true; break; }
+                        List<ShadeColorReconcile.Card> cards = stale ? new ArrayList<>() : Collections.emptyList();
+                        StringBuilder ids = new StringBuilder();
+                        if (stale) for (State s : snapshot) {
+                            cards.add(new ShadeColorReconcile.Card() {
+                                @Override public boolean hasGlass() { return s.glass != null; }
+                                @Override public int lastMode() { return s.p3LastMode; }
+                                @Override public void apply(int m) {
+                                    s.applyP3Mode(m, "shadeWatch", p3Enabled);
+                                    View v = s.background.get();
+                                    if (ids.length() < 160) ids.append(ids.length() == 0 ? "" : ",")
+                                            .append(v == null ? "null" : Integer.toHexString(System.identityHashCode(v)));
+                                }
+                            });
+                        }
+                        int routed = ShadeColorReconcile.reconcile(cards, shadeActiveColorMode);
+                        if (outcome == ShadeColorReconcile.Outcome.CHANGED || routed > 0) {
+                            if (outcome == ShadeColorReconcile.Outcome.CHANGED) shadeColorChanges++;
+                            long now = android.os.SystemClock.uptimeMillis();
+                            View host = shadeColorAnchor();
+                            Probe.log("SHADE_COLOR_RECONCILE", "previous=" + previous
+                                    + " next=" + shadeActiveColorMode
+                                    + " changed=" + (outcome == ShadeColorReconcile.Outcome.CHANGED)
+                                    + " compat=" + MaterialResolver.p3Compat(barState, false, p3Enabled, shadeActiveColorMode)
+                                    + " routed=" + routed + " views=" + ids
+                                    + " generation=" + generation
+                                    + " displayRatio=" + round2(currentHdrRatio(host == null ? null : host.getDisplay()))
+                                    + " queryUs=" + queryUs + " roundTripMs=" + (now - sampleStarted)
+                                    + " taskAgoMs=" + (now - BackdropEvents.lastChange()));
+                        }
+                    }
+                } catch (RuntimeException | LinkageError e) {
+                    Probe.error("SHADE_COLOR_WATCH_FAILED", e);
+                    stopShadeColorWatch("error");
+                    return;
+                }
+                if (!shadeColorEligible()) { stopShadeColorWatch("ineligible"); return; }
+                long now = android.os.SystemClock.uptimeMillis();
+                main.postDelayed(shadeColorTick, Math.max(ShadeColorReconcile.MIN_GAP_MS,
+                        ShadeColorReconcile.INTERVAL_MS - (now - sampleStarted)));
+            });
+        });
+    }
+
     /** When barState last changed (uptime ms), for the optics timeline. */
     private long barStateAt;
     /** Set once HybridBackdrop could not be built; heads-up rows then keep the plain compositor blur. */
@@ -939,7 +1290,9 @@ public final class HeadsUpHooks {
                             && m.getRawY() > h * 0.30f && m.getRawY() < h * 0.80f;
                     int action = m.getActionMasked();
                     long down = m.getDownTime();
-                    if (action == android.view.MotionEvent.ACTION_DOWN && down != gestureDown) { gestureDown = down; gestureUp = false; }
+                    if (action == android.view.MotionEvent.ACTION_DOWN && down != gestureDown) {
+                        gestureDown = down; gestureUp = false;
+                    }
                     else if ((action == android.view.MotionEvent.ACTION_UP || action == android.view.MotionEvent.ACTION_CANCEL) && down == gestureDown && !gestureUp) {
                         gestureUp = true; gestureUpAt = android.os.SystemClock.uptimeMillis();
                     }
@@ -1172,8 +1525,10 @@ public final class HeadsUpHooks {
     private void preOpen(long gesture) {
         Tuning t = Tuning.get();
         if (!shadeConfigEnabled() || !t.shadeAdaptive || barState == null || barState != Eligibility.BAR_SHADE || Boolean.TRUE.equals(shadeExpanded)) return;
-        ToneGrid live=ShadeTone.live();
-        if (live!=null && BackdropEvents.lastChange()<=live.takenAt) return;
+        // R5g: no longer skipped when the shared preview is current at touch-down. It is judged at the
+        // opening, 100-300 ms later, against LIVE_MAX_AGE_MS: R5f's 10 EXIT openings all had preAge=-1,
+        // and gen 19 opened with a 283 ms preview and nothing else ready before the first draw. The
+        // opening keeps the newer of the two (beginShadeTone); one capture per top-edge touch-down.
         if (gesture == preGesture || gesture != gestureDown) return;
         View anchor = panelView == null ? null : panelView.get();
         if (anchor == null || !anchor.isAttachedToWindow()) return;
@@ -1182,6 +1537,11 @@ public final class HeadsUpHooks {
         // A newer gesture's capture replaces an older one that was never adopted.
         preGrid = null;
         ShadeTone.prefetch(anchor, -1, grid -> {
+            if (grid != null) Probe.log("SHADE_PRECAPTURE", "up=" + android.os.SystemClock.uptimeMillis()
+                    + " requestMs=" + (android.os.SystemClock.uptimeMillis() - requested)
+                    + " captured=" + grid.takenAt + " current=" + (gesture == preGesture)
+                    + " opened=" + Boolean.TRUE.equals(shadeExpanded)
+                    + " tFromOpen=" + (Boolean.TRUE.equals(shadeExpanded) && shadeOpenAt != 0 ? android.os.SystemClock.uptimeMillis() - shadeOpenAt : -1));
             if (grid == null || gesture != preGesture) return;
             // Opened by this gesture while the capture was in flight: adopted if the opening has none yet.
             if (Boolean.TRUE.equals(shadeExpanded)) {
@@ -1217,6 +1577,10 @@ public final class HeadsUpHooks {
         shadeGrid = grid;
         shadeGridState = state;
         long now = android.os.SystemClock.uptimeMillis();
+        if (openingDecidedGen != shadeOpens) {
+            openingDecidedGen = shadeOpens; openingDecidedAt = now;
+            openingDecision = state; openingCaptureAge = now - grid.takenAt;
+        }
         // One decision for the whole stack (the scene); a card only departs from it where its own
         // bands are clearly light or dark (VeilMath.classify).
         float whole = grid.whole();
@@ -1225,13 +1589,37 @@ public final class HeadsUpHooks {
         boolean lockedOpening = lockedOpenings == shadeOpens;
         if (!lockedOpening) {
             ShadeDecision previous = acceptedShadeDecision;
+            shadeOpticsGrid = null;
+            ShadePerceptualPolicy.Sample localSample = null;
+            java.util.List<io.github.igorcv88.oneuiliquidglass.glass.ShadeSpatialContrast.Reading> readings = lastReadings;
+            boolean acquisition = accepted == null;
             if (accepted == null) {
-                ShadePerceptualPolicy.Sample sample = shadeSample(grid);
-                accepted = ShadePerceptualPolicy.initial(sample, ShadeTone.materialFor(whole, null, true), shadeModel());
+                configureShadePolicy();
+                // R5h: both inks judged where the text will be (ShadeSpatialContrast), not on the whole viewport.
+                readings = spatialReadings(grid, true);
+                ShadePerceptualPolicy.Sample sample = shadeSample(grid, readings);
+                localSample = sample;
+                // R5: both inks judged on the opening's own sample (ShadePerceptualPolicy.acquire).
+                Material proposed = ShadeTone.materialFor(whole, null, true);
+                ShadePerceptualPolicy.Choice choice = ShadePerceptualPolicy.acquire(sample, proposed,
+                        ShadeTone.oppositeFor(whole, proposed, true), shadeModel(), acquireSwapGain());
+                accepted = choice.material();
+                Probe.log("SHADE_ACQUIRE_CHOICE", "generation=" + shadeOpens + " luma=" + whole
+                        + " p90=" + sample.bright() + " proposed=" + proposed.style() + "/" + Integer.toHexString(proposed.veil)
+                        + " swapGain=" + acquireSwapGain() + " hdrRatio=" + shadeHdrRatio + " " + choice.describe()
+                        + " " + (sample.legibility() == null ? "basis=whole" : "basis=text " + sample.legibility().describe()));
+                // R5d: the revisions judge with the same dim gain the acquisition did (bodyGain).
+                shadePolicy.panelDim(io.github.igorcv88.oneuiliquidglass.glass.ShadePanelState.SHADE.dimmed(), acquireSwapGain());
                 shadePolicy.start(sample, accepted, shadeModel());
             }
+            appliedOpticalRevision = shadePolicy.opticalRevision();
             scene = accepted.light;
             acceptedShadeDecision = new ShadeDecision(grid, 0, 0, Collections.emptySet(), whole, accepted);
+            // R5h: cards still short under the common palette depart from it, decided with it (an
+            // opening's or an accepted revision's), before any card draws with it.
+            if (localSample == null) localSample = shadeSample(grid, readings);
+            decideLocal(readings, localSample, accepted, true, acquisition ? "opening" : state);
+            acceptedShadeDecision = acceptedShadeDecision.withOverrides(shadeLocal.overrides());
             if (Probe.trace) Probe.log("SHADE_OPTICAL_REVISION", "generation=" + shadeOpens
                     + " capture=" + grid.takenAt + " rows=0-0 reason=" + state + " source=fixed-viewport"
                     + " oldLuma=" + (previous == null || previous.grid.generation != shadeOpens ? Float.NaN : previous.luma)
@@ -1335,6 +1723,9 @@ public final class HeadsUpHooks {
             main.removeCallbacks(p3PopupTick);
             if (!p3PopupQueryInFlight) main.post(p3PopupTick);
         }
+        // R5e edge addendum: the open shade samples at once too; its watcher still covers a
+        // switch that comes later or inside the same app.
+        kickShadeColor();
         // Final round of PR 233: the unlocked shade samples at once too (gen 94 of the device log
         // ignored every task change while its backdrop alternated under a fixed material).
         if (Boolean.TRUE.equals(shadeExpanded) && shadeGrid != null && resampleCancel == null) {
@@ -1467,10 +1858,12 @@ public final class HeadsUpHooks {
             int nativeRadius = radius == null ? -1 : radius.getInt(info);
             Object nativeAdjustment = gray == null ? null : gray.get(info);
             boolean fresh = info != panelInfo;
+            if (!dimReapplying) panelNativeCallAt = android.os.SystemClock.uptimeMillis();
             if (fresh || now != panelApplied) panelOwnColor = now;
             if (radius != null && (fresh || nativeRadius != panelAppliedRadius)) panelOwnRadius = nativeRadius;
             if (gray != null && (fresh || nativeAdjustment != panelAppliedAdjustment)) panelOwnAdjustment = nativeAdjustment;
             panelHost = new WeakReference<>(v); panelInfo = info;
+            if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) exitListen(v);
             boolean engaged = LockedShadeTone.engagedRadius(panelOwnRadius);
             if (engaged != panelEngaged) {
                 panelEngaged = engaged;
@@ -1481,9 +1874,24 @@ public final class HeadsUpHooks {
             Tuning tuning = Tuning.get();
             boolean shade = barState == Eligibility.BAR_SHADE || Boolean.TRUE.equals(shadeExpanded);
             float dim = tuning.panelDim;
+            // R5e: while the cards leave a closing shade the panel's dim moves to the cards' level
+            // (ShadeExitDim); at rest, and during the opening, exactly paneldim.
+            float exitVisible = exitVisible();
+            float panelDimNow = dimOpening != null && dimOpening.whole() && panelDim
+                    ? io.github.igorcv88.oneuiliquidglass.glass.ShadeExitDim.panelDim(dim, tuning.sfShadeDim,
+                            tuning.sfShadeDim > 0f, exitVisible) : dim;
             int overlay = shade ? tuning.panelColor : 0;
             int color = overlay == 0 ? panelOwnColor : ShadeTone.overNative(overlay, panelOwnColor);
-            panelApplied = panelDim && dim > 0f ? ShadeTone.overNative(Math.round(255f * dim) << 24, color) : color;
+            // R5: the dim eases in from the decision (DimRamp), never as one step of the whole panel.
+            // R5e: coupled to the native reveal when decided in time (DimRamp.Opening).
+            if (shade && panelOwnRadius > openingPeakRadius) openingPeakRadius = panelOwnRadius;
+            DimRamp.Opening opening = dimOpening;
+            float dimLevel = panelDim && opening != null ? opening.level(android.os.SystemClock.uptimeMillis(),
+                    DimRamp.reveal(panelOwnRadius, nativeFullRadius()), tuning.panelDimRampMs) : 0f;
+            int dimAlpha = io.github.igorcv88.oneuiliquidglass.glass.DimRamp.alpha(panelDimNow, dimLevel);
+            panelExitAlpha = panelDimNow < dim ? dimAlpha : -1;
+            if (opening != null && opening.whole() && openingLoggedGen != shadeOpens) main.post(() -> logOpeningOptics("whole"));
+            panelApplied = dimAlpha > 0 ? ShadeTone.overNative(dimAlpha << 24, color) : color;
             panelAppliedRadius = radius == null ? nativeRadius : shade
                     ? io.github.igorcv88.oneuiliquidglass.glass.PanelBlurPolicy.radius(panelOwnRadius, tuning.panelBlurCap)
                     : panelOwnRadius;
@@ -1491,9 +1899,11 @@ public final class HeadsUpHooks {
             if (now != panelApplied) f.setInt(info, panelApplied);
             if (radius != null && nativeRadius != panelAppliedRadius) radius.setInt(info, panelAppliedRadius);
             if (gray != null && nativeAdjustment != panelAppliedAdjustment) gray.set(info, panelAppliedAdjustment);
+            panelStruct(info, tuning);
             // Stage A2: what a refracting shade card must match of this panel (its blur's progress and
             // the module's dim). Only the expanded unlocked shade counts.
-            shadePanel(panelAppliedRadius, tuning.panelBlurCap, panelDim && dim > 0f ? dim : 0f,
+            shadePanel(panelAppliedRadius, tuning.panelBlurCap,
+                    panelDim && dim > 0f && opening != null && opening.cardsDimmed(dimLevel) ? dim : 0f,
                     barState == Eligibility.BAR_SHADE && Boolean.TRUE.equals(shadeExpanded));
             if (Probe.trace) {
                 String diag = "shade=" + shade + " bar=" + barState + " nativeRadius=" + panelOwnRadius + " appliedRadius=" + panelAppliedRadius
@@ -1504,6 +1914,195 @@ public final class HeadsUpHooks {
                 if (!diag.equals(lastPanelPolicy)) { lastPanelPolicy=diag; Probe.log("PANEL_BLUR_POLICY",diag); }
             }
         } catch (IllegalAccessException | RuntimeException e) { Probe.error("PANEL_DIM_FAILED", e); }
+    }
+
+    /**
+     * PR 235 R5: the panel's tag for the compositor's structure operator (sfhook/struct.h), set on the
+     * info SystemUI (or this module) is applying. Only with sf.clear st:1; the gate is
+     * PanelStructTag.reason (unlocked shade open, the Quick Settings panel known not to be on screen expanded,
+     * cards refracting).
+     */
+    private PanelStructTag panelStructTag;
+    private String lastPanelStruct;
+    private WeakReference<Object> shadeController;
+    private void panelStruct(Object info, Tuning tuning) {
+        PanelStructTag tag = tuning.sfShadeStruct ? resolvePanelStruct(info) : panelStructTag;
+        float ambient = ambientQs();
+        PanelStructTag.Qs qs = PanelStructTag.qs(qsSurface());
+        String gate = panelStructReason(tuning, qs, ambient);
+        String now = "";
+        boolean changed = false;
+        if (tag != null) {
+            try {
+                changed = tag.apply(info, gate == null);
+                // Read back only when the info changed: this runs on every blur info of every frame.
+                if (changed) now = " now=" + java.util.Arrays.toString(tag.read(info));
+            } catch (IllegalAccessException | RuntimeException e) { Probe.error("PANEL_STRUCT_FAILED", e); }
+        }
+        panelStructHold.reset();
+        logPanelStruct(tuning, tag, gate, qs, ambient, " via=info changed=" + changed + now);
+        schedulePanelStructPoll(tag);
+    }
+    /**
+     * One PANEL_STRUCT line per change of a discrete state (compiled, resolved, gate, tagged, bar,
+     * expanded, the Quick Settings state, the ambient veto). R5b logged the raw expansion fractions in
+     * the key: one line per frame of every opening (139 in two stages) on the main thread. The raw
+     * values still ride on each line (qsSurface: shown, alpha, visible share, expansion).
+     */
+    private void logPanelStruct(Tuning tuning, PanelStructTag tag, String gate, PanelStructTag.Qs qs, float ambient, String extra) {
+        String state = "compiled=" + tuning.sfShadeStruct + " panelSwitch=" + tuning.shadeStructPanel
+                + " resolved=" + (tag != null ? "yes" : panelStructAttempts.used() == 0 ? "notTried" : "no:" + panelStructAttempts.used())
+                + " gate=" + (gate == null ? "open" : gate) + " tagged=" + (tag != null && tag.tagged())
+                + " bar=" + barState + " expanded=" + shadeExpanded + " qs=" + qs
+                + " ambientQs=" + (ambient < 0f ? "unknown" : ambient > 0.001f ? "open" : "closed");
+        if (state.equals(lastPanelStruct)) return;
+        lastPanelStruct = state;
+        float[] q = qsSurfaceValues;
+        Probe.log("PANEL_STRUCT", state + " qsSurface=" + (q[0] < 0.5f ? "none" : "shown:" + (q[1] >= 0.5f)
+                + ",alpha:" + round2(q[2]) + ",share:" + round2(q[3]) + ",expansion:" + round2(q[4]))
+                + " ambient=" + round2(ambient) + extra + (tag == null ? "" : " " + tag.describe()));
+    }
+    private static String round2(float v) { return String.format(java.util.Locale.ROOT, "%.2f", v); }
+    /**
+     * R5c: while the unlocked shade is open (and the tag's field is known) the gate is read again every
+     * PANEL_STRUCT_POLL_MS (reflective reads only, never per frame): Quick Settings can open over the
+     * panel, or close, without SystemUI setting the panel's blur again. Removing the tag is immediate
+     * (fail closed); putting it back needs the gate open on two polls in a row, so a page crossing
+     * does not toggle it every poll. R5b polled only while tagged: a panel kept untagged by the gate at
+     * the opening's first info was never tagged again until the shade closed.
+     */
+    private static final long PANEL_STRUCT_POLL_MS = 120;
+    private final PanelStructTag.Hold panelStructHold = new PanelStructTag.Hold();
+    /** One poll in flight at most: callers (every shade update, every blur info) never postpone it. */
+    private boolean panelStructPollPosted;
+    private void schedulePanelStructPoll(PanelStructTag tag) {
+        if (panelStructPollPosted || tag == null || barState == null || barState != Eligibility.BAR_SHADE
+                || !Boolean.TRUE.equals(shadeExpanded)) return;
+        panelStructPollPosted = true;
+        main.postDelayed(panelStructPoll, PANEL_STRUCT_POLL_MS);
+    }
+    private final Runnable panelStructPoll = () -> {
+        panelStructPollPosted = false;
+        PanelStructTag tag = panelStructTag;
+        if (tag == null) return;
+        Tuning t = Tuning.get();
+        float ambient = ambientQs();
+        PanelStructTag.Qs qs = PanelStructTag.qs(qsSurface());
+        String gate = panelStructReason(t, qs, ambient);
+        if (panelStructHold.refresh(gate == null, tag.tagged())) {
+            logPanelStruct(t, tag, gate, qs, ambient, " via=poll");
+            refreshPanelStruct();
+        }
+        schedulePanelStructPoll(tag);
+    };
+    private boolean panelStructWanted(Tuning t) {
+        return panelStructReason(t, PanelStructTag.qs(qsSurface()), ambientQs()) == null;
+    }
+    private String panelStructReason(Tuning t, PanelStructTag.Qs qs, float ambient) {
+        boolean unlockedOpen = barState != null && barState == Eligibility.BAR_SHADE && Boolean.TRUE.equals(shadeExpanded);
+        return PanelStructTag.reason(t.sfShadeStruct, t.shadeStructPanel,
+                t.shadeRefract && t.sfShadeRefract && shadeConfigEnabled(), unlockedOpen, qs, ambient);
+    }
+    /** Applies the panel's last info again so a changed gate reaches the compositor now. */
+    private void refreshPanelStruct() {
+        View host = panelHost == null ? null : panelHost.get();
+        if (host == null || panelInfo == null || !host.isAttachedToWindow()) return;
+        try { semSetBlurInfo(host, panelInfo); }
+        catch (ReflectiveOperationException | RuntimeException e) { Probe.error("PANEL_STRUCT_REFRESH_FAILED", e); }
+    }
+    /** AmbientState.mQsExpansionFraction through the shade controller (read-only); -1 unknown. */
+    private float ambientQs() {
+        Object controller = shadeController == null ? null : shadeController.get();
+        Object ambient = Reflect.read(controller, "mAmbientState");
+        Object f = Reflect.read(ambient, "mQsExpansionFraction");
+        if (!(f instanceof Float)) f = Reflect.read(controller, "mQsExpansionFraction");
+        return f instanceof Float && Float.isFinite((Float) f) ? (Float) f : -1f;
+    }
+    /** The Quick Settings root's presence (QuickSettingsEdgeLight.surface); null before the hooks exist. */
+    private final float[] qsSurfaceValues = new float[5];
+    private float[] qsSurface() {
+        if (quickSettings == null) { qsSurfaceValues[0] = 0f; return qsSurfaceValues; }
+        try { return quickSettings.surface(qsSurfaceValues); }
+        catch (RuntimeException e) { qsSurfaceValues[0] = 0f; return qsSurfaceValues; }
+    }
+    /**
+     * The info's corner storage, found through the firmware's own builder (PanelStructTag.discover /
+     * discoverFour). R5 device run: the R4 resolver cached its first null for the whole SystemUI process,
+     * logged before any collection, and nothing showed why. Now a success is kept for the process
+     * (one SemBlurInfo class); a failure is tried again at most once per shade opening, at most
+     * PANEL_STRUCT_ATTEMPTS times, never per frame; every attempt logs PANEL_STRUCT_FIELD with the step
+     * reached, the setters the builder has, what each probe found, and the fields of the built infos and
+     * of the panel's own info (PANEL_STRUCT_ABI).
+     */
+    static final int PANEL_STRUCT_ATTEMPTS = 3;
+    private final PanelStructTag.Attempts panelStructAttempts = new PanelStructTag.Attempts(PANEL_STRUCT_ATTEMPTS);
+    private PanelStructTag resolvePanelStruct(Object received) {
+        if (panelStructTag != null) return panelStructTag;
+        if (!panelStructAttempts.take(shadeOpens)) return null;
+        String step = "class";
+        StringBuilder d = new StringBuilder("attempt=" + panelStructAttempts.used() + "/" + PANEL_STRUCT_ATTEMPTS);
+        try {
+            Class<?> info = Class.forName("android.view.SemBlurInfo");
+            Class<?> b = Class.forName("android.view.SemBlurInfo$Builder");
+            StringBuilder setters = new StringBuilder();
+            for (java.lang.reflect.Method m : b.getMethods())
+                if (m.getName().toLowerCase(java.util.Locale.ROOT).contains("corner"))
+                    setters.append(setters.length() == 0 ? "" : ";").append(m.getName()).append(java.util.Arrays.toString(m.getParameterTypes()).replace("class ", ""));
+            d.append(" setters=").append(setters.length() == 0 ? "none" : setters);
+            d.append(" receivedClass=").append(received == null ? "null" : received.getClass().getName());
+            step = "mode";
+            int mode = info.getField("BLUR_MODE_WINDOW").getInt(null);
+            java.lang.reflect.Method single = null, four = null;
+            try { single = b.getMethod("setBackgroundCornerRadius", float.class); } catch (NoSuchMethodException e) { /* absent */ }
+            try { four = b.getMethod("setBackgroundCornerRadius", float.class, float.class, float.class, float.class); } catch (NoSuchMethodException e) { /* absent */ }
+            PanelStructTag.Slot one = null, many = null;
+            Object built1 = null, built4 = null;
+            if (single != null) {
+                step = "single";
+                Object builder = panelStructBuilder(b, mode);
+                single.invoke(builder, PanelStructTag.SENTINEL);
+                built1 = b.getMethod("build").invoke(builder);
+                one = PanelStructTag.discover(built1, PanelStructTag.SENTINEL);
+            }
+            if (four != null) {
+                step = "four";
+                Object builder = panelStructBuilder(b, mode);
+                float[] s4 = PanelStructTag.SENTINELS4;
+                four.invoke(builder, s4[0], s4[1], s4[2], s4[3]);
+                built4 = b.getMethod("build").invoke(builder);
+                many = PanelStructTag.discoverFour(built4, s4);
+            }
+            step = "reconcile";
+            PanelStructTag.Slot slot = PanelStructTag.reconcile(one, many, single != null, four != null);
+            // The slot must also exist on the class SystemUI hands the panel (not a subclass mismatch).
+            if (slot != null && received != null) {
+                java.lang.reflect.Field probe = slot.isArray() ? slot.array : slot.fields[0];
+                if (!probe.getDeclaringClass().isInstance(received)) { d.append(" classMismatch=true"); slot = null; }
+            }
+            d.append(" single=").append(single == null ? "absent" : one == null ? "none" : one)
+                    .append(" four=").append(four == null ? "absent" : many == null ? "none" : many)
+                    .append(" result=").append(slot == null ? "none" : slot);
+            if (slot != null) panelStructTag = new PanelStructTag(slot);
+            Probe.log("PANEL_STRUCT_FIELD", d.toString());
+            if (slot == null || panelStructAttempts.used() == 1) {
+                Probe.log("PANEL_STRUCT_ABI", "built1=" + PanelStructTag.dump(built1));
+                Probe.log("PANEL_STRUCT_ABI", "built4=" + PanelStructTag.dump(built4));
+                Probe.log("PANEL_STRUCT_ABI", "received=" + PanelStructTag.dump(received));
+            }
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            Probe.log("PANEL_STRUCT_FIELD", d + " result=failed");
+            Probe.error("PANEL_STRUCT_FIELD_FAILED", step, e instanceof java.lang.reflect.InvocationTargetException
+                    && e.getCause() != null ? e.getCause() : e);
+        }
+        return panelStructTag;
+    }
+    private static Object panelStructBuilder(Class<?> b, int mode) throws ReflectiveOperationException {
+        try { return b.getConstructor(int.class).newInstance(mode); }
+        catch (NoSuchMethodException e) {
+            Object builder = b.getConstructor().newInstance();
+            b.getMethod("setBlurMode", int.class).invoke(builder, mode);
+            return builder;
+        }
     }
 
     /** Re-evaluates the panel's settle once its radius has stopped moving (ShadePanelState.STABLE_MS). */
@@ -1519,6 +2118,23 @@ public final class HeadsUpHooks {
         if (changed) {
             if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) shadePanelChanged();
             else main.post(this::shadePanelChanged);
+        } else if (panel.departing()) {
+            // R4: a held card's alpha follows the panel's blur, which moves without redrawing the rows.
+            if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) shadeDepartureFrame(appliedRadius);
+            else main.post(() -> shadeDepartureFrame(appliedRadius));
+        }
+    }
+    /**
+     * R4: redraws the cards that hold their refraction through the panel's departure (their pre-draw sets the alpha).
+     * R5g: their region radius follows the panel's applied radius in the same frame (followDeparture).
+     */
+    private void shadeDepartureFrame(int panelPx) {
+        for (State st : stateSnapshot()) {
+            View v = st.background.get();
+            if (v == null || st.compBridge == null || !st.compBridge.departHeld()) continue;
+            try { st.compBridge.followDeparture(panelPx); }
+            catch (ReflectiveOperationException | RuntimeException e) { Probe.error("SHADE_DEPARTURE_RADIUS_FAILED", e); }
+            v.invalidate();
         }
     }
     /** The panel's blur settled or unsettled, or its dim changed: unlocked-shade cards follow it now. */
@@ -1541,20 +2157,167 @@ public final class HeadsUpHooks {
     private void refreshPanelBlur() {
         View host=panelHost==null?null:panelHost.get();
         if(host==null||panelInfo==null||!host.isAttachedToWindow()||!Boolean.TRUE.equals(shadeExpanded))return;
-        try { View.class.getMethod("semSetBlurInfo",Class.forName("android.view.SemBlurInfo")).invoke(host,panelInfo); }
+        try { semSetBlurInfo(host,panelInfo); }
         catch(ReflectiveOperationException|RuntimeException e){Probe.error("PANEL_BLUR_REFRESH_FAILED",e);}
     }
-    /** Turns the panel dim on for this opening's scene, and sets the panel's blur again so it shows now. */
+    /**
+     * Turns the panel dim on for this opening's scene. R5: from this decision the dim eases in over
+     * paneldimramp ms (DimRamp); the panel's blur is set again every frame until it is whole
+     * (dimRampFrame), and SystemUI's own blur calls meanwhile take the same level.
+     */
     private void panelDim(boolean on) {
         if (panelDim == on) return;
         panelDim = on;
-        Probe.log("PANEL_DIM", "on=" + on + " alpha=" + Tuning.get().panelDim);
+        long now = android.os.SystemClock.uptimeMillis();
+        int ramp = Tuning.get().panelDimRampMs;
+        panelDimStart = now;
+        float reveal = DimRamp.reveal(panelOwnRadius, nativeFullRadius());
+        dimOpening = on ? new DimRamp.Opening(now, reveal, openingDrawnGen == shadeOpens && shadeOpenAt != 0) : null;
+        Probe.log("PANEL_DIM", "on=" + on + " alpha=" + Tuning.get().panelDim + " rampMs=" + ramp
+                + " tFromOpen=" + (now - shadeOpenAt) + " nativeRadius=" + panelOwnRadius
+                + (on ? " reveal=" + round2(reveal) + " coupled=" + dimOpening.coupled + " cardDrawn=" + (openingDrawnGen == shadeOpens) : ""));
         View host = panelHost == null ? null : panelHost.get();
         // Turned off only by the closing shade, whose own blur calls restore the colour: setting the
-        // last (fully open) blur again there would flash it back.
-        if (!on || host == null || panelInfo == null) return;
-        try { View.class.getMethod("semSetBlurInfo", Class.forName("android.view.SemBlurInfo")).invoke(host, panelInfo); }
+        // last (fully open) blur again there would flash it back. A ramp in progress just stops.
+        if (!on) { stopDimRamp("off"); return; }
+        if (host == null || panelInfo == null) return;
+        if (ramp <= 0) {
+            try { semSetBlurInfo(host, panelInfo); }
+            catch (ReflectiveOperationException | RuntimeException e) { Probe.error("PANEL_DIM_FAILED", e); }
+            return;
+        }
+        dimRampFrames = 0;
+        dimRampMidLogged = false;
+        if (!dimRampRunning) { dimRampRunning = true; android.view.Choreographer.getInstance().postFrameCallback(dimRampFrame); }
+    }
+    private long panelDimStart;
+    /** R5e: this opening's dim (null while off). */
+    private DimRamp.Opening dimOpening;
+    /**
+     * R5e exit (ShadeExitDim): the cards' visibility, latched while none reports.
+     * R5g: one progress for panel and cards, taken in the shade window's own pre-draw (exitFrame) from
+     * the rows' alpha of the frame being drawn, and applied to the panel in that same pre-draw. R5f
+     * accumulated a running max per animation time from each card's pre-draw and re-applied the panel
+     * blur in a frame callback, i.e. on the next frame: device gen 19 drew nine cards withdrawn
+     * (shown .0035) under a panel at 0x2a (42/255) for one frame, its value for visibility .94.
+     */
+    private float exitVisibleLatched = 1f;
+    private static final float[] EXIT_MILESTONES = { 0.5f, 0.25f, 0.1f, 0.02f, 0f };
+    /** The panel dim alpha applied below paneldim by the exit (-1: none), for SHADE_EXIT_DIM. */
+    private int panelExitAlpha = -1, panelExitLogged = -2;
+    /** The view tree the exit pre-draw listens on (the shade window's), and the listener. */
+    private WeakReference<ViewTreeObserver> exitTree;
+    private final ViewTreeObserver.OnPreDrawListener exitPreDraw = () -> { exitFrame(); return true; };
+    /** Listens on the shade window's pre-draw once its view is known (panelBlur), moving with it. */
+    private void exitListen(View host) {
+        ViewTreeObserver tree = host.getViewTreeObserver();
+        ViewTreeObserver old = exitTree == null ? null : exitTree.get();
+        if (old == tree) return;
+        if (old != null && old.isAlive()) old.removeOnPreDrawListener(exitPreDraw);
+        if (!tree.isAlive()) { exitTree = null; return; }
+        tree.addOnPreDrawListener(exitPreDraw);
+        exitTree = new WeakReference<>(tree);
+    }
+    /**
+     * R5g: the shade window is about to draw. The rows' highest alpha among the cards that steer the
+     * exit (State.exitRowAlpha) is this frame's visibility; when it moved, the panel's blur info is
+     * re-applied now, before the draw that also records (or withdraws) the cards' regions.
+     */
+    private void exitFrame() {
+        if (dimOpening == null || !dimOpening.whole() || !panelDim) { exitVisibleLatched = 1f; return; }
+        long now = android.os.SystemClock.uptimeMillis();
+        java.util.List<State> states = stateSnapshot();
+        if (exitRows.length < states.size()) exitRows = new float[states.size() * 2];
+        int n = 0;
+        for (State st : states) exitRows[n++] = st.exitRowAlpha(now);
+        float v = io.github.igorcv88.oneuiliquidglass.glass.ShadeExitDim.frameVisible(exitVisibleLatched, exitRows, n);
+        if (Math.abs(v - exitVisibleLatched) < 0.5f / 255f) return;
+        exitVisibleLatched = v;
+        exitReapplyNow();
+    }
+    private float[] exitRows = new float[16];
+    private float exitVisible() { return exitVisibleLatched; }
+    private void exitReset() { exitVisibleLatched = 1f; panelExitAlpha = -1; panelExitLogged = -2; }
+    private void exitReapplyNow() {
+        View host = panelHost == null ? null : panelHost.get();
+        if (!panelDim || host == null || panelInfo == null || !host.isAttachedToWindow()) return;
+        dimReapplying = true;
+        try { semSetBlurInfo(host, panelInfo); }
         catch (ReflectiveOperationException | RuntimeException e) { Probe.error("PANEL_DIM_FAILED", e); }
+        finally { dimReapplying = false; }
+        if (Probe.trace && panelExitAlpha != panelExitLogged && (panelExitAlpha < 0 || panelExitLogged < 0
+                || Math.abs(panelExitAlpha - panelExitLogged) >= 4)) {
+            panelExitLogged = panelExitAlpha;
+            Probe.log("SHADE_EXIT_DIM", "generation=" + shadeOpens + " visible=" + round2(exitVisibleLatched)
+                    + " panelAlpha=" + (panelExitAlpha < 0 ? "rest" : String.valueOf(panelExitAlpha))
+                    + " nativeRadius=" + panelOwnRadius + " sync=preDraw");
+        }
+    }
+    /** R5g: View.semSetBlurInfo(SemBlurInfo), looked up once (it ran through getMethod/forName on every call). */
+    private static java.lang.reflect.Method semSetBlurInfo;
+    private static void semSetBlurInfo(View host, Object info) throws ReflectiveOperationException {
+        java.lang.reflect.Method m = semSetBlurInfo;
+        if (m == null) semSetBlurInfo = m = View.class.getMethod("semSetBlurInfo", Class.forName("android.view.SemBlurInfo"));
+        m.invoke(host, info);
+    }
+    /** R5e: the last blur call SystemUI made (not this module's re-application), and the frame it covers. */
+    private long panelNativeCallAt;
+    private boolean dimReapplying;
+    private static final long NATIVE_CALL_FRAME_MS = 20;
+    /** R5e: the settled native shade radius learned from completed openings (0: none yet, use the reference). */
+    private int nativeSettledRadius, openingPeakRadius;
+    private int nativeFullRadius() { return nativeSettledRadius > 0 ? nativeSettledRadius : DimRamp.NATIVE_FULL_RADIUS; }
+    /** R5e: the opening's decision and first drawn card, for OPENING_OPTICS (one line per opening). */
+    private int openingDecidedGen = -1, openingDrawnGen = -1, openingLoggedGen = -1;
+    private long openingDecidedAt, openingCaptureAge, openingDrawnAt;
+    private String openingDecision, openingDrawnSource, openingDrawnStyle;
+    private int openingDrawnDimAlpha;
+    private float openingDrawnReveal;
+    private boolean openingDrawnCardsDimmed;
+    private boolean dimRampRunning, dimRampMidLogged;
+    private int dimRampFrames;
+    /** One frame of the dim's onset: the panel's blur set again at the current level, until it is whole. */
+    private final android.view.Choreographer.FrameCallback dimRampFrame = frameNanos -> {
+        dimRampRunning = false;
+        View host = panelHost == null ? null : panelHost.get();
+        if (!panelDim || host == null || panelInfo == null || !host.isAttachedToWindow() || !Boolean.TRUE.equals(shadeExpanded)) {
+            stopDimRamp("cancelled");
+            return;
+        }
+        long now = android.os.SystemClock.uptimeMillis();
+        Tuning t = Tuning.get();
+        // R5e: while SystemUI itself sets the blur every frame (the native reveal), its calls carry the
+        // level; this callback sets it again only once they stop (or never came).
+        DimRamp.Opening opening = dimOpening;
+        // The level this frame (latched once whole); the whole level is always set once more here.
+        float level = opening == null ? 0f : opening.level(now, DimRamp.reveal(panelOwnRadius, nativeFullRadius()), t.panelDimRampMs);
+        if (level >= 1f || now - panelNativeCallAt > NATIVE_CALL_FRAME_MS) {
+            dimReapplying = true;
+            try { semSetBlurInfo(host, panelInfo); }
+            catch (ReflectiveOperationException | RuntimeException e) { Probe.error("PANEL_DIM_FAILED", e); stopDimRamp("failed"); return; }
+            finally { dimReapplying = false; }
+        }
+        dimRampFrames++;
+        if (!dimRampMidLogged && opening != null && !opening.coupled && DimRamp.cardsDimmed(level)) {
+            dimRampMidLogged = true;
+            Probe.log("PANEL_DIM_RAMP", "phase=cards t=" + (now - panelDimStart) + " level=" + String.format(java.util.Locale.ROOT, "%.2f", level)
+                    + " appliedColor=" + Integer.toHexString(panelApplied) + " frames=" + dimRampFrames);
+        }
+        if (level >= 1f) {
+            Probe.log("PANEL_DIM_RAMP", "phase=whole t=" + (now - panelDimStart) + " appliedColor=" + Integer.toHexString(panelApplied)
+                    + " frames=" + dimRampFrames + " nativeRadius=" + panelOwnRadius + " coupled=" + (opening != null && opening.coupled));
+            logOpeningOptics("whole");
+            return;
+        }
+        dimRampRunning = true;
+        android.view.Choreographer.getInstance().postFrameCallback(this.dimRampFrame);
+    };
+    private void stopDimRamp(String why) {
+        if (dimRampRunning) {
+            android.view.Choreographer.getInstance().removeFrameCallback(dimRampFrame);
+            dimRampRunning = false;
+            Probe.log("PANEL_DIM_RAMP", "phase=" + why + " t=" + (android.os.SystemClock.uptimeMillis() - panelDimStart) + " frames=" + dimRampFrames);
+        }
     }
     private final HeaderToneController headerInk = new HeaderToneController();
     private void headerTone(ToneGrid grid) {
@@ -1572,23 +2335,54 @@ public final class HeadsUpHooks {
     private void updateShadeGrid(ToneGrid grid, String source, boolean light) {
         if (lockedOpenings != shadeOpens) {
             ShadePalette current = shadePalette;
+            // Round R2: no capture of this opening adopted yet (a held palette, or nothing): this sample is
+            // the opening's acquisition, never a confirmation against the previous opening's policy state.
+            boolean acquired = shadeGrid != null && shadeGrid.generation == shadeOpens;
             if (current == null || current.generation != shadeOpens || current.tuningGeneration != Tuning.generation
-                    || current.nativeLightText != ShadeTone.lightText()) {
+                    || current.nativeLightText != ShadeTone.lightText() || !acquired) {
+                if (!acquired) Probe.log("SHADE_ACQUIRE", "generation=" + shadeOpens + " source=" + source
+                        + " up=" + android.os.SystemClock.uptimeMillis() + " captured=" + grid.takenAt
+                        + " ageMs=" + (android.os.SystemClock.uptimeMillis() - grid.takenAt)
+                        + " tFromOpen=" + (shadeOpenAt == 0 ? -1 : android.os.SystemClock.uptimeMillis() - shadeOpenAt)
+                        + " held=" + (current != null && current.generation == shadeOpens));
                 adoptGrid(grid, source, light);
                 return;
             }
-            ShadePerceptualPolicy.Sample sample = shadeSample(grid);
+            // R5h: the cards at rest, under their text. None at rest (a scroll, an expansion): the
+            // sample is not offered, so a moving stack neither confirms nor cancels anything.
+            java.util.List<io.github.igorcv88.oneuiliquidglass.glass.ShadeSpatialContrast.Reading> readings = spatialReadings(grid, false);
+            if (grid.spatial() && readings.isEmpty()) {
+                if (Probe.trace) Probe.log("SHADE_POLICY_SAMPLE", "generation=" + shadeOpens + " source=" + source
+                        + " captured=" + grid.takenAt + " decision=hold reason=geometryMoving " + spatialSource);
+                return;
+            }
+            lastReadings = readings;
+            ShadePerceptualPolicy.Sample sample = shadeSample(grid, readings);
             ShadePerceptualPolicy.Model model = shadeModel();
             Material proposal = ShadePerceptualPolicy.initial(sample,
                     ShadeTone.materialFor(grid.whole(), current.lightBackdrop, true), model);
             Material opposite = ShadePerceptualPolicy.initial(sample,
                     ShadeTone.oppositeFor(grid.whole(), current.material, true), model);
+            configureShadePolicy();
+            shadePolicy.panelDim(io.github.igorcv88.oneuiliquidglass.glass.ShadePanelState.SHADE.dimmed(), acquireSwapGain());
             Material accepted = shadePolicy.offer(sample, proposal, opposite, model);
             ShadePerceptualPolicy.Trace trace = shadePolicy.lastTrace();
             if (Probe.trace && trace != null) Probe.log("SHADE_POLICY_SAMPLE", "generation=" + shadeOpens
                     + " source=" + source + " age=" + (android.os.SystemClock.uptimeMillis() - grid.takenAt)
-                    + " " + trace.describe());
+                    + " up=" + android.os.SystemClock.uptimeMillis() + " " + trace.describe()
+                    + " optics=" + shadePolicy.opticsNote() + " hdrRatio=" + shadeHdrRatio
+                    + " dim=" + (shadePolicy.dimOn() ? "on" : "off") + " dimGain=" + shadePolicy.dimGain()
+                    + " weight=" + String.format(java.util.Locale.ROOT, "%.3f", shadePolicy.bodyWeight()));
             if (accepted != null) adoptGrid(grid, "legibility", accepted.light, accepted);
+            else {
+                if (shadePolicy.opticalRevision() != appliedOpticalRevision) applyShadeOptics(grid);
+                ShadeDecision decision = acceptedShadeDecision;
+                if (decision != null && decision.grid.generation == shadeOpens
+                        && decideLocal(readings, sample, decision.material, false, "revision")) {
+                    acceptedShadeDecision = decision.withOverrides(shadeLocal.overrides());
+                    for (State st : stateSnapshot()) st.invalidate();
+                }
+            }
             return;
         }
         Material next = ShadeTone.materialFor(grid.whole(), light, true);
@@ -1603,6 +2397,31 @@ public final class HeadsUpHooks {
             shadeGrid = grid;
             headerTone(grid);
         }
+    }
+
+    /**
+     * Round R2: Body brightness follows a tracked optical change (ShadePerceptualPolicy.track)
+     * without a polarity decision: each shade card takes the new whole-viewport basis (the basis
+     * the material was decided on) and the policy's weight, and BodyRamp retargets from what is on
+     * screen. The palette, the rows and the foreground are not touched.
+     */
+    private void applyShadeOptics(ToneGrid grid) {
+        appliedOpticalRevision = shadePolicy.opticalRevision();
+        shadeOpticsGrid = grid;
+        int cards = 0, hidden = 0;
+        for (State st : stateSnapshot()) {
+            int r = st.applyOptics(grid);
+            if (r > 0) cards++; else if (r == 0) hidden++;
+        }
+        long now = android.os.SystemClock.uptimeMillis();
+        float[] rgb = new float[3];
+        if (!grid.wholeColor(rgb)) java.util.Arrays.fill(rgb, grid.whole());
+        Probe.log("SHADE_OPTICS", "generation=" + shadeOpens + " up=" + now + " captured=" + grid.takenAt
+                + " ageMs=" + (now - grid.takenAt) + " " + shadePolicy.opticsNote()
+                + " mean=" + String.format(java.util.Locale.ROOT, "%.4f", grid.whole())
+                + " p90=" + String.format(java.util.Locale.ROOT, "%.4f", grid.wholeBright())
+                + " rgb=" + String.format(java.util.Locale.ROOT, "%.3f/%.3f/%.3f", rgb[0], rgb[1], rgb[2])
+                + " cards=" + cards + " hiddenCards=" + hidden);
     }
 
     private void restoreHeader() {
@@ -1722,6 +2541,8 @@ public final class HeadsUpHooks {
         ShadePalette prior = lastShadePalette;
         shadeGrid = null; shadeScene = null; shadePalette = null;
         shadeOpenAt = android.os.SystemClock.uptimeMillis(); shadeCards = 0; shadeEarlyDraws = 0;
+        openingPeakRadius = 0;
+        exitReset();
         Tuning t = Tuning.get();
         // Over the lock screen (debug.oulg.lockedshadetone) the opening measures its own backdrop
         // and never reuses an unlocked capture, a pre-open grid or a held palette.
@@ -1732,8 +2553,14 @@ public final class HeadsUpHooks {
         long preAge = pre == null ? -1 : shadeOpenAt - pre.takenAt;
         boolean preOk = pre != null && preValid(preGridGesture, pre)
                 && BackdropEvents.foregroundChangedAt() <= pre.takenAt;
+        // Round R2: why no pre-open capture was ready (13/13 device openings had preValid=false
+        // preAge=-1): the gesture's capture, when one was asked for, is reported in flight with its age.
+        boolean preInFlight = pre == null && preGesture == gestureDown && preRequestAt > 0;
         Probe.log("SHADE_OPEN_BEGIN", "generation=" + generation + " adaptive=" + adaptive + " locked=" + locked
-                + " bar=" + barState + " preAge=" + preAge + " preValid=" + preOk);
+                + " bar=" + barState + " preAge=" + preAge + " preValid=" + preOk
+                + " up=" + shadeOpenAt + " preInFlightMs=" + (preInFlight ? shadeOpenAt - preRequestAt : -1)
+                + " previewAgeMs=" + ShadeTone.liveAge() + " capture=" + io.github.igorcv88.oneuiliquidglass.glass.CaptureHub.available()
+                + " sinceUnlockMs=" + (unlockedAt == 0 ? -1 : shadeOpenAt - unlockedAt));
         if (!adaptive) return;
         if (locked) {
             lockedOpenings = generation;
@@ -1760,10 +2587,15 @@ public final class HeadsUpHooks {
             return;
         }
         if (preOk) { adoptGrid(pre.forGeneration(generation), "preopen"); return; }
-        if (prior != null && paletteHoldValid(prior.sampledAt, shadeOpenAt,
+        boolean holdValid = prior != null && paletteHoldValid(prior.sampledAt, shadeOpenAt,
                 BackdropEvents.foregroundChangedAt(), prior.configRevision,
                 io.github.igorcv88.oneuiliquidglass.config.ConfigClient.revision(),
-                prior.tuningGeneration, Tuning.generation, prior.nativeLightText, ShadeTone.lightText())) {
+                prior.tuningGeneration, Tuning.generation, prior.nativeLightText, ShadeTone.lightText());
+        boolean holdAllowed = paletteHoldAllowed(io.github.igorcv88.oneuiliquidglass.glass.CaptureHub.available(),
+                unlockedAt == 0 ? -1 : shadeOpenAt - unlockedAt);
+        if (holdValid && !holdAllowed) Probe.log("SHADE_PALETTE_HOLD", "generation=" + generation
+                + " state=refused reason=captureAvailable ageMs=" + (shadeOpenAt - prior.sampledAt));
+        if (holdValid && holdAllowed) {
             // A secure lockscreen can interrupt capture for ~2 seconds after unlock.
             // Hold the last complete palette instead of drawing native-white first
             // and moving text/icons asynchronously. A new capture replaces it at once.
@@ -1864,8 +2696,14 @@ public final class HeadsUpHooks {
         Probe.log("SHADE_OPEN_END", "generation=" + shadeOpens + " durationMs=" + (android.os.SystemClock.uptimeMillis() - shadeOpenAt)
                 + " cards=" + shadeCards + " earlyDraws=" + shadeEarlyDraws + " sampled=" + (shadeGrid != null) + " source=" + shadeGridState
                 + " intercepted=" + Foreground.interceptions());
+        logOpeningOptics("end");
+        // R5e: an opening that reached the settled shade teaches the native settled radius.
+        if (openingPeakRadius > LockedShadeTone.PULL_RADIUS && android.os.SystemClock.uptimeMillis() - shadeOpenAt >= 500)
+            nativeSettledRadius = openingPeakRadius;
+        openingPeakRadius = 0;
+        exitReset();
         stopResample();
-        shadeGrid = null; shadeOpenAt = 0; shadeGridState = null;
+        shadeGrid = null; shadeOpenAt = 0; shadeGridState = null; shadeOpticsGrid = null;
         main.removeCallbacks(prefetchWatch);
         prefetchAttempt++;
         if (prefetchCancel != null) { Runnable c = prefetchCancel; prefetchCancel = null; c.run(); }
@@ -1873,6 +2711,42 @@ public final class HeadsUpHooks {
         for (State st : new ArrayList<>(orphans)) st.setForeground(false);
         orphans.clear();
         panelDim(false);
+    }
+    /** R5e: a card of this opening is about to be drawn visibly for the first time (FIRST_VISIBLE_MATERIAL). */
+    void openingDrawn(String source, String style) {
+        if (openingDrawnGen == shadeOpens || shadeOpenAt == 0) return;
+        openingDrawnGen = shadeOpens; openingDrawnAt = android.os.SystemClock.uptimeMillis();
+        openingDrawnSource = source; openingDrawnStyle = style;
+        openingDrawnDimAlpha = panelApplied >>> 24;
+        openingDrawnReveal = DimRamp.reveal(panelOwnRadius, nativeFullRadius());
+        DimRamp.Opening o = dimOpening;
+        openingDrawnCardsDimmed = panelDim && o != null && o.cardsDimmed(0f);
+    }
+    /**
+     * R5e: OPENING_OPTICS, one line per opening (when the dim is whole, or at the end): the decision
+     * (state, time, capture age), the first drawn card (time, source, material, dim and reveal then,
+     * card level), whether the decision preceded it, and when the dim became whole.
+     */
+    private void logOpeningOptics(String why) {
+        int gen = shadeOpens;
+        if (openingLoggedGen == gen || shadeOpenAt == 0) return;
+        openingLoggedGen = gen;
+        DimRamp.Opening o = dimOpening;
+        boolean decided = openingDecidedGen == gen, drawn = openingDrawnGen == gen;
+        Probe.log("OPENING_OPTICS", "generation=" + gen + " why=" + why
+                + " decision=" + (decided ? openingDecision : "none")
+                + " decisionT=" + (decided ? openingDecidedAt - shadeOpenAt : -1)
+                + " captureAgeMs=" + (decided ? openingCaptureAge : -1)
+                + " firstDrawnT=" + (drawn ? openingDrawnAt - shadeOpenAt : -1)
+                + " firstSource=" + (drawn ? openingDrawnSource : "none") + " firstMaterial=" + (drawn ? openingDrawnStyle : "none")
+                + " commitBeforeDrawn=" + (decided && (!drawn || openingDecidedAt <= openingDrawnAt))
+                + " dimTarget=" + (panelDim ? DimRamp.alpha(Tuning.get().panelDim, 1f) : 0)
+                + " dimAtDrawn=" + (drawn ? openingDrawnDimAlpha : -1)
+                + " revealAtDrawn=" + (drawn ? round2(openingDrawnReveal) : "na")
+                + " cardLevelAtDrawn=" + (drawn && openingDrawnCardsDimmed ? "dimmed" : "plain")
+                + " coupled=" + (o != null && o.coupled) + " revealAtDecision=" + (o == null ? "na" : round2(o.revealAtDecision))
+                + " dimWholeT=" + (o != null && o.wholeAt() >= 0 ? o.wholeAt() - shadeOpenAt : -1)
+                + " nativeFull=" + nativeFullRadius());
     }
     private void installShade() {
         Class<?> c = resolve("com.android.systemui.shade.NotificationPanelViewController");
@@ -1965,6 +2839,8 @@ public final class HeadsUpHooks {
                 Object state = Reflect.read(p.thisObject, "mState");
                 if (!(state instanceof Integer) || state.equals(barState)) return;
                 boolean stayedLocked = Eligibility.locked(barState) && Eligibility.locked((Integer) state);
+                if (Eligibility.locked(barState) && Integer.valueOf(Eligibility.BAR_SHADE).equals(state))
+                    unlockedAt = android.os.SystemClock.uptimeMillis();
                 int previousLockedMode = lockedP3Mode;
                 barState = (Integer) state;
                 io.github.igorcv88.oneuiliquidglass.clock.ClockHooks.onStatusBarStateChanged(barState == Eligibility.BAR_SHADE);
@@ -2009,8 +2885,8 @@ public final class HeadsUpHooks {
                     }
                     s.refreshLens(); s.invalidate();
                 }
-                if (barState == Eligibility.BAR_SHADE) startP3PopupWatch();
-                else { stopP3PopupWatch(); refreshLockedP3("barState", true); }
+                if (barState == Eligibility.BAR_SHADE) { startP3PopupWatch(); startShadeColorWatch(); }
+                else { stopP3PopupWatch(); stopShadeColorWatch("barState"); refreshLockedP3("barState", true); }
                 if (Probe.trace) {
                     // Scrims settle after the state change; snapshot them once the animation is done.
                     int at = barState;
@@ -2030,6 +2906,14 @@ public final class HeadsUpHooks {
         try { applyShade(controller); } finally { Perf.end(Perf.SHADE, started); }
     }
     private void applyShade(Object controller) {
+        if (controller != null && (shadeController == null || shadeController.get() != controller)) shadeController = new WeakReference<>(controller);
+        // R5/R5c: a shade update (Quick Settings opening over the panel, say) can close the panel-struct
+        // gate without a blur call of SystemUI's: remove the tag now. Putting it back is the poll's
+        // (two reads in a row), which this keeps running while the shade is open.
+        if (panelStructTag != null && Boolean.TRUE.equals(shadeExpanded)) {
+            if (panelStructTag.tagged() && !panelStructWanted(Tuning.get())) refreshPanelStruct();
+            schedulePanelStructPoll(panelStructTag);
+        }
         if (panelView == null || panelView.get() == null) {
             Object pv = Reflect.read(controller, "mView");
             if (pv instanceof View) {
@@ -2075,8 +2959,8 @@ public final class HeadsUpHooks {
             }
             Probe.log("P3_EDGE_ROUTE", "phase=" + (next ? "shadeOpen" : "shadeClose")
                     + " mode=" + shadeActiveColorMode + " compat=" + edgeCompat);
-            if (next) { shadeOpens++; beginShadeTone(controller); }
-            else endShadeTone();
+            if (next) { shadeOpens++; beginShadeTone(controller); startShadeColorWatch(); }
+            else { stopShadeColorWatch("close"); endShadeTone(); }
             if (Probe.trace && next) {
                 // Every blur in the shade window once it has settled: finds blurs no hook knows about.
                 for (State s : stateSnapshot()) {
@@ -2471,6 +3355,27 @@ public final class HeadsUpHooks {
         /** The style last logged (MATERIAL_STYLE), and the opening whose first visible draw was logged. */
         String loggedStyle;
         int firstVisibleOpen = -1;
+        /** R5e: the next SHADE_EXIT_MILESTONE index of this card's current fade (0: whole). */
+        int exitMilestone;
+        /**
+         * R5e: one line per card when its shown alpha first falls below .5, .25, .1, .02 and 0 in a
+         * transition (reset once whole again): requested and sent alpha, the region (radius, tag, level),
+         * the panel's applied dim and the exit visibility. Requested state, not presented pixels.
+         * R5f: logged after this pre-draw's commit (scale, tag, fade), so regionState() and
+         * submitted are what the coming draw records, not the previous frame's state.
+         */
+        void exitMilestone(View v, float shown, float fade) {
+            if (shown >= 0.999f) { exitMilestone = 0; return; }
+            if (!Probe.trace || exitMilestone >= EXIT_MILESTONES.length || shown > EXIT_MILESTONES[exitMilestone]) return;
+            while (exitMilestone < EXIT_MILESTONES.length && shown <= EXIT_MILESTONES[exitMilestone]) exitMilestone++;
+            Probe.log("SHADE_EXIT_MILESTONE", "viewId=" + Integer.toHexString(System.identityHashCode(v))
+                    + " generation=" + shadeOpens + " below=" + EXIT_MILESTONES[exitMilestone - 1]
+                    + " shown=" + String.format(java.util.Locale.ROOT, "%.4f", shown)
+                    + " regionA=" + Math.round(255f * fade) + " submitted=" + compBridge.submittedAlpha()
+                    + " recorded=" + compBridge.recorded() + " lastRecordedAgoMs=" + compBridge.recordedAgo() + " " + compBridge.regionState()
+                    + " panelApplied=" + Integer.toHexString(panelApplied) + " exitVisible=" + round2(exitVisible())
+                    + " uptime=" + android.os.SystemClock.uptimeMillis());
+        }
         /** Whether this card's text and icons carry the swapped tone, and when its views were last walked. */
         boolean swapped;
         long swapAt;
@@ -2531,8 +3436,22 @@ public final class HeadsUpHooks {
                     }
                 }
                 Tuning t = Tuning.get();
-                boolean on = shadeConfigEnabled() && t.textSwap && t.shadeAdaptive && Boolean.TRUE.equals(shadeExpanded)
-                        && adaptiveShadeBar() && shadePalette != null && shadeSwap();
+                boolean scope = shadeConfigEnabled() && t.textSwap && t.shadeAdaptive && Boolean.TRUE.equals(shadeExpanded)
+                        && adaptiveShadeBar() && shadePalette != null;
+                ShadeDecision d = acceptedShadeDecision;
+                Material own = d == null || d.grid.generation != shadeOpens ? null : d.overrides.get(row.get());
+                // R5h: the shelf's own area departs like a card's (its text takes that ink).
+                boolean on = scope && (own != null ? own.swap : shadeSwap());
+                // R5d: in the unlocked shade the footer's actions draw their own pills: their labels take
+                // the ink of that fill (Foreground own-fill walk), not the scene's.
+                ownFillScope = scope && barState != null && barState == Eligibility.BAR_SHADE && !lockedShadeOpening();
+                ownFillBack = shadeGrid == null ? Float.NaN : shadeGrid.whole();
+                if (ownFillScope != ownFillScopeShown) {
+                    ownFillScopeShown = ownFillScope; if (swapped) foregroundRebound = true;
+                    // R5h: the footer's own-fill walk was never seen on device (no OWN_FILL_INK): its scope is logged.
+                    Probe.log("OWN_FILL_SCOPE", "rowId=" + Integer.toHexString(System.identityHashCode(row.get())) + " scope=" + ownFillScope
+                            + " bar=" + barState + " locked=" + lockedShadeOpening() + " generation=" + shadeOpens);
+                }
                 setForeground(on);
             } catch (RuntimeException | LinkageError e) { if (toneErrors++ < 5) Probe.error("SHELF_TONE_FAILED", e); }
         }
@@ -2616,6 +3535,8 @@ public final class HeadsUpHooks {
                 } else {
                     decision = acceptedShadeDecision;
                     bandStill = false;
+                    // R5h: this card's stillness, for the readings under its text (pre-draw position).
+                    inkStill = inkTracker.observe(shadeOpens, toneXy[1], android.os.SystemClock.uptimeMillis());
                     if (decision == null) return;
                     luma = decision.luma;
                     source = decision.spatial() ? "card" : "grid";
@@ -2625,6 +3546,10 @@ public final class HeadsUpHooks {
                     bodyMeasured = true;
                     bodyMeanLuma = luma;
                     bodyBright = decision.bright >= 0f ? decision.bright : Float.NaN;
+                    // Round R2: a tracked optical basis newer than the decision lights the card.
+                    ToneGrid optics = shadeOpticsGrid;
+                    if (optics != null && optics.generation == shadeOpens && optics.takenAt > decision.grid.takenAt)
+                        opticsBasis(optics);
                     if (bodyWeightOpen != shadeOpens || appliedShadeDecision != null
                             && (decision.config != appliedShadeDecision.config
                             || decision.material.swap != appliedShadeDecision.material.swap
@@ -2660,12 +3585,23 @@ public final class HeadsUpHooks {
             if (changedSurface) pushToneVeil();
             boolean applyShadeDecision = decision != appliedShadeDecision || changedSurface || newOpening
                     || shadeAppliedNativeTint != nativeTint;
+            // R5h: a decision that differs from the applied one only by other cards' departures leaves
+            // this card as it is (no setTone, no walk) when its own material is unchanged.
+            Material own = decision == null ? null : decision.materialFor(row.get());
+            if (applyShadeDecision && decision != null && appliedShadeDecision != null && !changedSurface && !newOpening
+                    && decision.base == appliedShadeDecision.base && shadeAppliedNativeTint == nativeTint
+                    && sameMaterial(own, appliedShadeMaterial)) applyShadeDecision = false;
             appliedShadeDecision = decision;
             if (source.equals("native")) setNative();
             else if (decision != null) {
                 if (applyShadeDecision) {
                     shadeAppliedNativeTint = nativeTint;
-                    setTone(luma, !newOpening && !changedSurface, decision.material);
+                    if (own != decision.material || appliedShadeMaterial != null && appliedShadeMaterial != decision.material)
+                        Probe.log("SHADE_CARD_DEPARTURE", "viewId=" + Integer.toHexString(System.identityHashCode(v)) + " generation=" + shadeOpens
+                                + " material=" + own.style() + "/" + Integer.toHexString(own.veil)
+                                + " common=" + decision.material.style() + "/" + Integer.toHexString(decision.material.veil));
+                    appliedShadeMaterial = own;
+                    setTone(luma, !newOpening && !changedSurface, own);
                 } else if (pendingSwap == null) setForeground(swapped);
             } else if (!Float.isNaN(luma)) setTone(luma, changedSource, null);
             else setForeground(swapped);
@@ -2679,6 +3615,8 @@ public final class HeadsUpHooks {
         }
         final int[] basisRows = new int[2];
         ShadeDecision appliedShadeDecision;
+        /** R5h: the material this card last took from a decision (its departure or the common one). */
+        Material appliedShadeMaterial;
         int shadeAppliedNativeTint;
         boolean bandStill;
 
@@ -2737,6 +3675,7 @@ public final class HeadsUpHooks {
         void firstVisible(View v) {
             if (firstVisibleOpen == shadeOpens || !v.isShown() || shownAlpha(v) <= 0.01f) return;
             firstVisibleOpen = shadeOpens;
+            openingDrawn(String.valueOf(toneSource), shadePalette == null ? "native" : shadePalette.material.style());
             // Recorded at pre-draw: the material this card's next draw is built with, not proof of
             // which frame reached the display (RenderThread and the compositor follow).
             logTone("FIRST_VISIBLE_MATERIAL", v, String.valueOf(toneSource), Float.NaN, -1f,
@@ -2750,6 +3689,7 @@ public final class HeadsUpHooks {
             if (!SURFACE_POPUP.equals(toneSurface) || popupToneArrival != popupArrival) {
                 popupToneArrival = popupArrival;
                 toneSurface = SURFACE_POPUP; popupMeasureAt = 0; popupMeasuredAlpha = 0f; popupScene = null; popupGate.reset();
+                popupPolicy.reset(); popupMaterial = null;
                 // The pop-up slot is empty or stale: write the current veil before any step from it.
                 pushToneVeil();
                 toneSource = "native";
@@ -2774,6 +3714,8 @@ public final class HeadsUpHooks {
             long interval = entering || active ? POPUP_ENTER_MS : POPUP_MEASURE_MS;
             // A candidate change waits for its confirming measurement, which is taken early.
             if (popupGate.pending()) interval = Math.min(interval, Math.max(POPUP_ENTER_MS, popupGate.confirmIn(now)));
+            boolean policyOn = Tuning.get().huPolicy && Tuning.get().popupLock;
+            if (policyOn && popupPolicy.pending()) interval = Math.min(interval, Math.max(POPUP_ENTER_MS, popupPolicy.nextSampleMs()));
             if (now - popupMeasureAt < interval) {
                 // Not due yet (the interval grew as the pop-up settled): keep the timer armed for the
                 // rest of it, or the loop would stop once no other draw comes.
@@ -2789,6 +3731,9 @@ public final class HeadsUpHooks {
             v.postDelayed(popupPoke, interval);
             long requested = now;
             int arrival = popupArrival;
+            if (policyOn) { popupPolicySample(v, requested, arrival, !entering, alpha); return; }
+            // The legacy gate owns the tone now: a later re-enable must reacquire what it displays.
+            if (popupPolicy.started() || popupPolicy.acquired()) popupPolicy.reset();
             ShadeTone.measure(v, luma -> {
                 if (!SURFACE_POPUP.equals(toneSurface) || arrival != popupArrival) return;
                 if (liveCardGlass != null && (!v.isAttachedToWindow() || !v.isShown())) return;
@@ -2816,6 +3761,71 @@ public final class HeadsUpHooks {
                         " age=" + (android.os.SystemClock.uptimeMillis() - requested) + " measuredAlpha=" + String.format(java.util.Locale.ROOT, "%.2f", alpha));
             });
         }
+        /**
+         * Stage 2 (hupolicy): one measurement of a pop-up whose revisions follow HeadsUpPerceptualPolicy.
+         * The first sample and samples taken while it enters go through the existing acquisition (the
+         * side gate); from the first still, opaque sample the policy decides. {@code settled}: the
+         * pop-up neither faded nor moved since the previous measurement.
+         */
+        void popupPolicySample(View v, long requested, int arrival, boolean settled, float alpha) {
+            ShadeTone.measureSample(v, reading -> {
+                if (!SURFACE_POPUP.equals(toneSurface) || arrival != popupArrival) return;
+                if (liveCardGlass != null && (!v.isAttachedToWindow() || !v.isShown())) return;
+                long at = android.os.SystemClock.uptimeMillis();
+                float luma = reading[0];
+                ShadePerceptualPolicy.Sample sample = new ShadePerceptualPolicy.Sample(at, reading[0], reading[1],
+                        reading[2], reading[3], reading[4]);
+                boolean firstSample = !"sample".equals(toneSource);
+                if (!firstSample && (popupPolicy.started() || (settled && popupPolicy.acquired()))) {
+                    Tuning tt = Tuning.get();
+                    ShadePerceptualPolicy.Model model = new ShadePerceptualPolicy.Model(ShadeTone.lightText(), 0, 0,
+                            tt.shadeCap, tt.shadeLift, tt.veilMax, 0f, tt.live);
+                    Material current = popupMaterial;
+                    Material alternative = ShadeTone.materialFor(luma, popupScene, false);
+                    Material opposite = current == null ? alternative : ShadeTone.oppositeFor(luma, current, false);
+                    Material decision = popupPolicy.offer(sample, settled, alternative, opposite, model);
+                    if (Probe.trace) logTone("HU_POLICY_SAMPLE", v, "sample", luma, reading[1], " settled=" + settled
+                            + " sampleAgeMs=" + (at - requested) + " " + popupPolicy.describe());
+                    if (popupPolicy.pending()) { v.removeCallbacks(popupPoke); v.postDelayed(popupPoke, popupPolicy.nextSampleMs()); }
+                    if (decision == null) return;
+                    int before = measuredVeil;
+                    boolean wasSwapped = swapped;
+                    setTone(luma, false, decision);
+                    if (before != measuredVeil || wasSwapped != swapped) logTone("POPUP_CONTRAST", v, "policy", luma, reading[1],
+                            " age=" + (at - requested) + " measuredAlpha=" + String.format(java.util.Locale.ROOT, "%.2f", alpha));
+                    return;
+                }
+                // Acquisition: the existing first decision and side gate (ToneGate).
+                if (!firstSample) {
+                    boolean light = ShadeTone.lightBackdrop(luma, popupScene);
+                    boolean pendingBefore = popupGate.pending();
+                    Tuning tt = Tuning.get();
+                    boolean strong = io.github.igorcv88.oneuiliquidglass.glass.ToneGate.strong(luma, (tt.styleLo + tt.styleHi) * 0.5f);
+                    boolean commit = popupGate.offer(light, at, strong) && popupScene != null && light != popupScene;
+                    if (commit || popupGate.pending() != pendingBefore)
+                        logTone("POPUP_CONTRAST_GATE", v, "sample", luma, -1f, " reading=" + (light ? "light" : "dark")
+                                + " decided=" + (popupScene == null ? "none" : popupScene ? "light" : "dark") + " commit=" + commit + " strong=" + strong
+                                + " pending=" + popupGate.pending() + " sampleAgeMs=" + (at - requested) + " phase=acquisition");
+                    if (!commit) {
+                        // A sample on the acquired side refreshes the policy's reference sample.
+                        if (popupMaterial != null && !popupGate.pending() && light == popupScene) popupPolicy.acquired(sample, popupMaterial);
+                        if (popupGate.pending()) { v.removeCallbacks(popupPoke); v.postDelayed(popupPoke, POPUP_CONFIRM_MS); }
+                        return;
+                    }
+                } else popupGate.offer(ShadeTone.lightBackdrop(luma, popupScene), at);
+                int before = measuredVeil;
+                boolean wasSwapped = swapped;
+                toneSource = "sample";
+                setTone(luma, firstSample);
+                popupPolicy.acquired(sample, popupMaterial);
+                if (firstSample || before != measuredVeil || wasSwapped != swapped) logTone("POPUP_CONTRAST", v, "sample", luma, reading[1],
+                        " age=" + (at - requested) + " measuredAlpha=" + String.format(java.util.Locale.ROOT, "%.2f", alpha) + " phase=acquisition");
+            });
+        }
+        /** Stage 2: this arrival's perceptual policy (hupolicy) and the look it currently shows. */
+        final io.github.igorcv88.oneuiliquidglass.glass.HeadsUpPerceptualPolicy popupPolicy =
+                new io.github.igorcv88.oneuiliquidglass.glass.HeadsUpPerceptualPolicy();
+        Material popupMaterial;
         void logTone(String event, View v, String source, float luma, float bright, String extra) {
             Probe.log(event, "viewId=" + Integer.toHexString(System.identityHashCode(v)) + " source=" + source
                     + " luma=" + (Float.isNaN(luma) ? "na" : String.format(java.util.Locale.ROOT, "%.2f", luma))
@@ -2863,6 +3873,7 @@ public final class HeadsUpHooks {
             Material m = decision != null ? decision : palette
                     ? shadePalette.material : ShadeTone.materialFor(luma, shade ? shadeScene : popupScene, shade);
             if (shade) decidedLightSwap = m.swap && m.light;
+            if (SURFACE_POPUP.equals(toneSurface)) popupMaterial = m;
             // The native dark shade does not swap text, and therefore never selected DARK_GLASS.
             // Use the per-card veil for increases above the approved default; unlike the native
             // Samsung tint, this survives the global semalpha=0 transparency override.
@@ -2921,6 +3932,9 @@ public final class HeadsUpHooks {
             boolean revision = shade && decision != null && transition && !lockedShadeOpening()
                     && "legibility".equals(shadeGridState);
             boolean ramped = applyMeasuredVeil(veil, revision ? REVISION_RAMP_MS : VEIL_RAMP_MS);
+            // Stage 1 (shadelightadapt): the revision's Body brightness weight starts easing with the
+            // veil, not at the ramp's midpoint where the light style follows the text.
+            if (revision && Tuning.get().shadeLightAdapt) pushBodyLift();
             // The text moves with the start of the veil, not its midpoint: a decided change of side
             // shows at once (the ramp's midpoint held white text over a white app ~100 ms longer).
             // The glass's own light style (bright outline, stronger thickness shadow) still waits
@@ -2984,10 +3998,22 @@ public final class HeadsUpHooks {
             if (liveCardGlass == null) syncNotificationIcons();
             else syncLiveCardIcon(false);
             boolean nativeMedia = liveCardGlass == null && MediaArtGlass.usesNativeShadeForeground(row.get());
+            // R5d: a translucent art owns the media card's body; its ink is judged on the art composited
+            // over the glass (SurfaceInk.media), not on the scene. Unlocked shade only.
+            io.github.igorcv88.oneuiliquidglass.glass.SurfaceInk.Decision media = mediaInk(nativeMedia);
+            boolean mediaOwned = media != io.github.igorcv88.oneuiliquidglass.glass.SurfaceInk.Decision.SCENE;
             if (nativeMedia) swap = false;
+            else if (mediaOwned) swap = io.github.igorcv88.oneuiliquidglass.glass.SurfaceInk.swap(media, ShadeTone.lightText(), swap);
             long now = android.os.SystemClock.uptimeMillis();
             String reason = nativeMedia && !nativeMediaForeground ? "mediaNative"
+                    : mediaOwned && media != mediaInkShown && swap != swapped ? "mediaInk"
                     : swap == swapped ? null : swap ? "style" : "restore";
+            if (media != mediaInkShown) {
+                Probe.log("MEDIA_INK", "rowId=" + Integer.toHexString(System.identityHashCode(row.get())) + " decision=" + media
+                        + " from=" + mediaInkShown + " swap=" + swap + " art=" + fmt3(mediaArtLuma) + " alpha=" + fmt3(mediaArtAlpha)
+                        + " glass=" + fmt3(mediaGlassLuma) + " scene=" + requestedMediaSwap);
+                mediaInkShown = media;
+            }
             // A child row that just got its own glass may still carry its group's swapped text
             // (Foreground.ownsTone): restore it once, or it kept the group's tone on its own glass.
             if (reason == null && !swap && inherited) reason = "inherited";
@@ -3022,7 +4048,8 @@ public final class HeadsUpHooks {
                 InkAnimator.Timeline ink = foregroundTimeline;
                 boolean sameTransition = !nativeMedia && ink != null && ink.active();
                 int changed = Foreground.apply(shown, swap, ShadeTone.lightText(), swappedViews,
-                        sameTransition || animate, sameTransition ? ink : null, liveIconView);
+                        sameTransition || animate, sameTransition ? ink : null, liveIconView,
+                        ownFillBack, pill && ownFillScope, pill && ownFillScope ? HeadsUpHooks.this::footerArea : null);
                 // Recorded only once the walk went through: a failed restore is retried.
                 swapped = swap;
                 foregroundRebound = false;
@@ -3037,6 +4064,118 @@ public final class HeadsUpHooks {
             } catch (RuntimeException e) { Probe.error("TEXT_TONE_FAILED", e); }
         }
         boolean nativeMediaForeground, requestedMediaSwap, foregroundRebound;
+        /** R5d: shelf walk in the unlocked shade, where text views with their own fill take its ink. */
+        boolean ownFillScope, ownFillScopeShown;
+        float ownFillBack = Float.NaN;
+        /** R5d: the media card's ink decision last applied (SCENE: not a media card, or the scene's tone). */
+        io.github.igorcv88.oneuiliquidglass.glass.SurfaceInk.Decision mediaInkShown = io.github.igorcv88.oneuiliquidglass.glass.SurfaceInk.Decision.SCENE;
+        float mediaArtLuma = Float.NaN, mediaArtAlpha = 1f, mediaGlassLuma = Float.NaN;
+        /**
+         * R5d: the media card's own ink. The art alpha and luma come from MediaArtGlass (read when its
+         * image is bound); the glass under it is this card's measured backdrop (bodyBackdrop) at the
+         * panel dim the refracting card draws with. Only in the unlocked shade, for a row MediaArtGlass
+         * follows; everything else keeps the scene's decision.
+         */
+        io.github.igorcv88.oneuiliquidglass.glass.SurfaceInk.Decision mediaInk(boolean nativeMedia) {
+            io.github.igorcv88.oneuiliquidglass.glass.SurfaceInk.Decision scene = io.github.igorcv88.oneuiliquidglass.glass.SurfaceInk.Decision.SCENE;
+            View r = row.get();
+            if (liveCardGlass != null || r == null || nativeMedia || !SURFACE_SHADE.equals(toneSurface)
+                    || barState == null || barState != Eligibility.BAR_SHADE || lockedShadeOpening()) return scene;
+            float alpha = MediaArtGlass.shadeArtAlpha(r);
+            if (alpha >= .999f) return scene;
+            mediaArtAlpha = alpha;
+            mediaArtLuma = MediaArtGlass.shadeArtLuma(r);
+            float glass = bodyMeasured ? io.github.igorcv88.oneuiliquidglass.glass.SurfaceInk.luma(bodyBackdrop[0], bodyBackdrop[1], bodyBackdrop[2]) : Float.NaN;
+            if (Float.isFinite(glass) && io.github.igorcv88.oneuiliquidglass.glass.ShadePanelState.SHADE.dimmed()) glass *= acquireSwapGain();
+            mediaGlassLuma = glass;
+            io.github.igorcv88.oneuiliquidglass.glass.SurfaceInk.Decision previous = mediaInkShown == scene ? null : mediaInkShown;
+            // R5h: the areas under the title and the controls, over the art as cropped on screen.
+            if (alpha >= io.github.igorcv88.oneuiliquidglass.glass.SurfaceInk.OWNED && Float.isFinite(mediaArtLuma)) {
+                io.github.igorcv88.oneuiliquidglass.glass.SurfaceInk.Decision areas = mediaAreas(r, alpha, previous);
+                if (areas != null) return areas;
+            }
+            return io.github.igorcv88.oneuiliquidglass.glass.SurfaceInk.media(mediaArtLuma, alpha, glass, previous);
+        }
+        /** R5h: last media areas evaluated (MEDIA_AREAS when it changes), and when the text footprint was read. */
+        String mediaAreasLogged;
+        long mediaAreasKey;
+        io.github.igorcv88.oneuiliquidglass.glass.SurfaceInk.Decision mediaAreasDecision, mediaAreasPrevious;
+        int[] mediaRel;
+        int mediaRelW = -1, mediaRelH = -1;
+        long mediaRelAt;
+        /**
+         * R5h: the media card's ink from the areas under its text and small controls: per area the shown
+         * art (MediaArtGlass.shadeArtArea, its dark and bright cells) at {@code alpha} over the card's
+         * glass there (the backdrop under that area from the opening's cells, as the card's material
+         * draws it: tint, fill, Body brightness, panel dim, HDR). Null when the art's crop or the areas
+         * are not known (the art's whole mean decides, as before).
+         */
+        io.github.igorcv88.oneuiliquidglass.glass.SurfaceInk.Decision mediaAreas(View r, float alpha,
+                io.github.igorcv88.oneuiliquidglass.glass.SurfaceInk.Decision previous) {
+            View v = background.get();
+            ToneGrid grid = shadeGrid;
+            ShadeDecision decision = acceptedShadeDecision;
+            if (v == null || grid == null || !grid.spatial() || decision == null || decision.grid.generation != shadeOpens) return null;
+            long now = android.os.SystemClock.uptimeMillis();
+            int w = v.getWidth(), h = v.getHeight();
+            if (mediaRel == null || w != mediaRelW || h != mediaRelH || now - mediaRelAt > INK_FOOTPRINT_MS || foregroundRebound) {
+                int[] cardXy = new int[2];
+                v.getLocationOnScreen(cardXy);
+                int[] list = new int[4 * INK_MAX_RECTS];
+                int[] n = {0};
+                footprint(r, cardXy, w, h, 0, list, n);
+                mediaRel = java.util.Arrays.copyOf(list, 4 * n[0]);
+                mediaRelW = w; mediaRelH = h; mediaRelAt = now;
+            }
+            if (mediaRel.length == 0) return null;
+            int[] xy = new int[2];
+            v.getLocationOnScreen(xy);
+            boolean dimmed = io.github.igorcv88.oneuiliquidglass.glass.ShadePanelState.SHADE.dimmed();
+            // Pre-draw path: evaluated again only when one of its inputs changed.
+            long key = grid.takenAt * 31 + System.identityHashCode(decision);
+            key = key * 31 + System.identityHashCode(mediaRel); key = key * 31 + xy[0]; key = key * 31 + xy[1];
+            key = key * 31 + Float.floatToIntBits(alpha); key = key * 31 + MediaArtGlass.shadeArtVersion(r);
+            key = key * 31 + (dimmed ? 1 : 0) + 2L * Tuning.generation;
+            if (mediaAreasDecision != null && key == mediaAreasKey && previous == mediaAreasPrevious) return mediaAreasDecision;
+            ShadePerceptualPolicy.Model model = shadeModel();
+            ShadePerceptualPolicy.Sample whole = shadeSample(grid);
+            Material m = decision.materialFor(r);
+            float weight = shadePolicy.bodyWeight();
+            float gain = dimmed ? acquireSwapGain() : 1f;
+            int areas = mediaRel.length / 4;
+            float[] lows = new float[areas], highs = new float[areas];
+            StringBuilder log = new StringBuilder();
+            int k = 0;
+            for (int i = 0; i < areas; i++) {
+                int[] rect = {xy[0] + mediaRel[4 * i], xy[1] + mediaRel[4 * i + 1], xy[0] + mediaRel[4 * i + 2], xy[1] + mediaRel[4 * i + 3]};
+                float[] art = MediaArtGlass.shadeArtArea(r, rect);
+                ToneGrid.Region back = grid.region(rect);
+                if (back == null) continue;
+                float bl = back.quantile(io.github.igorcv88.oneuiliquidglass.glass.ShadeSpatialContrast.LOW_Q);
+                float bh = back.quantile(io.github.igorcv88.oneuiliquidglass.glass.ShadeSpatialContrast.HIGH_Q);
+                // The glass as drawn over the dark and the bright side of the backdrop there.
+                float glassLow = ShadePerceptualPolicy.bodyLuma(whole.with(new ShadePerceptualPolicy.Legibility(bl, bl, bl, bl, bl, bl)), m, model, weight) * gain;
+                float glassHigh = ShadePerceptualPolicy.bodyLuma(whole.with(new ShadePerceptualPolicy.Legibility(bh, bh, bh, bh, bh, bh)), m, model, weight) * gain;
+                float cover = art == null || !Float.isFinite(art[0]) ? 0f : art[3];
+                float a = alpha * cover;
+                float low = cover > 0f ? io.github.igorcv88.oneuiliquidglass.glass.SurfaceInk.composite(art[1], a, glassLow) : glassLow;
+                float high = cover > 0f ? io.github.igorcv88.oneuiliquidglass.glass.SurfaceInk.composite(art[2], a, glassHigh) : glassHigh;
+                lows[k] = low; highs[k] = high; k++;
+                if (log.length() < 900) log.append(String.format(java.util.Locale.ROOT, " [%d,%d,%d,%d art=%s cover=%.2f glass=%.3f/%.3f body=%.3f/%.3f]",
+                        rect[0], rect[1], rect[2], rect[3], art == null || !Float.isFinite(art[0]) ? "none"
+                                : String.format(java.util.Locale.ROOT, "%.3f/%.3f/%.3f", art[0], art[1], art[2]), cover, glassLow, glassHigh, low, high));
+            }
+            if (k == 0) return null;
+            io.github.igorcv88.oneuiliquidglass.glass.SurfaceInk.Decision d = io.github.igorcv88.oneuiliquidglass.glass.SurfaceInk.onAreas(
+                    java.util.Arrays.copyOf(lows, k), java.util.Arrays.copyOf(highs, k), previous);
+            mediaAreasKey = key; mediaAreasPrevious = previous; mediaAreasDecision = d;
+            String line = "decision=" + d + " alpha=" + fmt3(alpha) + " material=" + m.style() + "/" + Integer.toHexString(m.veil) + " areas=" + k + log;
+            if (!line.equals(mediaAreasLogged)) {
+                mediaAreasLogged = line;
+                Probe.log("MEDIA_AREAS", "rowId=" + Integer.toHexString(System.identityHashCode(r)) + " generation=" + shadeOpens + " " + line);
+            }
+            return d;
+        }
         int driftCount;
         long driftWindowAt;
         /** Set when this row's glass is built: its text may carry its group's tone until the next setForeground. */
@@ -3081,6 +4220,26 @@ public final class HeadsUpHooks {
             bodyBright = p90;
             bodyMeanLuma = mean;
         }
+        /** Round R2: the body's reading from {@code grid}'s whole viewport (the material's own basis). */
+        void opticsBasis(ToneGrid grid) {
+            float mean = grid.whole(), hi = grid.wholeBright();
+            if (!grid.wholeColor(bodyBackdrop)) java.util.Arrays.fill(bodyBackdrop, mean);
+            bodyMeasured = mean >= 0f;
+            bodyMeanLuma = mean;
+            bodyBright = hi >= 0f ? hi : Float.NaN;
+        }
+        /**
+         * Round R2 (applyShadeOptics): a shade card of this opening with a decided material takes
+         * the tracked basis and the policy's weight. 1: applied to a visible card, 0: applied while
+         * hidden (prepared at once), -1: not a card of the decided unlocked shade.
+         */
+        int applyOptics(ToneGrid grid) {
+            if (!SURFACE_SHADE.equals(toneSurface) || toneOpen != shadeOpens || appliedShadeDecision == null
+                    || lockedShadeOpening() || glass == null) return -1;
+            opticsBasis(grid);
+            pushBodyLift();
+            return bodyVisibleReason() == null ? 1 : 0;
+        }
         /** setTone's decision: light glass taken over a light backdrop (dark text), see BodyLift.weightFor. */
         boolean decidedLightSwap;
         /** BodyLift.weightFor on the body's basis and the decided material, held by BodyLift.hold. */
@@ -3093,6 +4252,18 @@ public final class HeadsUpHooks {
          * text tone (light text holds the body under shadecap) and the lift; 0 on every other
          * surface and on a card without a measurement.
          */
+        private final android.graphics.Rect visibleRect = new android.graphics.Rect();
+        /** Null when this card's background is really on screen (BodyRamp.hiddenReason), else why not. */
+        String bodyVisibleReason() {
+            View b = background.get();
+            if (b == null) return io.github.igorcv88.oneuiliquidglass.glass.BodyRamp.hiddenReason(false, false, false, false, 0f, false);
+            boolean attached = b.isAttachedToWindow();
+            boolean window = attached && b.getWindowVisibility() == View.VISIBLE;
+            boolean shown = attached && b.isShown();
+            float alpha = shown ? shownAlpha(b) : 0f;
+            boolean onScreen = shown && b.getGlobalVisibleRect(visibleRect);
+            return io.github.igorcv88.oneuiliquidglass.glass.BodyRamp.hiddenReason(true, attached, window, shown, alpha, onScreen);
+        }
         String fmt3(float v) { return Float.isFinite(v) ? String.format(java.util.Locale.ROOT, "%.3f", v) : "nan"; }
         void pushBodyLift() {
             if (glass == null) return;
@@ -3111,27 +4282,41 @@ public final class HeadsUpHooks {
             else if (shade) weighBody();
             float max = lift;
             lift *= LockedShadeTone.bodyWeight(bodyWeight, shade && "wallpaper".equals(toneSource));
+            // Round R3: the unlocked shade's neutral/colourful body gains (ShadeChroma), the same factor
+            // the policy's model applies (ShadePerceptualPolicy.Model.bodyLift). Exactly 1 at defaults;
+            // the lock screen's openings keep it (lockscreen -> locked shade equality).
+            boolean unlockedShade = shade && !lockedShadeOpening();
+            float chromaGain = unlockedShade ? io.github.igorcv88.oneuiliquidglass.glass.ShadeChroma.gain(bodyBackdrop,
+                    tn.shadeBodyNeutralGain, tn.shadeBodyChromaGain) : 1f;
+            lift *= chromaGain;
+            glass.setEdgeChromaGains(unlockedShade ? tn.shadeEdgeNeutralGain : 1f, unlockedShade ? tn.shadeEdgeChromaGain : 1f);
             long now = android.os.SystemClock.uptimeMillis();
             boolean opening = shade && shadeOpenAt != 0 && now - shadeOpenAt < BODY_OPENING_MS;
             // A measured shade card passes its backdrop even at lift 0, so a lift that falls to 0 eases.
-            float ramp = glass.setBodyLift(lift, lift > 0f || (shade && bodyMeasured) ? bodyBackdrop : null, bodyBright, !lightGlass, tn.shadeCap, opening);
+            // Round R2: the ramp's visibility is this card's real state, not the drawable's last draw.
+            String hidden = bodyVisibleReason();
+            float ramp = glass.setBodyLift(lift, lift > 0f || (shade && bodyMeasured) ? bodyBackdrop : null, bodyBright,
+                    !lightGlass, tn.shadeCap, opening, hidden == null);
             // The premultiplied routes compensate the light against this card's measured backdrop
             // (MaterialResolver.exactLight); unmeasured, they assume DEFAULT_UNDER.
             glass.setMeasuredUnder(shade && bodyMeasured ? bodyBackdrop : null);
             glass.setShadeBrightEdge(shade && appliedShadeDecision != null && !lockedShadeOpening()
                     ? ShadePerceptualPolicy.brightEdge(bodyMeanLuma, bodyBright, tn.shadeCap) : 0f);
-            if (ramp >= 0f && (shade || max > 0f)) {
+            boolean textOnly = ramp == io.github.igorcv88.oneuiliquidglass.glass.GlassDrawable.TEXT_ONLY;
+            if ((ramp >= 0f || textOnly) && (shade || max > 0f)) {
                 View b = background.get();
                 Probe.log("BODY_LIFT", "viewId=" + (b == null ? "null" : Integer.toHexString(System.identityHashCode(b)))
                         + " glass=" + Integer.toHexString(System.identityHashCode(glass))
                         + " generation=" + shadeOpens + " tFromOpen=" + (shadeOpenAt == 0 ? -1 : now - shadeOpenAt)
                         + " source=" + toneSource + " measured=" + bodyMeasured
                         + " max=" + fmt3(max) + " weight=" + fmt3(bodyWeight) + " lift=" + fmt3(lift)
+                        + " chroma=" + fmt3(io.github.igorcv88.oneuiliquidglass.glass.ShadeChroma.share(bodyBackdrop)) + " bodyGain=" + fmt3(chromaGain)
                         + " backdrop=" + fmt3(bodyBackdrop[0]) + "/" + fmt3(bodyBackdrop[1]) + "/" + fmt3(bodyBackdrop[2])
                         + " mean=" + fmt3(bodyMeanLuma) + " p90=" + fmt3(bodyBright) + " y=" + toneXy[1]
                         + " lightText=" + !lightGlass + " cap=" + fmt3(tn.shadeCap)
-                        + " phase=" + (ramp == 0f ? (opening ? "opening-now" : "prepare") : opening ? "opening-ease" : "later-ease")
-                        + " rampMs=" + Math.round(ramp) + " shownLight=" + String.format(java.util.Locale.ROOT, "%.4f", glass.bodyLightLuma()));
+                        + " phase=" + (textOnly ? "text" : ramp == 0f ? (opening ? "opening-now" : "prepare") : opening ? "opening-ease" : "later-ease")
+                        + " rampMs=" + (textOnly ? -1 : Math.round(ramp)) + " shownLight=" + String.format(java.util.Locale.ROOT, "%.4f", glass.bodyLightLuma())
+                        + " visible=" + (hidden == null ? "yes" : hidden) + " up=" + now);
             }
         }
         /**
@@ -3430,6 +4615,32 @@ public final class HeadsUpHooks {
             }
             return CardExit.exitAlpha(content, fraction);
         }
+        /**
+         * R4 (debug.oulg.trace only): one SHADE_FADE_FRAME per change while an unlocked-shade card's
+         * region is anything but whole and still, at most FADE_TRACE_MAX lines per transition (reset once
+         * it is whole again). Row, content (exit) and ancestor alpha, what the region shows (mode, alpha,
+         * radius, profile, the departure), the Java glass's alpha and the surface. Requested state, before
+         * the compositor: not a measure of what was presented.
+         */
+        void fadeTrace(View v, View r, float ancestors, float exit, float shown, boolean continuous, float departure, float fade) {
+            boolean quiet = fade >= 0.999f && shown >= 0.999f && !compBridge.departHeld();
+            if (quiet) { fadeTraceLines = 0; lastFadeTrace = null; return; }
+            if (fadeTraceLines >= FADE_TRACE_MAX) return;
+            String line = "rowA=" + (r == null ? "na" : fmt(r.getAlpha())) + " a=" + fmt(ancestors)
+                    + " exit=" + (Float.isNaN(exit) ? "na" : fmt(exit)) + " shown=" + fmt(shown)
+                    + " mode=" + (continuous ? "continuous" : "cut") + " departure=" + fmt(departure)
+                    + " regionA=" + compBridge.drawable.getAlpha() + " " + compBridge.shadeRefractState()
+                    + " " + compBridge.regionState()
+                    + " javaA=" + (glass != null ? glass.getAlpha() : -1)
+                    + " isShown=" + v.isShown() + " panel=" + io.github.igorcv88.oneuiliquidglass.glass.ShadePanelState.SHADE.describe();
+            if (line.equals(lastFadeTrace)) return;
+            lastFadeTrace = line;
+            fadeTraceLines++;
+            Probe.log("SHADE_FADE_FRAME", "viewId=" + Integer.toHexString(System.identityHashCode(v)) + " n=" + fadeTraceLines + " " + line);
+        }
+        private static final int FADE_TRACE_MAX = 48;
+        private int fadeTraceLines;
+        private String lastFadeTrace;
         /** Per-frame state of a leaving card (debug.oulg.trace only), logged when it changes. */
         void exitTrace(View v, View r, float ancestors, float exitAlpha, String region) {
             if (!Probe.trace) return;
@@ -3447,12 +4658,144 @@ public final class HeadsUpHooks {
         State(View background, View row) {
             this.background = new WeakReference<>(background); this.row = new WeakReference<>(row);
             pill = rowClass == null || !rowClass.isInstance(row);
+            stateCreations++;
+        }
+
+        // ---- PR 235 R5h: where this card's text sits ----
+        /** Whether the card has held its position for CardBasis.SETTLE_MS in this opening (pre-draw). */
+        final io.github.igorcv88.oneuiliquidglass.glass.CardBasis.Tracker inkTracker = new io.github.igorcv88.oneuiliquidglass.glass.CardBasis.Tracker();
+        boolean inkStill;
+        /** The text and icon rectangles relative to the card (left, top, right, bottom, repeated), with what they were read for. */
+        int[] inkRel;
+        int inkRelW = -1, inkRelH = -1;
+        long inkRelAt;
+        /** The last screen rectangles read at rest, and the card height then: the next opening's geometry. */
+        int[] inkRest;
+        int inkRestH = -1;
+        /** How {@link #inkArea} found the area: live, cached, moving, stale, unknown, excluded. */
+        String inkSource = "unknown";
+
+        /**
+         * The screen rectangles under this card's text and icons, clipped to the rows its background
+         * draws; null when it takes no part (media art and footer own their ink, a card not drawn) or
+         * its geometry is not known. {@code opening}: the cards have not drawn at rest yet; the area
+         * read at rest last time stands if {@code cacheValid} (no card added, removed or resized since).
+         */
+        int[] inkArea(boolean opening, long now, boolean cacheValid) {
+            View v = background.get(), r = row.get();
+            if (v == null || r == null || !v.isAttachedToWindow()) { inkSource = "detached"; return null; }
+            if (MediaArtGlass.isShadeMedia(r) || (pill && !shelf(r))) { inkSource = "excluded"; return null; }
+            if (opening) {
+                if (inkRest == null) { inkSource = "unknown"; return null; }
+                if (!cacheValid || inkRestH != v.getHeight()) { inkSource = "stale"; return null; }
+                inkSource = "cached";
+                return inkRest;
+            }
+            if (!v.isShown() || shownAlpha(v) <= .01f) { inkSource = "hidden"; return null; }
+            if (!inkStill) { inkSource = "moving"; return null; }
+            int[] rects = liveInk(v, r, now);
+            if (rects == null) { inkSource = "empty"; return null; }
+            inkRest = rects; inkRestH = v.getHeight();
+            inkSource = "live";
+            return rects;
+        }
+
+        /** The footprint (relative, re-read at most every INK_FOOTPRINT_MS or on resize/rebind) placed at the card's position now. */
+        private int[] liveInk(View v, View r, long now) {
+            int w = v.getWidth(), h = v.getHeight();
+            if (inkRel == null || w != inkRelW || h != inkRelH || now - inkRelAt > INK_FOOTPRINT_MS || foregroundRebound) {
+                int[] cardXy = new int[2];
+                v.getLocationOnScreen(cardXy);
+                int[] list = new int[4 * INK_MAX_RECTS];
+                int[] n = {0};
+                footprint(r, cardXy, w, h, 0, list, n);
+                inkRel = java.util.Arrays.copyOf(list, 4 * n[0]);
+                inkRelW = w; inkRelH = h; inkRelAt = now;
+            }
+            if (inkRel.length == 0) return null;
+            int[] xy = new int[2];
+            v.getLocationOnScreen(xy);
+            int actual = intField(v, "mActualHeight", h), clipTop = intField(v, "mClipTopAmount", 0), clipBottom = intField(v, "mClipBottomAmount", 0);
+            int[] rows = new int[2];
+            io.github.igorcv88.oneuiliquidglass.glass.CardBasis.drawnRows(xy[1], h, actual, clipTop, clipBottom, rows);
+            int[] out = new int[inkRel.length];
+            int k = 0;
+            for (int i = 0; i + 3 < inkRel.length; i += 4) {
+                int x0 = Math.max(xy[0], xy[0] + inkRel[i]), x1 = Math.min(xy[0] + w, xy[0] + inkRel[i + 2]);
+                int y0 = Math.max(rows[0], xy[1] + inkRel[i + 1]), y1 = Math.min(rows[1], xy[1] + inkRel[i + 3]);
+                if (x1 <= x0 || y1 <= y0) continue;
+                out[k++] = x0; out[k++] = y0; out[k++] = x1; out[k++] = y1;
+            }
+            return k == 0 ? null : java.util.Arrays.copyOf(out, k);
+        }
+
+        /**
+         * Text (its laid-out lines) and small icons under {@code n}, relative to the card at {@code cardXy}.
+         * A child that draws its own background over less than 40% of the card (a button, the footer's
+         * pills) owns what is under it and is left out with its children.
+         */
+        private void footprint(View n, int[] cardXy, int cardW, int cardH, int depth, int[] out, int[] count) {
+            if (n == null || depth > 14 || count[0] >= INK_MAX_RECTS || n.getVisibility() != View.VISIBLE || n.getAlpha() <= 0f) return;
+            if (depth > 0 && n.getBackground() != null && (long) n.getWidth() * n.getHeight() < .4 * cardW * (long) cardH) return;
+            if (n instanceof TextView) {
+                TextView t = (TextView) n;
+                CharSequence text = t.getText();
+                android.text.Layout l = t.getLayout();
+                if (text == null || text.length() == 0 || l == null || l.getLineCount() == 0) return;
+                int[] xy = new int[2];
+                t.getLocationOnScreen(xy);
+                int lines = Math.min(l.getLineCount(), 6);
+                float left = Float.MAX_VALUE, right = -Float.MAX_VALUE;
+                for (int i = 0; i < lines; i++) { left = Math.min(left, l.getLineLeft(i)); right = Math.max(right, l.getLineRight(i)); }
+                int ox = xy[0] - cardXy[0] + t.getTotalPaddingLeft() - t.getScrollX();
+                int oy = xy[1] - cardXy[1] + t.getTotalPaddingTop() - t.getScrollY();
+                int y0 = oy + l.getLineTop(0), y1 = Math.min(oy + l.getLineBottom(lines - 1), xy[1] - cardXy[1] + t.getHeight());
+                add(out, count, ox + Math.round(left), y0, ox + Math.round(right), y1);
+                return;
+            }
+            if (n instanceof ImageView) {
+                ImageView i = (ImageView) n;
+                if (i.getDrawable() == null || n.getWidth() <= 0 || n.getHeight() <= 0
+                        || n.getHeight() > cardH / 2 || n.getWidth() > cardW / 3) return;
+                int[] xy = new int[2];
+                n.getLocationOnScreen(xy);
+                add(out, count, xy[0] - cardXy[0], xy[1] - cardXy[1], xy[0] - cardXy[0] + n.getWidth(), xy[1] - cardXy[1] + n.getHeight());
+                return;
+            }
+            if (n instanceof ViewGroup) {
+                ViewGroup g = (ViewGroup) n;
+                for (int i = 0; i < g.getChildCount() && count[0] < INK_MAX_RECTS; i++) footprint(g.getChildAt(i), cardXy, cardW, cardH, depth + 1, out, count);
+            }
+        }
+        private void add(int[] out, int[] count, int x0, int y0, int x1, int y1) {
+            if (x1 <= x0 || y1 <= y0 || count[0] >= INK_MAX_RECTS) return;
+            int k = 4 * count[0]++;
+            out[k] = x0; out[k + 1] = y0; out[k + 2] = x1; out[k + 3] = y1;
         }
         void invalidate() { View v = background.get(); if (v != null) v.invalidate(); }
         /**
          * The unlocked fade cut of this card: shadefadecut, or hufadecut for a heads-up when set
          * (>= 0). The row is read only when the opt-in is set, so the default path is unchanged.
          */
+        /**
+         * R5g: this card's row alpha as the frame draws it (product of the ancestors' alpha), when it
+         * steers the panel's exit dim: a shown refracting card of the unlocked shade with a continuous
+         * fade, not scaled into a stack, not leaving (removal) and not swiped sideways (dismissal).
+         * NaN otherwise. Read from the views themselves, so its value is this frame's whichever
+         * pre-draw runs first (the panel's or the card's).
+         */
+        float exitRowAlpha(long now) {
+            View v = background.get(), sr = row.get();
+            if (v == null || sr == null || pill || compBridge == null || !compBridge.continuousFade()
+                    || !v.isAttachedToWindow() || !v.isShown()) return Float.NaN;
+            Integer fbar = surfaceBar();
+            if (fbar == null || fbar != Eligibility.BAR_SHADE) return Float.NaN;
+            if (groupChild(sr) && (Math.abs(sr.getScaleX() - 1f) > 0.005f || Math.abs(sr.getScaleY() - 1f) > 0.005f)) return Float.NaN;
+            if (exit.leaving(now) || Math.abs(sr.getTranslationX()) >= 1f) return Float.NaN;
+            float a = 1f;
+            for (Object p = v; p instanceof View; p = ((View) p).getParent()) a *= ((View) p).getAlpha();
+            return a;
+        }
         float fadeCut(Tuning t) {
             return CardExit.fadeCut(t.shadeFadeCut, t.huFadeCut, t.huFadeCut >= 0f && isHeadsUp());
         }
@@ -3645,7 +4988,15 @@ public final class HeadsUpHooks {
                     // white pill as the card faded): there it is whole or gone (shadefadecut).
                     Integer fbar = surfaceBar();
                     float cut = fbar != null && fbar == Eligibility.BAR_SHADE ? fadeCut(Tuning.get()) : 0f;
-                    float fade = CardExit.drawableFade(shown, cut);
+                    // R4: a refracting card's region fades with the card, and through the panel's departure.
+                    boolean continuous = fbar != null && fbar == Eligibility.BAR_SHADE && compBridge != null && compBridge.continuousFade();
+                    float departure = compBridge != null ? compBridge.regionDeparture() : 1f;
+                    float fade = CardExit.regionFade(shown, cut, continuous, departure);
+                    // R5e (ShadeExitDim): a closing card's region goes at exactly 0 with its content, and the
+                    // rows' visibility (not a sideways dismissal, not a removal) steers the panel's exit dim.
+                    if (continuous) {
+                        fade = io.github.igorcv88.oneuiliquidglass.glass.ShadeExitDim.regionFade(fade);
+                    }
                     // The Samsung region does not take its drawable's alpha: a leaving card's is
                     // whole or gone even where the shade has no cut.
                     float semCut = CardExit.samsungCut(cut, leaving);
@@ -3671,6 +5022,7 @@ public final class HeadsUpHooks {
                         try { compBridge.setScaled(untag); }
                         catch (ReflectiveOperationException e) { Probe.error("BLUR_DRAWABLE_SCALE_FAILED", e); }
                         if (compBridge.setRegionFade(stacked ? 0f : fade)) v.invalidate();
+                        if (continuous) exitMilestone(v, shown, stacked ? 0f : fade);
                     }
                     if (semBridge != null) {
                         try { semBridge.setScaled(untag); }
@@ -3691,6 +5043,8 @@ public final class HeadsUpHooks {
                                 + (glass != null ? " " + glass.materialState() : " glass=null"));
                     }
                     if (wakeFrames >= 0 && ++wakeFrames >= WAKE_FRAME_TRACE) wakeFrames = -1;
+                    if (Probe.trace && compBridge != null && fbar != null && fbar == Eligibility.BAR_SHADE)
+                        fadeTrace(v, sr, a, leaving ? exitAlpha : Float.NaN, shown, continuous, departure, stacked ? 0f : fade);
                     if (leaving) {
                         exitFrames++;
                         long dt = exit.since(now);

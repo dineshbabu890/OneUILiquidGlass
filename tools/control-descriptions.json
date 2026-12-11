@@ -154,6 +154,14 @@
     "Darkens the shade background over light apps in dark theme.",
     "Escurece o fundo da central sobre aplicativos claros no tema escuro."
   ],
+  "paneldimramp": [
+    "Time over which the shade panel's dim fades in after the opening's contrast decision, in ms. 0 applies it at once (previous behaviour).",
+    "Tempo em que o escurecimento do painel da central entra depois da decisão de contraste ao abrir, em ms. 0 aplica de uma vez (comportamento anterior)."
+  ],
+  "shadehdr": [
+    "While the display shows HDR content, the shade's contrast choice accounts for the system dimming its SDR surfaces (1 / HDR-SDR ratio).",
+    "Com conteúdo HDR na tela, a escolha de contraste da central considera o escurecimento que o sistema aplica às superfícies SDR (1 / razão HDR-SDR)."
+  ],
   "panelblurcap": [
     "Limits background blur behind notifications and Quick Settings. Native lets Samsung choose the blur.",
     "Limita o desfoque atrás das notificações e da central de controle. Nativo deixa a Samsung definir o desfoque."
@@ -241,6 +249,66 @@
   "popuplock": [
     "Stabilizes pop-up contrast by confirming background changes before switching tone.",
     "Estabiliza o contraste do pop-up ao confirmar mudanças do fundo antes de trocar o tom."
+  ],
+  "hupolicy": [
+    "Experimental (stage 2): after its first look, a pop-up changes contrast only when the text in use is predicted illegible on the new background, with the shade's perceptual rules: small changes and short flashes are ignored, a severe loss of legibility is confirmed in 150 ms, a moderate one in 450 ms, and an unneeded correction is removed after 900 ms. Samples taken while the pop-up moves decide nothing. Off, the earlier side gate applies. Needs stable contrast. Live.",
+    "Experimental (etapa 2): depois do primeiro aspecto, o pop-up só muda o contraste quando o texto em uso fica previsivelmente ilegível sobre o novo fundo, com as regras perceptuais da central: pequenas mudanças e lampejos curtos são ignorados, uma perda grave de legibilidade é confirmada em 150 ms, uma moderada em 450 ms, e uma correção desnecessária é removida após 900 ms. Leituras feitas enquanto o pop-up se move não decidem nada. Desligado, vale o portão de lados anterior. Exige o contraste estável. Ao vivo."
+  ],
+  "shadelightadapt": [
+    "When the open unlocked shade revises its material (the backdrop changed and the text swapped or the veil changed), Body brightness takes the weight a shade opened over the new backdrop would take: full over dark backgrounds, progressively less over bright ones. Off, the weight decided at the opening is kept, so a shade opened over a dark app kept its whole lift on the light glass it switched to. Live.",
+    "Quando a central desbloqueada aberta revisa o material (o fundo mudou e o texto ou o véu mudou), o brilho do corpo assume o peso que uma central aberta sobre o novo fundo teria: total sobre fundos escuros, progressivamente menor sobre fundos claros. Desligado, mantém o peso decidido na abertura, e uma central aberta sobre um app escuro mantinha todo o clareamento no vidro claro para o qual mudou. Ao vivo."
+  ],
+  "shadesample": [
+    "How often the open unlocked shade reads its backdrop while no change is pending (detection cadence), in ms. Confirmation times are separate and unchanged (300 ms for a severe loss, 900 ms for a moderate one, 1800 ms to remove a correction); a faster cadence only notices a change sooner. 900 is the PR 233 cadence. Experiment of round R2. Live.",
+    "Com que frequência a central desbloqueada aberta lê o fundo enquanto nenhuma mudança está pendente (cadência de detecção), em ms. As confirmações são separadas e não mudam (300 ms para perda grave, 900 ms para moderada, 1800 ms para remover uma correção); uma cadência menor só percebe a mudança antes. 900 é a cadência do PR 233. Experimento da rodada R2. Ao vivo."
+  ],
+  "sf.srstruct": [
+    "Round R5e. Structure suppression on the unlocked shade's blur, for the panel and the refracting cards alike. Where the blurred backdrop still shows a large high-contrast structure (a clock, bars), the luma moves toward the mean of a broad context (three rings), by the same proportion in the structure's core and at its edges; the chroma left by the blur is kept, so colours stay where they are, and the panel radius does not change. 0 emits nothing (compositor identical to optics 29). Needs the refracting material with the native filter. Reference 0.6.",
+    "Rodada R5e. Supressão de estruturas no blur da central desbloqueada, igual para o painel e para os cartões refrativos. Onde o fundo desfocado ainda mostra uma estrutura grande de alto contraste (um relógio, faixas), o brilho vai para a média de um contexto amplo (três anéis), na mesma proporção no núcleo e nas bordas da estrutura; a croma deixada pelo blur é mantida, então as cores ficam onde estão, e o raio do painel não muda. 0 não emite nada (compositor idêntico ao optics 29). Exige o material refrativo com o filtro nativo. Referência 0,6."
+  ],
+  "sf.srstructreach": [
+    "Round R5e. Radius in screen px of the middle ring of the context over which the structure suppression takes the mean; the other rings sit at half and twice it (16–96). Larger reaches larger structures. Reference 96.",
+    "Rodada R5e. Raio em px de tela do anel do meio do contexto em que a supressão de estruturas calcula a média; os outros anéis ficam na metade e no dobro (16–96). Maior alcança estruturas maiores. Referência 96."
+  ],
+  "sf.srstructlo": [
+    "Round R5e. Relative contrast of the pixel to its context (|luma - mean| / (mean + 0.06)) at which the structure suppression is full; below it the suppression falls to zero on a uniform area (0.02–0.3). Reference 0.08.",
+    "Rodada R5e. Contraste relativo do pixel com o contexto (|luma - média| / (média + 0,06)) a partir do qual a supressão de estruturas é plena; abaixo, ela cai a zero numa área uniforme (0,02–0,3). Referência 0,08."
+  ],
+  "sf.srstructtaps": [
+    "Round R5e. Extra texture reads per pixel covered by the shade for the structure suppression: 4, 6, 8 or 12 (reference, approved: 8, 9 reads in all, against 1 without it). Fewer is cheaper but leaves more of the fixed sampling pattern.",
+    "Rodada R5e. Leituras extras da textura por pixel coberto pela central para a supressão de estruturas: 4, 6, 8 ou 12 (referência, aprovada: 8, 9 leituras no total, contra 1 sem ela). Menos é mais barato, mas deixa mais do padrão fixo de amostragem."
+  ],
+  "sf.srstructdiag": [
+    "Round R5. Compiles a diagnostic into the structure suppression: red shows its weight, blue marks the panel the compositor recognised. 0 leaves it out of every program. Turn it off after the check.",
+    "Rodada R5. Compila um diagnóstico na supressão de estruturas: vermelho mostra o peso, azul marca o painel que o compositor reconheceu. 0 o deixa fora de todo programa. Desligue após a verificação."
+  ],
+  "shadestructpanel": [
+    "Round R5. With the structure suppression compiled (sf.clear st:1), the panel's own blur in the unlocked notification shade carries its tag too while Quick Settings is collapsed, so the panel around and between the cards gets the same treatment and stays continuous with them. Live. Off: cards only.",
+    "Rodada R5. Com a supressão de estruturas compilada (sf.clear st:1), o blur do próprio painel da central de notificações desbloqueada também recebe a marca enquanto o Quick Settings está recolhido, então o painel em volta e entre os cartões recebe o mesmo tratamento e continua com eles. Ao vivo. Desligado: só os cartões."
+  ],
+  "shaderegionfade": [
+    "Round R4. A refracting unlocked-shade card's blur region follows the card's shown opacity (the ancestors' alpha and, while it leaves, its content's) instead of staying whole until the fade cut and vanishing in one frame; an admitted card also keeps its region while the panel's blur falls from its settle, at the share of that blur left, instead of dropping to the panel at once. Non-refracting regions keep the cut. Off: the previous behaviour. Live.",
+    "Rodada R4. A região de blur de um cartão refrativo da central desbloqueada acompanha a opacidade mostrada do cartão (a alpha dos ancestrais e, ao sair, a do conteúdo) em vez de ficar inteira até o corte do fade e sumir em um quadro; um cartão admitido também mantém a região enquanto o blur do painel recua do repouso, na fração do blur que resta, em vez de cair para o painel de uma vez. Regiões não refrativas mantêm o corte. Desligado: o comportamento anterior. Ao vivo."
+  ],
+  "shadeinkprefer": [
+    "Round R3. After a revision of the open unlocked shade, when the text in use sits at its legibility limit (margin below 0.03) and the other text colour is clearly more legible on the same backdrop (margin at least 0.03 and 0.06 larger, by the same body prediction the renderer draws), the shade switches after 900 ms of stable samples; a contrary sample cancels. The opening's own choice is never replaced this way. Off: the R2 hysteresis. Live.",
+    "Rodada R3. Depois de uma revisão da central desbloqueada aberta, quando o texto em uso está no limite da legibilidade (margem abaixo de 0,03) e a outra cor de texto é claramente mais legível no mesmo fundo (margem de pelo menos 0,03 e 0,06 maior, pela mesma previsão do corpo que o renderizador desenha), a central troca após 900 ms de amostras estáveis; uma amostra contrária cancela. A escolha da abertura nunca é trocada assim. Desligado: a histerese da R2. Ao vivo."
+  ],
+  "shadebodyneutralgain": [
+    "Round R3. Multiplies the body brightness of unlocked shade cards over a neutral backdrop (black, grey, white). The backdrop's colourfulness is a continuous share of the sampled colour (relative chroma, faded out near black), so the neutral and colourful gains blend without a jump; the luminance weight, the cap, the highlight ceiling and the glass opacity are unchanged. Over white the body lift is already zero, so this gain changes nothing there. The perceptual policy predicts the body with the same gain. 1 keeps the approved look. Live.",
+    "Rodada R3. Multiplica o brilho do corpo dos cartões da central desbloqueada sobre fundo neutro (preto, cinza, branco). A cromaticidade do fundo é uma fração contínua da cor amostrada (croma relativa, atenuada perto do preto), então os ganhos neutro e colorido se misturam sem salto; o peso de luminância, o teto, o limite de realces e a opacidade do vidro não mudam. Sobre branco o clareamento do corpo já é zero, então este ganho não muda nada ali. A política perceptual prevê o corpo com o mesmo ganho. 1 mantém a aparência aprovada. Ao vivo."
+  ],
+  "shadebodychromagain": [
+    "Round R3. Multiplies the body brightness of unlocked shade cards over a colourful backdrop. Hue and channel proportions follow the existing per-channel curve; cap, highlight ceiling, veil and opacity are unchanged. The perceptual policy predicts the body with the same gain. 1 keeps the approved look. Live.",
+    "Rodada R3. Multiplica o brilho do corpo dos cartões da central desbloqueada sobre fundo colorido. Matiz e proporções seguem a curva por canal existente; teto, limite de realces, véu e opacidade não mudam. A política perceptual prevê o corpo com o mesmo ganho. 1 mantém a aparência aprovada. Ao vivo."
+  ],
+  "shadeedgeneutralgain": [
+    "Round R3. Multiplies the Java edge of unlocked shade cards (outer line, basal line, diffusion and the dark boundary drawn on bright bodies) over a neutral backdrop, white included. Read at draw time from the eased backdrop, so it moves with the body. It does not change the compositor's sampled-colour rim (sf.srrim) or the text. 1 keeps the approved look. Live.",
+    "Rodada R3. Multiplica o contorno Java dos cartões da central desbloqueada (linha externa, brilho basal, difusão e o contorno escuro desenhado sobre corpo claro) sobre fundo neutro, inclusive branco. É lido no desenho a partir do fundo suavizado, então acompanha o corpo. Não altera a luz de borda da cor amostrada do compositor (sf.srrim) nem o texto. 1 mantém a aparência aprovada. Ao vivo."
+  ],
+  "shadeedgechromagain": [
+    "Round R3. Multiplies the Java edge of unlocked shade cards over a colourful backdrop. It does not change the compositor's sampled-colour rim (sf.srrim) or the text. 1 keeps the approved look. Live.",
+    "Rodada R3. Multiplica o contorno Java dos cartões da central desbloqueada sobre fundo colorido. Não altera a luz de borda da cor amostrada do compositor (sf.srrim) nem o texto. 1 mantém a aparência aprovada. Ao vivo."
   ],
   "orphandraw": [
     "Applies the shade tone to collapsed group rows on their first draw.",
@@ -759,7 +827,7 @@
   "sf.srbody": ["Gentle magnification of the backdrop across the whole shade card.", "Ampliação discreta do fundo em todo o cartão da central."],
   "sf.sredge": ["Extra blur at the outline of refracting shade cards, on top of the region's own blur.", "Desfoque adicional no contorno dos cartões refrativos, somado ao da região."],
   "sf.srcore": ["Extra blur in the middle of refracting shade cards, on top of the region's own blur.", "Desfoque adicional no centro dos cartões refrativos, somado ao da região."],
-  "sf.srdim": ["Dim of the card body applied only while the shade panel itself is dimmed (paneldim), so the card continues the panel; on panels the module does not dim, the body is not darkened. Changes apply after userspace restarts.", "Escurecimento do corpo do cartão aplicado só enquanto o próprio painel está escurecido (paneldim), para o cartão continuar o painel; em painéis que o módulo não escurece, o corpo não é escurecido. As mudanças são aplicadas após reiniciar o userspace."],
+  "sf.srdim": ["Dim of the card body applied only while the shade panel itself is dimmed (paneldim, approved 0.17), so the card continues the panel; reference 0.08; on panels the module does not dim, the body is not darkened. Changes apply after userspace restarts.", "Escurecimento do corpo do cartão aplicado só enquanto o próprio painel está escurecido (paneldim, aprovado 0,17), para o cartão continuar o painel; referência 0,08; em painéis que o módulo não escurece, o corpo não é escurecido. As mudanças são aplicadas após reiniciar o userspace."],
   "sf.srlight": ["Edge light drawn by the compositor on refracting shade cards; 0 leaves only the module's own light.", "Luz de borda desenhada pelo compositor nos cartões refrativos; 0 deixa só a luz do módulo."],
   "sf.srfilter": ["How the compositor filters the refracted backdrop of shade cards. Native: one read of the blur RenderEngine already computed for the panel. Disc: stage A2's B-spline plus a 32-tap disc. Needs a userspace restart.", "Como o compositor filtra o fundo refratado dos cartões da central. Nativa: uma leitura do blur que o RenderEngine já calculou para o painel. Disco: B-spline e disco de 32 amostras da etapa A2. Exige reiniciar o userspace."],
   "sf.srlong": ["How much the long straight edges of shade cards refract relative to their ends (1 keeps the previous field). Continuous around the corners; the ends and short sides are unchanged. Needs a userspace restart.", "Quanto as bordas retas longas dos cartões da central refratam em relação às extremidades (1 mantém o campo anterior). Contínuo nos cantos; extremidades e lados curtos não mudam. Exige reiniciar o userspace."],

@@ -849,6 +849,33 @@ final class QuickSettingsEdgeLight {
      */
     synchronized float expansion() { return readExpansion(); }
 
+    private final android.graphics.Rect surfaceRect = new android.graphics.Rect();
+    /**
+     * PR 235 R5c: the Quick Settings panel's own presence on screen, for the shade's panel-struct gate
+     * (HeadsUpHooks.panelStruct): {host known 1/0, attached and shown 1/0, ancestor alpha, visible share
+     * of the root's area, expansion (-1 unreadable)}. The expansion alone is not the panel's visibility:
+     * R5b's device run read 1.0 through a whole notification-shade session with no Quick Settings grid
+     * on screen (the adapter follows the shade window's expansion; the panel's page is hidden).
+     * Read-only, main thread, no allocation.
+     */
+    synchronized float[] surface(float[] out) {
+        View v = host.get();
+        out[0] = v == null ? 0f : 1f;
+        out[1] = 0f; out[2] = 0f; out[3] = 0f; out[4] = readExpansion();
+        if (v == null || !v.isAttachedToWindow() || !v.isShown()) return out;
+        out[1] = 1f;
+        float a = 1f;
+        for (Object x = v; x instanceof View; x = ((View) x).getParent()) {
+            View view = (View) x;
+            a *= view.getAlpha() * view.getTransitionAlpha();
+        }
+        out[2] = a;
+        long area = (long) v.getWidth() * v.getHeight();
+        if (area > 0 && v.getGlobalVisibleRect(surfaceRect))
+            out[3] = Math.min(1f, (float) ((long) surfaceRect.width() * surfaceRect.height()) / area);
+        return out;
+    }
+
     private float readExpansion() {
         try {
             Object flow = expansionField == null || adapter == null ? null : expansionField.get(adapter);

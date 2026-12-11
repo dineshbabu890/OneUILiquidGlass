@@ -116,5 +116,14 @@
   "Ausente": "Absent",
   "Nenhum programa contém o diagnóstico": "No program contains the diagnostic",
   "Compilado": "Compiled",
-  "O diagnóstico da refração pode ser ligado": "The refraction diagnostic can be turned on"
+  "O diagnóstico da refração pode ser ligado": "The refraction diagnostic can be turned on",
+  "4": "4",
+  "6": "6",
+  "8": "8",
+  "12": "12",
+  "Intermediário": "Intermediate",
+  "13 leituras por pixel": "13 reads per pixel",
+  "Menor custo, mais padrão fixo": "Lowest cost, more fixed pattern",
+  "Referência: 9 leituras por pixel": "Reference: 9 reads per pixel",
+  "Vermelho = peso da supressão; azul = painel identificado": "Red = suppression weight; blue = panel recognised"
 }

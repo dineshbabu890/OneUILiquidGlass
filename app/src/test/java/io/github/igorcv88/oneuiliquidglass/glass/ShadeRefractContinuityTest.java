@@ -174,8 +174,9 @@ public class ShadeRefractContinuityTest {
      * through the 1-9 px crossfade.
      */
     @Test public void theNativePathTakesThePanelsRadius() throws Exception {
+        // The A2 collapse (shaderegionfade 0); R4's departure hold is ShadeRegionFadeTest.
         config("sfrefract", "1", "shaderefract", "1", "semradius", "0", "kgblurpath", "1", "shadeblurpath", "1",
-                "sf.clear", "hu:0,kg:0,hl:0.300,kl:0.000,o:28,t:3,sr:1,rf:0");
+                "shaderegionfade", "0", "sf.clear", "hu:0,kg:0,hl:0.300,kl:0.000,o:28,t:3,sr:1,rf:0");
         assertEquals(0, Tuning.get().sfShadeFilter);
         assertEquals(0, Tuning.get().shadeRefractRadius);
         FakeBlur d = new FakeBlur();
@@ -230,6 +231,9 @@ public class ShadeRefractContinuityTest {
     }
 
     @Test public void theCollapseHandsTheCardBackToThePanelAtOnce() throws Exception {
+        // Legacy (shaderegionfade 0): R4 holds the card through the departure instead (ShadeRegionFadeTest).
+        config("sfrefract", "1", "shaderefract", "1", "semradius", "0", "kgblurpath", "1", "shadeblurpath", "1",
+                "shaderegionfade", "0", "sf.clear", "hu:0,kg:0,hl:0.300,kl:0.000,o:27,t:3,sr:1");
         FakeBlur d = new FakeBlur();
         int[] redraws = {0};
         BackgroundBlurBridge b = shadeRow(d, redraws);

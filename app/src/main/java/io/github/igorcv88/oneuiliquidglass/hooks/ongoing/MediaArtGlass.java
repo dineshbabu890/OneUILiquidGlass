@@ -114,6 +114,117 @@ public final class MediaArtGlass implements View.OnAttachStateChangeListener, Vi
         return media.nativeForeground;
     }
 
+    /**
+     * PR 235 R5d: the media card's composition for its ink (SurfaceInk.media): the art's mean sRGB luma
+     * (NaN unknown) and its drawn alpha (1 when native). Read on the pre-draw that binds a new art image,
+     * never per frame.
+     */
+    public static float shadeArtLuma(View row) {
+        MediaArtGlass media = shadeMedia(row);
+        return media == null ? Float.NaN : media.artLuma;
+    }
+    /** R5h: whether this row is a media card the shade follows (its art owns its body and ink). */
+    public static boolean isShadeMedia(View row) { return shadeMedia(row) != null; }
+    /** R5h: changes whenever the shown art's cells are read again (a cache key for the hooks). */
+    public static int shadeArtVersion(View row) {
+        MediaArtGlass media = shadeMedia(row);
+        return media == null ? 0 : media.artMapVersion;
+    }
+    public static float shadeArtAlpha(View row) {
+        MediaArtGlass media = shadeMedia(row);
+        if (media == null || media.art == null || !media.artLease.held()) return 1f;
+        return media.art.getAlpha() * media.art.getTransitionAlpha();
+    }
+    private static MediaArtGlass shadeMedia(View row) {
+        WeakReference<MediaArtGlass> ref = SHADE_ROWS.get(row);
+        MediaArtGlass media = ref == null ? null : ref.get();
+        if (media == null) return null;
+        View root = media.root.get();
+        return root == null || !root.isShown() ? null : media;
+    }
+    private float artLuma = Float.NaN;
+    private Object artKey;
+    /**
+     * PR 235 R5h: the art as cropped on screen, {@link #MAP_COLS} x {@link #MAP_ROWS} cells of sRGB
+     * luma over the art view's bounds (NaN: not covered), read with {@link #artLuma}; null unknown.
+     */
+    private float[] artMap;
+    private int artMapVersion;
+    private int artMapW, artMapH;
+    private java.lang.ref.WeakReference<View> artMapView;
+    static final int MAP_COLS = 24, MAP_ROWS = 12;
+
+    /**
+     * PR 235 R5h: the shown art under the screen rectangle {@code rect} (left, top, right, bottom):
+     * {mean, p10, p90, coverage} of its cells (coverage: share of the rectangle the image covers),
+     * or null when the row has no measured art in the shade. Cheap: cached cells, no drawing.
+     */
+    public static float[] shadeArtArea(View row, int[] rect) {
+        MediaArtGlass media = shadeMedia(row);
+        if (media == null || media.artMap == null || rect == null || rect.length < 4) return null;
+        View v = media.artMapView == null ? null : media.artMapView.get();
+        if (v == null || v.getWidth() != media.artMapW || v.getHeight() != media.artMapH) return null;
+        int[] xy = new int[2];
+        v.getLocationOnScreen(xy);
+        return io.github.igorcv88.oneuiliquidglass.glass.SurfaceInk.mapArea(media.artMap, MAP_COLS, MAP_ROWS, v.getWidth(), v.getHeight(),
+                rect[0] - xy[0], rect[1] - xy[1], rect[2] - xy[0], rect[3] - xy[1]);
+    }
+
+    private static android.widget.ImageView artImageView(View v, int depth) {
+        if (v == null || !v.isShown() || depth > 3) return null;
+        if (v instanceof android.widget.ImageView) return (android.widget.ImageView) v;
+        if (!(v instanceof ViewGroup)) return null;
+        ViewGroup g = (ViewGroup) v;
+        android.widget.ImageView best = null;
+        int bestArea = 0;
+        for (int i = 0; i < g.getChildCount(); i++) {
+            View c = g.getChildAt(i);
+            android.widget.ImageView iv = artImageView(c, depth + 1);
+            int area = c.getWidth() * c.getHeight();
+            if (iv != null && iv.getDrawable() != null && area > bestArea) { best = iv; bestArea = area; }
+        }
+        return best;
+    }
+    /** The art's image (the largest shown ImageView drawable under the art), identified by its bitmap. */
+    private static android.graphics.drawable.Drawable artImage(View v, int depth) {
+        if (v == null || !v.isShown() || depth > 3) return null;
+        if (v instanceof android.widget.ImageView) return ((android.widget.ImageView) v).getDrawable();
+        if (!(v instanceof ViewGroup)) return null;
+        ViewGroup g = (ViewGroup) v;
+        android.graphics.drawable.Drawable best = null;
+        int bestArea = 0;
+        for (int i = 0; i < g.getChildCount(); i++) {
+            View c = g.getChildAt(i);
+            android.graphics.drawable.Drawable d = artImage(c, depth + 1);
+            int area = c.getWidth() * c.getHeight();
+            if (d != null && area > bestArea) { best = d; bestArea = area; }
+        }
+        return best;
+    }
+    /** Re-reads the art's luma when its image changed; true when the ink may have to change. */
+    private boolean measureArt() {
+        android.graphics.drawable.Drawable d = art == null ? null : artImage(art, 0);
+        Object key = d instanceof android.graphics.drawable.BitmapDrawable ? ((android.graphics.drawable.BitmapDrawable) d).getBitmap() : d;
+        android.widget.ImageView shown = art == null ? null : artImageView(art, 0);
+        boolean resized = shown != null && (shown.getWidth() != artMapW || shown.getHeight() != artMapH
+                || artMapView == null || artMapView.get() != shown);
+        if (key == artKey && !resized) return false;
+        boolean imageChanged = key != artKey;
+        artKey = key;
+        float before = artLuma;
+        if (imageChanged) artLuma = io.github.igorcv88.oneuiliquidglass.hooks.DrawnColour.imageLuma(d);
+        // R5h: the crop shown on screen, for the areas under the title and the controls.
+        float[] map = shown == null ? null : io.github.igorcv88.oneuiliquidglass.hooks.DrawnColour.shownLuma(shown, MAP_COLS, MAP_ROWS);
+        artMap = map;
+        artMapVersion++;
+        artMapW = shown == null ? 0 : shown.getWidth(); artMapH = shown == null ? 0 : shown.getHeight();
+        artMapView = shown == null ? null : new java.lang.ref.WeakReference<>(shown);
+        Probe.log("MEDIA_ART_LUMA", "art=" + id(art) + " image=" + (d == null ? "null" : d.getClass().getSimpleName())
+                + " luma=" + fmt(artLuma) + " root=" + id(root.get()) + " map=" + (map == null ? "none" : MAP_COLS + "x" + MAP_ROWS)
+                + " view=" + artMapW + "x" + artMapH + " scale=" + (shown == null ? "none" : String.valueOf(shown.getScaleType())));
+        return imageChanged ? !(Float.isNaN(before) && Float.isNaN(artLuma)) && Math.abs(before - artLuma) > .005f : map != null;
+    }
+
     enum Context { NONE, SHADE, STACK }
 
     private final java.lang.ref.WeakReference<View> root;
@@ -235,6 +346,7 @@ public final class MediaArtGlass implements View.OnAttachStateChangeListener, Vi
         restore("detached", null);
         restoreProbe("detached");
         overlayView = null;
+        artKey = null; artLuma = Float.NaN; artMap = null; artMapView = null; artMapW = artMapH = 0;
         // WATCHED holds this strongly: a child of the root kept here would keep its weak key
         // (the root, through the parent chain) and the whole card alive. Attach finds it again.
         art = null;
@@ -251,7 +363,12 @@ public final class MediaArtGlass implements View.OnAttachStateChangeListener, Vi
         }
         if (context == Context.SHADE) {
             boolean nativeNow = !artLease.held() || (art.getAlpha() >= 1f && art.getTransitionAlpha() >= 1f);
-            if (nativeNow != nativeForeground) {
+            boolean artChanged = false;
+            if (!nativeNow) {
+                try { artChanged = measureArt(); }
+                catch (RuntimeException | LinkageError e) { artLuma = Float.NaN; Probe.error("MEDIA_ART_LUMA_FAILED", e); }
+            }
+            if (nativeNow != nativeForeground || artChanged) {
                 nativeForeground = nativeNow;
                 View row = anchor == null ? null : anchor.get();
                 if (row != null) {

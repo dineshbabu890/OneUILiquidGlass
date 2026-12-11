@@ -1,7 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="control_option_ec6472de3478">10 %</string>
+    <string name="control_option_7b52009b64fd">12</string>
+    <string name="control_option_c9a11e491b3a">13 leituras por pixel</string>
     <string name="control_option_4d04d593eab2">25 %</string>
+    <string name="control_option_1b6453892473">4</string>
+    <string name="control_option_c1dfd96eea8c">6</string>
+    <string name="control_option_fe5dbbcea5ce">8</string>
     <string name="control_option_20d73871dda7">Abaixo do limite</string>
     <string name="control_option_3c5d28cf50f3">Acompanha o cartão durante gestos</string>
     <string name="control_option_8d954776f1cd">Adaptativa</string>
@@ -54,6 +59,7 @@
     <string name="control_option_3e59ff2f3f00">Igual ao pop-up</string>
     <string name="control_option_2bb7eef2ddc4">Igual à central</string>
     <string name="control_option_9be0dc635d59">Inclinação limitada, sem dobras</string>
+    <string name="control_option_b80239054c48">Intermediário</string>
     <string name="control_option_a7431bcd75a7">Lente durante a maior parte do deslize</string>
     <string name="control_option_c908bfdb54ef">Lente suave</string>
     <string name="control_option_45a84ec51636">Ligado</string>
@@ -67,6 +73,7 @@
     <string name="control_option_ce65364887ca">Material do bloqueio</string>
     <string name="control_option_b5ac2d86fb77">Material do pop-up</string>
     <string name="control_option_966831833a8c">Mede o fundo ao abrir a central</string>
+    <string name="control_option_7b02c7b70b91">Menor custo, mais padrão fixo</string>
     <string name="control_option_bb7b090dd8dc">Menos estrutura de texto e menos espalhamento de brancos</string>
     <string name="control_option_b9ef5b172a58">Mesmo véu em todos os cartões</string>
     <string name="control_option_3b1d364412af">Modelo de Snell com índice de refração</string>
@@ -93,6 +100,7 @@
     <string name="control_option_5e752f3cd7ac">Qualquer toque</string>
     <string name="control_option_5a83874989ff">Quatro cantos</string>
     <string name="control_option_808eb0b380d3">Raio único</string>
+    <string name="control_option_7985ab762c41">Referência: 9 leituras por pixel</string>
     <string name="control_option_0098cc642404">Região do sistema; padrão atual</string>
     <string name="control_option_326b1b817735">Região inteira já no primeiro quadro</string>
     <string name="control_option_d28c21104d9d">Remove mais estrutura; formas grandes ficam mais suaves</string>
@@ -115,6 +123,7 @@
     <string name="control_option_50050d5b621c">Ultra</string>
     <string name="control_option_fa23538ab231">Uma cor para todos os fundos</string>
     <string name="control_option_addbf1db699d">Uma leitura do blur do próprio painel</string>
+    <string name="control_option_f863e80cb04c">Vermelho = peso da supressão; azul = painel identificado</string>
     <string name="control_option_d20532b2986d">Vidro padrão sem captura</string>
     <string name="control_option_d7f8ab68ea2b">Véu fixo</string>
 </resources>

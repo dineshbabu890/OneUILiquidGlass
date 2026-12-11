@@ -1,7 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="control_option_ec6472de3478">10 %</string>
+    <string name="control_option_7b52009b64fd">12</string>
+    <string name="control_option_c9a11e491b3a">13 reads per pixel</string>
     <string name="control_option_4d04d593eab2">25 %</string>
+    <string name="control_option_1b6453892473">4</string>
+    <string name="control_option_c1dfd96eea8c">6</string>
+    <string name="control_option_fe5dbbcea5ce">8</string>
     <string name="control_option_20d73871dda7">Below the limit</string>
     <string name="control_option_3c5d28cf50f3">Follows the card during gestures</string>
     <string name="control_option_8d954776f1cd">Adaptive</string>
@@ -54,6 +59,7 @@
     <string name="control_option_3e59ff2f3f00">Same as pop-up</string>
     <string name="control_option_2bb7eef2ddc4">Same as the shade</string>
     <string name="control_option_9be0dc635d59">Limited slope, without folds</string>
+    <string name="control_option_b80239054c48">Intermediate</string>
     <string name="control_option_a7431bcd75a7">Lens during most of the slide</string>
     <string name="control_option_c908bfdb54ef">Smooth lens</string>
     <string name="control_option_45a84ec51636">On</string>
@@ -67,6 +73,7 @@
     <string name="control_option_ce65364887ca">Lock screen material</string>
     <string name="control_option_b5ac2d86fb77">Pop-up material</string>
     <string name="control_option_966831833a8c">Measures the background when opening the shade</string>
+    <string name="control_option_7b02c7b70b91">Lowest cost, more fixed pattern</string>
     <string name="control_option_bb7b090dd8dc">Less text structure and less spreading of whites</string>
     <string name="control_option_b9ef5b172a58">Same veil on every card</string>
     <string name="control_option_3b1d364412af">Snell model with refractive index</string>
@@ -93,6 +100,7 @@
     <string name="control_option_5e752f3cd7ac">Any touch</string>
     <string name="control_option_5a83874989ff">Four corners</string>
     <string name="control_option_808eb0b380d3">Single radius</string>
+    <string name="control_option_7985ab762c41">Reference: 9 reads per pixel</string>
     <string name="control_option_0098cc642404">System region; current default</string>
     <string name="control_option_326b1b817735">Whole region from the first frame</string>
     <string name="control_option_d28c21104d9d">Removes more structure; large shapes get softer</string>
@@ -115,6 +123,7 @@
     <string name="control_option_50050d5b621c">Ultra</string>
     <string name="control_option_fa23538ab231">One color for all backgrounds</string>
     <string name="control_option_addbf1db699d">One read of the panel\'s own blur</string>
+    <string name="control_option_f863e80cb04c">Red = suppression weight; blue = panel recognised</string>
     <string name="control_option_d20532b2986d">Standard glass without capture</string>
     <string name="control_option_d7f8ab68ea2b">Fixed veil</string>
 </resources>

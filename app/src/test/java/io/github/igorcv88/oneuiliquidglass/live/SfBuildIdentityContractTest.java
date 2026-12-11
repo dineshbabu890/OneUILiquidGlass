@@ -63,6 +63,7 @@ public class SfBuildIdentityContractTest {
         // Worst case fits a property value (91 chars).
         assertTrue("hu:2,kg:2,hl:2.000,kl:2.000,o:25,t:2".length() < 92);
         assertTrue("hu:2,kg:2,hl:2.000,kl:2.000,o:29,t:3,sr:1,rf:1,rm:1".length() < 92);
+        assertTrue("hu:2,kg:2,hl:2.000,kl:2.000,o:29,t:3,sr:1,rf:1,rm:1,st:1".length() < 92);
     }
 
     @Test public void buildCompilesASourceIdNotTheCommit() throws Exception {
@@ -71,10 +72,10 @@ public class SfBuildIdentityContractTest {
         String compile = b.substring(b.lastIndexOf("$CC", lib), lib);
         assertTrue(compile.contains("-DOULG_SRC_ID=") && compile.contains("-DOULG_LIB_VERSION="));
         assertFalse("the commit would change the binary on every APK", compile.contains("COMMIT"));
-        assertTrue(b.contains("SRC_ID=\"$(cat oulg_sf.c refract.h relocs.h health.h | sha256sum | cut -c 1-12)\""));
+        assertTrue(b.contains("SRC_ID=\"$(cat oulg_sf.c refract.h struct.h relocs.h health.h | sha256sum | cut -c 1-12)\""));
         assertTrue(b.contains("echo \"src_id=$SRC_ID\""));
         String v = read("sfhook/live/version.prop");
-        assertTrue(v.contains("version=v0.50.1") && v.contains("versionCode=52"));
+        assertTrue(v.contains("version=v0.53.0") && v.contains("versionCode=55"));
         String h = read("sfhook/live/oulg-live.sh");
         assertTrue(h.contains("out sf_build_current \"$build_current\""));
         assertTrue(h.contains("*\" pid=$p start=$start \"*) build_current=1"));
