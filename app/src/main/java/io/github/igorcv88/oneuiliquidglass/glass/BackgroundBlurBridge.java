@@ -99,58 +99,36 @@ public final class BackgroundBlurBridge implements Backdrop {
     private boolean built;
     private boolean wakeParked;
 
-    /**
-     * PR239 WP3 (sf.clear tm:2): sets the exceptional regional tonal gain for this refracting shade card.
-     * Encoded into the TR corner radius's FP16-safe band [0.25..0.875] when compiled; no-op on optics 29.
-     * PR240 R4: a tm:4 exposure (-gain) only with tm:4, and then never a tm:2 gain. PR240 R5: a reduction
-     * (-gain, gain &lt; 1) only with tm:5; under tm:4 it is identity (tm:4 would read it as a lift). Returns whether the
-     * drawable's radii were re-sent (a new slot reached the bridge); false when the slot is unchanged
-     * or the transport is off. The radii reaching SurfaceFlinger is not proof of the render.
-     */
+    /** Only the two explicit field commands may change a Shade radius. */
     public boolean setRegionalGain(float gain) throws ReflectiveOperationException {
-        // PR239 WP3: only the fine transport (sf.clear tm:2/3) carries a gain; it is exactly 1 otherwise.
-        float clamped;
-        Tuning t = Tuning.get();
-        if (RegionalTone.field(gain)) clamped = t.sfShadeField ? gain : 1f;
-        else if (RegionalTone.isExpo(gain)) clamped = !t.sfShadeTonemapExpo || (RegionalTone.isDim(gain) && !t.sfShadeTonemapBidi) ? 1f
-                : RegionalTone.expoQuantize(gain);
-        else if (t.sfShadeTonemapExpo) clamped = 1f; // tm:4 decodes no tm:2 gain
-        else clamped = Float.isFinite(gain) ? Math.max(RegionalTone.FINE_MIN, Math.min(RegionalTone.FINE_MAX, gain)) : 1f;
-        if (clamped == regionalGain || (!RegionalTone.field(clamped) && !RegionalTone.field(regionalGain)
-                && RegionalTone.isExpo(clamped) == RegionalTone.isExpo(regionalGain)
-                && RegionalTone.isDim(clamped) == RegionalTone.isDim(regionalGain) && slot(clamped) == slot(regionalGain))) {
+        float clamped = Tuning.get().sfShadeField && RegionalTone.field(gain) ? gain : 1f;
+        if (clamped == regionalGain) {
             regionalGain = clamped;
             return false;
         }
         regionalGain = clamped;
-        if (built && shadeRefracting() && (t.sfShadeTonemapFine || t.sfShadeTonemapExpo)) {
+        if (built && shadeRefracting()) {
             update(lastPx, lastTint, lastRadii);
             return true;
         }
         return false;
     }
 
-    /** The slot the current value encodes (tm:4/5: 0..10, direction in {@link #encodedName}; tm:2: 0..10 with 5 identity; -1: identity / off). */
     public int encodedSlot() {
         Tuning t = Tuning.get();
         if (!built || !shadeRefracting()) return -1;
         if (RegionalTone.field(regionalGain)) return !t.sfShadeField ? -1 : regionalGain == RegionalTone.FIELD_DIM ? 1 : 0;
-        if (t.sfShadeTonemapExpo) return RegionalTone.isExpo(regionalGain) ? RegionalTone.expoSlot(regionalGain) : -1;
-        if (t.sfShadeTonemapFine) { int k = RegionalTone.fineSlot(regionalGain); return k == RegionalTone.GAIN_SLOTS / 2 ? -1 : k; }
         return -1;
     }
 
     public float regionalGain() { return regionalGain; }
 
-    /** The encoded value for the logs: tm:4/5 "L3" / "D4", tm:2 "F7", "-" for identity or no transport. */
     public String encodedName() {
         int k = encodedSlot();
         if (k < 0) return "-";
-        if (RegionalTone.field(regionalGain)) return k == 0 ? "fieldLift" : "fieldDim";
-        return RegionalTone.isExpo(regionalGain) ? RegionalTone.expoName(regionalGain) : "F" + k;
+        return k == 0 ? "fieldLift" : "fieldDim";
     }
 
-    private static int slot(float g) { return RegionalTone.isExpo(g) ? RegionalTone.expoSlot(g) : RegionalTone.fineSlot(g); }
     private BackgroundBlurBridge(Drawable d, boolean lensMode) throws ReflectiveOperationException {
         drawable = d;
         this.lensMode = lensMode;
@@ -334,11 +312,8 @@ public final class BackgroundBlurBridge implements Backdrop {
             }
             tl = SemBlurBridge.cornerTag(tl, profile); tr = SemBlurBridge.cornerTag(tr, profile);
             bl = SemBlurBridge.cornerTag(bl, profile); br = SemBlurBridge.cornerTag(br, profile);
-            if (refract && (t.sfShadeTonemapFine || t.sfShadeTonemapExpo) && !pill && !nowBar) {
-                tr = RegionalTone.field(regionalGain) ? RegionalTone.encodeField(tl, regionalGain, t.sfShadeField)
-                        : t.sfShadeTonemapBidi ? RegionalTone.encodeRadius5(tl, regionalGain)
-                        : t.sfShadeTonemapExpo ? RegionalTone.encodeRadius4(tl, RegionalTone.isDim(regionalGain) ? 1f : regionalGain)
-                        : RegionalTone.encodeGainRadiusFine(tl, regionalGain);
+            if (refract && t.sfShadeField && !pill && !nowBar && RegionalTone.field(regionalGain)) {
+                tr = RegionalTone.encodeField(tl, regionalGain, true);
             }
             boolean profileEncoded = false;
             if (nowBar && profile == 1 && t.sfOptics >= 15

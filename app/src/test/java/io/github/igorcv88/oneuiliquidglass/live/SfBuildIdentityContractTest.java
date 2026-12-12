@@ -66,7 +66,7 @@ public class SfBuildIdentityContractTest {
         assertTrue("hu:2,kg:2,hl:2.000,kl:2.000,o:29,t:3,sr:1,rf:1,rm:1,st:1".length() < 92);
         assertTrue("hu:2,kg:2,hl:2.000,kl:2.000,o:30,t:3,sr:1,rf:1,rm:1,st:1,qsst:1,tm:2".length() < 92);
         assertTrue("hu:2,kg:2,hl:2.000,kl:2.000,o:30,t:3,sr:1,rf:1,rm:1,st:1,qsst:1,tm:3".length() < 92);
-        assertTrue("hu:2,kg:2,hl:2.000,kl:2.000,o:30,t:3,sr:1,rf:1,rm:1,st:1,qsst:1,tm:5".length() < 92);
+        assertTrue("hu:2,kg:2,hl:2.000,kl:2.000,o:30,t:3,sr:1,rf:1,rm:1,st:1,qsst:1,tm:6".length() < 92);
     }
 
     @Test public void buildCompilesASourceIdNotTheCommit() throws Exception {

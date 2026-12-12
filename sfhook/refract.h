@@ -757,21 +757,7 @@ static int oulg_is_rrect_vertex(const char *src) {
 
 // full: computes the tag; otherwise the outputs are declared and zeroed, which keeps a rewritten
 // fragment shader linkable if the full version ever fails to compile on the driver.
-// PR239 WP3 fine transport (sf.clear tm:2, log2 gain -0.5..+0.5 in the TR fraction's 11 slots) and
-// PR240 R3's toe (tm:3) were replaced by R4's tm:4 below; the TR band and its gate are unchanged.
-// PR240 R4 (sf.clear tm:4, a new semantics, not a superset): the 11 TR slots carry a whole-card
-// exposure of 2^(0.1 (k + 1) + 0.022 k^2) (x1.07 .. x9.8), identity being no slot at all. The R3 shadow
-// toe (tm:3) and the tm:2 lift are no longer decoded: this compositor advertises tm:4 only, a module
-// that knows only tm:2/tm:3 therefore sends nothing, and a tm:4 module never sends to a tm:2/tm:3
-// compositor. See OULG_FS_REGIONAL_TONE's oulg_regional_expo.
-// PR240 R5 (sf.clear tm:5, a new ABI, not a superset of tm:4): the same 11 TR slots, now with a
-// direction. floor(TR) == floor(TL): exposure lift g = 2^(0.1 (k + 1) + 0.022 k^2) (x1.07 .. x9.85);
-// floor(TR) == floor(TL) - 1: exposure reduction 1/g (x0.93 .. x0.10). floor(TR) > floor(TL) is no
-// value (identity). A tm:4 module sent lifts with a -1 shift for slots near the band's top, which tm:5
-// would read as reductions, so this compositor advertises tm:5 only: a tm:4-only module sends nothing.
-// Identity is still no slot at all (TR == TL, whose fraction is outside the band).
-#define OULG_EXPO_A "0.1"
-#define OULG_EXPO_B "0.022"
+// tm:6 only. The +1 direction distinguishes field commands from all legacy exposures.
 #define OULG_TONEMAP_PROTOCOL 6
 // tonemap: optics 30 WP3 regional gain varying (voulg_rgain); 0 emits exact optics-29 vertex GLSL.
 static char *oulg_rewrite_vertex_ex(const char *src, int full, int tonemap) {
@@ -829,9 +815,7 @@ static char *oulg_rewrite_vertex_ex(const char *src, int full, int tonemap) {
                 "if (oulg_gok) { voulg_tag = vec4(" OULG_DECODE("oulg_ftl", "0.54", "0.71", "0.55", "0.29", "0.46", "0.30", "0.04", "0.21", "0.05", "0.79", "0.96", "0.80") ", oulg_r_tl, oulg_hs); }\n"
                 "highp float oulg_rk = floor(clamp((oulg_ftr - 0.25) / 0.625, 0.0, 1.0) * 10.0 + 0.5);\n"
                 "highp float oulg_rdir = floor(oulg_r_tr) - floor(oulg_r_tl);\n"
-                "highp float oulg_rl2 = " OULG_EXPO_A " * (oulg_rk + 1.0) + " OULG_EXPO_B " * oulg_rk * oulg_rk;\n"
-                "voulg_rgain = oulg_gok && oulg_rdir < 0.5 ? exp2(oulg_rdir < -0.5 ? -oulg_rl2 : oulg_rl2) : 1.0;\n"
-                // tm:6 reserves +1 slots 0/1. All other +1 codes stay neutral.
+                "voulg_rgain = 1.0;\n"
                 "if (oulg_gok && oulg_rdir > 0.5 && oulg_rk < 1.5) voulg_rgain = -1.0 - oulg_rk;\n");
         }
     } else {
@@ -1224,20 +1208,9 @@ static inline int oulg_shade_reads(const struct oulg_clear *c) { return c->sfilt
     "}\n"
 // Optics 29: the rim is drawn (native path, gain > 0); the module reads it from sf.clear rm:<0|1>.
 static inline int oulg_shade_rim(const struct oulg_clear *c) { return c->smode == 1 && c->sfilter == 0 && c->srim > 0.0f; }
-// Optics 30: WP3 regional linear tonal operator (native path, srtonemap == 1; sf.clear tm:1).
+// Native Shade only, tm:6.
 static inline int oulg_tonemap_on(const struct oulg_clear *c) { return c && c->smode == 1 && c->sfilter == 0 && c->srtonemap == 1; }
-// PR240 R5 operator. Identity (g == 1) returns the sample untouched. Reduction (g < 1): linear RGB x g,
-// chromaticity exact, never out of gamut. Lift (g > 1): luminance and chroma decoupled. Y -> Y' is R4's
-// monotone exposure (x g, black lift below Y 0.1, soft shoulder from 0.8, never below the input Y);
-// Y' is then capped (never below Y) where the gamut could not carry half the source's chroma at it,
-// Y'cap = max(1, src max) / (1 + 0.5 (src max / Y - 1)) (1 on a neutral: no cap), so a strongly lifted
-// saturated card turns pale, never white (a lift of x9.85 took a Y 0.25 yellow to pure white without it).
-// RGBscaled = src * Y'/Y has luminance Y', and out = Y' + k (RGBscaled - Y'), which keeps Y' exactly
-// (the chroma term has zero luminance) and the hue line through the white point. k is chosen per pixel
-// from the exposure (log2 g), the source saturation and the gamut headroom: k_pref = 1 - log2 g
-// (0.05 + 0.07 sat) in [0.5, 1], then the largest k that keeps every channel in [0, max(1, src max)].
-// A strong lift therefore makes a saturated yellow/green card lighter and somewhat less saturated
-// (R4 kept the chroma ratios and pushed it to a vivid neon), a neutral card is unaffected by k.
+// The two field commands use the approved linear-light curves before rim evaluation.
 #define OULG_FS_REGIONAL_TONE \
     "highp float oulg_rgain = 1.0;\n" \
     "mediump vec3 oulg_srgb_to_lin(mediump vec3 c) {\n" \
@@ -1265,27 +1238,9 @@ static inline int oulg_tonemap_on(const struct oulg_clear *c) { return c && c->s
     "    }\n" \
     "    return vec4(oulg_lin_to_srgb(p)*c.a,c.a);\n" \
     "  }\n" \
-    "  if (g < 1.0) return vec4(oulg_lin_to_srgb(src * g) * c.a, c.a);\n" \
-    "  mediump float y = dot(src, vec3(0.2126, 0.7152, 0.0722));\n" \
-    "  mediump float ye = y * g;\n" \
-    "  mediump float q = max(1.0 - ye / 0.1, 0.0);\n" \
-    "  ye += min(0.03, 0.0035 * (g - 1.0)) * q * q;\n" \
-    "  mediump float yp = ye <= 0.8 ? ye : max(0.8 + 0.2 * (1.0 - exp((0.8 - ye) / 0.2)), y);\n" \
-    "  mediump float mx = max(src.r, max(src.g, src.b));\n" \
-    "  mediump float cap = max(1.0, mx);\n" \
-    "  yp = min(yp, max(cap / (1.0 + 0.5 * max(mx / max(y, 1e-5) - 1.0, 0.0)), y));\n" \
-    "  mediump vec3 d = (y > 1e-5 ? src * (yp / y) : vec3(yp)) - vec3(yp);\n" \
-    "  mediump float sat = mx > 1e-5 ? (mx - min(src.r, min(src.g, src.b))) / mx : 0.0;\n" \
-    "  mediump float k = clamp(1.0 - log2(g) * (0.05 + 0.07 * sat), 0.5, 1.0);\n" \
-    "  if (d.r > 1e-6) k = min(k, (cap - yp) / d.r); else if (d.r < -1e-6) k = min(k, yp / -d.r);\n" \
-    "  if (d.g > 1e-6) k = min(k, (cap - yp) / d.g); else if (d.g < -1e-6) k = min(k, yp / -d.g);\n" \
-    "  if (d.b > 1e-6) k = min(k, (cap - yp) / d.b); else if (d.b < -1e-6) k = min(k, yp / -d.b);\n" \
-    "  return vec4(oulg_lin_to_srgb(vec3(yp) + max(k, 0.0) * d) * c.a, c.a);\n" \
+    "  return c;\n" \
     "}\n"
-// Native shade body with regional tone. PR240 R4: the exposure is applied to the refracted read over
-// the WHOLE card (no oulg_bw: that depth weight is the field's body/bevel mask and made the R3 toe a
-// central cloud), after dim and before the rim; the rim is then taken from the exposed body, so a lit
-// card gets the rim a naturally lighter card would get (never a brighter edge than that). Outside the
+// Apply the field across the body before evaluating the rim.
 // card nothing is drawn by this program; coverage and alpha are untouched.
 #define OULG_FS_SHADE_NATIVE_TM_FMT \
     "mediump vec4 oulg_shade(sampler2D s, highp vec2 uv) {\n" \

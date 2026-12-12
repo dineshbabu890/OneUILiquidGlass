@@ -457,30 +457,21 @@ public final class Tuning {
     public final boolean sfShadeTonemap;
     /** PR239 WP3: the compositor decodes the fine gain scale (sf.clear tm:2); only then is a gain sent. */
     public final boolean sfShadeTonemapFine;
-    /** PR240 R4: the compositor decodes the whole-card exposure (sf.clear tm:4); then no tm:2 gain is sent. */
-    public final boolean sfShadeTonemapExpo;
-    /** PR240 R5: sf.clear tm:5, exposure lift and reduction (a tm:4 compositor has lifts only). */
-    public final boolean sfShadeTonemapBidi;
     public final boolean sfShadeField;
 
-    public static String shadeExperiment() {
-        String value = systemProp("shadefield", "r5");
-        return "field".equals(value) || "native".equals(value) ? value : "r5";
-    }
-
     static boolean compiledField(String state) {
-        return state != null && ("," + state + ",").contains(",tm:6,");
+        if (state == null) return false;
+        boolean supported = false;
+        for (String token : state.split(",")) {
+            String t = token.trim();
+            if (!t.startsWith("tm:")) continue;
+            if (supported || !t.equals("tm:6")) return false;
+            supported = true;
+        }
+        return supported;
     }
-    /**
-     * PR239 WP3 (debug.oulg.shadeinkonly, default on): the unlocked shade's one foreground-first ink
-     * policy (ShadeInkPolicy): identity material for both inks, no veil, no panel dim or light style
-     * tied to the text polarity. 0 restores the PR 233/235 perceptual policy (veil + dim).
-     */
+    /** Global foreground policy is fixed. The field kill switch selects optical identity. */
     public final boolean shadeInkOnly;
-    /**
-     * PR239 WP3 (debug.oulg.shadeexcept, default on): the exceptional per-card correction when both inks
-     * fail after foreground adjustments, on measured evidence, and only with sf.clear tm:2.
-     */
     public final boolean shadeExceptional;
     /**
      * PR 235 R5 (sfhook/struct.h): whether the running compositor compiled the shade structure operator
@@ -704,11 +695,8 @@ public final class Tuning {
         sfShadeRim = compiledShadeRim(prop("sf.clear", ""));
         sfShadeTonemap = compiledShadeTonemap(prop("sf.clear", ""));
         sfShadeTonemapFine = compiledShadeTonemapFine(prop("sf.clear", ""));
-        sfShadeTonemapExpo = compiledShadeTonemapExpo(prop("sf.clear", ""));
         sfShadeField = compiledField(prop("sf.clear", ""));
-        sfShadeTonemapBidi = compiledShadeTonemapBidi(prop("sf.clear", ""));
-        // Technical kill-switches (not UI settings): on unless set to 0.
-        shadeInkOnly = number("shadeinkonly", KILL_SWITCH_ON) >= 1f;
+        shadeInkOnly = true;
         shadeExceptional = number("shadeexcept", KILL_SWITCH_ON) >= 1f;
         sfShadeStruct = compiledShadeStruct(prop("sf.clear", ""));
         sfQsStruct = compiledQsStruct(prop("sf.clear", ""));
@@ -838,7 +826,7 @@ public final class Tuning {
                 + " kgsharedoptics=" + kgSharedOptics + " popuplinegain=" + popupLineGain
                 + " kglinegain=" + lockscreenLineGain + " shadelinegain=" + shadeLineGain
                 + " popuplinebase=" + popupLineBase + " kglinebase=" + lockscreenLineBase + " shadelinebase=" + shadeLineBase
-                + " lockedshadetone=" + lockedShadeTone + " shadediffuse=" + shadeDiffuse + " shadediffreach=" + shadeDiffReach + " shadebodylift=" + shadeBodyLift + " shadeinkonly=" + shadeInkOnly + " shadeexcept=" + shadeExceptional + " tmfine=" + sfShadeTonemapFine + " tmexpo=" + sfShadeTonemapExpo + " tmbidi=" + sfShadeTonemapBidi
+                + " lockedshadetone=" + lockedShadeTone + " shadediffuse=" + shadeDiffuse + " shadediffreach=" + shadeDiffReach + " shadebodylift=" + shadeBodyLift + " shadeinkonly=" + shadeInkOnly + " shadeexcept=" + shadeExceptional + " tmfine=" + sfShadeTonemapFine + " field=" + sfShadeField
                 + " shadelightadapt=" + shadeLightAdapt + " shaderegionfade=" + shadeRegionFade + " shadestructpanel=" + shadeStructPanel + " sfShadeStruct=" + sfShadeStruct + " hupolicy=" + huPolicy + " shadesample=" + shadeSampleMs + " shadeinkprefer=" + shadeInkPrefer
                 + " shadebodyneutralgain=" + shadeBodyNeutralGain + " shadebodychromagain=" + shadeBodyChromaGain
                 + " shadeedgeneutralgain=" + shadeEdgeNeutralGain + " shadeedgechromagain=" + shadeEdgeChromaGain
@@ -974,25 +962,6 @@ public final class Tuning {
         return false;
     }
 
-    /**
-     * sf.clear's tm:4 (PR240 R4) or tm:5 (R5): the whole-card exposure decode (all 11 TR slots, a new
-     * semantics); only then is an exposure sent, and a tm:2 gain never is.
-     */
-    static boolean compiledShadeTonemapExpo(String state) {
-        if (state == null) return false;
-        for (String raw : state.split(",")) { String v = raw.trim(); if (v.equals("tm:4") || v.equals("tm:5") || v.equals("tm:6")) return true; }
-        return false;
-    }
-
-    /**
-     * sf.clear's tm:5 (PR240 R5): the exposure in both directions (floor(TR) - floor(TL) = -1 is a
-     * reduction). Only then is a reduction sent; a tm:4 compositor would read it as a lift.
-     */
-    static boolean compiledShadeTonemapBidi(String state) {
-        if (state == null) return false;
-        for (String raw : state.split(",")) if (raw.trim().equals("tm:5") || raw.trim().equals("tm:6")) return true;
-        return false;
-    }
 
     /** The compositor optics whose profile-2 strength channel the module encodes (sfhook/refract.h). */
     public static final int SHADE_REFRACT_OPTICS = 27;

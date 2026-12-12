@@ -149,8 +149,7 @@ done
 python3 struct_render_check.py "$OUT/sr-on" "$OUT/sr-off" "$OUT/sr-zero" "$OUT/sr-diag" || fail=1
 # R5e: the configuration of the next physical round (strength 0.6, reach 96, 12 taps) through the same checks.
 python3 struct_render_check.py "$OUT/sr-dev" "$OUT/sr-off" "$OUT/sr-zero" "$OUT/sr-devdiag" || fail=1
-# PR240 R4: the shade card's tm:4 exposure over the whole card (no depth mask), identity without a slot,
-# rim after the exposure, through the generated GLES (headless Mesa).
+# tm:6 field and identity checks through generated GLES (headless Mesa).
 for v in "tm:shaderefract=1,srfilter=0,srtonemap=1,srrim=0" "tmrim:shaderefract=1,srfilter=0,srtonemap=1" \
          "tmoff:shaderefract=1,srfilter=0,srtonemap=0,srrim=0" "tmoffrim:shaderefract=1,srfilter=0,srtonemap=0"; do
   mkdir -p "$OUT/tn-${v%%:*}"

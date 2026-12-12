@@ -109,7 +109,6 @@ public class ShadeInkPolicyTest {
         ShadeInkPolicy.Decision white = decide(List.of(card(1, .8f, true), card(2, .9f, true)));
         assertFalse("white page: native white fails everywhere, black reads", white.lightInk());
         assertEquals("admit", white.reason());
-        assertEquals(0, white.correctedCards());
         // Light theme native on a black app: departs to white.
         ShadeInkPolicy.Decision black = ShadeInkPolicy.decide(List.of(card(1, .01f, true), card(2, .02f, true)), LIGHT, DARK, false, sceneOf(List.of(card(1, .01f, true), card(2, .02f, true))));
         assertTrue(black.lightInk());
@@ -120,20 +119,15 @@ public class ShadeInkPolicyTest {
             ShadeInkPolicy.Decision d = decide(home(measured));
             assertTrue(d.lightInk());
             assertTrue(d.reason(), d.reason().startsWith("native:"));
-            assertEquals(0, d.correctedCards());
             // The deficit is reported, not hidden.
             assertTrue(d.chosen().severe() > 0);
         }
         // Corrections for white are not offered at all (no darkening by default).
-        ShadeInkPolicy.Decision c = ShadeInkPolicy.withCorrections(decide(home(true)), home(true), LIGHT, false);
-        assertEquals(0, c.correctedCards());
     }
 
     @Test public void soundSplitHorizontallyKeepsNativeWhiteAndNoPenumbra() {
         ShadeInkPolicy.Decision d = decide(soundSplitX(true));
         assertTrue(d.lightInk());
-        assertEquals(0, d.correctedCards());
-        assertEquals(0, ShadeInkPolicy.withCorrections(d, soundSplitX(true), LIGHT, false).correctedCards());
     }
 
     @Test public void govSplitVerticallyTakesDarkAndCorrectsNothingTheBudgetCannotFix() {
@@ -141,61 +135,7 @@ public class ShadeInkPolicyTest {
         assertFalse(d.lightInk());
         assertEquals("admit", d.reason());
         // The dark map card (code .25, ~1.6:1 for dark ink) is beyond the lift budget: identity, residual.
-        ShadeInkPolicy.Decision c = ShadeInkPolicy.withCorrections(d, govSplitY(true, .25f), DARK, false);
-        assertEquals(0, c.correctedCards());
-        assertTrue(c.chosen().residual() > 0f);
-    }
-
-    @Test public void govDarkCardWithinReachIsLiftedAloneModestlyAndNotEqualised() {
-        // Code .46 (lin .18): dark ink 3.7:1, not severe: no correction (no 4.49 chasing).
-        ShadeInkPolicy.Decision ok = decide(govSplitY(true, .46f));
-        assertEquals(0, ShadeInkPolicy.withCorrections(ok, govSplitY(true, .46f), DARK, false).correctedCards());
-        // Code .37 (lin .114): 2.6:1, severe, reachable within x1.35: only that card, smallest gain.
-        List<ShadeInkPolicy.Card> cards = govSplitY(true, .37f);
-        ShadeInkPolicy.Decision d = ShadeInkPolicy.withCorrections(decide(cards), cards, DARK, false);
-        assertEquals(1, d.correctedCards());
-        for (long k = 1; k <= 5; k++) assertEquals(1f, d.gain(k), 0f);
-        float g = d.gain(6);
-        assertTrue("lift " + g, g > 1f && g <= ShadeInkPolicy.LIFT_MAX + 1e-6f);
-        float after = ShadeInkPolicy.score(cards.get(5).primary(), DARK.code(), 1f, g);
-        assertEquals(ShadeInkPolicy.SEVERE, after, .02f);
-        // Far from equalising the card with the white ones.
-        assertTrue(ShadeInkPolicy.gained(.37f, g) < .55f);
-    }
-
-    @Test public void projectedEvidenceNeverCorrects() {
-        List<ShadeInkPolicy.Card> cards = govSplitY(false, .37f);
-        assertEquals(0, ShadeInkPolicy.withCorrections(decide(cards), cards, DARK, false).correctedCards());
-    }
-
-    @Test public void imperceptibleCorrectionsAreIdentity() {
-        // 2.94:1 needs x1.03 to reach 3:1: inside the deadband, identity.
-        assertEquals(1f, ShadeInkPolicy.correction(codeCard(6, .40f, true), DARK, .78f, false), 0f);
-    }
-
-    @Test public void marginalDeficitsNeverEarnACorrection() {
-        // 4.4:1 and 3.1:1 for dark ink: below the 4.5 reference, above SEVERE.
-        for (float lin : new float[]{.224f, .143f}) {
-            ShadeInkPolicy.Card c = card(9, lin, true);
-            float main = ShadeInkPolicy.score(c.primary(), DARK.code(), 1f, 1f);
-            assertTrue(main >= ShadeInkPolicy.SEVERE && main < ShadeInkPolicy.TARGET);
-            assertEquals(1f, ShadeInkPolicy.correction(c, DARK, .78f, false), 0f);
-        }
-    }
-
-    @Test public void noRuleAppliesTheBoundJustBecauseItReducesTheDeficit() {
-        // Lin .06: dark ink 1.8:1; x1.35 gives 2.1:1: improved but unreadable: identity.
-        ShadeInkPolicy.Card c = card(9, .06f, true);
-        assertTrue(ShadeInkPolicy.score(c.primary(), DARK.code(), 1f, ShadeInkPolicy.LIFT_MAX)
-                > ShadeInkPolicy.score(c.primary(), DARK.code(), 1f, 1f));
-        assertEquals(1f, ShadeInkPolicy.correction(c, DARK, .78f, false), 0f);
-    }
-
-    @Test public void darkeningOnlyWhenExplicitlyAllowed() {
-        ShadeInkPolicy.Card c = card(3, .33f, true); // white ~2.8:1
-        assertEquals(1f, ShadeInkPolicy.correction(c, LIGHT, .78f, false), 0f);
-        float g = ShadeInkPolicy.correction(c, LIGHT, .78f, true);
-        assertTrue(g < 1f && g >= ShadeInkPolicy.DARKEN_MIN - 1e-6f);
+        assertTrue(d.chosen().residual() > 0f);
     }
 
     @Test public void extremeMixedBlackAndWhiteKeepsOnePolarityAndReportsResidual() {
@@ -203,7 +143,6 @@ public class ShadeInkPolicyTest {
         // half) shallower than white's (1:1): black, as GOV mixed; the black card's residual is logged.
         ShadeInkPolicy.Decision d = decide(List.of(card(1, 0f, true), card(2, 1f, true)));
         assertFalse(d.reason(), d.lightInk());
-        assertEquals(0, d.correctedCards());
         assertTrue(d.chosen().residual() > 0f);
     }
 
@@ -342,21 +281,6 @@ public class ShadeInkPolicyTest {
      * secondary-only card at code .39 reaches 3:1 with a lift at the evidence-derived .90, but not at
      * the committed .78: it must stay identity.
      */
-    @Test public void correctionsAreAcceptedOnlyAtTheCommittedSecondaryOpacity() {
-        ShadeInkPolicy.Region none = new ShadeInkPolicy.Region(null, null);
-        List<ShadeInkPolicy.Card> cards = List.of(
-                new ShadeInkPolicy.Card(1, none, ShadeInkPolicy.Region.uniform(.39f), 1f, true));
-        float committed = DARK.secondaryAlpha();
-        ShadeInkPolicy.Decision derived = ShadeInkPolicy.withCorrections(ShadeInkPolicy.applied(cards, DARK), cards, DARK, true);
-        assertTrue(derived.secondaryAlpha() > committed);
-        assertTrue(derived.cards().get(0).gain() != 1f);
-        assertTrue(ShadeInkPolicy.at(cards.get(0), DARK, committed, derived.cards().get(0).gain()).main()
-                < ShadeInkPolicy.CORRECTION_ACCEPT);
-        ShadeInkPolicy.Decision drawn = ShadeInkPolicy.withCorrections(
-                ShadeInkPolicy.applied(cards, DARK, committed), cards, DARK, true);
-        assertEquals(committed, drawn.secondaryAlpha(), 0f);
-        assertEquals(1f, drawn.cards().get(0).gain(), 0f);
-    }
 
     // ---- PR240: tied votes, the addendum's aggregates, GOV mixed ----
 
@@ -420,31 +344,6 @@ public class ShadeInkPolicyTest {
         assertEquals(4 / 14f, d.dark().severeShare(), 1e-4f);
     }
 
-    @Test public void correctionReasonsNameWhyACardIsLeftAlone() {
-        float a = DARK.secondaryAlpha();
-        assertEquals("notMeasured", ShadeInkPolicy.correctionReason(card(1, .002f, false), DARK, a, false));
-        assertEquals("legible", ShadeInkPolicy.correctionReason(card(1, .5f, true), DARK, a, false));
-        // A near-black card under black ink: a 1.35 lift cannot reach 3:1.
-        assertEquals("unreachable", ShadeInkPolicy.correctionReason(card(1, .002f, true), DARK, a, false));
-        assertEquals("noDarken", ShadeInkPolicy.correctionReason(card(1, .9f, true), LIGHT, LIGHT.secondaryAlpha(), false));
-        assertEquals("gain", ShadeInkPolicy.correctionReason(card(1, .11f, true), DARK, a, false));
-        ShadeInkPolicy.Region none = new ShadeInkPolicy.Region(null, null);
-        assertEquals("noSample", ShadeInkPolicy.correctionReason(
-                new ShadeInkPolicy.Card(1, none, none, 1f, true), DARK, a, false));
-    }
-
-    /**
-     * The black-ink ceiling of a multiplicative lift (SDR, opaque #1d1d1d ~ black): CR = (Y+.05)/(Yk+.05).
-     * From 2.34:1 the 1.35 budget reaches ~2.9:1, from 1.5:1 about 1.7:1: below 3, no correction.
-     */
-    @Test public void multiplicativeLiftCannotRescueDeepBlackInkDeficits() {
-        float yk = RegionalTone.srgbToLinear(0x1d / 255f);
-        for (float cr : new float[]{2.34f, 1.5f}) {
-            float y = cr * (yk + .05f) - .05f;
-            float lifted = (y * ShadeInkPolicy.LIFT_MAX + .05f) / (yk + .05f);
-            assertTrue(cr + " -> " + lifted, lifted < ShadeInkPolicy.CORRECTION_ACCEPT);
-        }
-    }
 
     // ---- PR240: stability between openings over an equivalent scene ----
 
