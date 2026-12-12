@@ -156,7 +156,7 @@ public final class ShadeInkState {
                 note = planReason;
                 return true;
             } else note = "revision:confirming";
-                return false;
+            return false;
         }
         note = pendingSince >= 0 ? "revision:cancelled"
                 : wantsOther ? "steady:noBackdropChange" : delta != null && delta.extreme() ? "steady:extremeKept" : "steady";
