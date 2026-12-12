@@ -757,21 +757,16 @@ static int oulg_is_rrect_vertex(const char *src) {
 
 // full: computes the tag; otherwise the outputs are declared and zeroed, which keeps a rewritten
 // fragment shader linkable if the full version ever fails to compile on the driver.
-// PR239 WP3 fine transport (sf.clear tm:2): the TR fraction's 11 slots in [0.25, 0.875] carry
-// log2 gain in [-0.5, +0.5] (0.1 octave per slot, 7.2 %), not optics 30's [-2, +1.5] (0.35 octave,
-// 27 %). The exceptional correction is small and bounded (ShadeInkPolicy budget 0.74-1.35); the module
-// encodes it only after reading tm:2, so an older module (tm:1 only) never sends a coarse value that
-// this decode would misread, and an older compositor (tm:1) never receives a fine one.
-#define OULG_RGAIN_LOG2_LO "-0.5"
-#define OULG_RGAIN_LOG2_SPAN "1.0"
-// PR240 R3 (sf.clear tm:3, a superset of tm:2): TR slots 5..10 decode exactly as tm:2 (identity and
-// lift); slots 0..4, tm:2's darkening, which no module sends (darkening is disabled), carry a shadow
-// toe of floor F = 0.125 - 0.02 * slot, sent as the negative varying -F. The module sends a toe only
-// after reading tm:3, and this compositor no longer advertises tm:2, so a module that could darken
-// never reaches the toe decode. See OULG_FS_REGIONAL_TONE's oulg_regional_toe.
-#define OULG_TOE_F0 "0.125"
-#define OULG_TOE_STEP "0.02"
-#define OULG_TONEMAP_PROTOCOL 3
+// PR239 WP3 fine transport (sf.clear tm:2, log2 gain -0.5..+0.5 in the TR fraction's 11 slots) and
+// PR240 R3's toe (tm:3) were replaced by R4's tm:4 below; the TR band and its gate are unchanged.
+// PR240 R4 (sf.clear tm:4, a new semantics, not a superset): the 11 TR slots carry a whole-card
+// exposure of 2^(0.1 (k + 1) + 0.022 k^2) (x1.07 .. x9.8), identity being no slot at all. The R3 shadow
+// toe (tm:3) and the tm:2 lift are no longer decoded: this compositor advertises tm:4 only, a module
+// that knows only tm:2/tm:3 therefore sends nothing, and a tm:4 module never sends to a tm:2/tm:3
+// compositor. See OULG_FS_REGIONAL_TONE's oulg_regional_expo.
+#define OULG_EXPO_A "0.1"
+#define OULG_EXPO_B "0.022"
+#define OULG_TONEMAP_PROTOCOL 4
 // tonemap: optics 30 WP3 regional gain varying (voulg_rgain); 0 emits exact optics-29 vertex GLSL.
 static char *oulg_rewrite_vertex_ex(const char *src, int full, int tonemap) {
     if (!oulg_is_rrect_vertex(src)) return NULL;
@@ -826,9 +821,8 @@ static char *oulg_rewrite_vertex_ex(const char *src, int full, int tonemap) {
                 " && abs(floor(oulg_r_tl) - floor(oulg_r_tr)) <= 1.0"
                 " && oulg_ftl >= 0.04 && oulg_ftl <= 0.21 && oulg_ftr >= 0.22 && oulg_ftr <= 0.90;\n"
                 "if (oulg_gok) { voulg_tag = vec4(" OULG_DECODE("oulg_ftl", "0.54", "0.71", "0.55", "0.29", "0.46", "0.30", "0.04", "0.21", "0.05", "0.79", "0.96", "0.80") ", oulg_r_tl, oulg_hs); }\n"
-                "voulg_rgain = oulg_gok ? exp2(" OULG_RGAIN_LOG2_LO " + " OULG_RGAIN_LOG2_SPAN " * clamp((oulg_ftr - 0.25) / 0.625, 0.0, 1.0)) : 1.0;\n"
-                "if (oulg_gok) { highp float oulg_rk = floor(clamp((oulg_ftr - 0.25) / 0.625, 0.0, 1.0) * 10.0 + 0.5);"
-                " if (oulg_rk < 4.5) voulg_rgain = -(" OULG_TOE_F0 " - " OULG_TOE_STEP " * oulg_rk); }\n");
+                "highp float oulg_rk = floor(clamp((oulg_ftr - 0.25) / 0.625, 0.0, 1.0) * 10.0 + 0.5);\n"
+                "voulg_rgain = oulg_gok ? exp2(" OULG_EXPO_A " * (oulg_rk + 1.0) + " OULG_EXPO_B " * oulg_rk * oulg_rk) : 1.0;\n");
         }
     } else {
         s = oulg_insert_before(s, 1, OULG_VS_POS_AT,
@@ -1232,47 +1226,26 @@ static inline int oulg_tonemap_on(const struct oulg_clear *c) { return c && c->s
     "  mediump vec3 p = max(y, vec3(0.0));\n" \
     "  return mix(p * 12.92, 1.055 * pow(p, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), p));\n" \
     "}\n" \
-    "mediump vec4 oulg_regional_toe(mediump vec4 c, highp float f, highp float bw) {\n" \
-    "  mediump float w = clamp(bw, 0.0, 1.0);\n" \
-    "  if (f < 1e-4 || w <= 0.0 || c.a < 1e-3) return c;\n" \
-    "  mediump vec3 lin = oulg_srgb_to_lin(c.rgb / c.a);\n" \
-    "  mediump float y = dot(lin, vec3(0.2126, 0.7152, 0.0722));\n" \
-    "  highp float k = 3.0 * f;\n" \
-    "  if (y >= k) return c;\n" \
-    "  mediump float q = 1.0 - y / k;\n" \
-    "  mediump float yt = y + f * q * q * w;\n" \
-    "  mediump float mx = max(lin.r, max(lin.g, lin.b));\n" \
-    "  mediump float sc = y > 1e-5 ? min(min(yt / y, 3.0), 1.0 / max(mx, 1e-5)) : 0.0;\n" \
-    "  mediump float y1 = y * sc;\n" \
-    "  mediump float t = y1 < 0.9999 ? clamp((yt - y1) / (1.0 - y1), 0.0, 1.0) : 0.0;\n" \
-    "  lin = mix(lin * sc, vec3(1.0), t);\n" \
-    "  return vec4(oulg_lin_to_srgb(lin) * c.a, c.a);\n" \
-    "}\n" \
-    "mediump vec4 oulg_regional_tone(mediump vec4 c, highp float g, highp float bw) {\n" \
-    "  if (g < 0.0) return oulg_regional_toe(c, -g, bw);\n" \
-    "  if (abs(g - 1.0) < 1e-3 || c.a < 1e-3) return c;\n" \
-    "  highp float ge = mix(1.0, g, clamp(bw, 0.0, 1.0));\n" \
-    "  if (abs(ge - 1.0) < 1e-3) return c;\n" \
-    "  mediump vec3 lin = oulg_srgb_to_lin(c.rgb / c.a);\n" \
-    "  mediump float mx = max(lin.r, max(lin.g, lin.b));\n" \
-    "  if (ge <= 1.0 || mx <= 1e-5 || ge * mx <= 1.0) {\n" \
-    "    lin *= ge;\n" \
-    "  } else if (mx < 1.0) {\n" \
-    "    const mediump vec3 w709 = vec3(0.2126, 0.7152, 0.0722);\n" \
-    "    mediump float yt = min(1.0, dot(lin, w709) * ge);\n" \
-    "    mediump vec3 l1 = lin / mx;\n" \
-    "    mediump float y1 = dot(l1, w709);\n" \
-    "    mediump float t = (yt > y1 && y1 < 0.9999) ? clamp((yt - y1) / (1.0 - y1), 0.0, 1.0) : 0.0;\n" \
-    "    lin = mix(l1, vec3(1.0), t);\n" \
-    "  }\n" \
+    "mediump vec4 oulg_regional_expo(mediump vec4 c, highp float g) {\n" \
+    "  if (g <= 1.0 || c.a < 1e-3) return c;\n" \
+    "  mediump vec3 src = oulg_srgb_to_lin(c.rgb / c.a);\n" \
+    "  mediump vec3 lin = src * g;\n" \
+    "  mediump float q = max(1.0 - dot(lin, vec3(0.2126, 0.7152, 0.0722)) / 0.1, 0.0);\n" \
+    "  lin += vec3(min(0.03, 0.0035 * (g - 1.0)) * q * q);\n" \
+    "  mediump float m = max(lin.r, max(lin.g, lin.b));\n" \
+    "  if (m > 0.8) lin *= max(0.8 + 0.2 * (1.0 - exp((0.8 - m) / 0.2)), max(src.r, max(src.g, src.b))) / m;\n" \
     "  return vec4(oulg_lin_to_srgb(lin) * c.a, c.a);\n" \
     "}\n"
-// Native shade body with regional tone (applied after dim and before rim, exact WP3 order).
+// Native shade body with regional tone. PR240 R4: the exposure is applied to the refracted read over
+// the WHOLE card (no oulg_bw: that depth weight is the field's body/bevel mask and made the R3 toe a
+// central cloud), after dim and before the rim; the rim is then taken from the exposed body, so a lit
+// card gets the rim a naturally lighter card would get (never a brighter edge than that). Outside the
+// card nothing is drawn by this program; coverage and alpha are untouched.
 #define OULG_FS_SHADE_NATIVE_TM_FMT \
     "mediump vec4 oulg_shade(sampler2D s, highp vec2 uv) {\n" \
     "  mediump vec4 c = textureLod(s, uv, 0.0);\n" \
     "  c.rgb = clamp(c.rgb * (oulg_sk >= 0.3 ? %.4f : 1.0), 0.0, 1.0);\n" \
-    "  c = oulg_regional_tone(c, oulg_rgain, oulg_bw);\n" \
+    "  c = oulg_regional_expo(c, oulg_rgain);\n" \
     "%s" \
     "  return vec4(clamp(c.rgb, 0.0, 1.0), c.a);\n" \
     "}\n"
@@ -1280,9 +1253,9 @@ static inline int oulg_tonemap_on(const struct oulg_clear *c) { return c && c->s
     "mediump vec4 oulg_shade(sampler2D s, highp vec2 uv) {\n" \
     "  mediump vec4 c = textureLod(s, uv, 0.0);\n" \
     "  c.rgb = clamp(c.rgb * (oulg_sk >= 0.3 ? %.4f : 1.0), 0.0, 1.0);\n" \
+    "  c = oulg_regional_expo(c, oulg_rgain);\n" \
     "  mediump float rl = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));\n" \
     "  mediump float rk = 1.0 + %.4f * oulg_rw * max(c.a - rl, 0.0);\n" \
-    "  c = oulg_regional_tone(c, oulg_rgain, oulg_bw);\n" \
     "  c.rgb *= max(min(rk, c.a / max(max(c.r, max(c.g, c.b)), 1e-3)), 1.0);\n" \
     "%s" \
     "  return vec4(clamp(c.rgb, 0.0, 1.0), c.a);\n" \

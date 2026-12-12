@@ -66,6 +66,7 @@ public class SfBuildIdentityContractTest {
         assertTrue("hu:2,kg:2,hl:2.000,kl:2.000,o:29,t:3,sr:1,rf:1,rm:1,st:1".length() < 92);
         assertTrue("hu:2,kg:2,hl:2.000,kl:2.000,o:30,t:3,sr:1,rf:1,rm:1,st:1,qsst:1,tm:2".length() < 92);
         assertTrue("hu:2,kg:2,hl:2.000,kl:2.000,o:30,t:3,sr:1,rf:1,rm:1,st:1,qsst:1,tm:3".length() < 92);
+        assertTrue("hu:2,kg:2,hl:2.000,kl:2.000,o:30,t:3,sr:1,rf:1,rm:1,st:1,qsst:1,tm:4".length() < 92);
     }
 
     @Test public void buildCompilesASourceIdNotTheCommit() throws Exception {
@@ -77,7 +78,7 @@ public class SfBuildIdentityContractTest {
         assertTrue(b.contains("SRC_ID=\"$(cat oulg_sf.c refract.h struct.h relocs.h health.h | sha256sum | cut -c 1-12)\""));
         assertTrue(b.contains("echo \"src_id=$SRC_ID\""));
         String v = read("sfhook/live/version.prop");
-        assertTrue(v.contains("version=v0.56.0") && v.contains("versionCode=59"));
+        assertTrue(v.contains("version=v0.57.0") && v.contains("versionCode=60"));
         String h = read("sfhook/live/oulg-live.sh");
         assertTrue(h.contains("out sf_build_current \"$build_current\""));
         assertTrue(h.contains("*\" pid=$p start=$start \"*) build_current=1"));
