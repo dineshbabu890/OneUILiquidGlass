@@ -117,7 +117,7 @@ public final class HeadsUpHooks {
     /** The inputs a plan depends on beyond the backdrop: changing one is an explicit re-plan. */
     private static String inkConfigKey() {
         Tuning t = Tuning.get();
-        return t.shadeInkOnly + "/" + t.shadeExceptional + "/" + t.sfShadeTonemapFine + "/" + t.sfShadeTonemapExpo + "/" + ShadeTone.lightText();
+        return t.shadeInkOnly + "/" + t.shadeExceptional + "/" + t.sfShadeTonemapFine + "/" + t.sfShadeTonemapExpo + "/" + t.sfShadeTonemapBidi + "/" + ShadeTone.lightText();
     }
     /** Whether {@code row} hosts the media player (structure, cached for the opening). */
     private boolean mediaRow(View row) {
@@ -520,30 +520,61 @@ public final class HeadsUpHooks {
 
     /** PR240 R4: the last grid the ink route evaluated (a new row is planned on it). */
     private ToneGrid inkLastGrid;
-    private final java.util.Set<Long> inkNewRowTried = new java.util.HashSet<>();
-    private int inkNewRowGen = -1;
-
     /**
-     * PR240 R4: a unit that first appears after the acquisition (an expanded group's child, a scrolled
-     * row) is planned before it draws, once, on the last fresh capture: the early rule (a clear deficit
-     * on measured or real-layout places commits, anything else stays identity for the next capture).
+     * PR240 R5: units an evaluation (the acquisition, a capture, an early plan of a new row) has
+     * planned; seen-but-unplanned is not here. R4 consumed a new row's one attempt on a transient
+     * failure (noFreshCapture at 280-316 ms, notAUnit) and never planned it early again.
      */
-    /** The units of an evaluated capture are not new rows (planNewRow is only for units it never saw). */
-    private void inkSeen(List<io.github.igorcv88.oneuiliquidglass.glass.ShadeInkPolicy.Card> cards) {
-        if (inkNewRowGen != shadeOpens) { inkNewRowGen = shadeOpens; inkNewRowTried.clear(); }
-        for (io.github.igorcv88.oneuiliquidglass.glass.ShadeInkPolicy.Card c : cards) inkNewRowTried.add(c.key());
+    private final java.util.Set<Long> inkEvaluated = new java.util.HashSet<>();
+    /** PR240 R5: a new row's attempts (bounded) and the evidence token of its last one (dedup). */
+    private final java.util.Map<Long, Integer> inkNewRowAttempts = new java.util.HashMap<>();
+    private final java.util.Map<Long, Long> inkNewRowToken = new java.util.HashMap<>();
+    private int inkNewRowGen = -1;
+    /** PR240 R5: topology events of this opening (an expansion, a collapse); part of the retry token. */
+    private int inkTopology;
+    static final int NEWROW_MAX = 4;
+
+    private void inkNewRowEpoch() {
+        if (inkNewRowGen == shadeOpens) return;
+        inkNewRowGen = shadeOpens;
+        inkEvaluated.clear(); inkNewRowAttempts.clear(); inkNewRowToken.clear();
     }
 
+    /** The units of an evaluated capture are planned by it (planNewRow is only for units no evaluation planned). */
+    private void inkSeen(List<io.github.igorcv88.oneuiliquidglass.glass.ShadeInkPolicy.Card> cards) {
+        inkNewRowEpoch();
+        for (io.github.igorcv88.oneuiliquidglass.glass.ShadeInkPolicy.Card c : cards) inkEvaluated.add(c.key());
+    }
+
+    /**
+     * PR240 R4/R5: a unit that first appears after the acquisition (an expanded group's child, a
+     * scrolled row) is planned before it draws on the last fresh capture: the early rule (a clear
+     * deficit on measured or real-layout places commits, anything else stays identity for the next
+     * capture). R5: a transient failure (no fresh capture, not yet a unit of the layout) does not
+     * consume the row: it is tried again when the evidence changes (a new capture or a topology
+     * event; the same evidence is never evaluated twice), at most {@link #NEWROW_MAX} times, and a
+     * missing fresh capture asks for one (coalesced). Called per eligible frame: without new evidence
+     * it costs two map lookups, never a walk.
+     */
     private void planNewRow(long key) {
-        if (inkNewRowGen != shadeOpens) { inkNewRowGen = shadeOpens; inkNewRowTried.clear(); }
-        if (!inkNewRowTried.add(key)) return;
+        inkNewRowEpoch();
+        if (inkEvaluated.contains(key)) return;
         ToneGrid grid = inkLastGrid;
+        long token = (grid == null ? 0L : grid.takenAt) * 1000003L + inkTopology;
+        Long last = inkNewRowToken.get(key);
+        if (last != null && last == token) return;
+        int attempt = inkNewRowAttempts.getOrDefault(key, 0) + 1;
+        if (attempt > NEWROW_MAX) return;
+        inkNewRowAttempts.put(key, attempt);
+        inkNewRowToken.put(key, token);
         long now = android.os.SystemClock.uptimeMillis();
         String why;
         if (!inkCorrectionAllowed() || lockedShadeOpening() || inkState.lightInk() == null) why = "notAllowed";
         else if (grid == null || grid.generation != shadeOpens || !grid.spatial()
-                || now - grid.takenAt > io.github.igorcv88.oneuiliquidglass.glass.CardBasis.FRESH_MS) why = "noFreshCapture";
-        else {
+                || now - grid.takenAt > io.github.igorcv88.oneuiliquidglass.glass.CardBasis.FRESH_MS) {
+            why = "noFreshCapture";
+            requestInkCapture("newRow");
+        } else {
             float[] nativeInk = new float[2];
             List<io.github.igorcv88.oneuiliquidglass.glass.ShadeInkPolicy.Card> cards = inkEvidence(grid, nativeInk);
             io.github.igorcv88.oneuiliquidglass.glass.ShadeInkPolicy.Ink[] inks =
@@ -551,21 +582,69 @@ public final class HeadsUpHooks {
             inkState.setOwned(inkOwned(cards));
             String quality = inkPlaceQuality(grid);
             why = "notAUnit";
-            // Every unit this capture shows that no evaluation saw yet (all children of an expansion at
-            // once), so the next new row of the same expansion does not evaluate again.
+            // Every unit this capture shows that no evaluation planned yet (all children of an expansion
+            // at once), so the next new row of the same expansion does not evaluate again.
             StringBuilder others = new StringBuilder();
             for (io.github.igorcv88.oneuiliquidglass.glass.ShadeInkPolicy.Card c : inkPlanCards(cards, quality)) {
-                boolean fresh = c.key() == key || inkNewRowTried.add(c.key());
-                if (!fresh || inkState.known(c.key())) continue;
+                if (inkEvaluated.contains(c.key()) || inkState.known(c.key())) continue;
+                inkEvaluated.add(c.key());
                 String r = inkState.planEarly(c, inkState.lightInk() ? inks[0] : inks[1], INK_ALLOW_DARKEN, now);
                 if (c.key() == key) why = quality + ":" + r;
                 else others.append(' ').append(Long.toHexString(c.key())).append(':').append(r);
             }
             if (others.length() > 0) why += " also=[" + others.toString().trim() + "]";
         }
-        Probe.log("SHADE_INK_NEWROW", "generation=" + shadeOpens + " row=" + Long.toHexString(key) + " t=" + now
-                + " captured=" + (grid == null ? -1 : grid.takenAt) + " plan=" + why + " target=" + inkState.target(key)
+        Probe.log("SHADE_INK_NEWROW", "generation=" + shadeOpens + " row=" + Long.toHexString(key) + " up=" + now
+                + " attempt=" + attempt + " topology=" + inkTopology
+                + " captured=" + (grid == null ? -1 : grid.takenAt) + " ageMs=" + (grid == null ? -1 : now - grid.takenAt)
+                + " plan=" + why + " target=" + inkState.target(key) + " decided=" + inkState.decided(key)
                 + " owners=[" + inkOwnerNote + "]");
+    }
+
+    /**
+     * PR240 R5: a topology event of the shade stack (a group expanded or collapsed by the user): its
+     * rows change owner and new units appear. One prioritized capture is asked for (coalesced), so the
+     * new units are planned on fresh evidence instead of at the next periodic sample (R5 trace: new
+     * rows first commanded 766-1519 ms after the opening, ~1 s after they became visible).
+     */
+    void inkTopologyEvent(String reason) {
+        if (!Boolean.TRUE.equals(shadeExpanded)) return;
+        inkTopology++;
+        requestInkCapture(reason);
+    }
+
+    /** At most one prioritized capture per this interval, and this many per opening. */
+    static final long INK_PRIORITY_COALESCE_MS = 150;
+    static final int INK_PRIORITY_MAX = 8;
+    private long inkPriorityAt;
+    private int inkPriorityGen = -1, inkPriorityCount;
+    /** The next resample takes its own capture (not the shared preview) and reports when it lands. */
+    private long inkPriorityRequested = -1;
+    private String inkPriorityReason = "-";
+
+    /**
+     * PR240 R5: one capture asked for now, ahead of the periodic resample (which then resumes its own
+     * cadence): no new client, no faster preview. Coalesced with a capture already in flight or asked
+     * for within {@link #INK_PRIORITY_COALESCE_MS}, bounded per opening.
+     */
+    private void requestInkCapture(String reason) {
+        if (!inkRoute() || !Boolean.TRUE.equals(shadeExpanded) || shadeGrid == null || lockedShadeOpening()) return;
+        long now = android.os.SystemClock.uptimeMillis();
+        if (inkPriorityGen != shadeOpens) { inkPriorityGen = shadeOpens; inkPriorityCount = 0; inkPriorityAt = 0; inkPriorityRequested = -1; }
+        String state;
+        if (resampleCancel != null) state = "coalesced:inFlight";
+        else if (inkPriorityRequested >= 0 || now - inkPriorityAt < INK_PRIORITY_COALESCE_MS) state = "coalesced:recent";
+        else if (inkPriorityCount >= INK_PRIORITY_MAX) state = "limit";
+        else {
+            inkPriorityAt = now; inkPriorityCount++;
+            inkPriorityRequested = now; inkPriorityReason = reason;
+            main.removeCallbacks(resample);
+            // Posted, not run inline: the expansion's layout of this frame comes first.
+            main.post(resample);
+            state = "requested";
+        }
+        Probe.log("SHADE_INK_CAPTURE", "generation=" + shadeOpens + " up=" + now + " reason=" + reason + " state=" + state
+                + " count=" + inkPriorityCount + " topology=" + inkTopology);
     }
 
     /** PR240 R3: section gap and flag agreement learnt from SystemUI's laid-out rows (-1: none yet). */
@@ -2320,6 +2399,7 @@ public final class HeadsUpHooks {
                     inkEarly = 0;
                     if (inkCorrectionAllowed() && !lockedShadeOpening()) {
                         inkState.setExpoAvailable(Tuning.get().sfShadeTonemapExpo);
+                        inkState.setDimAvailable(Tuning.get().sfShadeTonemapBidi);
                         inkEarly = inkState.planEarly(inkPlanCards(cards, inkPlaceQuality), inks[0], inks[1],
                                 INK_ALLOW_DARKEN, now);
                     }
@@ -2498,6 +2578,11 @@ public final class HeadsUpHooks {
         // tick keeps running, so leaving the QS for the shade captures on the next one (<= 250 ms).
         if (QsBackdrop.qsOnly()) { scheduleResample(RESAMPLE_MS); return; }
         ToneGrid shared=ShadeTone.live();
+        // PR240 R5: a prioritized ink capture takes its own fresh capture, never an earlier preview.
+        long priority = inkPriorityRequested;
+        String priorityReason = inkPriorityReason;
+        inkPriorityRequested = -1;
+        if (priority >= 0) shared = null;
         // A locked opening may hold the clock's wallpaper measurement (older than the opening):
         // only a capture taken during this opening may replace it, never one of the app before.
         if (shared != null && lockedOpenings == shadeOpens && shared.takenAt < shadeOpenAt) shared = null;
@@ -2526,6 +2611,9 @@ public final class HeadsUpHooks {
                 return;
             }
             long now = android.os.SystemClock.uptimeMillis();
+            if (priority >= 0) Probe.log("SHADE_INK_CAPTURE", "generation=" + generation + " up=" + now + " reason="
+                    + priorityReason + " state=ready requested=" + priority + " captured=" + grid.takenAt
+                    + " latencyMs=" + (now - priority));
             try { if (grid.takenAt >= shadeGrid.takenAt) offerGrid(grid, now - requested); }
             catch (RuntimeException | LinkageError e) { Probe.error("SHADE_RESAMPLE_FAILED", e); return; }
             boolean pending = sceneGate.pending() || headerInk.pending() || shadeHeaderGate.pending();
@@ -3157,6 +3245,7 @@ public final class HeadsUpHooks {
                 io.github.igorcv88.oneuiliquidglass.glass.ShadeBackdropBaseline.sample(grid, inkMemoryRect(grid));
         inkScene = whole.scene();
         inkState.setExpoAvailable(inkCorrectionAllowed() && Tuning.get().sfShadeTonemapExpo);
+        inkState.setDimAvailable(inkCorrectionAllowed() && Tuning.get().sfShadeTonemapBidi);
         inkLastGrid = grid;
         inkState.setOwned(inkOwned(cards));
         inkSeen(cards);
@@ -4357,6 +4446,11 @@ public final class HeadsUpHooks {
                 bodyMeasured = false;
             } else {
                 if (v.isShown() && shownAlpha(v) > 0.01f) shadeEarlyDraws++;
+                // PR240 R5: a plan made after this card's first tone pass (the acquisition's early plan,
+                // a new row's) is sent by this pre-draw, not one frame later by the next pass (R5 trace:
+                // first visible at 31-37 ms, first command at 42-54 ms). Map lookups only: a new key's
+                // evaluation is deduplicated by its evidence (planNewRow).
+                if (inkRoute() && SURFACE_SHADE.equals(toneSurface) && toneOpen == shadeOpens) inkPass();
                 firstVisible(v);
                 return;
             }
@@ -4401,6 +4495,13 @@ public final class HeadsUpHooks {
 
         /** PR239 WP3: the exceptional gain this card draws now (1: identity). */
         float inkGain = 1f;
+        /** PR240 R5: the unit this glass drew for, and its value across an owner change. */
+        final io.github.igorcv88.oneuiliquidglass.glass.ShadeInkHandoff inkHandoff =
+                new io.github.igorcv88.oneuiliquidglass.glass.ShadeInkHandoff();
+        long inkOwn, inkOwner;
+        String inkHandoffNote = "-";
+        /** PR240 R5: the opening whose first eligible ink route this glass logged (SHADE_INK_ROUTE). */
+        int inkRouteGen = -1;
         /** A secondary opacity floor changed: the next foreground pass re-walks the swapped text. */
         boolean refloor;
         final Runnable inkEase = this::inkPass;
@@ -4425,11 +4526,40 @@ public final class HeadsUpHooks {
             long own = r == null ? 0 : System.identityHashCode(r);
             // PR240 R4: the unit this glass draws for (its own row, or the collapsed group it inherits).
             long key = inkOwnerKey(own);
+            long now = android.os.SystemClock.uptimeMillis();
             if (eligible && !inkState.known(key)) planNewRow(key);
-            float g = eligible ? inkState.gain(key, android.os.SystemClock.uptimeMillis()) : 1f;
+            float g = 1f;
+            if (eligible) {
+                long was = inkHandoff.key();
+                float planned = inkState.gain(key, now);
+                // PR240 R5: across an owner change the glass keeps what it drew until the new unit's plan.
+                g = inkHandoff.draw(key, inkState.decided(key), inkState.target(key), planned, now);
+                String note = inkHandoff.note();
+                if (was != key || !note.equals(inkHandoffNote)) {
+                    if (was != 0) Probe.log("SHADE_INK_OWNER", "generation=" + shadeOpens + " up=" + now + " own=" + Long.toHexString(own)
+                                + " owner=" + Long.toHexString(was) + "->" + Long.toHexString(key) + " note=" + note
+                                + " drawn=" + fmt3(g) + " target=" + fmt3(inkState.target(key))
+                                + " decided=" + inkState.decided(key) + " via=" + inkState.path(key));
+                    inkHandoffNote = note;
+                }
+                if (inkRouteGen != shadeOpens) {
+                    inkRouteGen = shadeOpens;
+                    Probe.log("SHADE_INK_ROUTE", "generation=" + shadeOpens + " up=" + now + " tFromOpen="
+                            + (shadeOpenAt == 0 ? -1 : now - shadeOpenAt) + " own=" + Long.toHexString(own)
+                            + " owner=" + Long.toHexString(key) + " known=" + inkState.known(key)
+                            + " decided=" + inkState.decided(key) + " target=" + fmt3(inkState.target(key))
+                            + " draw=" + fmt3(g) + " visible=" + (b.isShown() && shownAlpha(b) > 0.01f));
+                }
+            } else inkHandoff.reset();
+            inkOwn = own; inkOwner = key;
             if (refloor && swapped && pendingSwap == null) setForeground(true);
             applyRegionalGain(g);
-            if (eligible && inkState.easing(key) && b != null) { b.removeCallbacks(inkEase); b.postOnAnimation(inkEase); }
+            if (eligible && b != null && (inkState.easing(key) || inkHandoff.busy())) {
+                b.removeCallbacks(inkEase);
+                // An easing value moves every frame; a held one only waits for its plan (or the bound).
+                if (inkState.easing(key) || inkHandoff.easing()) b.postOnAnimation(inkEase);
+                else b.postOnAnimationDelayed(inkEase, 50);
+            }
         }
 
         private void applyRegionalGain(float g) {
@@ -4439,6 +4569,7 @@ public final class HeadsUpHooks {
             if (target == inkGain && (compBridge == null || compBridge.regionalGain() == target)) return;
             float was = inkGain;
             int wasSlot = compBridge == null ? -1 : compBridge.encodedSlot();
+            String wasName = compBridge == null ? "-" : compBridge.encodedName();
             inkGain = target;
             boolean sent = false;
             if (compBridge != null) {
@@ -4446,28 +4577,35 @@ public final class HeadsUpHooks {
                 catch (ReflectiveOperationException | RuntimeException e) { Probe.error("SHADE_INK_GAIN_FAILED", e); }
             }
             int slot = compBridge == null ? -1 : compBridge.encodedSlot();
+            String name = compBridge == null ? "-" : compBridge.encodedName();
             // PR240 R4: one line per change of the ENCODED slot (what the compositor receives), with the
             // policy target, the drawn value and whether the radii were really re-sent: the target, the
-            // slot and the emission are three different things.
-            if ((was == 1f) != (target == 1f) || slot != wasSlot) {
+            // slot and the emission are three different things. R5: the target and path are the OWNER's
+            // (the unit this glass draws: its row or the collapsed group), with both keys and the
+            // encoded value with its direction (L lift, D reduction).
+            if ((was == 1f) != (target == 1f) || slot != wasSlot || !name.equals(wasName)) {
                 View v = background.get(), r = row.get();
                 long key = r == null ? 0 : System.identityHashCode(r);
+                long owner = inkOwner != 0 && key == inkOwn ? inkOwner : key;
                 Probe.log("SHADE_INK_CORRECTION", "viewId=" + Integer.toHexString(v == null ? 0 : System.identityHashCode(v))
-                        + " row=" + Long.toHexString(key)
-                        + " generation=" + shadeOpens + " t=" + android.os.SystemClock.uptimeMillis()
+                        + " row=" + Long.toHexString(key) + " owner=" + Long.toHexString(owner)
+                        + " generation=" + shadeOpens + " up=" + android.os.SystemClock.uptimeMillis()
                         + " from=" + fmt3(was) + " to=" + fmt3(target)
-                        + " target=" + fmt3(inkState.target(key)) + " slot=" + wasSlot + "->" + slot
-                        + " sent=" + sent + " via=" + inkState.path(key)
+                        + " target=" + fmt3(inkState.target(owner)) + " slot=" + wasSlot + "->" + slot
+                        + " enc=" + wasName + "->" + name + " handoff=" + inkHandoff.note()
+                        + " sent=" + sent + " via=" + inkState.path(owner)
                         + " curve=" + curve(target)
                         + " path=" + (compositorPath ? "compositor" : "none"));
             }
         }
 
-        /** expo:x/slot (tm:4 whole-card exposure) / gain:x (tm:2) / identity, for SHADE_INK_CORRECTION. */
+        /** expo:x/slot (lift) / dim:x/slot (tm:5 reduction) / gain:x (tm:2) / identity, for SHADE_INK_CORRECTION. */
         private String curve(float g) {
             if (io.github.igorcv88.oneuiliquidglass.glass.RegionalTone.isExpo(g)) {
                 int k = io.github.igorcv88.oneuiliquidglass.glass.RegionalTone.expoSlot(g);
-                return "expo:" + fmt3(io.github.igorcv88.oneuiliquidglass.glass.RegionalTone.expoGain(k)) + "/s" + k;
+                boolean dim = io.github.igorcv88.oneuiliquidglass.glass.RegionalTone.isDim(g);
+                float e = io.github.igorcv88.oneuiliquidglass.glass.RegionalTone.expoGain(k);
+                return (dim ? "dim:" + fmt3(1f / e) : "expo:" + fmt3(e)) + "/s" + k;
             }
             return g == 1f ? "identity" : "gain:" + fmt3(g);
         }
@@ -4477,6 +4615,7 @@ public final class HeadsUpHooks {
             if (b != null) b.removeCallbacks(inkEase);
             View r = row.get();
             if (r != null && inkState.generation() != shadeOpens) inkState.forget(System.identityHashCode(r));
+            inkHandoff.reset(); inkHandoffNote = "-";
             applyRegionalGain(1f);
         }
 
@@ -5961,6 +6100,8 @@ public final class HeadsUpHooks {
             // closed. In particular, do not wait for the first visible glass pre-draw to start
             // the PackageManager lookup and bitmap work on the worker thread.
             if (enabled && !pill) syncNotificationIcons();
+            // PR240 R5: a user expansion/collapse moves owners and makes new units (before its preDraw).
+            if ("setUserExpanded".equals(event) && !pill && inkRoute()) inkTopologyEvent("expand");
             if ("setHeadsUp".equals(event) && !isHeadsUp()) {
                 if (p3SettlePosted) { main.removeCallbacks(p3Settle); p3SettlePosted = false; }
                 p3LastSettleAt = 0;
