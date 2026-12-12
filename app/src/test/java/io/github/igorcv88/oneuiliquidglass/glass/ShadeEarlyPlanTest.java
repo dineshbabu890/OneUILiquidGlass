@@ -12,7 +12,7 @@ import java.util.Set;
 import org.junit.Test;
 
 /**
- * PR240 R4 C/D: the local plan made with the polarity plan, before the first draw, and its owners.
+ * Regression fixtures for global polarity at acquisition and group expansion.
  * Fixtures are the GOV_MIXED openings 50-54 of the R4 trace (white score, black score per unit as
  * logged, keys shortened): the COLLAPSED population (4 units, the group 4587 one unit) the
  * acquisition saw, and the EXPANDED one (7 units: the group header plus children 1283/d212/59ff).

@@ -455,7 +455,7 @@ public final class Tuning {
     public final boolean sfShadeRim;
     /** Optics 30: whether the compositor compiles the regional tonal operator (sf.clear tm:1 or tm:2). */
     public final boolean sfShadeTonemap;
-    /** PR239 WP3: the compositor decodes the fine gain scale (sf.clear tm:2); only then is a gain sent. */
+    /** Legacy capability for diagnostics only. The field path never sends a fine gain. */
     public final boolean sfShadeTonemapFine;
     public final boolean sfShadeField;
 

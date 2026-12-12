@@ -80,7 +80,7 @@ public final class HeadsUpHooks {
     private ShadeDecision acceptedShadeDecision;
     /**
      * PR239 WP3: the one Shade ink decision (ShadeInkPolicy) of the unlocked opening: polarity,
-     * secondary opacity and the exceptional per-card correction. Identity material for both inks.
+     * secondary opacity and one field direction for all eligible cards.
      */
     private final io.github.igorcv88.oneuiliquidglass.glass.ShadeInkState inkState =
             new io.github.igorcv88.oneuiliquidglass.glass.ShadeInkState();
@@ -109,7 +109,7 @@ public final class HeadsUpHooks {
     private boolean fieldReady;
 
     private static boolean inkRoute() { return Tuning.get().shadeInkOnly; }
-    /** Whether an exceptional correction may be offered at all: policy flag and the fine transport. */
+    /** Only enable the field when the compositor advertises its exact protocol. */
     private static boolean inkCorrectionAllowed() {
         Tuning t = Tuning.get();
         return t.shadeExceptional && t.sfShadeField;
@@ -2183,9 +2183,6 @@ public final class HeadsUpHooks {
                     inkState.acquire(shadeOpens, cards, inks[0], inks[1], ShadeTone.lightText(), inkScene,
                             memory.use() ? inkMemory.light : null, grid.takenAt, baseline);
                     inkPlanKey = key;
-                    // PR240 R4: the local plan on the same capture, before the first draw: a clear
-                    // deficit on a card placed by real layout commits now and is drawn from the first
-                    // frame; anything else stays identity, decided by the next reliable capture.
                     inkPlaceQuality = inkPlaceQuality(grid);
                     fieldReady = usableFieldEvidence();
                     logInk("SHADE_INK_DECISION", grid, true, cause);
