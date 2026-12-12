@@ -226,93 +226,98 @@ public final class RegionalTone {
         return (float) Math.pow(2.0, FINE_LOG2_MIN + FINE_LOG2_SPAN * u);
     }
 
-    // ---- PR240 R3 shadow toe (sf.clear tm:3): versioned, a superset of tm:2 ----
-    // tm:3 keeps tm:2's TR band and its gain slots 5..10 (identity and lift, bit for bit) and gives
-    // slots 0..4, tm:2's darkening (never sent: INK_ALLOW_DARKEN is false), to a shadow toe of floor
-    // F = TOE_F0 - TOE_STEP * slot. The module sends a toe only after reading tm:3, so a tm:2
-    // compositor never receives one, and a tm:3 compositor never advertises tm:2 (an older module
-    // could otherwise send a darkening gain that tm:3 decodes as a toe). Native: refract.h
-    // OULG_FS_REGIONAL_TOE. In the transport and in ShadeInkPolicy a toe is the negative number -F.
-    public static final float TOE_F0 = 0.125f, TOE_STEP = 0.02f;
-    public static final int TOE_SLOTS = 5;
-    /** Highest chroma scale the toe applies before it adds the remaining luminance as neutral light. */
-    public static final float TOE_CHROMA_MAX = 3f;
+    // ---- PR240 R4 whole-card exposure (sf.clear tm:4): a new semantics of the TR band ----
+    // Slot k (0..10) is an exposure of 2^(0.1 (k + 1) + 0.022 k^2) (x1.07 .. x9.85) applied to the card's
+    // refracted body in linear light over the whole card, then a black lift limited to near-black pixels
+    // and a soft shoulder on the largest channel (hue and chroma ratios kept; never darker than the input, white stays white); identity is
+    // no slot at all. tm:4 decodes neither tm:2's gain nor tm:3's toe: the module sends tm:4 slots only
+    // after reading tm:4 and tm:2 gains only after reading tm:2/tm:3. In the transport and in
+    // ShadeInkPolicy a tm:4 exposure is the negative number -gain (a tm:2 gain stays positive).
+    // Native: refract.h oulg_regional_expo.
+    public static final int EXPO_SLOTS = 11;
+    /** Black lift: at most this linear Y at black, 0.0035 per unit of gain above 1. */
+    public static final float EXPO_LIFT_MAX = 0.03f, EXPO_LIFT_PER_GAIN = 0.0035f, EXPO_LIFT_KNEE = 0.1f;
+    /** Shoulder on the largest linear channel: identity below it, a soft approach to 1 above. */
+    public static final float EXPO_SHOULDER = 0.8f;
 
-    /** The toe floor (linear Y at black) of toe slot {@code slot} (0..4): 0.125, 0.105, 0.085, 0.065, 0.045. */
-    public static float toeFloor(int slot) {
-        int k = Math.max(0, Math.min(TOE_SLOTS - 1, slot));
-        return TOE_F0 - TOE_STEP * k;
+    /** The exposure (linear gain) of tm:4 slot {@code slot} (0..10). */
+    public static float expoGain(int slot) {
+        int k = Math.max(0, Math.min(EXPO_SLOTS - 1, slot));
+        return (float) Math.pow(2.0, 0.1 * (k + 1) + 0.022 * k * k);
     }
 
-    /** Whether {@code g} (gain or -F) is a toe. */
-    public static boolean isToe(float g) { return Float.isFinite(g) && g < 0f; }
+    /** Whether {@code g} (transport value) is a tm:4 exposure (-gain). */
+    public static boolean isExpo(float g) { return Float.isFinite(g) && g < 0f; }
 
-    /** The toe slot whose floor is the smallest at or above {@code floor} (4 for any floor below slot 4's). */
-    public static int toeSlot(float floor) {
-        for (int k = TOE_SLOTS - 1; k >= 0; k--) if (toeFloor(k) >= floor - 1e-6f) return k;
-        return 0;
+    /** The tm:4 slot of an exposure gain: the nearest slot in log2 (-gain accepted). */
+    public static int expoSlot(float gain) {
+        float g = Math.abs(gain);
+        int best = 0;
+        double bestD = Double.MAX_VALUE;
+        for (int k = 0; k < EXPO_SLOTS; k++) {
+            double d = Math.abs(Math.log(expoGain(k)) - Math.log(Math.max(1e-6f, g)));
+            if (d < bestD) { bestD = d; best = k; }
+        }
+        return best;
+    }
+
+    /** The black lift tm:4 slot gain {@code g} adds at black. */
+    public static float expoLift(float g) { return Math.min(EXPO_LIFT_MAX, EXPO_LIFT_PER_GAIN * (g - 1f)); }
+
+    /** The shoulder of the largest channel {@code m} (identity at or below {@link #EXPO_SHOULDER}). */
+    static float shoulder(float m) {
+        if (m <= EXPO_SHOULDER) return m;
+        float k = 1f - EXPO_SHOULDER;
+        return EXPO_SHOULDER + k * (1f - (float) Math.exp((EXPO_SHOULDER - m) / k));
     }
 
     /**
-     * The toe's luminance curve: {@code y + F (1 - y/K)^2} below {@code K = 3F}, identity at and above
-     * it. C1 at K, f(0) = F, slope from 1/3 (at black) to 1 (at K): monotonic, never clips.
+     * oulg_regional_expo, exact mirror on one linear colour (alpha 1): x {@code g}, + the neutral black
+     * lift weighted by (1 - Y/0.1)^2 (only pixels the exposure leaves below Y 0.1), then the shoulder
+     * scales all channels by max(shoulder(max), input max)/max. Identity for g <= 1.
      */
-    public static float toe(float y, float floor) {
-        if (!(floor > 0f) || !(y >= 0f)) return Math.max(0f, y);
-        float k = 3f * floor;
-        if (y >= k) return y;
-        float q = 1f - y / k;
-        return y + floor * q * q;
-    }
-
-    /**
-     * The compositor's toe on one linear colour (oulg_regional_toe, exact mirror): luminance to
-     * {@code mix(y, toe(y), bw)}; the colour scaled by min(target/y, {@link #TOE_CHROMA_MAX}, 1/max)
-     * and the rest added as white (a convex mix with white: in gamut, never above 1). Identity at and
-     * above K and for bw 0.
-     */
-    public static float[] toeRgb(float[] lin, float floor, float bw) {
+    public static float[] expoRgb(float[] lin, float g) {
         float[] out = {lin[0], lin[1], lin[2]};
-        float w = Math.max(0f, Math.min(1f, bw));
-        if (!(floor > 1e-4f) || w <= 0f) return out;
-        float y = luminance(W709, lin[0], lin[1], lin[2]);
-        if (y >= 3f * floor) return out;
-        float yt = y + (toe(y, floor) - y) * w;
-        float mx = Math.max(lin[0], Math.max(lin[1], lin[2]));
-        float s = y > 1e-5f ? Math.min(Math.min(yt / y, TOE_CHROMA_MAX), 1f / Math.max(mx, 1e-5f)) : 0f;
-        float y1 = y * s;
-        float t = y1 < 0.9999f ? Math.max(0f, Math.min(1f, (yt - y1) / (1f - y1))) : 0f;
-        for (int i = 0; i < 3; i++) out[i] = lin[i] * s * (1f - t) + t;
+        if (!(g > 1f)) return out;
+        for (int i = 0; i < 3; i++) out[i] = Math.max(0f, lin[i]) * g;
+        float q = Math.max(1f - luminance(W709, out[0], out[1], out[2]) / EXPO_LIFT_KNEE, 0f);
+        float lift = expoLift(g) * q * q;
+        for (int i = 0; i < 3; i++) out[i] += lift;
+        float m = Math.max(out[0], Math.max(out[1], out[2]));
+        if (m > EXPO_SHOULDER) {
+            // Never below the input's own largest channel: an exposed pixel is never darker (each channel
+            // keeps at least its input, since the neutral lift only adds), white stays white.
+            float src = Math.max(Math.max(0f, lin[0]), Math.max(Math.max(0f, lin[1]), Math.max(0f, lin[2])));
+            float k = Math.max(shoulder(m), src) / m;
+            for (int i = 0; i < 3; i++) out[i] *= k;
+        }
         return out;
     }
 
-    /** The tm:3 slot of a transport value: a toe's slot (0..4), else {@link #fineSlot} (5..10 for lifts). */
-    public static int slot3(float g) {
-        if (isToe(g)) return toeSlot(-g);
-        return Math.max(GAIN_SLOTS / 2, fineSlot(g));
+    /** {@link #expoRgb} on a neutral sRGB code (the policy's backdrop samples): the exposed code. */
+    public static float expoCode(float code, float g) {
+        float y = srgbToLinear(Math.max(0f, Math.min(1f, code)));
+        float[] o = expoRgb(new float[]{y, y, y}, g);
+        return linearToSrgb(Math.min(1f, o[1]));
     }
 
-    /**
-     * Encodes a gain (>= 1) or a toe (-F) into the TR radius for tm:3; identity (slot 5) leaves
-     * {@code baseRadius} unchanged. A gain below 1 is identity here (tm:3 has no darkening).
-     */
-    public static float encodeRadius3(float baseRadius, float g) {
-        int slot = slot3(g);
-        if (baseRadius <= 42f || slot == GAIN_SLOTS / 2) return baseRadius;
+    /** Encodes a tm:4 exposure (-gain or gain > 1) into the TR radius; identity leaves it unchanged. */
+    public static float encodeRadius4(float baseRadius, float g) {
+        float gain = Math.abs(g);
+        if (baseRadius <= 42f || !(gain > 1.0001f)) return baseRadius;
+        int slot = expoSlot(gain);
         float frac = GAIN_BAND_LO + slot * (GAIN_BAND_SPAN / GAIN_SLOTS);
         float encoded = (float) Math.floor(baseRadius) + frac;
         return encoded <= baseRadius + 0.75f ? encoded : encoded - 1f;
     }
 
-    /** Decodes a TR radius as the tm:3 compositor: a gain (slots 5..10), -F (slots 0..4), 1 outside the band. */
-    public static float decodeRadius3(float ry) {
+    /** Decodes a TR radius as the tm:4 compositor: the exposure gain, 1 outside the band. */
+    public static float decodeRadius4(float ry) {
         if (ry <= 40f) return 1f;
         float frac = ry - (float) Math.floor(ry);
         if (frac < 0.22f || frac > 0.90f) return 1f;
         float u = Math.max(0f, Math.min(1f, (frac - GAIN_BAND_LO) / GAIN_BAND_SPAN));
-        int k = (int) Math.floor(u * GAIN_SLOTS + 0.5f);
-        if (k < TOE_SLOTS) return -toeFloor(k);
-        return (float) Math.pow(2.0, FINE_LOG2_MIN + FINE_LOG2_SPAN * u);
+        return expoGain((int) Math.floor(u * GAIN_SLOTS + 0.5f));
     }
 
     /** Smooth temporal step between frames so quantized gain changes never jump abruptly. */

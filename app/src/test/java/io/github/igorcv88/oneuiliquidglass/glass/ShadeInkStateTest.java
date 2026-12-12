@@ -100,14 +100,33 @@ public class ShadeInkStateTest {
         assertEquals(1, s.exceptions());
     }
 
-    @Test public void disagreeingSecondCaptureCommitsIdentity() {
+    @Test public void aTransientLegibleReadingNeverLocksIdentity() {
+        // R4: a demand, then one capture with no demand (the card's backdrop briefly lighter), then the
+        // demand again: one legible reading is not a decision (R4 trace: children committed "disagree"
+        // on their second capture and stayed identity while their deficit held).
         ShadeInkState s = opened(ShadeInkPolicyTest.govSplitY(false, .37f), .7f, 0);
         offer(s, ShadeInkPolicyTest.govSplitY(true, .37f), 125, .7f);
+        float first = s.target(6);
         offer(s, ShadeInkPolicyTest.govSplitY(true, .46f), 250, .7f); // no longer severe: no demand
+        if (first == 1f) {
+            assertFalse("one legible reading does not decide", s.decided(6));
+            offer(s, ShadeInkPolicyTest.govSplitY(true, .37f), 375, .7f);
+            assertTrue(s.decided(6));
+            assertNotEquals("the held deficit is corrected", 1f, s.target(6), 0f);
+        } else assertEquals("a clear demand committed on its capture stays", first, s.target(6), 0f);
+        float t = s.target(6);
+        offer(s, ShadeInkPolicyTest.govSplitY(true, .46f), 500, .7f);
+        assertEquals("decided once", t, s.target(6), 0f);
+    }
+
+    @Test public void identityNeedsTwoLegibleReadingsAndUndecidedCardsAreBounded() {
+        ShadeInkState s = opened(ShadeInkPolicyTest.govSplitY(false, .46f), .7f, 0);
+        offer(s, ShadeInkPolicyTest.govSplitY(true, .46f), 125, .7f);
+        assertFalse(s.decided(6));
+        assertEquals(1f, s.target(6), 0f);
+        offer(s, ShadeInkPolicyTest.govSplitY(true, .46f), 250, .7f);
         assertTrue(s.decided(6));
         assertEquals(1f, s.target(6), 0f);
-        offer(s, ShadeInkPolicyTest.govSplitY(true, .37f), 375, .7f);
-        assertEquals("decided once", 1f, s.target(6), 0f);
     }
 
     @Test public void noCorrectionWithoutTransportOrOnUnreliableEvidence() {

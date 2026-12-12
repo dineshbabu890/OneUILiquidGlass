@@ -102,26 +102,41 @@ public final class BackgroundBlurBridge implements Backdrop {
     /**
      * PR239 WP3 (sf.clear tm:2): sets the exceptional regional tonal gain for this refracting shade card.
      * Encoded into the TR corner radius's FP16-safe band [0.25..0.875] when compiled; no-op on optics 29.
+     * PR240 R4: a tm:4 exposure (-gain) only with tm:4, and then never a tm:2 gain. Returns whether the
+     * drawable's radii were re-sent (a new slot reached the bridge); false when the slot is unchanged
+     * or the transport is off. The radii reaching SurfaceFlinger is not proof of the render.
      */
-    public void setRegionalGain(float gain) throws ReflectiveOperationException {
+    public boolean setRegionalGain(float gain) throws ReflectiveOperationException {
         // PR239 WP3: only the fine transport (sf.clear tm:2/3) carries a gain; it is exactly 1 otherwise.
-        // PR240 R3: a toe (-F) is kept only when the compositor decodes it (tm:3); otherwise identity.
         float clamped;
-        if (RegionalTone.isToe(gain)) clamped = Tuning.get().sfShadeTonemapToe ? -RegionalTone.toeFloor(RegionalTone.toeSlot(-gain)) : 1f;
+        Tuning t = Tuning.get();
+        if (RegionalTone.isExpo(gain)) clamped = t.sfShadeTonemapExpo ? -RegionalTone.expoGain(RegionalTone.expoSlot(gain)) : 1f;
+        else if (t.sfShadeTonemapExpo) clamped = 1f; // tm:4 decodes no tm:2 gain
         else clamped = Float.isFinite(gain) ? Math.max(RegionalTone.FINE_MIN, Math.min(RegionalTone.FINE_MAX, gain)) : 1f;
-        if (clamped == regionalGain || (RegionalTone.isToe(clamped) == RegionalTone.isToe(regionalGain) && slot(clamped) == slot(regionalGain))) {
+        if (clamped == regionalGain || (RegionalTone.isExpo(clamped) == RegionalTone.isExpo(regionalGain) && slot(clamped) == slot(regionalGain))) {
             regionalGain = clamped;
-            return;
+            return false;
         }
         regionalGain = clamped;
-        if (built && shadeRefracting() && Tuning.get().sfShadeTonemapFine) {
+        if (built && shadeRefracting() && (t.sfShadeTonemapFine || t.sfShadeTonemapExpo)) {
             update(lastPx, lastTint, lastRadii);
+            return true;
         }
+        return false;
+    }
+
+    /** The slot the current value encodes (tm:4: 0..10, tm:2: 0..10 with 5 identity; -1: identity / off). */
+    public int encodedSlot() {
+        Tuning t = Tuning.get();
+        if (!built || !shadeRefracting()) return -1;
+        if (t.sfShadeTonemapExpo) return RegionalTone.isExpo(regionalGain) ? RegionalTone.expoSlot(regionalGain) : -1;
+        if (t.sfShadeTonemapFine) { int k = RegionalTone.fineSlot(regionalGain); return k == RegionalTone.GAIN_SLOTS / 2 ? -1 : k; }
+        return -1;
     }
 
     public float regionalGain() { return regionalGain; }
 
-    private static int slot(float g) { return RegionalTone.isToe(g) ? RegionalTone.slot3(g) : RegionalTone.fineSlot(g); }
+    private static int slot(float g) { return RegionalTone.isExpo(g) ? RegionalTone.expoSlot(g) : RegionalTone.fineSlot(g); }
     private BackgroundBlurBridge(Drawable d, boolean lensMode) throws ReflectiveOperationException {
         drawable = d;
         this.lensMode = lensMode;
@@ -305,8 +320,8 @@ public final class BackgroundBlurBridge implements Backdrop {
             }
             tl = SemBlurBridge.cornerTag(tl, profile); tr = SemBlurBridge.cornerTag(tr, profile);
             bl = SemBlurBridge.cornerTag(bl, profile); br = SemBlurBridge.cornerTag(br, profile);
-            if (refract && t.sfShadeTonemapFine && !pill && !nowBar) {
-                tr = t.sfShadeTonemapToe ? RegionalTone.encodeRadius3(tl, regionalGain)
+            if (refract && (t.sfShadeTonemapFine || t.sfShadeTonemapExpo) && !pill && !nowBar) {
+                tr = t.sfShadeTonemapExpo ? RegionalTone.encodeRadius4(tl, regionalGain)
                         : RegionalTone.encodeGainRadiusFine(tl, regionalGain);
             }
             boolean profileEncoded = false;

@@ -26,10 +26,22 @@ import java.util.Map;
  *             ({@code noEvidence}/{@code insufficient}) and the first reliable sample admits the other
  *             ink.</li>
  *       </ul></li>
- *   <li><b>Application</b>: per-card exceptional gains. A card's correction is decided ONCE per plan:
- *       identity at its first reliable measured evaluation unless the policy asks for one, and then
- *       only if the next distinct capture asks for the same within {@link #AGREE} (else identity). It
- *       is never retargeted afterwards (no monitoring loop), never started while a revision is pending,
+ *   <li><b>Application</b> (PR240 R4): per-card corrections (tm:4 whole-card exposure slots, or the
+ *       tm:2 gain on an older compositor), decided ONCE per plan for each unit that has an optical owner
+ *       ({@link #setOwned}; a unit without one is logged noGlass, never committed):
+ *       <ul>
+ *         <li><b>early</b> ({@link #planEarly}): at the acquisition, on the same capture, before the
+ *             first draw (and for a unit that first appears later, before its first draw): a clear
+ *             deficit (still one with the backdrop {@link ShadeInkPolicy#ROBUST_LSTAR} L* lighter) on
+ *             measured or real-layout places commits and is drawn from the first frame; exactly one
+ *             confirmation follows (agree: kept; legible: released; else adjusted once);</li>
+ *         <li>otherwise on reliable measured captures: a clear demand on one capture, a marginal one on
+ *             two agreeing captures, identity on two legible readings (never one), identity
+ *             ("unstable") after {@link #MARGINAL_TRIES} captures without either;</li>
+ *         <li>a change of a card already visible moves over {@link #LATE_MS} on the absolute frame
+ *             clock (log magnitude), whatever the callback rate.</li>
+ *       </ul>
+ *       Never retargeted afterwards (no monitoring loop), never started while a revision is pending,
  *       released when the card is forgotten, and cleared with the plan.</li>
  * </ol>
  */
@@ -37,52 +49,86 @@ public final class ShadeInkState {
     /** Exceptional revision: distinct confirming captures and the capture-time span they must cover. */
     public static final int REVISION_CONFIRM = 3;
     public static final long REVISION_SPAN_MS = 500;
-    /** Easing time constant of an entering/leaving correction (log space, elapsed time). */
-    public static final long TAU_MS = 160;
     /** Two demands of one card agree when their gains differ by at most this in |ln g|. */
     public static final float AGREE = .10f;
-    /** A toe moves one slot (0.02 of floor) per this many ms: about 200 ms from identity to the strongest. */
-    public static final long TOE_STEP_MS = 40;
+    /**
+     * PR240 R4: a correction that changes while its card is already visible (an early plan adjusted
+     * by its one confirmation, a card committed after its first draw, a release) moves to its target in
+     * this time, interpolated on the absolute frame clock (log magnitude), whatever the callback rate:
+     * a late frame lands where the clock says, it never replays the steps it missed.
+     */
+    public static final long LATE_MS = 120;
     /** |ln g| below which the applied gain snaps onto its target. */
     static final float SNAP = .004f;
 
     /**
-     * PR240 R3: whether the compositor decodes the shadow toe (sf.clear tm:3). Only then may a dark-ink
-     * card the gain budget cannot make readable take a toe (-F); otherwise it stays "unreachable".
+     * PR240 R4: whether the compositor decodes the whole-card exposure (sf.clear tm:4). Only then are
+     * corrections tm:4 slots (-gain, {@link RegionalTone#expoGain}); otherwise the tm:2 gain.
      */
-    private boolean toeAvailable;
+    private boolean expoAvailable;
 
-    public void setToeAvailable(boolean available) { toeAvailable = available; }
+    public void setExpoAvailable(boolean available) { expoAvailable = available; }
 
-    public boolean toeAvailable() { return toeAvailable; }
+    public boolean expoAvailable() { return expoAvailable; }
 
     /**
-     * Two demands agree: both lifts within {@link #AGREE} in |ln g|, or both toes at most one slot
-     * apart. A lift and a toe never agree (the card sits at the budget's edge: identity).
+     * Two demands agree: both lifts within {@link #AGREE} in |ln g|, or both tm:4 exposures at most one
+     * slot apart. A lift and an exposure never agree.
      */
     static boolean agree(float a, float b) {
         if (a == 1f || b == 1f) return false;
-        boolean ta = RegionalTone.isToe(a), tb = RegionalTone.isToe(b);
-        if (ta != tb) return false;
-        if (ta) return Math.abs(RegionalTone.toeSlot(-a) - RegionalTone.toeSlot(-b)) <= 1;
+        boolean ea = RegionalTone.isExpo(a), eb = RegionalTone.isExpo(b);
+        if (ea != eb) return false;
+        if (ea) return Math.abs(RegionalTone.expoSlot(a) - RegionalTone.expoSlot(b)) <= 1;
         return (a - 1f) * (b - 1f) > 0f && Math.abs(Math.log(a / b)) <= AGREE;
     }
 
-    /** The more conservative of two agreeing demands: the smaller lift, or the smaller toe floor. */
+    /** The more conservative of two agreeing demands: the smaller lift or exposure. */
     static float conservative(float a, float b) {
-        if (RegionalTone.isToe(a)) return Math.max(a, b); // -F: the larger value is the smaller floor
-        return Math.abs(Math.log(a)) < Math.abs(Math.log(b)) ? a : b;
+        return Math.abs(Math.log(Math.abs(a))) < Math.abs(Math.log(Math.abs(b))) ? a : b;
     }
 
     private static final class Corr {
         boolean committed;
+        /** Planned before the card's first draw (acquisition or new owner): one confirmation left. */
+        boolean early;
         float wanted = 1f;
         float target = 1f;
         float applied = 1f;
-        long appliedAt = -1;
+        /** The applied value when the current change started, and its frame time (-1: not started). */
+        float from = 1f;
+        long changeAt = -1;
+        /** The change is applied at once (planned before the first draw), not interpolated. */
+        boolean instant;
         /** Why a card committed at identity (its policy reason, or disagree). */
         String why;
+        /** How the target was reached (early, confirmed, adjusted, released, single, second, unstable). */
+        String path = "-";
+        /** Distinct reliable captures that evaluated the card before it was decided (R4: bounded). */
+        int tries;
+        /** Of those, the ones that found it legible (identity needs two). */
+        int legible;
     }
+
+    /**
+     * PR240 R4: captures an undecided card may take. A disagreement no longer locks identity for the
+     * rest of the plan (R4 trace: two children committed "disagree" on their second capture and stayed
+     * identity while their deficit held), and one legible reading does not either: identity needs two
+     * legible readings, a marginal demand two agreeing ones. After this many captures without either
+     * the card commits identity ("unstable").
+     */
+    public static final int MARGINAL_TRIES = 3;
+
+    /**
+     * PR240 R4: the unit keys that have an optical owner (a glass drawable of their own, or one that
+     * inherits from them). Null: every key (tests, or owners not resolved). A unit without one is
+     * logged noGlass and never planned: it is neither committed nor counted as an exception.
+     */
+    private java.util.Set<Long> owned;
+
+    public void setOwned(java.util.Set<Long> owned) { this.owned = owned; }
+
+    private boolean owned(long key) { return owned == null || owned.contains(key); }
 
     private void mark(List<ShadeInkPolicy.Card> evidence, String why) {
         reasons.clear();
@@ -277,45 +323,120 @@ public final class ShadeInkState {
         return false;
     }
 
-    /** One decision per card per plan; see the class comment. */
+    /**
+     * PR240 R4: whether the demand of {@code card} is clear: it still asks for a correction with its
+     * backdrop {@link ShadeInkPolicy#ROBUST_LSTAR} lighter (a transient or marginal reading never
+     * commits a change on one capture).
+     */
+    private boolean clear(ShadeInkPolicy.Card card, ShadeInkPolicy.Ink applied, boolean allowDarken) {
+        List<ShadeInkPolicy.Card> lighter = ShadeInkPolicy.perturbed(List.of(card), applied.light() ? -ShadeInkPolicy.ROBUST_LSTAR
+                : ShadeInkPolicy.ROBUST_LSTAR);
+        return ShadeInkPolicy.correction(lighter.get(0), applied, secondaryAlpha, allowDarken, expoAvailable) != 1f;
+    }
+
+    /**
+     * PR240 R4: plans {@code card} before its first draw (the acquisition, or a row that becomes
+     * visible later: an expanded group's child). Only a clear demand on a card whose text places come
+     * from a real layout ({@code measured}) commits, applied at once; anything else stays undecided
+     * (identity drawn, decided by the next reliable capture). An early commit keeps exactly one
+     * confirmation. Returns the reason.
+     */
+    public String planEarly(ShadeInkPolicy.Card card, ShadeInkPolicy.Ink applied, boolean allowDarken, long now) {
+        if (card == null || cards.containsKey(card.key())) return "known";
+        if (!owned(card.key())) return "noGlass";
+        String why = ShadeInkPolicy.correctionReason(card, applied, secondaryAlpha, allowDarken, expoAvailable);
+        if (!card.measured() || !card.known()) return "early:" + why;
+        float g = ShadeInkPolicy.correction(card, applied, secondaryAlpha, allowDarken, expoAvailable);
+        if (g == 1f) return "early:" + why; // legible: undecided, never locked at identity on one reading
+        if (!clear(card, applied, allowDarken)) return "early:notClear";
+        Corr c = new Corr();
+        c.committed = true; c.early = true; c.target = g; c.applied = g; c.from = g; c.instant = true;
+        c.changeAt = now; c.path = "early";
+        cards.put(card.key(), c);
+        reasons.put(card.key(), "early:" + why);
+        return "early:" + why;
+    }
+
+    /**
+     * PR240 R4: the acquisition's local plan, right after {@link #acquire} and before the first draw, on
+     * the same capture: {@link #planEarly} for every card of its evidence under the planned ink. The
+     * caller passes cards as measured only when their text places come from SystemUI's real layout
+     * (not a generic band); the rest stays undecided. Returns the number of early commits.
+     */
+    public int planEarly(List<ShadeInkPolicy.Card> evidence, ShadeInkPolicy.Ink light, ShadeInkPolicy.Ink dark,
+                         boolean allowDarken, long now) {
+        reasons.clear();
+        if (evidence == null || ink == null) return 0;
+        int n = 0;
+        for (ShadeInkPolicy.Card card : evidence) {
+            String r = planEarly(card, ink ? light : dark, allowDarken, now);
+            reasons.put(card.key(), r);
+            Corr c = cards.get(card.key());
+            if (c != null && c.early) n++;
+        }
+        return n;
+    }
+
+    /** One decision per card per plan (plus one confirmation of an early plan); see the class comment. */
     private void planCorrections(List<ShadeInkPolicy.Card> evidence, ShadeInkPolicy.Ink applied, boolean allowDarken) {
         ShadeInkPolicy.Decision a = ShadeInkPolicy.applied(evidence, applied, secondaryAlpha);
-        a = ShadeInkPolicy.withCorrections(a, evidence, applied, allowDarken, toeAvailable);
+        a = ShadeInkPolicy.withCorrections(a, evidence, applied, allowDarken, expoAvailable);
         reasons.clear();
         for (int i = 0; i < evidence.size() && i < a.cards().size(); i++) {
             ShadeInkPolicy.Card card = evidence.get(i);
-            String why = ShadeInkPolicy.correctionReason(card, applied, secondaryAlpha, allowDarken, toeAvailable);
+            String why = ShadeInkPolicy.correctionReason(card, applied, secondaryAlpha, allowDarken, expoAvailable);
             if (!card.measured() || !card.known()) { reasons.put(card.key(), why); continue; }
-            ShadeInkPolicy.CardResult r = a.cards().get(i);
+            if (!owned(card.key())) { reasons.put(card.key(), "noGlass:" + why); continue; }
+            float g = a.cards().get(i).gain();
             Corr c = cards.get(card.key());
+            if (c != null && c.committed && c.early) {
+                // The one early confirmation: kept when it agrees (no pulse), released only on a card
+                // this capture finds legible, adjusted once otherwise; then final.
+                c.early = false;
+                if (g == c.target || agree(g, c.target)) { c.path = "confirmed"; reasons.put(card.key(), "confirmed"); }
+                else if (g == 1f) { c.why = why; c.path = "released"; retarget(c, 1f); reasons.put(card.key(), "released:" + why); }
+                else { c.path = "adjusted"; retarget(c, g); reasons.put(card.key(), "adjusted"); }
+                continue;
+            }
             if (c != null && c.committed) {
-                reasons.put(card.key(), c.target != 1f ? (RegionalTone.isToe(c.target) ? "committed:toe" : "committed:gain")
+                reasons.put(card.key(), c.target != 1f ? (RegionalTone.isExpo(c.target) ? "committed:expo" : "committed:gain")
                         : "committed:" + (c.why == null ? why : c.why));
                 continue;
             }
-            float g = r.gain();
-            if (c == null) {
-                c = new Corr();
-                cards.put(card.key(), c);
-                if (g == 1f) { c.committed = true; c.why = why; reasons.put(card.key(), why); }
-                else { c.wanted = g; reasons.put(card.key(), "waitingSecond"); }
-                continue;
-            }
-            // Second distinct capture: commit the agreeing, more conservative gain, or identity.
-            c.committed = true;
-            if (agree(g, c.wanted)) {
+            if (c == null) { c = new Corr(); cards.put(card.key(), c); }
+            c.tries++;
+            if (g != 1f && clear(card, applied, allowDarken)) {
+                // A clear demand on reliable measured evidence commits on this capture.
+                c.committed = true; c.path = c.tries == 1 ? "single" : "clear"; retarget(c, g);
+                reasons.put(card.key(), RegionalTone.isExpo(g) ? "expo" : "gain");
+            } else if (g != 1f && c.wanted != 1f && agree(g, c.wanted)) {
+                // Two distinct captures of a marginal demand agree: the more conservative one.
                 float t = conservative(g, c.wanted);
-                retarget(c, t);
-                reasons.put(card.key(), RegionalTone.isToe(t) ? "toe" : "gain");
+                c.committed = true; c.path = "second"; retarget(c, t);
+                reasons.put(card.key(), RegionalTone.isExpo(t) ? "expo" : "gain");
+            } else if (g == 1f && c.legible++ >= 1) {
+                // Identity is committed on two legible readings, never on one (a transient reading).
+                c.committed = true; c.path = "legible"; c.why = why; reasons.put(card.key(), why);
+            } else if (c.tries >= MARGINAL_TRIES) {
+                c.committed = true; c.path = "unstable"; c.why = "unstable"; reasons.put(card.key(), "unstable");
+            } else {
+                if (g != 1f) c.wanted = g;
+                reasons.put(card.key(), g == 1f ? "pending:" + why : c.tries == 1 ? "waitingSecond" : "retry" + c.tries);
             }
-            else { c.why = "disagree"; reasons.put(card.key(), "disagree"); }
         }
     }
 
     private static void retarget(Corr c, float target) {
         if (c.target == target) return;
         c.target = target;
-        c.appliedAt = -1;
+        c.changeAt = -1;
+        c.instant = false;
+    }
+
+    /** How {@code key}'s target was reached (early, confirmed, adjusted, released, single, second; "-"). */
+    public String path(long key) {
+        Corr c = cards.get(key);
+        return c == null ? "-" : c.path;
     }
 
     /** The committed target of {@code key} (1: identity or undecided). */
@@ -323,6 +444,9 @@ public final class ShadeInkState {
         Corr c = cards.get(key);
         return c == null ? 1f : c.target;
     }
+
+    /** Whether any capture or early plan of this plan has evaluated {@code key}. */
+    public boolean known(long key) { return cards.containsKey(key); }
 
     /** Whether {@code key}'s correction is decided for this plan. */
     public boolean decided(long key) {
@@ -333,36 +457,28 @@ public final class ShadeInkState {
     /** Number of cards with a committed correction other than identity (exceptions of the plan). */
     public int exceptions() {
         int n = 0;
-        for (Corr c : cards.values()) if (c.committed && c.target != 1f) n++;
+        for (Map.Entry<Long, Corr> e : cards.entrySet()) if (e.getValue().committed && e.getValue().target != 1f && owned(e.getKey())) n++;
         return n;
     }
 
     /**
-     * The gain to draw {@code key} with at frame time {@code uptime}: eased towards the target by
-     * elapsed time. Exactly 1 for an unknown or identity card.
+     * The value to draw {@code key} with at frame time {@code uptime} (a tm:2 gain, a tm:4 -gain, or
+     * exactly 1 for an unknown or identity card). A plan made before the card's first draw is its value
+     * from that draw on; a change of a visible card moves over {@link #LATE_MS} on the frame clock.
      */
     public float gain(long key, long uptime) {
         Corr c = cards.get(key);
         if (c == null) return 1f;
         if (c.applied == c.target) return c.applied;
-        if (c.appliedAt < 0 || uptime <= c.appliedAt) { if (c.appliedAt < 0) c.appliedAt = uptime; return c.applied; }
-        long dt = uptime - c.appliedAt;
-        c.appliedAt = uptime;
-        // A toe is a discrete curve slot, not a gain: it ramps one slot per TOE_STEP_MS through the
-        // weaker floors (identity -> F 0.045 -> ... -> target, and back), never one jump of the floor.
-        if (RegionalTone.isToe(c.target) || RegionalTone.isToe(c.applied)) {
-            if (!RegionalTone.isToe(c.applied) && c.applied != 1f) { c.applied = 1f; return c.applied; }
-            if (dt < TOE_STEP_MS) { c.appliedAt = uptime - dt; return c.applied; }
-            int cur = RegionalTone.isToe(c.applied) ? RegionalTone.toeSlot(-c.applied) : RegionalTone.TOE_SLOTS;
-            int to = RegionalTone.isToe(c.target) ? RegionalTone.toeSlot(-c.target) : RegionalTone.TOE_SLOTS;
-            cur += Integer.compare(to, cur);
-            c.applied = cur == to ? c.target : cur >= RegionalTone.TOE_SLOTS ? 1f : -RegionalTone.toeFloor(cur);
-            return c.applied;
-        }
-        double from = Math.log(c.applied), to = Math.log(c.target);
-        double k = Math.exp(-dt / (double) TAU_MS);
-        double next = to + (from - to) * k;
-        c.applied = Math.abs(next - to) < SNAP ? c.target : (float) Math.exp(next);
+        if (c.instant) { c.applied = c.target; return c.applied; }
+        if (c.changeAt < 0 || uptime < c.changeAt) { c.changeAt = uptime; c.from = c.applied; return c.applied; }
+        double f = Math.min(1.0, (uptime - c.changeAt) / (double) LATE_MS);
+        boolean expo = RegionalTone.isExpo(c.target) || RegionalTone.isExpo(c.from);
+        double a = Math.log(Math.abs(c.from)), b = Math.log(Math.abs(c.target));
+        double m = a + (b - a) * f;
+        if (f >= 1.0 || Math.abs(m - b) < SNAP) { c.applied = c.target; return c.applied; }
+        float v = (float) Math.exp(m);
+        c.applied = Math.abs(v - 1f) < 1e-4f ? 1f : expo ? -v : v;
         return c.applied;
     }
 

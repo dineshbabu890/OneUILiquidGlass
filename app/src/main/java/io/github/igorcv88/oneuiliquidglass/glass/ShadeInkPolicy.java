@@ -219,7 +219,7 @@ public final class ShadeInkPolicy {
     /** The backdrop code after a linear-light gain (white completes a lift past SDR white, as the compositor). */
     public static float gained(float code, float gain) {
         if (gain == 1f) return code;
-        if (RegionalTone.isToe(gain)) return RegionalTone.linearToSrgb(RegionalTone.toe(RegionalTone.srgbToLinear(clamp(code)), -gain));
+        if (RegionalTone.isExpo(gain)) return RegionalTone.expoCode(code, -gain);
         float y = RegionalTone.srgbToLinear(clamp(code)) * gain;
         return RegionalTone.linearToSrgb(Math.min(1f, Math.max(0f, y)));
     }
@@ -287,22 +287,24 @@ public final class ShadeInkPolicy {
      * measured, known, its main text below {@link #CORRECTION_ELIGIBLE}, the direction is allowed
      * (lift for dark ink; darken for light ink only with {@code allowDarken}), and the budget brings the
      * main text to {@link #CORRECTION_ACCEPT}; then the smallest such gain (never the bound "because it
-     * reduces the residual"). PR240 R3: when the gain budget cannot reach it under dark ink and the
-     * compositor decodes the shadow toe ({@code allowToe}: sf.clear tm:3), the smallest toe slot that
-     * does, as {@code -F} ({@link RegionalTone#toe}); a card no toe slot makes readable keeps 1.
+     * reduces the residual"). PR240 R4: with the whole-card exposure ({@code expo}: sf.clear tm:4),
+     * dark ink only, the smallest tm:4 slot that brings the main text to {@link #CORRECTION_ACCEPT},
+     * evaluated with the compositor's exact operator ({@link RegionalTone#expoCode}), as {@code -gain};
+     * 1 when no slot does. The tm:2 gain is then never used (tm:4 does not decode it).
      */
     public static float correction(Card card, Ink ink, float alpha, boolean allowDarken) {
         return correction(card, ink, alpha, allowDarken, false);
     }
 
-    public static float correction(Card card, Ink ink, float alpha, boolean allowDarken, boolean allowToe) {
+    public static float correction(Card card, Ink ink, float alpha, boolean allowDarken, boolean expo) {
         if (!card.measured || !card.known) return 1f;
         if (ink.light && !allowDarken) return 1f;
         CardResult none = at(card, ink, alpha, 1f);
         float main = none.main();
         if (!Float.isFinite(main) || main >= CORRECTION_ELIGIBLE) return 1f;
+        if (expo) return ink.light ? 1f : exposure(card, ink, alpha);
         float bound = ink.light ? DARKEN_MIN : LIFT_MAX;
-        if (!(at(card, ink, alpha, bound).main() >= CORRECTION_ACCEPT)) return ink.light || !allowToe ? 1f : toe(card, ink, alpha);
+        if (!(at(card, ink, alpha, bound).main() >= CORRECTION_ACCEPT)) return 1f;
         double lo = 0, hi = Math.log(bound);
         for (int i = 0; i < 16; i++) {
             double mid = (lo + hi) * .5;
@@ -311,10 +313,10 @@ public final class ShadeInkPolicy {
         return Math.abs(hi) < IDENTITY_DEADBAND ? 1f : (float) Math.exp(hi);
     }
 
-    /** The smallest toe slot bringing the main text to {@link #CORRECTION_ACCEPT} (-F), or 1 when none does. */
-    static float toe(Card card, Ink ink, float alpha) {
-        for (int k = RegionalTone.TOE_SLOTS - 1; k >= 0; k--) {
-            float g = -RegionalTone.toeFloor(k);
+    /** The smallest tm:4 slot bringing the main text to {@link #CORRECTION_ACCEPT} (-gain), or 1 when none does. */
+    static float exposure(Card card, Ink ink, float alpha) {
+        for (int k = 0; k < RegionalTone.EXPO_SLOTS; k++) {
+            float g = -RegionalTone.expoGain(k);
             if (at(card, ink, alpha, g).main() >= CORRECTION_ACCEPT) return g;
         }
         return 1f;
@@ -322,26 +324,27 @@ public final class ShadeInkPolicy {
 
     /**
      * Why {@code card} takes (or not) an exceptional correction under {@code ink} (SHADE_INK_* logs):
-     * noSample (no capture under its text), notMeasured (resting projection), noText, legible (main
-     * at or above {@link #CORRECTION_ELIGIBLE}), noDarken (light ink, darkening disabled),
-     * unreachable (neither the gain budget nor, when allowed, the toe brings it to
-     * {@link #CORRECTION_ACCEPT}), imperceptible (inside the deadband), gain or toe.
+     * noSample (no capture under its text), notMeasured (no projection good enough to plan on), noText,
+     * legible (main at or above {@link #CORRECTION_ELIGIBLE}), noDarken (light ink, darkening disabled),
+     * unreachable (neither the gain budget nor, under tm:4, the strongest exposure brings it to
+     * {@link #CORRECTION_ACCEPT}: unreachable:expo), imperceptible (inside the deadband), gain or expo.
      */
     public static String correctionReason(Card card, Ink ink, float alpha, boolean allowDarken) {
         return correctionReason(card, ink, alpha, allowDarken, false);
     }
 
-    public static String correctionReason(Card card, Ink ink, float alpha, boolean allowDarken, boolean allowToe) {
+    public static String correctionReason(Card card, Ink ink, float alpha, boolean allowDarken, boolean expo) {
         if (!card.known) return "noSample";
         if (!card.measured) return "notMeasured";
         float main = at(card, ink, alpha, 1f).main();
         if (!Float.isFinite(main)) return "noText";
         if (main >= CORRECTION_ELIGIBLE) return "legible";
         if (ink.light && !allowDarken) return "noDarken";
-        float g = correction(card, ink, alpha, allowDarken, allowToe);
-        if (RegionalTone.isToe(g)) return "toe";
+        float g = correction(card, ink, alpha, allowDarken, expo);
+        if (RegionalTone.isExpo(g)) return "expo";
+        if (expo) return ink.light ? "noDarken" : "unreachable:expo";
         float bound = ink.light ? DARKEN_MIN : LIFT_MAX;
-        if (!(at(card, ink, alpha, bound).main() >= CORRECTION_ACCEPT)) return allowToe && !ink.light ? "unreachable:toe" : "unreachable";
+        if (!(at(card, ink, alpha, bound).main() >= CORRECTION_ACCEPT)) return "unreachable";
         return g == 1f ? "imperceptible" : "gain";
     }
 
@@ -632,13 +635,13 @@ public final class ShadeInkPolicy {
         return withCorrections(d, cards, ink, allowDarken, false);
     }
 
-    public static Decision withCorrections(Decision d, List<Card> cards, Ink ink, boolean allowDarken, boolean allowToe) {
+    public static Decision withCorrections(Decision d, List<Card> cards, Ink ink, boolean allowDarken, boolean expo) {
         if (d == null || cards == null || ink.light != d.lightInk()) return d;
         List<CardResult> out = new ArrayList<>(d.cards().size());
         for (int i = 0; i < cards.size() && i < d.cards().size(); i++) {
             Card c = cards.get(i);
             CardResult r = d.cards().get(i);
-            float g = correction(c, ink, d.secondaryAlpha(), allowDarken, allowToe);
+            float g = correction(c, ink, d.secondaryAlpha(), allowDarken, expo);
             out.add(g == 1f ? r : at(c, ink, d.secondaryAlpha(), g));
         }
         return new Decision(d.lightInk(), d.secondaryAlpha(), java.util.Collections.unmodifiableList(out), d.reason(),

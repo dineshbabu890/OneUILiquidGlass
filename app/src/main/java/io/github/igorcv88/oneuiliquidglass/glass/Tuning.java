@@ -457,8 +457,8 @@ public final class Tuning {
     public final boolean sfShadeTonemap;
     /** PR239 WP3: the compositor decodes the fine gain scale (sf.clear tm:2); only then is a gain sent. */
     public final boolean sfShadeTonemapFine;
-    /** PR240 R3: the compositor decodes the shadow toe (sf.clear tm:3); only then is a toe (-F) sent. */
-    public final boolean sfShadeTonemapToe;
+    /** PR240 R4: the compositor decodes the whole-card exposure (sf.clear tm:4); then no tm:2 gain is sent. */
+    public final boolean sfShadeTonemapExpo;
     /**
      * PR239 WP3 (debug.oulg.shadeinkonly, default on): the unlocked shade's one foreground-first ink
      * policy (ShadeInkPolicy): identity material for both inks, no veil, no panel dim or light style
@@ -692,7 +692,7 @@ public final class Tuning {
         sfShadeRim = compiledShadeRim(prop("sf.clear", ""));
         sfShadeTonemap = compiledShadeTonemap(prop("sf.clear", ""));
         sfShadeTonemapFine = compiledShadeTonemapFine(prop("sf.clear", ""));
-        sfShadeTonemapToe = compiledShadeTonemapToe(prop("sf.clear", ""));
+        sfShadeTonemapExpo = compiledShadeTonemapExpo(prop("sf.clear", ""));
         // Technical kill-switches (not UI settings): on unless set to 0.
         shadeInkOnly = number("shadeinkonly", KILL_SWITCH_ON) >= 1f;
         shadeExceptional = number("shadeexcept", KILL_SWITCH_ON) >= 1f;
@@ -824,7 +824,7 @@ public final class Tuning {
                 + " kgsharedoptics=" + kgSharedOptics + " popuplinegain=" + popupLineGain
                 + " kglinegain=" + lockscreenLineGain + " shadelinegain=" + shadeLineGain
                 + " popuplinebase=" + popupLineBase + " kglinebase=" + lockscreenLineBase + " shadelinebase=" + shadeLineBase
-                + " lockedshadetone=" + lockedShadeTone + " shadediffuse=" + shadeDiffuse + " shadediffreach=" + shadeDiffReach + " shadebodylift=" + shadeBodyLift + " shadeinkonly=" + shadeInkOnly + " shadeexcept=" + shadeExceptional + " tmfine=" + sfShadeTonemapFine + " tmtoe=" + sfShadeTonemapToe
+                + " lockedshadetone=" + lockedShadeTone + " shadediffuse=" + shadeDiffuse + " shadediffreach=" + shadeDiffReach + " shadebodylift=" + shadeBodyLift + " shadeinkonly=" + shadeInkOnly + " shadeexcept=" + shadeExceptional + " tmfine=" + sfShadeTonemapFine + " tmexpo=" + sfShadeTonemapExpo
                 + " shadelightadapt=" + shadeLightAdapt + " shaderegionfade=" + shadeRegionFade + " shadestructpanel=" + shadeStructPanel + " sfShadeStruct=" + sfShadeStruct + " hupolicy=" + huPolicy + " shadesample=" + shadeSampleMs + " shadeinkprefer=" + shadeInkPrefer
                 + " shadebodyneutralgain=" + shadeBodyNeutralGain + " shadebodychromagain=" + shadeBodyChromaGain
                 + " shadeedgeneutralgain=" + shadeEdgeNeutralGain + " shadeedgechromagain=" + shadeEdgeChromaGain
@@ -942,14 +942,14 @@ public final class Tuning {
         if (state == null) return false;
         for (String raw : state.split(",")) {
             String v = raw.trim();
-            if (v.equals("tm:1") || v.equals("tm:2") || v.equals("tm:3")) return true;
+            if (v.equals("tm:1") || v.equals("tm:2") || v.equals("tm:3") || v.equals("tm:4")) return true;
         }
         return false;
     }
 
     /**
      * sf.clear's tm:2 (PR239) or tm:3 (PR240 R3, whose slots 5..10 are tm:2's): the fine gain decode;
-     * tm:1 (optics 30's coarse scale) is never sent a gain.
+     * tm:1 (optics 30's coarse scale) is never sent a gain, nor is tm:4 (another semantics).
      */
     static boolean compiledShadeTonemapFine(String state) {
         if (state == null) return false;
@@ -960,10 +960,13 @@ public final class Tuning {
         return false;
     }
 
-    /** sf.clear's tm:3 (PR240 R3): the shadow toe decode (TR slots 0..4); only then is a toe sent. */
-    static boolean compiledShadeTonemapToe(String state) {
+    /**
+     * sf.clear's tm:4 (PR240 R4): the whole-card exposure decode (all 11 TR slots, a new semantics);
+     * only then is an exposure sent, and a tm:2 gain never is.
+     */
+    static boolean compiledShadeTonemapExpo(String state) {
         if (state == null) return false;
-        for (String raw : state.split(",")) if (raw.trim().equals("tm:3")) return true;
+        for (String raw : state.split(",")) if (raw.trim().equals("tm:4")) return true;
         return false;
     }
 
