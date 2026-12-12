@@ -13,7 +13,7 @@ import java.util.List;
 import org.junit.Test;
 
 /**
- * PR240 R4 A/B: the whole-card exposure (sf.clear tm:4) that replaces R3's body-masked toe. The
+ * PR240 R4 A/B (R5: tm:5, luminance/chroma decoupled lift): the whole-card exposure that replaces R3's body-masked toe. The
  * operator and its exact compositor mirror, the versioned transport, and the policy's choice of the
  * smallest slot that brings a dark-ink card's main text to the 3:1 operating floor. Pixel-level
  * behaviour of the shader itself (whole card, edge, alpha, outside, rim order) is checked by
@@ -42,7 +42,9 @@ public class ShadeExpoTest {
         float[][] colours = {{0f, 0f, 0f}, {.01f, .02f, .03f}, {.5f, .2f, .9f}, {1f, 1f, 1f}};
         for (float[] c : colours) {
             assertTrue(java.util.Arrays.equals(c, RegionalTone.expoRgb(c, 1f)));
-            assertTrue(java.util.Arrays.equals(c, RegionalTone.expoRgb(c, .5f)));
+            // R5 (tm:5): a gain below 1 is the exposure reduction, a plain multiply.
+            float[] d = RegionalTone.expoRgb(c, .5f);
+            for (int i = 0; i < 3; i++) assertEquals(c[i] * .5f, d[i], 0f);
         }
         for (float code = 0f; code <= 1f; code += 1f / 255f)
             assertEquals(code, RegionalTone.expoCode(code, 1f), 1e-6f);
@@ -71,27 +73,52 @@ public class ShadeExpoTest {
         }
     }
 
-    @Test public void hueAndChromaRatiosAreKeptNoWhiteMixDominates() {
-        // A mid-dark navy and a dark red: exposure is a pure multiply (ratios kept exactly) until the
-        // shoulder, which scales the three channels together; the black lift is neutral and only acts
-        // on pixels that stay below Y 0.1 after the exposure.
-        float[][] colours = {{.010f, .020f, .080f}, {.060f, .008f, .006f}, {.02f, .05f, .2f}, {.3f, .01f, .3f}};
+    @Test public void liftKeepsHueAndLuminanceAndOnlyReducesChroma() {
+        // PR240 R5: luminance and chroma decoupled. The luminance is R4's exposure of Y (capped where the
+        // gamut could not keep half the chroma), exactly; the chroma relative to it only shrinks, the
+        // channel order (hue) never turns, nothing leaves [0, 1].
+        float[][] colours = {{.010f, .020f, .080f}, {.060f, .008f, .006f}, {.02f, .05f, .2f}, {.3f, .01f, .3f},
+                {.305f, .262f, .007f}, {.021f, .262f, .031f}};
         for (float[] c : colours) {
+            float y0 = RegionalTone.luminance(RegionalTone.W709, c[0], c[1], c[2]);
+            float p0 = purity(c);
             for (int k = 0; k < RegionalTone.EXPO_SLOTS; k++) {
                 float g = RegionalTone.expoGain(k);
                 float[] o = RegionalTone.expoRgb(c, g);
-                float y = RegionalTone.luminance(RegionalTone.W709, c[0] * g, c[1] * g, c[2] * g);
-                float lift = y < RegionalTone.EXPO_LIFT_KNEE ? RegionalTone.expoLift(g) * (1f - y / .1f) * (1f - y / .1f) : 0f;
-                float m = Math.max(c[0], Math.max(c[1], c[2])) * g + lift;
-                float src = Math.max(c[0], Math.max(c[1], c[2]));
-                float s = m > RegionalTone.EXPO_SHOULDER ? Math.max(RegionalTone.shoulder(m), src) / m : 1f;
-                for (int i = 0; i < 3; i++) assertEquals(((c[i] * g) + lift) * s, o[i], 1e-5f);
-                // Channel order (hue) never turns; the neutral part (lift) never exceeds 0.03 linear.
+                float y = RegionalTone.luminance(RegionalTone.W709, o[0], o[1], o[2]);
+                float[] n = RegionalTone.expoRgb(new float[]{y0, y0, y0}, g);
+                assertTrue("never darker", y >= y0 - 1e-6f);
+                assertTrue("never lighter than the neutral of the same Y", y <= n[1] + 1e-5f);
+                assertTrue("chroma only shrinks", purity(o) <= p0 + 1e-4f);
+                assertTrue("at least half the chroma is kept", purity(o) >= .5f * p0 - 1e-3f);
                 assertTrue(o[2] >= o[1] == c[2] >= c[1]);
                 assertTrue(o[0] >= o[1] == c[0] >= c[1]);
-                assertTrue(lift <= RegionalTone.EXPO_LIFT_MAX + 1e-7f);
+                for (float v : o) assertTrue(v >= -1e-6f && v <= 1f + 1e-6f);
             }
         }
+    }
+
+    @Test public void aNeutralLiftIsExactlyR4sExposure() {
+        for (int i = 0; i <= 255; i += 3) {
+            float y = RegionalTone.srgbToLinear(i / 255f);
+            for (int k = 0; k < RegionalTone.EXPO_SLOTS; k++) {
+                float g = RegionalTone.expoGain(k);
+                float e = y * g;
+                float q = Math.max(1f - e / .1f, 0f);
+                e += RegionalTone.expoLift(g) * q * q;
+                float want = e <= RegionalTone.EXPO_SHOULDER ? e : Math.max(RegionalTone.shoulder(e), y);
+                float[] o = RegionalTone.expoRgb(new float[]{y, y, y}, g);
+                for (float v : o) assertEquals(want, v, 1e-6f);
+            }
+        }
+    }
+
+    /** Chroma relative to luminance: |rgb - Y| / Y. */
+    static float purity(float[] c) {
+        float y = RegionalTone.luminance(RegionalTone.W709, c[0], c[1], c[2]);
+        double d = 0;
+        for (float v : c) d += (v - y) * (v - y);
+        return (float) (Math.sqrt(d) / Math.max(y, 1e-6f));
     }
 
     @Test public void theShoulderIsC1AtItsStartAndApproachesOne() {
@@ -107,12 +134,15 @@ public class ShadeExpoTest {
         // compositor's sRGB decode of an 8-bit/fp16 SDR body cannot produce one; this is the Java bound).
         float[] o = RegionalTone.expoRgb(new float[]{-.02f, .02f, 0f}, RegionalTone.expoGain(6));
         for (float v : o) assertTrue(Float.isFinite(v) && v >= 0f && v <= 1f);
-        // Extended range (HDR, > 1): never darkened (the shoulder is bounded below by the input), never
-        // expanded beyond the input's own peak; the compositor's 8-bit/sRGB encode clips it to 1 (a
-        // stated limit of tm:4: no HDR headroom is added). Unexposed cards are bit-identical.
+        // Extended range (HDR, > 1): the luminance is never darkened (bounded below by the input's Y),
+        // no channel is expanded beyond the input's own peak; the compositor clamps the body to [0, 1]
+        // before the operator (a stated limit: no HDR headroom is added on a corrected card).
+        // Uncorrected cards are bit-identical.
         float[] hdr = {1.6f, 1.2f, 1.1f};
         float[] e = RegionalTone.expoRgb(hdr, RegionalTone.expoGain(0));
-        for (int i = 0; i < 3; i++) assertTrue(Float.isFinite(e[i]) && e[i] >= hdr[i] && e[i] <= 1.6f * 1.0001f);
+        float yIn = RegionalTone.luminance(RegionalTone.W709, hdr[0], hdr[1], hdr[2]);
+        assertTrue(RegionalTone.luminance(RegionalTone.W709, e[0], e[1], e[2]) >= yIn - 1e-5f);
+        for (int i = 0; i < 3; i++) assertTrue(Float.isFinite(e[i]) && e[i] >= 0f && e[i] <= 1.6f * 1.0001f);
         assertTrue(java.util.Arrays.equals(hdr, RegionalTone.expoRgb(hdr, 1f)));
     }
 
@@ -122,12 +152,21 @@ public class ShadeExpoTest {
         String h = new String(Files.readAllBytes(p), StandardCharsets.UTF_8);
         assertTrue(h.contains("#define OULG_EXPO_A \"0.1\""));
         assertTrue(h.contains("#define OULG_EXPO_B \"0.022\""));
-        assertTrue(h.contains("#define OULG_TONEMAP_PROTOCOL 4"));
-        assertTrue(h.contains("lin += vec3(min(0.03, 0.0035 * (g - 1.0)) * q * q);"));
-        assertTrue(h.contains("dot(lin, vec3(0.2126, 0.7152, 0.0722)) / 0.1"));
-        assertTrue(h.contains("if (m > 0.8) lin *= max(0.8 + 0.2 * (1.0 - exp((0.8 - m) / 0.2)), max(src.r, max(src.g, src.b))) / m;"));
+        assertTrue(h.contains("#define OULG_TONEMAP_PROTOCOL 5"));
+        assertTrue(h.contains("if (g == 1.0 || c.a < 1e-3) return c;"));
+        assertTrue(h.contains("if (g < 1.0) return vec4(oulg_lin_to_srgb(src * g) * c.a, c.a);"));
+        assertTrue(h.contains("ye += min(0.03, 0.0035 * (g - 1.0)) * q * q;"));
+        assertTrue(h.contains("mediump float q = max(1.0 - ye / 0.1, 0.0);"));
+        assertTrue(h.contains("mediump float yp = ye <= 0.8 ? ye : max(0.8 + 0.2 * (1.0 - exp((0.8 - ye) / 0.2)), y);"));
+        assertTrue(h.contains("yp = min(yp, max(cap / (1.0 + 0.5 * max(mx / max(y, 1e-5) - 1.0, 0.0)), y));"));
+        assertTrue(h.contains("mediump float k = clamp(1.0 - log2(g) * (0.05 + 0.07 * sat), 0.5, 1.0);"));
+        assertTrue(h.contains("voulg_rgain = oulg_gok && oulg_rdir < 0.5 ? exp2(oulg_rdir < -0.5 ? -oulg_rl2 : oulg_rl2) : 1.0;"));
+        assertEquals(.05f, RegionalTone.CHROMA_BASE, 0f);
+        assertEquals(.07f, RegionalTone.CHROMA_SAT, 0f);
+        assertEquals(.5f, RegionalTone.CHROMA_MIN, 0f);
         assertTrue("whole card: no body mask on the tone", h.contains("c = oulg_regional_expo(c, oulg_rgain);"));
         assertFalse(h.contains("oulg_regional_toe"));
+        assertFalse("the R4 max-channel shoulder is gone", h.contains("if (m > 0.8) lin *="));
         assertEquals(.03f, RegionalTone.EXPO_LIFT_MAX, 0f);
         assertEquals(.0035f, RegionalTone.EXPO_LIFT_PER_GAIN, 0f);
         assertEquals(.1f, RegionalTone.EXPO_LIFT_KNEE, 0f);
@@ -154,6 +193,13 @@ public class ShadeExpoTest {
 
     @Test public void theCapabilityIsVersionedAndNeverReadAsTm2OrTm3() {
         assertTrue(Tuning.compiledShadeTonemapExpo("o:30,st:1,qsst:1,tm:4"));
+        assertFalse("tm:4 has no reduction", Tuning.compiledShadeTonemapBidi("o:30,st:1,qsst:1,tm:4"));
+        assertTrue(Tuning.compiledShadeTonemapExpo("o:30,st:1,qsst:1,tm:5"));
+        assertTrue(Tuning.compiledShadeTonemapBidi("o:30,st:1,qsst:1,tm:5"));
+        assertFalse(Tuning.compiledShadeTonemapFine("o:30,tm:5"));
+        assertTrue(Tuning.compiledShadeTonemap("o:30,tm:5"));
+        for (String old : new String[]{"o:30,tm:4", "tm:50", "tm:2", null})
+            assertFalse(String.valueOf(old), Tuning.compiledShadeTonemapBidi(old));
         assertFalse(Tuning.compiledShadeTonemapFine("o:30,st:1,qsst:1,tm:4"));
         assertTrue(Tuning.compiledShadeTonemap("o:30,tm:4"));
         for (String old : new String[]{"o:30,tm:1", "o:30,tm:2", "o:30,tm:3", "tm:40", null})
@@ -230,6 +276,10 @@ public class ShadeExpoTest {
         float a = -RegionalTone.expoGain(4), b = -RegionalTone.expoGain(5), far = -RegionalTone.expoGain(7);
         assertTrue(ShadeInkState.agree(a, b));
         assertFalse(ShadeInkState.agree(a, far));
+        assertFalse("a lift and a reduction never agree", ShadeInkState.agree(a, RegionalTone.expoValue(4, true)));
+        assertTrue(ShadeInkState.agree(RegionalTone.expoValue(4, true), RegionalTone.expoValue(5, true)));
+        assertEquals(RegionalTone.expoValue(4, true),
+                ShadeInkState.conservative(RegionalTone.expoValue(4, true), RegionalTone.expoValue(5, true)), 0f);
         assertFalse("a lift and an exposure never agree", ShadeInkState.agree(1.3f, a));
         assertEquals(a, ShadeInkState.conservative(a, b), 0f);
     }

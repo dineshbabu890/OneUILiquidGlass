@@ -114,6 +114,11 @@ public final class ShadeInkPolicy {
             this.code = c; this.weight = w; this.total = t;
         }
         public static Region uniform(float code) { return new Region(new float[]{code}, new float[]{1f}); }
+        /** The darkest code with any weight (NaN when empty). */
+        public float darkest() {
+            for (int i = 0; i < code.length; i++) if (weight[i] > 0f) return code[i];
+            return Float.NaN;
+        }
         public boolean empty() { return !(total > 0f); }
         public int size() { return code.length; }
         public float[] codes() { return code.clone(); }
@@ -297,12 +302,20 @@ public final class ShadeInkPolicy {
     }
 
     public static float correction(Card card, Ink ink, float alpha, boolean allowDarken, boolean expo) {
+        return correction(card, ink, alpha, allowDarken, expo, false);
+    }
+
+    /**
+     * PR240 R5: {@code dim} (sf.clear tm:5) also lets light ink take a whole-card exposure reduction,
+     * conservatively ({@link #reduction}); {@code allowDarken} still governs only the tm:2 gain.
+     */
+    public static float correction(Card card, Ink ink, float alpha, boolean allowDarken, boolean expo, boolean dim) {
         if (!card.measured || !card.known) return 1f;
-        if (ink.light && !allowDarken) return 1f;
+        if (ink.light && !allowDarken && !(expo && dim)) return 1f;
         CardResult none = at(card, ink, alpha, 1f);
         float main = none.main();
         if (!Float.isFinite(main) || main >= CORRECTION_ELIGIBLE) return 1f;
-        if (expo) return ink.light ? 1f : exposure(card, ink, alpha);
+        if (expo) return ink.light ? (dim ? reduction(card, ink, alpha, main) : 1f) : exposure(card, ink, alpha);
         float bound = ink.light ? DARKEN_MIN : LIFT_MAX;
         if (!(at(card, ink, alpha, bound).main() >= CORRECTION_ACCEPT)) return 1f;
         double lo = 0, hi = Math.log(bound);
@@ -323,6 +336,42 @@ public final class ShadeInkPolicy {
     }
 
     /**
+     * PR240 R5: the exposure reduction of a light-ink card (tm:5), admitted only on a severe compromise
+     * with robust evidence of a very light backdrop under the text: the main text at most
+     * {@link #CATASTROPHIC}:1 (practically invisible), and EVERY sample under the text (its darkest
+     * one included, not only the scored quantile) at most {@link #REDUCE_SAMPLE_MAX}:1, also with the
+     * backdrop {@link #ROBUST_LSTAR} L* darker: a backdrop that is light only in part (the reduction
+     * would darken text that already reads) is not admitted. A mild deficit (HOME's 2.61:1, a card at
+     * 2.48:1) is identity. Then the smallest reduction slot bringing the main text to
+     * {@link #CORRECTION_ACCEPT} (-1/g), or 1 when none does (declared unreachable).
+     */
+    public static final float REDUCE_SAMPLE_MAX = 2.0f;
+
+    static float reduction(Card card, Ink ink, float alpha, float main) {
+        if (!severeLight(card, ink, alpha, main)) return 1f;
+        for (int k = 0; k < RegionalTone.EXPO_SLOTS; k++) {
+            float g = RegionalTone.expoValue(k, true);
+            if (at(card, ink, alpha, g).main() >= CORRECTION_ACCEPT) return g;
+        }
+        return 1f;
+    }
+
+    /** The reduction's admission (see {@link #reduction}). */
+    static boolean severeLight(Card card, Ink ink, float alpha, float main) {
+        if (!(main <= CATASTROPHIC)) return false;
+        Card darker = perturbed(List.of(card), -ROBUST_LSTAR).get(0);
+        return worstLight(card, ink, alpha) <= REDUCE_SAMPLE_MAX && worstLight(darker, ink, alpha) <= REDUCE_SAMPLE_MAX;
+    }
+
+    /** The highest contrast light ink reaches over any sample of the card's text regions (its darkest backdrop). */
+    static float worstLight(Card card, Ink ink, float alpha) {
+        float w = 0f;
+        if (!card.primary.empty()) w = Math.max(w, contrast(ink.code, ink.primaryAlpha, card.primary.darkest()));
+        if (!card.secondary.empty()) w = Math.max(w, contrast(ink.secondaryCode, alpha, card.secondary.darkest()));
+        return w;
+    }
+
+    /**
      * Why {@code card} takes (or not) an exceptional correction under {@code ink} (SHADE_INK_* logs):
      * noSample (no capture under its text), notMeasured (no projection good enough to plan on), noText,
      * legible (main at or above {@link #CORRECTION_ELIGIBLE}), noDarken (light ink, darkening disabled),
@@ -334,11 +383,26 @@ public final class ShadeInkPolicy {
     }
 
     public static String correctionReason(Card card, Ink ink, float alpha, boolean allowDarken, boolean expo) {
+        return correctionReason(card, ink, alpha, allowDarken, expo, false);
+    }
+
+    /**
+     * PR240 R5 reasons of a light-ink card under tm:5: dim (a reduction), mild:dim (deficit above
+     * {@link #CATASTROPHIC}: identity), notRobust:dim (not severe with the backdrop darker),
+     * unreachable:dim (the strongest reduction does not reach {@link #CORRECTION_ACCEPT}).
+     */
+    public static String correctionReason(Card card, Ink ink, float alpha, boolean allowDarken, boolean expo, boolean dim) {
         if (!card.known) return "noSample";
         if (!card.measured) return "notMeasured";
         float main = at(card, ink, alpha, 1f).main();
         if (!Float.isFinite(main)) return "noText";
         if (main >= CORRECTION_ELIGIBLE) return "legible";
+        if (ink.light && expo && dim) {
+            float g = correction(card, ink, alpha, allowDarken, true, true);
+            if (RegionalTone.isExpo(g)) return "dim";
+            if (!(main <= CATASTROPHIC)) return "mild:dim";
+            return severeLight(card, ink, alpha, main) ? "unreachable:dim" : "notRobust:dim";
+        }
         if (ink.light && !allowDarken) return "noDarken";
         float g = correction(card, ink, alpha, allowDarken, expo);
         if (RegionalTone.isExpo(g)) return "expo";
@@ -636,12 +700,16 @@ public final class ShadeInkPolicy {
     }
 
     public static Decision withCorrections(Decision d, List<Card> cards, Ink ink, boolean allowDarken, boolean expo) {
+        return withCorrections(d, cards, ink, allowDarken, expo, false);
+    }
+
+    public static Decision withCorrections(Decision d, List<Card> cards, Ink ink, boolean allowDarken, boolean expo, boolean dim) {
         if (d == null || cards == null || ink.light != d.lightInk()) return d;
         List<CardResult> out = new ArrayList<>(d.cards().size());
         for (int i = 0; i < cards.size() && i < d.cards().size(); i++) {
             Card c = cards.get(i);
             CardResult r = d.cards().get(i);
-            float g = correction(c, ink, d.secondaryAlpha(), allowDarken, expo);
+            float g = correction(c, ink, d.secondaryAlpha(), allowDarken, expo, dim);
             out.add(g == 1f ? r : at(c, ink, d.secondaryAlpha(), g));
         }
         return new Decision(d.lightInk(), d.secondaryAlpha(), java.util.Collections.unmodifiableList(out), d.reason(),

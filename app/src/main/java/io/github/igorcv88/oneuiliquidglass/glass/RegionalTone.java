@@ -233,6 +233,9 @@ public final class RegionalTone {
     // no slot at all. tm:4 decodes neither tm:2's gain nor tm:3's toe: the module sends tm:4 slots only
     // after reading tm:4 and tm:2 gains only after reading tm:2/tm:3. In the transport and in
     // ShadeInkPolicy a tm:4 exposure is the negative number -gain (a tm:2 gain stays positive).
+    // PR240 R5 (tm:5, a new ABI): the same slots in two directions, -g (lift) and -1/g (reduction), the
+    // direction carried by floor(TR) - floor(TL); the lift decouples luminance and chroma. tm:4 keeps
+    // lifts only (encodeRadius4); reductions are sent only to a tm:5 compositor (encodeRadius5).
     // Native: refract.h oulg_regional_expo.
     public static final int EXPO_SLOTS = 11;
     /** Black lift: at most this linear Y at black, 0.0035 per unit of gain above 1. */
@@ -249,16 +252,41 @@ public final class RegionalTone {
     /** Whether {@code g} (transport value) is a tm:4 exposure (-gain). */
     public static boolean isExpo(float g) { return Float.isFinite(g) && g < 0f; }
 
-    /** The tm:4 slot of an exposure gain: the nearest slot in log2 (-gain accepted). */
+    /** Whether a transport value is a tm:5 exposure reduction (-gain with gain &lt; 1). */
+    public static boolean isDim(float g) { return isExpo(g) && -g < 1f; }
+
+    /**
+     * The slot of an exposure (transport value or gain, either direction): the nearest k in |log2|, so
+     * a lift g and a reduction 1/g share slot k.
+     */
     public static int expoSlot(float gain) {
-        float g = Math.abs(gain);
+        double l = Math.abs(Math.log(Math.max(1e-6f, Math.abs(gain))));
         int best = 0;
         double bestD = Double.MAX_VALUE;
         for (int k = 0; k < EXPO_SLOTS; k++) {
-            double d = Math.abs(Math.log(expoGain(k)) - Math.log(Math.max(1e-6f, g)));
+            double d = Math.abs(Math.log(expoGain(k)) - l);
             if (d < bestD) { bestD = d; best = k; }
         }
         return best;
+    }
+
+    /** The transport value of slot {@code k}: -g (lift) or -1/g (tm:5 reduction). */
+    public static float expoValue(int slot, boolean dim) {
+        float g = expoGain(slot);
+        return -(dim ? 1f / g : g);
+    }
+
+    /** The transport value quantized to its slot, direction kept; 1 (identity) for |log g| ~ 0. */
+    public static float expoQuantize(float v) {
+        float g = Math.abs(v);
+        if (!Float.isFinite(g) || g == 0f || Math.abs(Math.log(g)) < 1e-4) return 1f;
+        return expoValue(expoSlot(g), g < 1f);
+    }
+
+    /** A short name of an exposure for the logs: L3 (lift slot 3), D4 (reduction slot 4), "-" identity. */
+    public static String expoName(float v) {
+        if (!isExpo(v) || Math.abs(Math.log(-v)) < 1e-4) return "-";
+        return (isDim(v) ? "D" : "L") + expoSlot(v);
     }
 
     /** The black lift tm:4 slot gain {@code g} adds at black. */
@@ -271,37 +299,61 @@ public final class RegionalTone {
         return EXPO_SHOULDER + k * (1f - (float) Math.exp((EXPO_SHOULDER - m) / k));
     }
 
+    /** PR240 R5 chroma term: k_pref = 1 - log2 g (CHROMA_BASE + CHROMA_SAT sat), within [CHROMA_MIN, 1]. */
+    public static final float CHROMA_BASE = 0.05f, CHROMA_SAT = 0.07f, CHROMA_MIN = 0.5f;
+
     /**
-     * oulg_regional_expo, exact mirror on one linear colour (alpha 1): x {@code g}, + the neutral black
-     * lift weighted by (1 - Y/0.1)^2 (only pixels the exposure leaves below Y 0.1), then the shoulder
-     * scales all channels by max(shoulder(max), input max)/max. Identity for g <= 1.
+     * oulg_regional_expo (tm:5), exact mirror on one linear colour (alpha 1), {@code g} the gain:
+     * <ul>
+     *   <li>g == 1: identity (the input array's values, no transform);</li>
+     *   <li>g &lt; 1 (reduction): linear RGB x g, chromaticity exact;</li>
+     *   <li>g &gt; 1 (lift): Y' = R4's monotone exposure of the luminance (x g, black lift below Y 0.1,
+     *       shoulder from 0.8, never below Y), capped where the gamut could not keep {@link #CHROMA_MIN}
+     *       of the chroma at it (never below Y; no cap on a neutral); RGBscaled = src Y'/Y; out = Y' + k (RGBscaled - Y') with
+     *       k = min(k_pref(g, saturation), the largest k keeping every channel in [0, max(1, src max)]).
+     *       Luminance is exactly Y'; on a neutral this is R4's tm:4 operator.</li>
+     * </ul>
      */
     public static float[] expoRgb(float[] lin, float g) {
         float[] out = {lin[0], lin[1], lin[2]};
-        if (!(g > 1f)) return out;
-        for (int i = 0; i < 3; i++) out[i] = Math.max(0f, lin[i]) * g;
-        float q = Math.max(1f - luminance(W709, out[0], out[1], out[2]) / EXPO_LIFT_KNEE, 0f);
-        float lift = expoLift(g) * q * q;
-        for (int i = 0; i < 3; i++) out[i] += lift;
-        float m = Math.max(out[0], Math.max(out[1], out[2]));
-        if (m > EXPO_SHOULDER) {
-            // Never below the input's own largest channel: an exposed pixel is never darker (each channel
-            // keeps at least its input, since the neutral lift only adds), white stays white.
-            float src = Math.max(Math.max(0f, lin[0]), Math.max(Math.max(0f, lin[1]), Math.max(0f, lin[2])));
-            float k = Math.max(shoulder(m), src) / m;
-            for (int i = 0; i < 3; i++) out[i] *= k;
+        if (!(g > 0f) || g == 1f) return out;
+        float r = Math.max(0f, lin[0]), gr = Math.max(0f, lin[1]), b = Math.max(0f, lin[2]);
+        if (g < 1f) return new float[]{r * g, gr * g, b * g};
+        float y = luminance(W709, r, gr, b);
+        float ye = y * g;
+        float q = Math.max(1f - ye / EXPO_LIFT_KNEE, 0f);
+        ye += expoLift(g) * q * q;
+        float yp = ye <= EXPO_SHOULDER ? ye : Math.max(shoulder(ye), y);
+        float mx = Math.max(r, Math.max(gr, b)), mn = Math.min(r, Math.min(gr, b));
+        float cap = Math.max(1f, mx);
+        // Never so light that the gamut cannot keep CHROMA_MIN of the chroma (1 on a neutral: no cap).
+        yp = Math.min(yp, Math.max(cap / (1f + CHROMA_MIN * Math.max(mx / Math.max(y, 1e-5f) - 1f, 0f)), y));
+        float[] src = {r, gr, b};
+        float[] d = new float[3];
+        for (int i = 0; i < 3; i++) d[i] = (y > 1e-5f ? src[i] * (yp / y) : yp) - yp;
+        float sat = mx > 1e-5f ? (mx - mn) / mx : 0f;
+        float l2 = (float) (Math.log(g) / Math.log(2.0));
+        float k = Math.max(CHROMA_MIN, Math.min(1f, 1f - l2 * (CHROMA_BASE + CHROMA_SAT * sat)));
+        for (int i = 0; i < 3; i++) {
+            if (d[i] > 1e-6f) k = Math.min(k, (cap - yp) / d[i]);
+            else if (d[i] < -1e-6f) k = Math.min(k, yp / -d[i]);
         }
+        k = Math.max(k, 0f);
+        for (int i = 0; i < 3; i++) out[i] = yp + k * d[i];
         return out;
     }
 
-    /** {@link #expoRgb} on a neutral sRGB code (the policy's backdrop samples): the exposed code. */
+    /** {@link #expoRgb} on a neutral sRGB code (the policy's backdrop samples): the code after gain {@code g}. */
     public static float expoCode(float code, float g) {
         float y = srgbToLinear(Math.max(0f, Math.min(1f, code)));
         float[] o = expoRgb(new float[]{y, y, y}, g);
         return linearToSrgb(Math.min(1f, o[1]));
     }
 
-    /** Encodes a tm:4 exposure (-gain or gain > 1) into the TR radius; identity leaves it unchanged. */
+    /**
+     * Encodes a tm:4 exposure (-gain or gain &gt; 1) into the TR radius; identity leaves it unchanged.
+     * tm:4 has lifts only: a reduction is never encoded here (identity).
+     */
     public static float encodeRadius4(float baseRadius, float g) {
         float gain = Math.abs(g);
         if (baseRadius <= 42f || !(gain > 1.0001f)) return baseRadius;
@@ -318,6 +370,32 @@ public final class RegionalTone {
         if (frac < 0.22f || frac > 0.90f) return 1f;
         float u = Math.max(0f, Math.min(1f, (frac - GAIN_BAND_LO) / GAIN_BAND_SPAN));
         return expoGain((int) Math.floor(u * GAIN_SLOTS + 0.5f));
+    }
+
+    /**
+     * PR240 R5 (tm:5): encodes an exposure of either direction into the TR radius, from the tagged TL
+     * radius {@code tl}: floor(TL) + 0.25 + k/16 for a lift (never shifted: at most +0.835 px), the same
+     * minus one for a reduction (floor(TR) = floor(TL) - 1 is the direction). Identity: TL unchanged.
+     * Exact in FP16 for radii below 128.
+     */
+    public static float encodeRadius5(float tl, float v) {
+        float g = Math.abs(v);
+        if (tl <= 42f || !Float.isFinite(g) || g == 0f || Math.abs(Math.log(g)) < 1e-4) return tl;
+        int slot = expoSlot(g);
+        float frac = GAIN_BAND_LO + slot * (GAIN_BAND_SPAN / GAIN_SLOTS);
+        float encoded = (float) Math.floor(tl) + frac;
+        return g < 1f ? encoded - 1f : encoded;
+    }
+
+    /** Decodes TL/TR as the tm:5 compositor's vertex stage (gate on the band only): the gain, 1 for none. */
+    public static float decodeRadius5(float tl, float tr) {
+        if (tl <= 40f || tr <= 40f) return 1f;
+        float ftl = tl - (float) Math.floor(tl), ftr = tr - (float) Math.floor(tr);
+        float dir = (float) (Math.floor(tr) - Math.floor(tl));
+        if (ftl < 0.04f || ftl > 0.21f || ftr < 0.22f || ftr > 0.90f || Math.abs(dir) > 1f || dir > 0.5f) return 1f;
+        float u = Math.max(0f, Math.min(1f, (ftr - GAIN_BAND_LO) / GAIN_BAND_SPAN));
+        float g = expoGain((int) Math.floor(u * GAIN_SLOTS + 0.5f));
+        return dir < -0.5f ? 1f / g : g;
     }
 
     /** Smooth temporal step between frames so quantized gain changes never jump abruptly. */

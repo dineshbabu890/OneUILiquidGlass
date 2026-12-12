@@ -102,7 +102,8 @@ public final class BackgroundBlurBridge implements Backdrop {
     /**
      * PR239 WP3 (sf.clear tm:2): sets the exceptional regional tonal gain for this refracting shade card.
      * Encoded into the TR corner radius's FP16-safe band [0.25..0.875] when compiled; no-op on optics 29.
-     * PR240 R4: a tm:4 exposure (-gain) only with tm:4, and then never a tm:2 gain. Returns whether the
+     * PR240 R4: a tm:4 exposure (-gain) only with tm:4, and then never a tm:2 gain. PR240 R5: a reduction
+     * (-gain, gain &lt; 1) only with tm:5; under tm:4 it is identity (tm:4 would read it as a lift). Returns whether the
      * drawable's radii were re-sent (a new slot reached the bridge); false when the slot is unchanged
      * or the transport is off. The radii reaching SurfaceFlinger is not proof of the render.
      */
@@ -110,10 +111,12 @@ public final class BackgroundBlurBridge implements Backdrop {
         // PR239 WP3: only the fine transport (sf.clear tm:2/3) carries a gain; it is exactly 1 otherwise.
         float clamped;
         Tuning t = Tuning.get();
-        if (RegionalTone.isExpo(gain)) clamped = t.sfShadeTonemapExpo ? -RegionalTone.expoGain(RegionalTone.expoSlot(gain)) : 1f;
+        if (RegionalTone.isExpo(gain)) clamped = !t.sfShadeTonemapExpo || (RegionalTone.isDim(gain) && !t.sfShadeTonemapBidi) ? 1f
+                : RegionalTone.expoQuantize(gain);
         else if (t.sfShadeTonemapExpo) clamped = 1f; // tm:4 decodes no tm:2 gain
         else clamped = Float.isFinite(gain) ? Math.max(RegionalTone.FINE_MIN, Math.min(RegionalTone.FINE_MAX, gain)) : 1f;
-        if (clamped == regionalGain || (RegionalTone.isExpo(clamped) == RegionalTone.isExpo(regionalGain) && slot(clamped) == slot(regionalGain))) {
+        if (clamped == regionalGain || (RegionalTone.isExpo(clamped) == RegionalTone.isExpo(regionalGain)
+                && RegionalTone.isDim(clamped) == RegionalTone.isDim(regionalGain) && slot(clamped) == slot(regionalGain))) {
             regionalGain = clamped;
             return false;
         }
@@ -125,7 +128,7 @@ public final class BackgroundBlurBridge implements Backdrop {
         return false;
     }
 
-    /** The slot the current value encodes (tm:4: 0..10, tm:2: 0..10 with 5 identity; -1: identity / off). */
+    /** The slot the current value encodes (tm:4/5: 0..10, direction in {@link #encodedName}; tm:2: 0..10 with 5 identity; -1: identity / off). */
     public int encodedSlot() {
         Tuning t = Tuning.get();
         if (!built || !shadeRefracting()) return -1;
@@ -135,6 +138,13 @@ public final class BackgroundBlurBridge implements Backdrop {
     }
 
     public float regionalGain() { return regionalGain; }
+
+    /** The encoded value for the logs: tm:4/5 "L3" / "D4", tm:2 "F7", "-" for identity or no transport. */
+    public String encodedName() {
+        int k = encodedSlot();
+        if (k < 0) return "-";
+        return RegionalTone.isExpo(regionalGain) ? RegionalTone.expoName(regionalGain) : "F" + k;
+    }
 
     private static int slot(float g) { return RegionalTone.isExpo(g) ? RegionalTone.expoSlot(g) : RegionalTone.fineSlot(g); }
     private BackgroundBlurBridge(Drawable d, boolean lensMode) throws ReflectiveOperationException {
@@ -321,7 +331,8 @@ public final class BackgroundBlurBridge implements Backdrop {
             tl = SemBlurBridge.cornerTag(tl, profile); tr = SemBlurBridge.cornerTag(tr, profile);
             bl = SemBlurBridge.cornerTag(bl, profile); br = SemBlurBridge.cornerTag(br, profile);
             if (refract && (t.sfShadeTonemapFine || t.sfShadeTonemapExpo) && !pill && !nowBar) {
-                tr = t.sfShadeTonemapExpo ? RegionalTone.encodeRadius4(tl, regionalGain)
+                tr = t.sfShadeTonemapBidi ? RegionalTone.encodeRadius5(tl, regionalGain)
+                        : t.sfShadeTonemapExpo ? RegionalTone.encodeRadius4(tl, RegionalTone.isDim(regionalGain) ? 1f : regionalGain)
                         : RegionalTone.encodeGainRadiusFine(tl, regionalGain);
             }
             boolean profileEncoded = false;

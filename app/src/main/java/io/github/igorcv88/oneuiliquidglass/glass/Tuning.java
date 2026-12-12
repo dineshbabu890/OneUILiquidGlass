@@ -459,6 +459,8 @@ public final class Tuning {
     public final boolean sfShadeTonemapFine;
     /** PR240 R4: the compositor decodes the whole-card exposure (sf.clear tm:4); then no tm:2 gain is sent. */
     public final boolean sfShadeTonemapExpo;
+    /** PR240 R5: sf.clear tm:5, exposure lift and reduction (a tm:4 compositor has lifts only). */
+    public final boolean sfShadeTonemapBidi;
     /**
      * PR239 WP3 (debug.oulg.shadeinkonly, default on): the unlocked shade's one foreground-first ink
      * policy (ShadeInkPolicy): identity material for both inks, no veil, no panel dim or light style
@@ -693,6 +695,7 @@ public final class Tuning {
         sfShadeTonemap = compiledShadeTonemap(prop("sf.clear", ""));
         sfShadeTonemapFine = compiledShadeTonemapFine(prop("sf.clear", ""));
         sfShadeTonemapExpo = compiledShadeTonemapExpo(prop("sf.clear", ""));
+        sfShadeTonemapBidi = compiledShadeTonemapBidi(prop("sf.clear", ""));
         // Technical kill-switches (not UI settings): on unless set to 0.
         shadeInkOnly = number("shadeinkonly", KILL_SWITCH_ON) >= 1f;
         shadeExceptional = number("shadeexcept", KILL_SWITCH_ON) >= 1f;
@@ -824,7 +827,7 @@ public final class Tuning {
                 + " kgsharedoptics=" + kgSharedOptics + " popuplinegain=" + popupLineGain
                 + " kglinegain=" + lockscreenLineGain + " shadelinegain=" + shadeLineGain
                 + " popuplinebase=" + popupLineBase + " kglinebase=" + lockscreenLineBase + " shadelinebase=" + shadeLineBase
-                + " lockedshadetone=" + lockedShadeTone + " shadediffuse=" + shadeDiffuse + " shadediffreach=" + shadeDiffReach + " shadebodylift=" + shadeBodyLift + " shadeinkonly=" + shadeInkOnly + " shadeexcept=" + shadeExceptional + " tmfine=" + sfShadeTonemapFine + " tmexpo=" + sfShadeTonemapExpo
+                + " lockedshadetone=" + lockedShadeTone + " shadediffuse=" + shadeDiffuse + " shadediffreach=" + shadeDiffReach + " shadebodylift=" + shadeBodyLift + " shadeinkonly=" + shadeInkOnly + " shadeexcept=" + shadeExceptional + " tmfine=" + sfShadeTonemapFine + " tmexpo=" + sfShadeTonemapExpo + " tmbidi=" + sfShadeTonemapBidi
                 + " shadelightadapt=" + shadeLightAdapt + " shaderegionfade=" + shadeRegionFade + " shadestructpanel=" + shadeStructPanel + " sfShadeStruct=" + sfShadeStruct + " hupolicy=" + huPolicy + " shadesample=" + shadeSampleMs + " shadeinkprefer=" + shadeInkPrefer
                 + " shadebodyneutralgain=" + shadeBodyNeutralGain + " shadebodychromagain=" + shadeBodyChromaGain
                 + " shadeedgeneutralgain=" + shadeEdgeNeutralGain + " shadeedgechromagain=" + shadeEdgeChromaGain
@@ -942,7 +945,7 @@ public final class Tuning {
         if (state == null) return false;
         for (String raw : state.split(",")) {
             String v = raw.trim();
-            if (v.equals("tm:1") || v.equals("tm:2") || v.equals("tm:3") || v.equals("tm:4")) return true;
+            if (v.equals("tm:1") || v.equals("tm:2") || v.equals("tm:3") || v.equals("tm:4") || v.equals("tm:5")) return true;
         }
         return false;
     }
@@ -961,12 +964,22 @@ public final class Tuning {
     }
 
     /**
-     * sf.clear's tm:4 (PR240 R4): the whole-card exposure decode (all 11 TR slots, a new semantics);
-     * only then is an exposure sent, and a tm:2 gain never is.
+     * sf.clear's tm:4 (PR240 R4) or tm:5 (R5): the whole-card exposure decode (all 11 TR slots, a new
+     * semantics); only then is an exposure sent, and a tm:2 gain never is.
      */
     static boolean compiledShadeTonemapExpo(String state) {
         if (state == null) return false;
-        for (String raw : state.split(",")) if (raw.trim().equals("tm:4")) return true;
+        for (String raw : state.split(",")) { String v = raw.trim(); if (v.equals("tm:4") || v.equals("tm:5")) return true; }
+        return false;
+    }
+
+    /**
+     * sf.clear's tm:5 (PR240 R5): the exposure in both directions (floor(TR) - floor(TL) = -1 is a
+     * reduction). Only then is a reduction sent; a tm:4 compositor would read it as a lift.
+     */
+    static boolean compiledShadeTonemapBidi(String state) {
+        if (state == null) return false;
+        for (String raw : state.split(",")) if (raw.trim().equals("tm:5")) return true;
         return false;
     }
 

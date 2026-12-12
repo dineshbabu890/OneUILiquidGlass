@@ -72,13 +72,32 @@ public final class ShadeInkState {
     public boolean expoAvailable() { return expoAvailable; }
 
     /**
-     * Two demands agree: both lifts within {@link #AGREE} in |ln g|, or both tm:4 exposures at most one
-     * slot apart. A lift and an exposure never agree.
+     * PR240 R5: whether the compositor also decodes the exposure reduction (sf.clear tm:5). Only then
+     * may a light-ink card take one (-1/g), and only on a severe, robust compromise.
+     */
+    private boolean dimAvailable;
+
+    public void setDimAvailable(boolean available) { dimAvailable = available; }
+
+    public boolean dimAvailable() { return dimAvailable; }
+
+    private float correction(ShadeInkPolicy.Card card, ShadeInkPolicy.Ink applied, boolean allowDarken) {
+        return ShadeInkPolicy.correction(card, applied, secondaryAlpha, allowDarken, expoAvailable, expoAvailable && dimAvailable);
+    }
+
+    private String reason(ShadeInkPolicy.Card card, ShadeInkPolicy.Ink applied, boolean allowDarken) {
+        return ShadeInkPolicy.correctionReason(card, applied, secondaryAlpha, allowDarken, expoAvailable, expoAvailable && dimAvailable);
+    }
+
+    /**
+     * Two demands agree: both lifts within {@link #AGREE} in |ln g|, or both exposures of the same
+     * direction at most one slot apart. A lift and an exposure, or a lift and a reduction, never agree.
      */
     static boolean agree(float a, float b) {
         if (a == 1f || b == 1f) return false;
         boolean ea = RegionalTone.isExpo(a), eb = RegionalTone.isExpo(b);
         if (ea != eb) return false;
+        if (ea && RegionalTone.isDim(a) != RegionalTone.isDim(b)) return false;
         if (ea) return Math.abs(RegionalTone.expoSlot(a) - RegionalTone.expoSlot(b)) <= 1;
         return (a - 1f) * (b - 1f) > 0f && Math.abs(Math.log(a / b)) <= AGREE;
     }
@@ -331,7 +350,7 @@ public final class ShadeInkState {
     private boolean clear(ShadeInkPolicy.Card card, ShadeInkPolicy.Ink applied, boolean allowDarken) {
         List<ShadeInkPolicy.Card> lighter = ShadeInkPolicy.perturbed(List.of(card), applied.light() ? -ShadeInkPolicy.ROBUST_LSTAR
                 : ShadeInkPolicy.ROBUST_LSTAR);
-        return ShadeInkPolicy.correction(lighter.get(0), applied, secondaryAlpha, allowDarken, expoAvailable) != 1f;
+        return correction(lighter.get(0), applied, allowDarken) != 1f;
     }
 
     /**
@@ -344,9 +363,9 @@ public final class ShadeInkState {
     public String planEarly(ShadeInkPolicy.Card card, ShadeInkPolicy.Ink applied, boolean allowDarken, long now) {
         if (card == null || cards.containsKey(card.key())) return "known";
         if (!owned(card.key())) return "noGlass";
-        String why = ShadeInkPolicy.correctionReason(card, applied, secondaryAlpha, allowDarken, expoAvailable);
+        String why = reason(card, applied, allowDarken);
         if (!card.measured() || !card.known()) return "early:" + why;
-        float g = ShadeInkPolicy.correction(card, applied, secondaryAlpha, allowDarken, expoAvailable);
+        float g = correction(card, applied, allowDarken);
         if (g == 1f) return "early:" + why; // legible: undecided, never locked at identity on one reading
         if (!clear(card, applied, allowDarken)) return "early:notClear";
         Corr c = new Corr();
@@ -380,11 +399,11 @@ public final class ShadeInkState {
     /** One decision per card per plan (plus one confirmation of an early plan); see the class comment. */
     private void planCorrections(List<ShadeInkPolicy.Card> evidence, ShadeInkPolicy.Ink applied, boolean allowDarken) {
         ShadeInkPolicy.Decision a = ShadeInkPolicy.applied(evidence, applied, secondaryAlpha);
-        a = ShadeInkPolicy.withCorrections(a, evidence, applied, allowDarken, expoAvailable);
+        a = ShadeInkPolicy.withCorrections(a, evidence, applied, allowDarken, expoAvailable, expoAvailable && dimAvailable);
         reasons.clear();
         for (int i = 0; i < evidence.size() && i < a.cards().size(); i++) {
             ShadeInkPolicy.Card card = evidence.get(i);
-            String why = ShadeInkPolicy.correctionReason(card, applied, secondaryAlpha, allowDarken, expoAvailable);
+            String why = reason(card, applied, allowDarken);
             if (!card.measured() || !card.known()) { reasons.put(card.key(), why); continue; }
             if (!owned(card.key())) { reasons.put(card.key(), "noGlass:" + why); continue; }
             float g = a.cards().get(i).gain();
@@ -399,7 +418,7 @@ public final class ShadeInkState {
                 continue;
             }
             if (c != null && c.committed) {
-                reasons.put(card.key(), c.target != 1f ? (RegionalTone.isExpo(c.target) ? "committed:expo" : "committed:gain")
+                reasons.put(card.key(), c.target != 1f ? (RegionalTone.isDim(c.target) ? "committed:dim" : RegionalTone.isExpo(c.target) ? "committed:expo" : "committed:gain")
                         : "committed:" + (c.why == null ? why : c.why));
                 continue;
             }
@@ -408,12 +427,12 @@ public final class ShadeInkState {
             if (g != 1f && clear(card, applied, allowDarken)) {
                 // A clear demand on reliable measured evidence commits on this capture.
                 c.committed = true; c.path = c.tries == 1 ? "single" : "clear"; retarget(c, g);
-                reasons.put(card.key(), RegionalTone.isExpo(g) ? "expo" : "gain");
+                reasons.put(card.key(), RegionalTone.isDim(g) ? "dim" : RegionalTone.isExpo(g) ? "expo" : "gain");
             } else if (g != 1f && c.wanted != 1f && agree(g, c.wanted)) {
                 // Two distinct captures of a marginal demand agree: the more conservative one.
                 float t = conservative(g, c.wanted);
                 c.committed = true; c.path = "second"; retarget(c, t);
-                reasons.put(card.key(), RegionalTone.isExpo(t) ? "expo" : "gain");
+                reasons.put(card.key(), RegionalTone.isDim(t) ? "dim" : RegionalTone.isExpo(t) ? "expo" : "gain");
             } else if (g == 1f && c.legible++ >= 1) {
                 // Identity is committed on two legible readings, never on one (a transient reading).
                 c.committed = true; c.path = "legible"; c.why = why; reasons.put(card.key(), why);
