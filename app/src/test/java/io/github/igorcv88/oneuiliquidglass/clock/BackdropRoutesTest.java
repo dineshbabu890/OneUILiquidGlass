@@ -94,6 +94,38 @@ public class BackdropRoutesTest {
         assertEquals("engine:test", source.current().route());
     }
 
+    @Test public void genericCaptureLosingReadinessOnSecondShotDoesNotPaintAndCanRecover() {
+        Capturer shots = new Capturer();
+        boolean[] ready = {true};
+        CaptureBackdrop capture = new CaptureBackdrop(context(), () -> ready[0], (display, crop, scale) -> {
+            LayerCapture.Result result = shots.capture(display, crop, scale);
+            if (shots.calls == 2) ready[0] = false;
+            return result;
+        });
+        capture.sleeper = ms -> { };
+        capture.scene = () -> "same";
+        Bitmap target = Bitmap.createBitmap(20, 40, Bitmap.Config.ARGB_8888);
+        target.eraseColor(Color.RED);
+        assertEquals("!capture:notOnLockScreen", capture.drawNative(target));
+        assertEquals(Color.RED, target.getPixel(0, 0));
+        ready[0] = true;
+        assertEquals("capture:belowSystemUi", capture.drawNative(target));
+    }
+
+    @Test public void finalShotAcrossTwoScenesCannotBecomeTheStaticFallback() {
+        Capturer shots = new Capturer();
+        CaptureBackdrop capture = new CaptureBackdrop(context(), () -> true, (display, crop, scale) -> {
+            shots.tint = shots.calls % 2 == 0 ? 20 : 220;
+            return shots.capture(display, crop, scale);
+        });
+        capture.sleeper = ms -> { };
+        capture.scene = () -> shots.calls < CaptureBackdrop.SETTLE_TRIES ? "before" : "after";
+        Bitmap target = Bitmap.createBitmap(20, 40, Bitmap.Config.ARGB_8888);
+        target.eraseColor(Color.RED);
+        assertEquals("!capture:sceneChanged", capture.drawNative(target));
+        assertEquals(Color.RED, target.getPixel(0, 0));
+    }
+
     @Test public void captureRefusesOffTheLockScreenAndSecureFramesThenRecovers() {
         Capturer capturer = new Capturer();
         boolean[] ready = {false};
