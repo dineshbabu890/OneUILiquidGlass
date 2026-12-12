@@ -198,7 +198,7 @@ int main(void) {
     assert(health_rewrite == 1);
     assert(strcmp(prop_optics, "30") == 0);
     assert(strstr(prop_clear, "o:30") != NULL);
-    assert(strstr(prop_clear, "tm:5") != NULL);
+    assert(strstr(prop_clear, "tm:6") != NULL);
     assert(strstr(prop_clear, "tm:2") == NULL && strstr(prop_clear, "tm:3") == NULL && strstr(prop_clear, "tm:4") == NULL);
     assert(strstr(prop_clear, "qsst:1") != NULL);
 

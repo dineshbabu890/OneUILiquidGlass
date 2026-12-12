@@ -461,6 +461,16 @@ public final class Tuning {
     public final boolean sfShadeTonemapExpo;
     /** PR240 R5: sf.clear tm:5, exposure lift and reduction (a tm:4 compositor has lifts only). */
     public final boolean sfShadeTonemapBidi;
+    public final boolean sfShadeField;
+
+    public static String shadeExperiment() {
+        String value = systemProp("shadefield", "r5");
+        return "field".equals(value) || "native".equals(value) ? value : "r5";
+    }
+
+    static boolean compiledField(String state) {
+        return state != null && ("," + state + ",").contains(",tm:6,");
+    }
     /**
      * PR239 WP3 (debug.oulg.shadeinkonly, default on): the unlocked shade's one foreground-first ink
      * policy (ShadeInkPolicy): identity material for both inks, no veil, no panel dim or light style
@@ -695,6 +705,7 @@ public final class Tuning {
         sfShadeTonemap = compiledShadeTonemap(prop("sf.clear", ""));
         sfShadeTonemapFine = compiledShadeTonemapFine(prop("sf.clear", ""));
         sfShadeTonemapExpo = compiledShadeTonemapExpo(prop("sf.clear", ""));
+        sfShadeField = compiledField(prop("sf.clear", ""));
         sfShadeTonemapBidi = compiledShadeTonemapBidi(prop("sf.clear", ""));
         // Technical kill-switches (not UI settings): on unless set to 0.
         shadeInkOnly = number("shadeinkonly", KILL_SWITCH_ON) >= 1f;
@@ -945,7 +956,7 @@ public final class Tuning {
         if (state == null) return false;
         for (String raw : state.split(",")) {
             String v = raw.trim();
-            if (v.equals("tm:1") || v.equals("tm:2") || v.equals("tm:3") || v.equals("tm:4") || v.equals("tm:5")) return true;
+            if (v.equals("tm:1") || v.equals("tm:2") || v.equals("tm:3") || v.equals("tm:4") || v.equals("tm:5") || v.equals("tm:6")) return true;
         }
         return false;
     }
@@ -969,7 +980,7 @@ public final class Tuning {
      */
     static boolean compiledShadeTonemapExpo(String state) {
         if (state == null) return false;
-        for (String raw : state.split(",")) { String v = raw.trim(); if (v.equals("tm:4") || v.equals("tm:5")) return true; }
+        for (String raw : state.split(",")) { String v = raw.trim(); if (v.equals("tm:4") || v.equals("tm:5") || v.equals("tm:6")) return true; }
         return false;
     }
 
@@ -979,7 +990,7 @@ public final class Tuning {
      */
     static boolean compiledShadeTonemapBidi(String state) {
         if (state == null) return false;
-        for (String raw : state.split(",")) if (raw.trim().equals("tm:5")) return true;
+        for (String raw : state.split(",")) if (raw.trim().equals("tm:5") || raw.trim().equals("tm:6")) return true;
         return false;
     }
 

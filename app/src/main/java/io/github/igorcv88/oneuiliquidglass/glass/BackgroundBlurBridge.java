@@ -111,11 +111,13 @@ public final class BackgroundBlurBridge implements Backdrop {
         // PR239 WP3: only the fine transport (sf.clear tm:2/3) carries a gain; it is exactly 1 otherwise.
         float clamped;
         Tuning t = Tuning.get();
-        if (RegionalTone.isExpo(gain)) clamped = !t.sfShadeTonemapExpo || (RegionalTone.isDim(gain) && !t.sfShadeTonemapBidi) ? 1f
+        if (RegionalTone.field(gain)) clamped = t.sfShadeField ? gain : 1f;
+        else if (RegionalTone.isExpo(gain)) clamped = !t.sfShadeTonemapExpo || (RegionalTone.isDim(gain) && !t.sfShadeTonemapBidi) ? 1f
                 : RegionalTone.expoQuantize(gain);
         else if (t.sfShadeTonemapExpo) clamped = 1f; // tm:4 decodes no tm:2 gain
         else clamped = Float.isFinite(gain) ? Math.max(RegionalTone.FINE_MIN, Math.min(RegionalTone.FINE_MAX, gain)) : 1f;
-        if (clamped == regionalGain || (RegionalTone.isExpo(clamped) == RegionalTone.isExpo(regionalGain)
+        if (clamped == regionalGain || (!RegionalTone.field(clamped) && !RegionalTone.field(regionalGain)
+                && RegionalTone.isExpo(clamped) == RegionalTone.isExpo(regionalGain)
                 && RegionalTone.isDim(clamped) == RegionalTone.isDim(regionalGain) && slot(clamped) == slot(regionalGain))) {
             regionalGain = clamped;
             return false;
@@ -132,6 +134,7 @@ public final class BackgroundBlurBridge implements Backdrop {
     public int encodedSlot() {
         Tuning t = Tuning.get();
         if (!built || !shadeRefracting()) return -1;
+        if (RegionalTone.field(regionalGain)) return !t.sfShadeField ? -1 : regionalGain == RegionalTone.FIELD_DIM ? 1 : 0;
         if (t.sfShadeTonemapExpo) return RegionalTone.isExpo(regionalGain) ? RegionalTone.expoSlot(regionalGain) : -1;
         if (t.sfShadeTonemapFine) { int k = RegionalTone.fineSlot(regionalGain); return k == RegionalTone.GAIN_SLOTS / 2 ? -1 : k; }
         return -1;
@@ -143,6 +146,7 @@ public final class BackgroundBlurBridge implements Backdrop {
     public String encodedName() {
         int k = encodedSlot();
         if (k < 0) return "-";
+        if (RegionalTone.field(regionalGain)) return k == 0 ? "fieldLift" : "fieldDim";
         return RegionalTone.isExpo(regionalGain) ? RegionalTone.expoName(regionalGain) : "F" + k;
     }
 
@@ -331,7 +335,8 @@ public final class BackgroundBlurBridge implements Backdrop {
             tl = SemBlurBridge.cornerTag(tl, profile); tr = SemBlurBridge.cornerTag(tr, profile);
             bl = SemBlurBridge.cornerTag(bl, profile); br = SemBlurBridge.cornerTag(br, profile);
             if (refract && (t.sfShadeTonemapFine || t.sfShadeTonemapExpo) && !pill && !nowBar) {
-                tr = t.sfShadeTonemapBidi ? RegionalTone.encodeRadius5(tl, regionalGain)
+                tr = RegionalTone.field(regionalGain) ? RegionalTone.encodeField(tl, regionalGain, t.sfShadeField)
+                        : t.sfShadeTonemapBidi ? RegionalTone.encodeRadius5(tl, regionalGain)
                         : t.sfShadeTonemapExpo ? RegionalTone.encodeRadius4(tl, RegionalTone.isDim(regionalGain) ? 1f : regionalGain)
                         : RegionalTone.encodeGainRadiusFine(tl, regionalGain);
             }

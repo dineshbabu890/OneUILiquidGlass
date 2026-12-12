@@ -42,6 +42,7 @@ import io.github.igorcv88.oneuiliquidglass.glass.CaptureHub;
 import io.github.igorcv88.oneuiliquidglass.glass.GridBackdrop;
 import io.github.igorcv88.oneuiliquidglass.glass.HybridBackdrop;
 import io.github.igorcv88.oneuiliquidglass.glass.Tuning;
+import io.github.igorcv88.oneuiliquidglass.glass.RegionalTone;
 import io.github.igorcv88.oneuiliquidglass.glass.WallpaperBackdrop;
 import io.github.igorcv88.oneuiliquidglass.glass.SemBlurBridge;
 import io.github.igorcv88.oneuiliquidglass.glass.SharedBackdrop;
@@ -102,6 +103,15 @@ public final class HeadsUpHooks {
     private String inkPlaceQuality = "none";
     private int inkEarly;
     /** Whether the unlocked shade runs the ink-only policy (debug.oulg.shadeinkonly). */
+    private boolean usableFieldEvidence() {
+        var decision = inkState.last();
+        return decision != null && !"noEvidence".equals(decision.reason())
+                && !"insufficient".equals(decision.reason()) && !decision.cards().isEmpty();
+    }
+
+    private String shadeExperiment = "r5";
+    private boolean fieldReady;
+
     private static boolean inkRoute() { return Tuning.get().shadeInkOnly; }
     /** Whether an exceptional correction may be offered at all: policy flag and the fine transport. */
     private static boolean inkCorrectionAllowed() {
@@ -2397,7 +2407,8 @@ public final class HeadsUpHooks {
                     inkState.setOwned(inkOwned(cards));
                     inkSeen(cards);
                     inkEarly = 0;
-                    if (inkCorrectionAllowed() && !lockedShadeOpening()) {
+                    fieldReady = usableFieldEvidence();
+                    if ("r5".equals(shadeExperiment) && inkCorrectionAllowed() && !lockedShadeOpening()) {
                         inkState.setExpoAvailable(Tuning.get().sfShadeTonemapExpo);
                         inkState.setDimAvailable(Tuning.get().sfShadeTonemapBidi);
                         inkEarly = inkState.planEarly(inkPlanCards(cards, inkPlaceQuality), inks[0], inks[1],
@@ -3250,7 +3261,8 @@ public final class HeadsUpHooks {
         inkState.setOwned(inkOwned(cards));
         inkSeen(cards);
         boolean changed = inkState.offer(shadeOpens, cards, inks[0], inks[1], grid.takenAt, lattice, inkScene,
-                reliable, inkCorrectionAllowed(), INK_ALLOW_DARKEN);
+                reliable, "r5".equals(shadeExperiment) && inkCorrectionAllowed(), INK_ALLOW_DARKEN);
+        if (reliable && !fieldReady) fieldReady = usableFieldEvidence();
         if (inkState.endorsedAt() == grid.takenAt) {
             endorsedLattice = whole;
             endorsedUnits = inkUnits(cards);
@@ -3837,7 +3849,20 @@ public final class HeadsUpHooks {
             }
             Probe.log("P3_EDGE_ROUTE", "phase=" + (next ? "shadeOpen" : "shadeClose")
                     + " mode=" + shadeActiveColorMode + " compat=" + edgeCompat);
-            if (next) { shadeOpens++; beginShadeTone(controller); startShadeColorWatch(); }
+            if (next) {
+                String mode = Tuning.shadeExperiment();
+                if (!mode.equals(shadeExperiment)) inkMemory = null;
+                shadeExperiment = mode;
+                fieldReady = false;
+                shadeOpens++;
+                Tuning active = Tuning.get();
+                Probe.log("SHADE_FIELD", "generation=" + shadeOpens + " mode=" + mode
+                        + " tm6=" + active.sfShadeField + " ink=" + active.shadeInkOnly
+                        + " except=" + active.shadeExceptional + " sr=" + active.sfShadeRefract
+                        + " trace=" + Probe.trace + " up=" + android.os.SystemClock.uptimeMillis());
+                beginShadeTone(controller);
+                startShadeColorWatch();
+            }
             else { stopShadeColorWatch("close"); endShadeTone(); }
             if (Probe.trace && next) {
                 // Every blur in the shade window once it has settled: finds blurs no hook knows about.
@@ -4527,20 +4552,29 @@ public final class HeadsUpHooks {
             // PR240 R4: the unit this glass draws for (its own row, or the collapsed group it inherits).
             long key = inkOwnerKey(own);
             long now = android.os.SystemClock.uptimeMillis();
-            if (eligible && !inkState.known(key)) planNewRow(key);
+            boolean control = "r5".equals(shadeExperiment);
+            if (control && eligible && !inkState.known(key)) planNewRow(key);
             float g = 1f;
             if (eligible) {
-                long was = inkHandoff.key();
-                float planned = inkState.gain(key, now);
-                // PR240 R5: across an owner change the glass keeps what it drew until the new unit's plan.
-                g = inkHandoff.draw(key, inkState.decided(key), inkState.target(key), planned, now);
-                String note = inkHandoff.note();
-                if (was != key || !note.equals(inkHandoffNote)) {
-                    if (was != 0) Probe.log("SHADE_INK_OWNER", "generation=" + shadeOpens + " up=" + now + " own=" + Long.toHexString(own)
-                                + " owner=" + Long.toHexString(was) + "->" + Long.toHexString(key) + " note=" + note
-                                + " drawn=" + fmt3(g) + " target=" + fmt3(inkState.target(key))
-                                + " decided=" + inkState.decided(key) + " via=" + inkState.path(key));
-                    inkHandoffNote = note;
+                if (!control) {
+                    inkHandoff.reset();
+                    Boolean light = inkState.lightInk();
+                    if ("field".equals(shadeExperiment) && fieldReady && light != null
+                            && Tuning.get().sfShadeField && inkCorrectionAllowed() && shadeHdrRatio <= 1f)
+                        g = light ? RegionalTone.FIELD_DIM : RegionalTone.FIELD_LIFT;
+                } else {
+                    long was = inkHandoff.key();
+                    float planned = inkState.gain(key, now);
+                    // PR240 R5: across an owner change the glass keeps what it drew until the new unit's plan.
+                    g = inkHandoff.draw(key, inkState.decided(key), inkState.target(key), planned, now);
+                    String note = inkHandoff.note();
+                    if (was != key || !note.equals(inkHandoffNote)) {
+                        if (was != 0) Probe.log("SHADE_INK_OWNER", "generation=" + shadeOpens + " up=" + now + " own=" + Long.toHexString(own)
+                                    + " owner=" + Long.toHexString(was) + "->" + Long.toHexString(key) + " note=" + note
+                                    + " drawn=" + fmt3(g) + " target=" + fmt3(inkState.target(key))
+                                    + " decided=" + inkState.decided(key) + " via=" + inkState.path(key));
+                        inkHandoffNote = note;
+                    }
                 }
                 if (inkRouteGen != shadeOpens) {
                     inkRouteGen = shadeOpens;
@@ -4548,13 +4582,14 @@ public final class HeadsUpHooks {
                             + (shadeOpenAt == 0 ? -1 : now - shadeOpenAt) + " own=" + Long.toHexString(own)
                             + " owner=" + Long.toHexString(key) + " known=" + inkState.known(key)
                             + " decided=" + inkState.decided(key) + " target=" + fmt3(inkState.target(key))
-                            + " draw=" + fmt3(g) + " visible=" + (b.isShown() && shownAlpha(b) > 0.01f));
+                            + " mode=" + shadeExperiment + " ready=" + fieldReady + " hdr=" + shadeHdrRatio
+                            + " command=" + curve(g) + " draw=" + fmt3(g) + " visible=" + (b.isShown() && shownAlpha(b) > 0.01f));
                 }
             } else inkHandoff.reset();
             inkOwn = own; inkOwner = key;
             if (refloor && swapped && pendingSwap == null) setForeground(true);
             applyRegionalGain(g);
-            if (eligible && b != null && (inkState.easing(key) || inkHandoff.busy())) {
+            if (control && eligible && b != null && (inkState.easing(key) || inkHandoff.busy())) {
                 b.removeCallbacks(inkEase);
                 // An easing value moves every frame; a held one only waits for its plan (or the bound).
                 if (inkState.easing(key) || inkHandoff.easing()) b.postOnAnimation(inkEase);
@@ -4601,6 +4636,7 @@ public final class HeadsUpHooks {
 
         /** expo:x/slot (lift) / dim:x/slot (tm:5 reduction) / gain:x (tm:2) / identity, for SHADE_INK_CORRECTION. */
         private String curve(float g) {
+            if (RegionalTone.field(g)) return g == RegionalTone.FIELD_DIM ? "fieldDim" : "fieldLift";
             if (io.github.igorcv88.oneuiliquidglass.glass.RegionalTone.isExpo(g)) {
                 int k = io.github.igorcv88.oneuiliquidglass.glass.RegionalTone.expoSlot(g);
                 boolean dim = io.github.igorcv88.oneuiliquidglass.glass.RegionalTone.isDim(g);

@@ -772,7 +772,7 @@ static int oulg_is_rrect_vertex(const char *src) {
 // Identity is still no slot at all (TR == TL, whose fraction is outside the band).
 #define OULG_EXPO_A "0.1"
 #define OULG_EXPO_B "0.022"
-#define OULG_TONEMAP_PROTOCOL 5
+#define OULG_TONEMAP_PROTOCOL 6
 // tonemap: optics 30 WP3 regional gain varying (voulg_rgain); 0 emits exact optics-29 vertex GLSL.
 static char *oulg_rewrite_vertex_ex(const char *src, int full, int tonemap) {
     if (!oulg_is_rrect_vertex(src)) return NULL;
@@ -830,7 +830,9 @@ static char *oulg_rewrite_vertex_ex(const char *src, int full, int tonemap) {
                 "highp float oulg_rk = floor(clamp((oulg_ftr - 0.25) / 0.625, 0.0, 1.0) * 10.0 + 0.5);\n"
                 "highp float oulg_rdir = floor(oulg_r_tr) - floor(oulg_r_tl);\n"
                 "highp float oulg_rl2 = " OULG_EXPO_A " * (oulg_rk + 1.0) + " OULG_EXPO_B " * oulg_rk * oulg_rk;\n"
-                "voulg_rgain = oulg_gok && oulg_rdir < 0.5 ? exp2(oulg_rdir < -0.5 ? -oulg_rl2 : oulg_rl2) : 1.0;\n");
+                "voulg_rgain = oulg_gok && oulg_rdir < 0.5 ? exp2(oulg_rdir < -0.5 ? -oulg_rl2 : oulg_rl2) : 1.0;\n"
+                // tm:6 reserves +1 slots 0/1. All other +1 codes stay neutral.
+                "if (oulg_gok && oulg_rdir > 0.5 && oulg_rk < 1.5) voulg_rgain = -1.0 - oulg_rk;\n");
         }
     } else {
         s = oulg_insert_before(s, 1, OULG_VS_POS_AT,
@@ -1249,6 +1251,20 @@ static inline int oulg_tonemap_on(const struct oulg_clear *c) { return c && c->s
     "mediump vec4 oulg_regional_expo(mediump vec4 c, highp float g) {\n" \
     "  if (g == 1.0 || c.a < 1e-3) return c;\n" \
     "  mediump vec3 src = oulg_srgb_to_lin(c.rgb / c.a);\n" \
+    "  if (g < 0.0) {\n" \
+    "    highp vec3 p = src;\n" \
+    "    highp float l = dot(p, vec3(0.2126,0.7152,0.0722));\n" \
+    "    if (g < -1.5) {\n" \
+    "      if (l <= 0.16) return c;\n" \
+    "      highp float a = l - 0.16;\n" \
+    "      p *= (0.16 + a / (1.0 + 6.0*a)) / l;\n" \
+    "    } else {\n" \
+    "      if (l >= 0.24) return c;\n" \
+    "      highp float a = 1.0 - l / 0.24;\n" \
+    "      p = mix(p, vec3(1.0), 0.105*a*a/(1.0-l));\n" \
+    "    }\n" \
+    "    return vec4(oulg_lin_to_srgb(p)*c.a,c.a);\n" \
+    "  }\n" \
     "  if (g < 1.0) return vec4(oulg_lin_to_srgb(src * g) * c.a, c.a);\n" \
     "  mediump float y = dot(src, vec3(0.2126, 0.7152, 0.0722));\n" \
     "  mediump float ye = y * g;\n" \

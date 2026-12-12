@@ -25,6 +25,19 @@ public class ShadeExpoTest {
 
     // ---- the slots ----
 
+    @Test public void fieldIsExplicitAndBackwardNeutral() {
+        assertTrue(Tuning.compiledField("o:30,tm:6"));
+        assertTrue(Tuning.compiledShadeTonemapBidi("tm:6"));
+        assertTrue(Tuning.compiledShadeTonemapExpo("tm:6"));
+        for (String old : new String[]{null, "tm:5", "tm:60", "tm:4"}) assertFalse(Tuning.compiledField(old));
+        for (float command : new float[]{RegionalTone.FIELD_LIFT, RegionalTone.FIELD_DIM}) {
+            assertEquals(64.06f, RegionalTone.encodeField(64.06f, command, false), 0f);
+            assertEquals(40f, RegionalTone.encodeField(40f, command, true), 0f);
+            assertEquals(command == RegionalTone.FIELD_DIM ? 65.3125f : 65.25f,
+                    RegionalTone.encodeField(64.06f, command, true), 0f);
+        }
+    }
+
     @Test public void elevenIncreasingSlotsFromX107ToX985() {
         assertEquals(11, RegionalTone.EXPO_SLOTS);
         assertEquals(1.072f, RegionalTone.expoGain(0), 1e-3f);
@@ -152,7 +165,7 @@ public class ShadeExpoTest {
         String h = new String(Files.readAllBytes(p), StandardCharsets.UTF_8);
         assertTrue(h.contains("#define OULG_EXPO_A \"0.1\""));
         assertTrue(h.contains("#define OULG_EXPO_B \"0.022\""));
-        assertTrue(h.contains("#define OULG_TONEMAP_PROTOCOL 5"));
+        assertTrue(h.contains("#define OULG_TONEMAP_PROTOCOL 6"));
         assertTrue(h.contains("if (g == 1.0 || c.a < 1e-3) return c;"));
         assertTrue(h.contains("if (g < 1.0) return vec4(oulg_lin_to_srgb(src * g) * c.a, c.a);"));
         assertTrue(h.contains("ye += min(0.03, 0.0035 * (g - 1.0)) * q * q;"));

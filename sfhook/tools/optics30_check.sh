@@ -28,7 +28,7 @@ echo "optics30: crossfade emulation equation PASS"
 # PR240 R4 (tm:4, R5 tm:5): whole-card exposure 2^(0.1 (k+1) + 0.022 k^2) decoded in the vertex stage; no
 # tm:2 gain, no tm:3 toe, no depth weight (oulg_bw) on the tone; the rim is taken after the exposure.
 grep -q "oulg_rl2 = 0.1 \* (oulg_rk + 1.0) + 0.022 \* oulg_rk \* oulg_rk;" "$OUT"/o30/mod_*.vert
-# PR240 R5 (tm:5): the direction is floor(TR) - floor(TL): 0 lift, -1 reduction, +1 nothing.
+# PR240 R5 (tm:5): the direction is floor(TR) - floor(TL): 0 lift, -1 reduction, +1 field slots 0/1 only.
 grep -q "voulg_rgain = oulg_gok && oulg_rdir < 0.5 ? exp2(oulg_rdir < -0.5 ? -oulg_rl2 : oulg_rl2) : 1.0;" "$OUT"/o30/mod_*.vert
 grep -q "if (g == 1.0 || c.a < 1e-3) return c;" "$OUT/o30/mod_002.frag"
 grep -q "if (g < 1.0) return vec4(oulg_lin_to_srgb(src \* g) \* c.a, c.a);" "$OUT/o30/mod_002.frag"
@@ -40,7 +40,8 @@ grep -q "c = oulg_regional_expo(c, oulg_rgain);" "$OUT/o30/mod_002.frag"
 if grep -q "oulg_rw" "$OUT/o30/mod_002.frag"; then
   awk '/mediump float rk = /{rk=NR} /c = oulg_regional_expo\(c, oulg_rgain\)/{tone=NR} END{exit !(tone>0 && rk>tone)}' "$OUT/o30/mod_002.frag"
 fi
-echo "optics30: tm:5 bidirectional exposure transport + whole-card tone + rim order PASS"
+grep -q 'voulg_rgain = -1.0 - oulg_rk' "$OUT"/o30/mod_*.vert
+echo "optics30: tm:6 bidirectional exposure transport + whole-card tone + rim order PASS"
 for f in "$OUT"/o30/mod_*.vert "$OUT"/o30/mod_*.frag "$OUT"/o30/min_*.vert; do
   [ -e "$f" ] || continue
   glslangValidator -S "${f##*.}" "$f"

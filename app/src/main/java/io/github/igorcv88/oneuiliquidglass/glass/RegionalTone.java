@@ -237,6 +237,15 @@ public final class RegionalTone {
     // direction carried by floor(TR) - floor(TL); the lift decouples luminance and chroma. tm:4 keeps
     // lifts only (encodeRadius4); reductions are sent only to a tm:5 compositor (encodeRadius5).
     // Native: refract.h oulg_regional_expo.
+    // Distinct internal commands outside both gain domains. tm:6 only.
+    public static final float FIELD_LIFT = 101f, FIELD_DIM = 102f;
+    public static boolean field(float g) { return g == FIELD_LIFT || g == FIELD_DIM; }
+
+    public static float encodeField(float tl, float g, boolean supported) {
+        if (!supported || !field(g) || tl <= 42f) return tl;
+        return (float) Math.floor(tl) + (g == FIELD_DIM ? 1.3125f : 1.25f);
+    }
+
     public static final int EXPO_SLOTS = 11;
     /** Black lift: at most this linear Y at black, 0.0035 per unit of gain above 1. */
     public static final float EXPO_LIFT_MAX = 0.03f, EXPO_LIFT_PER_GAIN = 0.0035f, EXPO_LIFT_KNEE = 0.1f;

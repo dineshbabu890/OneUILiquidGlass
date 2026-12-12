@@ -316,6 +316,16 @@ def main():
     for name, img in (("gradient", gradient_img()), ("colours", colour_img())):
         upload(img)
         base = render(p_tm, None)
+        src = to_lin(base[inner][:, :3] / 255.)
+        y = (src @ LUMA)[:, None]
+        for k in (0, 1):
+            got = render(p_tm, None, tr_over=np.floor(R) + 1.25 + k/16)
+            a = np.maximum(y - .16, 0)
+            want = (src * np.where(y > .16, (.16 + a/(1+6*a))/np.maximum(y,1e-6), 1)
+                    if k else src + (1-src)*.105*np.maximum(1-y/.24,0)**2/np.maximum(1-y,1e-6))
+            err = np.abs(got[inner][:,:3] - np.round(to_srgb(want)*255)).max()
+            assert err <= 3, (name, "field", k, err)
+            assert np.array_equal(got[outside], base[outside])
         for dim in (False, True):
             for slot in (2, 6, 10):
                 got = render(p_tm, slot, dim=dim)
