@@ -1,0 +1,19 @@
+# PR 235 round R3: SHADE_POLICY_SAMPLE of generation 5 (09/12/2026 R2 run, shade_decisive.log), the
+# selection the collector kept (samples whose decision or optics changed). Between two rows the backdrop
+# was held (the replay re-offers it every 250 ms). captured(uptime ms),luma,p90,decision,from,to
+229169429,0.6640,0.7256,pending,native/0,light/ffffff
+229169804,0.6640,0.7255,accept,native/0,light/ffffff
+229177345,0.1126,0.1499,pending,light/ffffff,native/0
+229177742,0.1128,0.1501,accept,light/ffffff,native/0
+229185590,0.3555,0.4001,hold,native/0,native/0
+229193668,0.4919,0.5473,hold,native/0,native/0
+229201332,0.6704,0.7296,pending,native/0,light/ffffff
+229201708,0.6703,0.7320,accept,native/0,light/ffffff
+229209649,0.8718,0.9510,hold,light/ffffff,light/ffffff
+229217599,0.4911,0.5468,hold,light/ffffff,light/ffffff
+229221762,0.5091,0.5653,hold,light/ffffff,light/ffffff
+229222780,0.4742,0.5288,hold,light/ffffff,native/0
+229223693,0.5094,0.5654,hold,light/ffffff,light/ffffff
+229224661,0.4742,0.5287,hold,light/ffffff,native/0
+229225316,0.1198,0.1676,pending,light/ffffff,native/0
+229225691,0.1197,0.1674,accept,light/ffffff,native/0

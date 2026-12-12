@@ -33,7 +33,66 @@ final class QsCapsuleOptics {
     private volatile Runnable failed = () -> {};
     void onFailure(Runnable r) { failed = r == null ? () -> {} : r; }
     private final GlassSpec spec = new GlassSpec();
-    private final Map<Object, Paint> paints = new WeakHashMap<>();
+    private final Map<Object, ShaderState> paints = new WeakHashMap<>();
+
+    private final Map<Object, ShaderState> diagnosticPaints = new WeakHashMap<>();
+
+    static String diagnosticSource(int mode) {
+        String source = LiquidGlassShader.SOURCE;
+        if (mode == QsLayerIsolation.AGSL_LEGACY) {
+            // Optics 25 SOURCE differs only by the unlocked-shade uniforms and this branch.
+            String branch = "    if (brightShade > 0.0) {\n";
+            int start = source.indexOf(branch);
+            int end = start < 0 ? -1 : source.indexOf("\n    }\n", start);
+            if (end < 0) throw new IllegalStateException("Missing Optics 25 comparison anchor");
+            return (source.substring(0, start) + source.substring(end + 7))
+                    .replace("uniform float brightShade;\n", "")
+                    .replace("uniform float3 brightShadeUnder;\n", "");
+        }
+        if (mode != QsLayerIsolation.AGSL_PROOF) return source;
+        return source.replace("half4 main(float2 coord)", "half4 qsMaterial(float2 coord)") + """
+                half4 main(float2 coord) {
+                    half4 material = qsMaterial(coord);
+                    float2 p = coord - origin - size * 0.5;
+                    float depth = field(p, size * 0.5);
+                    if (depth < -3.0 && depth > -10.0 && abs(p.x) < size.x * 0.2)
+                        return half4(0.95, 0.0, 0.8, 1.0);
+                    return material;
+                }
+                """;
+    }
+
+    private static final class ShaderState {
+        final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        Tuning tuning;
+        float width, height, radius, density, lightGain, hairGain;
+        boolean light, media;
+
+        final int diagnostic;
+        ShaderState(int diagnostic) {
+            this.diagnostic = diagnostic;
+            paint.setShader(diagnostic == 0 ? new RuntimeShader(LiquidGlassShader.SOURCE)
+                    : new RuntimeShader(diagnosticSource(diagnostic)));
+        }
+
+        void apply(GlassSpec spec, Tuning next, float w, float h, float r, float d,
+                boolean lit, boolean artwork, float gain, float hair) {
+            if (diagnostic != QsLayerIsolation.AGSL_LEGACY && tuning == next && width == w && height == h && radius == r && density == d
+                    && light == lit && media == artwork && lightGain == gain && hairGain == hair) return;
+            RuntimeShader shader = (RuntimeShader) paint.getShader();
+            uniforms(shader, spec, next, w, h, r, d, lit, artwork, gain);
+            if (hair != 1f) shader.setFloatUniform("hairGain", hair);
+            tuning = next;
+            width = w;
+            height = h;
+            radius = r;
+            density = d;
+            light = lit;
+            media = artwork;
+            lightGain = gain;
+            hairGain = hair;
+        }
+    }
 
 
     /** Whether the optics draw (otherwise the Compose rim alone marks the capsule). */
@@ -65,19 +124,32 @@ final class QsCapsuleOptics {
 
     boolean draw(Object node, Canvas canvas, float x, float y, float w, float h, float radius,
             float density, boolean light, boolean rimOnlyOverlay, boolean media, float lightGain) {
+        return draw(node, canvas, x, y, w, h, radius, density, light, rimOnlyOverlay, media, lightGain, 1f);
+    }
+
+    boolean draw(Object node, Canvas canvas, float x, float y, float w, float h, float radius,
+            float density, boolean light, boolean rimOnlyOverlay, boolean media, float lightGain, float hairGain) {
+        return draw(node, canvas, x, y, w, h, radius, density, light, rimOnlyOverlay, media, lightGain, hairGain, 0);
+    }
+
+    boolean draw(Object node, Canvas canvas, float x, float y, float w, float h, float radius,
+            float density, boolean light, boolean rimOnlyOverlay, boolean media, float lightGain,
+            float hairGain, int diagnostic) {
         if (broken || !canvas.isHardwareAccelerated() || !(w > 2f) || !(h > 2f)) return false;
         try {
-            Paint paint;
+            ShaderState state;
             synchronized (paints) {
-                paint = paints.get(node);
-                if (paint == null) {
-                    paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-                    paint.setShader(new RuntimeShader(LiquidGlassShader.SOURCE));
-                    paints.put(node, paint);
+                if (diagnostic == 0) {
+                    state = paints.computeIfAbsent(node, unused -> new ShaderState(0));
+                } else {
+                    state = diagnosticPaints.get(node);
+                    if (state == null || state.diagnostic != diagnostic) {
+                        state = new ShaderState(diagnostic);
+                        diagnosticPaints.put(node, state);
+                    }
                 }
             }
-            RuntimeShader s = (RuntimeShader) paint.getShader();
-            uniforms(s, spec, Tuning.get(), w, h, radius, density, light, media, lightGain);
+            state.apply(spec, Tuning.get(), w, h, radius, density, light, media, lightGain, hairGain);
             int save = canvas.save();
             try {
                 canvas.translate(x, y);
@@ -89,12 +161,13 @@ final class QsCapsuleOptics {
                             Math.max(0f, radius - band), Math.max(0f, radius - band), Path.Direction.CW);
                     canvas.clipOutPath(centre);
                 }
-                canvas.drawRect(0f, 0f, w, h, paint);
+                canvas.drawRect(0f, 0f, w, h, state.paint);
             }
             finally { canvas.restoreToCount(save); }
             return true;
         } catch (RuntimeException | LinkageError e) {
-            fail("shader", e);
+            if (diagnostic == 0) fail("shader", e);
+            else Probe.error("QS_DIAGNOSTIC_SHADER_FAILED", e);
             return false;
         }
     }
@@ -167,5 +240,19 @@ final class QsCapsuleOptics {
         s.setFloatUniform("outline", light ? t.lightOutline * (media ? .5f : 1f) * illumination : 0f);
     }
 
-    void clear() { synchronized (paints) { paints.clear(); } }
+    String diagnosticUniforms(float w, float h, float radius, float density, boolean light, float gain) {
+        Tuning t = Tuning.get();
+        float illumination = light ? Math.max(0f, Math.min(2f, gain)) : 1f;
+        return "agslSize=" + w + "x" + h + " corners=" + radius
+                + " bevel=" + GlassSpec.bevelPx(spec.rimDp, density, w, h)
+                + " hair=" + GlassSpec.hairPx(spec.hairDp, density) + " hairGain=1.0"
+                + " sceneGain=" + gain + " rimGain=" + illumination
+                + " specular=" + spec.specular * illumination
+                + " shadow=" + spec.innerShadow * (light ? t.lightEdge : 1f)
+                + " sheen=" + t.liveSheen + " glint=" + t.qsGlint
+                + " outline=" + (light ? t.lightOutline * illumination : 0f)
+                + " decor=" + t.liveOptics + " directionalWrap=1.0 diffuseGain=0.0";
+    }
+
+    void clear() { synchronized (paints) { paints.clear(); diagnosticPaints.clear(); } }
 }

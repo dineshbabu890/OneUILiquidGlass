@@ -152,7 +152,9 @@ public final class SfLive {
             "kcband", "kcamp", "kcbody", "kcbody2", "kcedge", "kccore", "kcblurexp",
             "kcfold", "kcveil", "kclevel", "kcdim", "kcknee", "kcsat", "kccool", "kclift",
             // Unlocked-shade refraction (docs/shade-refraction.md): selector and profile-2 parameters.
-            "shaderefract", "srband", "sramp", "srbody", "sredge", "srcore", "srdim", "srlight", "srfilter", "srlong", "srrim", "srdiag"));
+            "shaderefract", "srband", "sramp", "srbody", "sredge", "srcore", "srdim", "srlight", "srfilter", "srlong", "srrim", "srdiag",
+            // Shade structure suppression (sfhook/struct.h, PR 235 R5).
+            "srstruct", "srstructreach", "srstructlo", "srstructtaps", "srstructdiag"));
 
     /** key=value lines (the helper's output, a live.prop); comments and other lines are skipped. */
     public static Map<String, String> parse(String text) {

@@ -34,6 +34,11 @@ public final class ShadePanelState {
     public static final ShadePanelState SHADE = new ShadePanelState();
 
     private int applied = -1, cap = -1, settledRadius = -1;
+    /**
+     * Round R4: the radius the panel was last settled at while its blur now falls (a close, a pull up, a
+     * reversal before it settles again); -1 when the panel is settled, never settled, or reached 0.
+     */
+    private int departFrom = -1;
     private long changedAt;
     private boolean expanded, dimmed, settled;
     private float dimAlpha;
@@ -59,7 +64,8 @@ public final class ShadePanelState {
     /** The shade closed: nothing to match until the next panel blur. */
     public synchronized boolean reset() {
         applied = -1; changedAt = 0; expanded = false; dimAlpha = 0f; settledRadius = -1;
-        boolean changed = settled || dimmed;
+        boolean changed = settled || dimmed || departFrom > 0;
+        departFrom = -1;
         settled = false; dimmed = false;
         if (changed) generation++;
         return changed;
@@ -71,8 +77,11 @@ public final class ShadePanelState {
         // Optics 28: a card on the native path takes the panel's own radius (regionRadius), so a settled
         // panel whose radius still moves (0.9 cap up to the cap) rebuilds the cards that follow it.
         int r = s ? applied : -1;
-        boolean changed = s != settled || d != dimmed || r != settledRadius;
-        settled = s; dimmed = d; settledRadius = r;
+        // R4: a settled panel that unsettles with blur left departs from its settled radius; the departure
+        // ends at 0 or when the panel settles again. Its start and end rebuild the cards like a settle.
+        int from = s || applied <= 0 ? -1 : settled ? settledRadius : departFrom;
+        boolean changed = s != settled || d != dimmed || r != settledRadius || (from > 0) != (departFrom > 0);
+        settled = s; dimmed = d; settledRadius = r; departFrom = from;
         if (changed) generation++;
         return changed;
     }
@@ -94,12 +103,26 @@ public final class ShadePanelState {
     public synchronized int cap() { return cap; }
     /** The panel's radius while settled (the one a native-path card must equal to share its blur), else -1. */
     public synchronized int regionRadius() { return settled ? settledRadius : -1; }
+    /** R4: whether the panel's blur is falling from a settled radius (see {@link #departure()}). */
+    public synchronized boolean departing() { return departFrom > 0; }
+    /**
+     * R4: how much of the settled panel blur is left while it departs: applied / the radius it was
+     * settled at, in [0, 1]; 1 while settled, 0 with no blur or no departure from a settle. A refracting
+     * card that was admitted keeps its region through the departure at this share of its alpha, so its
+     * contribution falls with the panel's own blur instead of leaving in one frame.
+     */
+    public synchronized float departure() {
+        if (settled) return 1f;
+        if (departFrom <= 0 || applied <= 0) return 0f;
+        return Math.min(1f, applied / (float) departFrom);
+    }
     /** Whether a poll may still change the settle: blur on and not yet settled. */
     public synchronized boolean pending() { return expanded && !settled && applied > 0; }
     public int generation() { return generation; }
 
     /** For the route log. */
     public synchronized String describe() {
-        return "panelRadius=" + applied + " panelCap=" + cap + " panelSettled=" + settled + " panelDim=" + (dimmed ? dimAlpha : 0f);
+        return "panelRadius=" + applied + " panelCap=" + cap + " panelSettled=" + settled + " panelDim=" + (dimmed ? dimAlpha : 0f)
+                + " departFrom=" + departFrom;
     }
 }

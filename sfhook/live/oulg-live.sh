@@ -184,7 +184,10 @@ restart)
     installed_ok || die 2 "not_installed"
     selftest_ok || die 2 "selftest_required"
     if [ "$mode" = dump ]; then setprop debug.oulg.sf.norewrite 1; else setprop debug.oulg.sf.norewrite ""; fi
-    rm -f "$LIBDIR/oulg_shaders.txt"
+    # Clear stale capabilities from any previous SurfaceFlinger PID before restarting.
+    setprop debug.oulg.sf.optics 0
+    setprop debug.oulg.sf.clear ""
+    rm -f "$LIBDIR/oulg_shaders.txt" "$LIBDIR/oulg_struct"
     # The injector detaches itself, leaves the app's cgroup and restarts the userspace; it sets
     # debug.oulg.sfrefract=1 only after surfaceflinger loaded the library, and clears it otherwise.
     extra=""
@@ -211,6 +214,8 @@ setprops)
             # Unlocked-shade refraction (profile 2, optics 26; srfilter optics 28; srlong, srrim optics 29;
             # srdiag: the compiled diagnostic, PR 233 final round).
             shaderefract|srband|sramp|srbody|sredge|srcore|srdim|srlight|srfilter|srlong|srrim|srdiag) ;;
+            # Shade structure suppression (struct.h, PR 235 R5).
+            srstruct|srstructreach|srstructlo|srstructtaps|srstructdiag) ;;
             *) die 2 "key_not_allowed_$name" ;;
         esac
         case "$value" in

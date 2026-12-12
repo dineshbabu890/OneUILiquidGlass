@@ -413,10 +413,59 @@ public final class SemBlurBridge implements Backdrop {
      * anyway) falls back to 12.
      */
     static int shadeRegionRadius(Tuning t, int panelRadius) {
+        // PR 235 R5e: with the structure operator compiled (sf.clear st:1, native path) the panel and the
+        // cards run one operator on one image, so a card's region takes the settled panel's radius. The
+        // saved manual radius is kept, not rewritten; it applies again once the operator is not compiled.
+        // shadecardradius > 0 sets the card's own radius instead (the card blurs the panel's image again).
+        if (structureMatches(t, panelRadius)) return t.shadeCardRadius > 0 ? t.shadeCardRadius : Math.max(10, panelRadius);
         if (t.shadeRefractRadius > 0) return t.shadeRefractRadius;
         if (t.sfShadeFilter != 0 || panelRadius <= 0) return SHADE_DISC_REGION;
         return Math.max(10, panelRadius);
     }
+    /**
+     * PR 235 R5d: whether a refracting card samples the panel's own blurred image. The R5c collection ran
+     * the app's saved panelblurcap 50 with shaderefractradius 20 (TUNING, and the SurfaceFlinger dump's
+     * 50 / 20 regions) while the collector announced 40 / auto: the card read a 20 px image inside a
+     * 50 px panel (shade_card_struct_sim.py: card middle 0.09 off the panel, clock 1.5x as readable as on
+     * the panel, colour patches 1.5x sharper). Returns "matched" (same radius as the settled panel on the
+     * native path), "manual" (a manual radius that differs: reported, never overridden), "card"
+     * (shadecardradius under the structure operator, chosen on purpose), "disc"
+     * (sf.srfilter 1: the compositor's disc, a different filter by design) or "unsettled" (no settled panel).
+     */
+    static String radiiState(Tuning t, int regionPx, int panelRadius) {
+        if (t.sfShadeFilter != 0) return "disc";
+        if (panelRadius <= 0) return "unsettled";
+        // shadecardradius: the card's own radius under the structure operator ("card" unless it equals the panel's).
+        if (structureMatches(t, panelRadius) && t.shadeCardRadius > 0)
+            return regionPx == Math.max(10, panelRadius) ? "matched" : "card";
+        if (regionPx == Math.max(10, panelRadius))
+            return structureMatches(t, panelRadius) && t.shadeRefractRadius > 0 && t.shadeRefractRadius != regionPx
+                    ? "matched-structure" : "matched";
+        return t.shadeRefractRadius > 0 ? "manual" : "unsettled";
+    }
+
+    /**
+     * PR 235 R5e: the R5d device again ran cards at 20 px inside a 50 px panel. The collector asked for the
+     * automatic radius; the raw property debug.oulg.shaderefractradius read 0, but the app's saved value
+     * (20, from the R5b instructions) is served by its config provider, which Tuning reads first. Under the
+     * structure operator the radii are matched by rule ("matched-structure" when a saved manual value is
+     * set aside), so the configuration no longer depends on that saved value.
+     */
+    /**
+     * The card's blur relative to the panel's, as A3 measured it on the device: the card's region blurs
+     * the panel's image again, sigma_eff^2 = sigma_panel^2 + sigma_card^2, with AOSP's sigma = 0.57735 r + 0.5.
+     * Matched radii give sqrt(2) (1.41); 10 px against a 50 px panel 1.02.
+     */
+    static double cascadeSigmaRatio(int panelPx, int cardPx) {
+        if (panelPx <= 0) return Double.NaN;
+        double p = 0.57735 * panelPx + 0.5, c = cardPx > 0 ? 0.57735 * cardPx + 0.5 : 0;
+        return Math.sqrt(p * p + c * c) / p;
+    }
+
+    static boolean structureMatches(Tuning t, int panelRadius) {
+        return t.sfShadeStruct && t.sfShadeFilter == 0 && panelRadius > 0;
+    }
+
     /** The tagged radius of a level: the largest floor(r) + fraction not above r (at most 1 px off). */
     static float shadeTag(float radius, int level) {
         if (radius <= 42f) return radius;

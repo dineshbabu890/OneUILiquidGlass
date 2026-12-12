@@ -9,7 +9,7 @@ rm -rf build && mkdir -p build/module/lib build/module/tools
 # Build identity compiled into the library (SF_BUILD log, oulg_build file): the version and a hash of
 # the sources, never the commit, so unchanged sources still give the same binary.
 LIB_VERSION="$(sed -n 's/^version=//p' live/version.prop)"
-SRC_ID="$(cat oulg_sf.c refract.h relocs.h health.h | sha256sum | cut -c 1-12)"
+SRC_ID="$(cat oulg_sf.c refract.h struct.h relocs.h health.h | sha256sum | cut -c 1-12)"
 $CC -O2 -Wall -Wextra -fPIC -shared -Wl,-Bsymbolic -DOULG_LIB_VERSION="\"$LIB_VERSION\"" -DOULG_SRC_ID="\"$SRC_ID\"" \
     -o build/module/lib/liboulg_sf.so oulg_sf.c -llog -ldl
 $CC -O2 -Wall -Wextra -static -o build/module/tools/dtneeded dtneeded.c

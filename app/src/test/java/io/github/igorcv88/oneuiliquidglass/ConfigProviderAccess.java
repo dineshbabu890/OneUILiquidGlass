@@ -6,5 +6,13 @@ public final class ConfigProviderAccess {
         return ConfigProvider.editorKey(key);
     }
 
+    public static boolean systemPackageAllowed(
+            android.content.pm.PackageManager pm,
+            int uid,
+            String callingPackage,
+            String expectedPackage) {
+        return ConfigProvider.systemPackageAllowed(pm, uid, callingPackage, expectedPackage);
+    }
+
     private ConfigProviderAccess() {}
 }

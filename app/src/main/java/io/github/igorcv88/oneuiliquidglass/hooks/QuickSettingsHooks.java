@@ -57,6 +57,8 @@ public final class QuickSettingsHooks {
     private static final int MAX_LOGGED = 48;
 
     private final ClassLoader loader;
+    /** WP1: the outline switched in the draw phase (QsRimControl); recomposition is its fallback. */
+    private final QsRimControl rimControl = new QsRimControl();
     private final BooleanSupplier master;
     private final Consumer<android.content.Context> startConfig;
     /** BoxWithOutline's own recompose scopes, invalidated when the setting changes (live switch). */
@@ -143,6 +145,7 @@ public final class QuickSettingsHooks {
         // Optics gone (shader or geometry failure): full-strength rims again, recomposed now.
         capsuleOptics.onFailure(() -> { litRims.clear(); clearRims(); invalidateAll("optics-failed"); });
         edge.onOptics(this::opticsResult);
+        edge.onRimSuppression(this::rimSuppressed);
         edge.onIsolationEnded(() -> invalidateAll("layer-isolation-ended"));
         // A box newly matched by debug.oulg.qslayers with the outline bit: rebuild its border.
         edge.onIsolatedBox(this::recompose);
@@ -206,6 +209,8 @@ public final class QuickSettingsHooks {
             circle.setAccessible(true);
             circleShape = circle.get(null);
             solidColor.setAccessible(true);
+            try { rimControl.setClearBrush(solidColor.newInstance(QuickSettingsGlass.color(0))); }
+            catch (ReflectiveOperationException | RuntimeException e) { Probe.error("QS_RIM_CLEAR_BRUSH_FAILED", e); }
             resolveScopes();
             XposedBridge.hookMethod(boxMethod, new XC_MethodHook() {
                 @Override protected void beforeHookedMethod(MethodHookParam p) {
@@ -218,6 +223,10 @@ public final class QuickSettingsHooks {
             });
             XposedBridge.hookMethod(borderInit, new XC_MethodHook() {
                 @Override protected void beforeHookedMethod(MethodHookParam p) {
+                    QsDeopt.borderHit();
+                    // Diagnostic only (QS_BORDER_ABI): at the first border built with the trace on, since
+                    // Probe.trace is set by the tuning dispatch after install().
+                    if (Probe.trace) QsBorderAbiProbe.log(loader);
                     Pending q = pending.get();
                     if (q == null || q.rimDone) return;
                     q.rimDone = true; // The outer box's border is the first one BoxWithOutline builds.
@@ -235,7 +244,8 @@ public final class QuickSettingsHooks {
                         Object brush = q.rim;
                         if (lit) try { brush = rim(q.dark, true); }
                         catch (ReflectiveOperationException | RuntimeException e) { lit = false; Probe.error("QS_RIM_FAILED", e); }
-                        if (edge.isolation.rimOff(box, android.os.SystemClock.uptimeMillis())) try {
+                        boolean isolatedRim = edge.isolation.rimOff(box, android.os.SystemClock.uptimeMillis());
+                        if (isolatedRim) try {
                             // Diagnostic (debug.oulg.qslayers bit 4): this box only, transparent outline.
                             brush = solidColor.newInstance(QuickSettingsGlass.color(0));
                             if (edge.isolation.firstHit(QsLayerIsolation.COMPOSE_RIM))
@@ -246,16 +256,33 @@ public final class QuickSettingsHooks {
                         if (q.token != null) {
                             q.token.box = box == null ? null : new java.lang.ref.WeakReference<>(box);
                             q.token.rimAttenuated = lit;
+                            // WP1: both outlines for this box, so its optics switch them in the draw
+                            // phase; an isolation override keeps the one brush it chose.
+                            boolean isolated = isolatedRim;
+                            Object litBrush = null;
+                            if (!isolated && QsCapsuleOptics.available()) {
+                                try { litBrush = lit ? brush : rim(q.dark, true); }
+                                catch (ReflectiveOperationException | RuntimeException e) { litBrush = null; }
+                            }
+                            q.token.fullBrush = isolated ? brush : q.rim;
+                            q.token.litBrush = isolated ? brush : litBrush;
+                            p.setObjectExtra("oulgRimToken", q.token);
                         }
                     }
                 }
+                @Override protected void afterHookedMethod(MethodHookParam p) {
+                    Object t = p.getObjectExtra("oulgRimToken");
+                    if (t instanceof QsOpticsCoverage.Token) rimControl.bind(p.thisObject, (QsOpticsCoverage.Token) t);
+                }
             });
+            rimControl.install(border, loader);
             XposedBridge.hookMethod(backgroundInit, new XC_MethodHook() {
                 @Override protected void beforeHookedMethod(MethodHookParam p) {
+                    QsDeopt.backgroundHit();
                     QsDetailProbe.Snapshot detail = edge.detailProbe.capture(p.args);
                     if (detail != null) p.setObjectExtra("qsDetailProbe", detail);
-                    if (clearDuplicateDetailFill(p.args)) {
-                        p.setObjectExtra("qsPopupOutline", Boolean.TRUE);
+                    if (admitPopupDetail(p.args)) {
+                        p.setObjectExtra("oulgPopupDetail", p.args[3]);
                         return;
                     }
                     Pending q = pending.get();
@@ -301,8 +328,9 @@ public final class QuickSettingsHooks {
                         q.discRegistered=true;
                         discBackground.element(p.thisObject,q.discKind,q.nativeDiscFill,q.discModel);
                     }
-                    if (!p.hasThrowable() && p.getObjectExtra("qsPopupOutline") != null)
-                        edge.popupOutline(p.thisObject);
+                    Object popupShape = p.getObjectExtra("oulgPopupDetail");
+                    if (!p.hasThrowable() && popupShape != null)
+                        edge.element(p.thisObject, popupShape, 0f, 1f, edge.selected(QsDetailOwner.POPUP_ROLE));
                     Object outer = p.getObjectExtra("oulgOuterDetail");
                     if (!p.hasThrowable() && outer instanceof String)
                         edge.element(p.thisObject, null, 0f, 1f, edge.selected((String) outer));
@@ -317,8 +345,10 @@ public final class QuickSettingsHooks {
             // would bypass the constructor hooks; run them interpreted instead.
             deoptimize(boxMethod, named(resolve("androidx.compose.foundation.BorderKt"), "border-xT4_qwU"),
                     named(resolve("androidx.compose.foundation.BackgroundKt"), "background-bw27NRU"));
-            for (Constructor<?> k : border.getDeclaredConstructors()) if (k != borderInit) deoptimize(k);
-            for (Constructor<?> k : background.getDeclaredConstructors()) if (k != backgroundInit) deoptimize(k);
+            if (QsDeopt.broad()) {
+                for (Constructor<?> k : border.getDeclaredConstructors()) if (k != borderInit) deoptimize(k);
+                for (Constructor<?> k : background.getDeclaredConstructors()) if (k != backgroundInit) deoptimize(k);
+            }
             hookPanel();
             hookSlider();
             hookIconTile();
@@ -398,7 +428,7 @@ public final class QuickSettingsHooks {
         }
     }
 
-    private boolean clearDuplicateDetailFill(Object[] a) {
+    private boolean admitPopupDetail(Object[] a) {
         Object composer = detailComposer.get();
         if (composer == null || a.length < 4 || !(a[0] instanceof Long)
                 || !(a[2] instanceof Float) || a[3] == null) return false;
@@ -412,11 +442,12 @@ public final class QuickSettingsHooks {
             if (content.current() != null && content.current().media) return false;
             // Capture even when disabled; restore/reapply via the existing live QS refresh.
             if (capture(composer) == null || !enabled() || !QsCapsuleOptics.available()) return false;
-            a[0] = QsDetailFillPolicy.clearFill();
+            // Keep Samsung's native fill in BackgroundElement as the fail-closed fallback;
+            // QuickSettingsEdgeLight suppresses BackgroundNode.color only on frames where optics draw.
             if (Probe.trace || !detailFillLogged) {
                 detailFillLogged = true;
-                Probe.log("QS_DETAIL_FILL", "state=applied native=" + hex(original)
-                        + " effective=" + hex((Long)a[0]) + " owner=" + QsDetailFillPolicy.METHOD);
+                Probe.log("QS_DETAIL_FILL", "state=owned native=" + hex(original)
+                        + " role=" + QsDetailOwner.POPUP_ROLE + " owner=" + QsDetailFillPolicy.METHOD);
             }
             return true;
         } catch (RuntimeException | LinkageError e) {
@@ -482,6 +513,9 @@ public final class QuickSettingsHooks {
             catch (ReflectiveOperationException | RuntimeException e) { Probe.error("QS_DEOPT_FAILED", e); }
         }
     }
+
+    /** PR 235 R5c: QuickSettingsEdgeLight.surface, for the shade's panel-struct gate. */
+    float[] surface(float[] out) { return edge.surface(out); }
 
     /** Proves which panel the device shows, and hands its root and expansion to the edge light. */
     private void hookPanel() {
@@ -812,11 +846,35 @@ public final class QuickSettingsHooks {
     private void opticsResult(QsOpticsCoverage.Token token, boolean drawn, long session) {
         java.lang.ref.WeakReference<Object> ref = token.box;
         Object box = ref == null ? null : ref.get();
-        if (!litRims.report(box, drawn, session)) return;
+        boolean transientGeometry = !drawn && QuickSettingsEdgeLight.INVALID_CORNER_RADIUS.equals(token.fallback);
+        String closed = rimControl.summary(session);
+        if (closed != null) Probe.log("QS_RIM_SUMMARY", closed);
+        if (!litRims.report(box, drawn, session, transientGeometry)) return;
+        boolean direct = rimControl.apply(token, drawn);
         if (Probe.trace) Probe.log("QS_RIM_OWNER", "session=" + session + " id=" + token.id + " role=" + token.role
-                + " rim=" + (drawn ? "attenuated" : "full"));
-        recompose(box);
+                + " rim=" + (drawn ? "attenuated" : "full") + " path=" + (direct ? "draw" : "recompose"));
+        if (!direct) recompose(box);
     }
+
+    /** WP1: draw-phase suppression/restoration of duplicate popup or transient 0-radius outlines. */
+    private void rimSuppressed(QsOpticsCoverage.Token token, boolean suppressed, String reason) {
+        if (token == null || !rimControl.ready()) return;
+        QsRimControl.State target;
+        if (suppressed) {
+            target = QsRimControl.State.SUPPRESSED;
+        } else {
+            java.lang.ref.WeakReference<Object> ref = token.box;
+            Object box = ref == null ? null : ref.get();
+            target = (litRims.lit(box) && QsCapsuleOptics.available())
+                    ? QsRimControl.State.ATTENUATED : QsRimControl.State.FULL;
+        }
+        boolean applied = rimControl.apply(token, target);
+        if (Probe.trace) Probe.log("QS_RIM_SUPPRESS", "id=" + token.id + " role=" + token.role
+                + " state=" + target + " reason=" + reason + " applied=" + applied);
+    }
+
+    /** True while QS is actively animating (expansion in flight, popup open, or slider drag). */
+    boolean isAnimating() { return edge.isAnimating(); }
 
     /** Recomposes one box on the main thread (its border element is rebuilt). */
     private void recompose(Object box) {

@@ -9,5 +9,10 @@ public final class Material {
     /** The backdrop read as light (the hysteresis state for the next measurement). */
     public final boolean light;
     Material(int veil, boolean swap, boolean light) { this.veil = veil; this.swap = swap; this.light = light; }
+    /**
+     * PR239 WP3: the identity material with a text polarity: no veil (the native tint), {@code swap}
+     * only says which ink the text takes; nothing optical follows from it on the ink-only route.
+     */
+    public static Material ink(boolean swap, boolean light) { return new Material(0, swap, light); }
     public String style() { return swap ? (light ? "light" : "dark") : "native"; }
 }

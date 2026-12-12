@@ -219,6 +219,13 @@ public final class Tuning {
      */
     public final float veilMax;
     /**
+     * PR 236 R5j (debug.oulg.shadeveilshare, live): the share of the notification stack's area (the
+     * {@link ShadeSpatialContrast} risk quantile) that the common decision makes legible; text over the
+     * rest gets the card's own plate. 0.50 (default): the stack's typical area decides, so a colourful
+     * backdrop with bright patches no longer veils every card. 0.80: R5i (the brightest fifth decided).
+     */
+    public final float shadeVeilShare;
+    /**
      * Material style thresholds on the backdrop's mean luma (debug.oulg.stylelo / stylehi, defaults
      * 0.48 / 0.62): a card reads the backdrop as light from stylehi up and as dark again from stylelo
      * down. On the theme's far side it takes light (or dark) glass with swapped text instead of a veil.
@@ -327,6 +334,43 @@ public final class Tuning {
      */
     public final boolean popupLock;
     /**
+     * Calibration round, stage 1 (debug.oulg.shadelightadapt, default 1, live): an in-session
+     * revision of the unlocked shade re-weighs Body brightness from the revision's own sample
+     * (ShadePerceptualPolicy.reweighOnRevision). 0: the opening's weight is kept (PR 233).
+     */
+    public final boolean shadeLightAdapt;
+    /** Round R3: ShadePerceptualPolicy.preferInk on the unlocked shade (debug.oulg.shadeinkprefer, default on, live). */
+    public final boolean shadeInkPrefer;
+    /**
+     * Round R4 (debug.oulg.shaderegionfade, default on, live): a refracting unlocked-shade card's region
+     * fades with the card's shown alpha instead of being whole or gone at shadefadecut, and an admitted
+     * card keeps its region while the panel's blur departs from its settle, at the share of that blur
+     * left (ShadePanelState.departure). Off: the cut and the one-frame drop to the panel, as before.
+     * Non-refracting regions and every other surface keep the cut.
+     */
+    public final boolean shadeRegionFade;
+    /**
+     * Calibration round, stage 2 (debug.oulg.hupolicy, default 0, live): a heads-up that already has
+     * its look revises it on the shade's perceptual rules (HeadsUpPerceptualPolicy) instead of the
+     * side gate. 0: the gate, as before. Needs popuplock=1.
+     */
+    public final boolean huPolicy;
+    /**
+     * Round R2 (debug.oulg.shadesample, ms, default 250, live): how often the open unlocked shade
+     * looks at its backdrop while nothing is pending (the detection cadence). Confirmation times
+     * are separate (ShadePerceptualPolicy.SHADE) and unchanged; 900 restores the PR 233 cadence.
+     * An experiment, not an approved constant.
+     */
+    public final long shadeSampleMs;
+    /**
+     * Round R3: unlocked-shade gains by the backdrop's colourfulness (ShadeChroma), 0-2, default 1 (the R2
+     * look, exactly). Body: multiply Body brightness's lift (shadebodylift x weight) over a neutral /
+     * colourful backdrop, in the renderer and in the perceptual policy's model alike. Edge: multiply the
+     * Java edge (outer line, basal line, diffusion, the dark boundary on bright bodies), never the
+     * compositor's rim (sf.srrim). Live; the lock screen, the pop-up and the Now Bar keep 1.
+     */
+    public final float shadeBodyNeutralGain, shadeBodyChromaGain, shadeEdgeNeutralGain, shadeEdgeChromaGain;
+    /**
      * A row with no card of its own in the open shade (a minimised group's) takes the scene's text
      * tone at its own pre-draw (debug.oulg.orphandraw, default 1, 26/10); 0 waits for the passes at
      * the capture and 300 ms / 1 s after, which left it white for a few frames.
@@ -342,6 +386,17 @@ public final class Tuning {
     public final boolean shadeLocal;
     /** Black over the shade window's blur over a light app in the dark theme (debug.oulg.paneldim, alpha 0-0.4). */
     public final float panelDim;
+    /**
+     * PR 235 R5 (debug.oulg.paneldimramp, ms, default 240, live): the panel dim's onset after the
+     * opening's decision (glass/DimRamp). 0 restores the R4 step.
+     */
+    public final int panelDimRampMs;
+    /**
+     * PR 235 R5 (debug.oulg.shadehdr, default on, live): while the display shows HDR content, the
+     * shade's contrast model judges the card body as dimmed by 1 / hdrSdrRatio (ShadePerceptualPolicy
+     * Model.displayDim). Off: the SDR capture as it is (R5 before this change).
+     */
+    public final boolean shadeHdr;
     /** Upper bound of Samsung's shade window blur (-1 follows native). */
     public final int panelBlurCap;
     /**
@@ -379,6 +434,14 @@ public final class Tuning {
      */
     public final int shadeRefractRadius;
     /**
+     * PR 236 follow-up (debug.oulg.shadecardradius, live): a refracting card's own region radius while
+     * the structure operator is compiled (st:1, native filter). Negative: the panel's settled radius,
+     * as R5e (-1, the default). 0-60: that radius, never below 10. The card's region blurs an image that already holds the panel's blur
+     * (A3: sigma_eff^2 = sigma_panel^2 + sigma_card^2), so the matched radius gives the card about 1.4x
+     * the panel's sigma; 10 is the radius closest to the panel's own blur.
+     */
+    public final int shadeCardRadius;
+    /**
      * The compositor's shade filter as compiled (rf:<n> in debug.oulg.sf.clear): 0 native (one sample
      * of RenderEngine's own blurred texture, optics 28), 1 the optics-27 B-spline + 32-tap disc. A
      * library that publishes no rf (optics 27) has only the disc: 1.
@@ -390,6 +453,36 @@ public final class Tuning {
      * glass takes from the colour behind it is not drawn twice.
      */
     public final boolean sfShadeRim;
+    /** Optics 30: whether the compositor compiles the regional tonal operator (sf.clear tm:1 or tm:2). */
+    public final boolean sfShadeTonemap;
+    /** PR239 WP3: the compositor decodes the fine gain scale (sf.clear tm:2); only then is a gain sent. */
+    public final boolean sfShadeTonemapFine;
+    /**
+     * PR239 WP3 (debug.oulg.shadeinkonly, default on): the unlocked shade's one foreground-first ink
+     * policy (ShadeInkPolicy): identity material for both inks, no veil, no panel dim or light style
+     * tied to the text polarity. 0 restores the PR 233/235 perceptual policy (veil + dim).
+     */
+    public final boolean shadeInkOnly;
+    /**
+     * PR239 WP3 (debug.oulg.shadeexcept, default on): the exceptional per-card correction when both inks
+     * fail after foreground adjustments, on measured evidence, and only with sf.clear tm:2.
+     */
+    public final boolean shadeExceptional;
+    /**
+     * PR 235 R5 (sfhook/struct.h): whether the running compositor compiled the shade structure operator
+     * (sf.clear st:1: srstruct > 0 with shaderefract 1 and the native filter). Only then does the module
+     * tag the shade panel's own blur for it (HeadsUpHooks / PanelStructTag).
+     */
+    public final boolean sfShadeStruct;
+    /** Optics 30: whether the compositor compiles QS structural suppression (sf.clear qsst:1). */
+    public final boolean sfQsStruct;
+    /**
+     * PR 235 R5 (debug.oulg.shadestructpanel, default on, live): with sf.clear st:1, the panel's blur in
+     * the unlocked notification shade (Quick Settings collapsed) carries the operator's tag too, so the
+     * panel between and around the cards gets the same structure suppression as the cards. Off: cards
+     * only. Nothing changes while st:1 is absent.
+     */
+    public final boolean shadeStructPanel;
     /**
      * Diagnostic view of the unlocked-shade refraction (debug.oulg.shaderefractdiag, default off, live):
      * admitted cards ask the compositor (optics 27) for the diagnostic level of profile 2's strength
@@ -514,6 +607,7 @@ public final class Tuning {
         shadeCap = clamp(number("shadecap", 0.55f), 0.2f, 1f);
         shadeLift = clamp(number("shadelift", 0.45f), 0f, 0.8f);
         veilMax = clamp(number("veilmax", 0.25f), 0f, 0.75f);
+        shadeVeilShare = veilShare(number("shadeveilshare", 0.50f));
         styleHi = clamp(number("stylehi", 0.62f), 0.3f, 1f);
         styleLo = Math.min(styleHi, clamp(number("stylelo", 0.48f), 0.2f, 1f));
         lightGlass = clamp(number("lightglass", 0.75f), 0f, 0.95f);
@@ -560,9 +654,20 @@ public final class Tuning {
         statusIconDarkInk = iconColor("statusdarkink", "ffffff");
         popupTone = number("popuptone", 1f) >= 1f;
         popupLock = number("popuplock", 1f) >= 1f;
+        shadeLightAdapt = number("shadelightadapt", 1f) >= 1f;
+        shadeInkPrefer = number("shadeinkprefer", 1f) >= 1f;
+        shadeRegionFade = number("shaderegionfade", 1f) >= 1f;
+        huPolicy = number("hupolicy", 0f) >= 1f;
+        shadeBodyNeutralGain = finiteClamp(number("shadebodyneutralgain", 1f), 0f, 2f, 1f);
+        shadeBodyChromaGain = finiteClamp(number("shadebodychromagain", 1f), 0f, 2f, 1f);
+        shadeEdgeNeutralGain = finiteClamp(number("shadeedgeneutralgain", 1f), 0f, 2f, 1f);
+        shadeEdgeChromaGain = finiteClamp(number("shadeedgechromagain", 1f), 0f, 2f, 1f);
+        shadeSampleMs = Math.round(Math.max(100f, Math.min(900f, number("shadesample", 250f))));
         orphanDraw = number("orphandraw", 1f) >= 1f;
         shadeLocal = number("shadelocal", 0f) >= 1f;
         panelDim = clamp(number("paneldim", 0.08f), 0f, 0.4f);
+        shadeHdr = number("shadehdr", 1f) >= 1f;
+        panelDimRampMs = Math.round(finiteClamp(number("paneldimramp", DimRamp.DEFAULT_MS), 0f, DimRamp.MAX_MS, DimRamp.DEFAULT_MS));
         panelBlurCap = Math.round(clamp(number("panelblurcap", 70f), -1f, 400f));
         mediaArt = mediaArtOpacity(prop("mediaart", ""));
         qsMediaArt = qsMediaArtOpacity(systemProp("mediaart", ""));
@@ -577,11 +682,20 @@ public final class Tuning {
         sfOptics = Math.round(clamp(number("sf.optics", 0f), 0f, 1000f));
         shadeRefract = number("shaderefract", 0f) >= 1f;
         shadeRefractRadius = refractRadius(number("shaderefractradius", 0f));
+        shadeCardRadius = cardRadius(number("shadecardradius", -1f));
         shadeRefractDiag = number("shaderefractdiag", 0f) >= 1f;
         sfShadeDim = finiteClamp(number("sf.srdim", 0.08f), 0f, 0.3f, 0.08f);
         sfShadeRefract = compiledShadeRefract(prop("sf.clear", ""));
         sfShadeFilter = compiledShadeFilter(prop("sf.clear", ""));
         sfShadeRim = compiledShadeRim(prop("sf.clear", ""));
+        sfShadeTonemap = compiledShadeTonemap(prop("sf.clear", ""));
+        sfShadeTonemapFine = compiledShadeTonemapFine(prop("sf.clear", ""));
+        // Technical kill-switches (not UI settings): on unless set to 0.
+        shadeInkOnly = number("shadeinkonly", KILL_SWITCH_ON) >= 1f;
+        shadeExceptional = number("shadeexcept", KILL_SWITCH_ON) >= 1f;
+        sfShadeStruct = compiledShadeStruct(prop("sf.clear", ""));
+        sfQsStruct = compiledQsStruct(prop("sf.clear", ""));
+        shadeStructPanel = number("shadestructpanel", 1f) >= 1f;
         headerGap = clamp(number("headergap", 7f), 0f, 8f);
         energyMode = Math.round(clamp(number("energymode", 0f), 0f, 1f));
         energyThreshold = Math.round(clamp(number("energythreshold", 20f), 5f, 50f));
@@ -669,6 +783,8 @@ public final class Tuning {
             if (!line.equals(lastLogged)) {
                 lastLogged = line; cached = next; generation++;
                 Probe.log("TUNING", line);
+                String sources = sources();
+                if (!sources.equals(lastSources)) { lastSources = sources; Probe.log("TUNING_SOURCE", sources); }
                 if (!changeListeners.isEmpty()) {
                     final int publishedGeneration = generation;
                     final long publishedRevision = revision;
@@ -692,7 +808,7 @@ public final class Tuning {
         return "backdrop=" + backdrop + " profile=" + profile + " lens=" + lens + " rimhz=" + rimHz + " rimblur=" + rimBlur
                 + " refract=" + refract + " ior=" + ior + " blur=" + blur + " sat=" + saturation
                 + " disp=" + dispersion + " hz=" + hz + " hzkg=" + keyguardHz + " tint=" + tintAlpha
-                + " semradius=" + semRadius + " semradiuslens=" + semRadiusLens + " sflens=" + sfLens + " semcurve=" + semCurve + " semalpha=" + semAlpha + " semshape=" + semShape + " shadeblur=" + shadeBlur + " sfrefract=" + sfRefract + " live=" + live + " liveradius=" + liveRadius + " liveshaderadius=" + liveShadeRadius + " liveoptics=" + liveOptics + " livesheen=" + liveSheen + " liveglint=" + liveGlint + " shadeglint=" + shadeGlint + " livelens=" + liveLens + " lensmaxage=" + lensMaxAge + " lenssettle=" + lensSettle + " lensgate=" + lensGate + " lenstransition=" + lensTransition + " kgblurpath=" + kgBlurPath + " shadeblurpath=" + shadeBlurPath + " hublurpath=" + huBlurPath + " shadefadecut=" + shadeFadeCut + " hufadecut=" + huFadeCut + " kgblurradius=" + kgBlurRadius + " pillglass=" + pillGlass + " pillblur=" + pillBlur + " kgoptics=" + kgOptics + " huoptics=" + huOptics + " kglens=" + kgLens + " shadetone=" + shadeTone + " shadeveil=" + shadeVeil + " shadeadaptive=" + shadeAdaptive + " shadecap=" + shadeCap + " shadelift=" + shadeLift + " veilmax=" + veilMax + " stylelo=" + styleLo + " stylehi=" + styleHi + " lightglass=" + lightGlass + " lighttone=" + Integer.toHexString(lightTone) + " lightedge=" + lightEdge + " lightoutline=" + lightOutline + " shadelightglass=" + shadeLightGlass + " shadedarkglass=" + shadeDarkGlass + " livedarkalpha=" + liveDarkAlpha + " livedarkfill=" + liveDarkFill + " liverim=" + liveRim + " kgdarkalpha=" + kgDarkAlpha + " kgdarkfill=" + kgDarkFill + " kgrim=" + kgRim + " kgglint=" + kgGlint + " textswap=" + textSwap + " headertone=" + headerTone + " icontone=" + iconTone + " popuptone=" + popupTone + " popuplock=" + popupLock + " orphandraw=" + orphanDraw + " shadescaleveil=" + shadeScaleVeil + " shadelocal=" + shadeLocal + " paneldim=" + panelDim + " panelblurcap=" + panelBlurCap + " panelnativegray=" + panelNativeGray + " panelcolor=" + Integer.toHexString(panelColor) + " sfoptics=" + sfOptics + " shaderefract=" + shadeRefract + " shaderefractradius=" + shadeRefractRadius + " sfshadefilter=" + sfShadeFilter + " sfshaderim=" + sfShadeRim + " shaderefractdiag=" + shadeRefractDiag + " sfshaderefract=" + sfShadeRefract + " kgwinblur=" + kgWinBlur + " headergap=" + headerGap + " perf=" + perf + " trace=" + trace + " mediaart=" + mediaArt + " qsmediaart=" + qsMediaArt + " edgepremul=" + edgePremulMode
+                + " semradius=" + semRadius + " semradiuslens=" + semRadiusLens + " sflens=" + sfLens + " semcurve=" + semCurve + " semalpha=" + semAlpha + " semshape=" + semShape + " shadeblur=" + shadeBlur + " sfrefract=" + sfRefract + " live=" + live + " liveradius=" + liveRadius + " liveshaderadius=" + liveShadeRadius + " liveoptics=" + liveOptics + " livesheen=" + liveSheen + " liveglint=" + liveGlint + " shadeglint=" + shadeGlint + " livelens=" + liveLens + " lensmaxage=" + lensMaxAge + " lenssettle=" + lensSettle + " lensgate=" + lensGate + " lenstransition=" + lensTransition + " kgblurpath=" + kgBlurPath + " shadeblurpath=" + shadeBlurPath + " hublurpath=" + huBlurPath + " shadefadecut=" + shadeFadeCut + " hufadecut=" + huFadeCut + " kgblurradius=" + kgBlurRadius + " pillglass=" + pillGlass + " pillblur=" + pillBlur + " kgoptics=" + kgOptics + " huoptics=" + huOptics + " kglens=" + kgLens + " shadetone=" + shadeTone + " shadeveil=" + shadeVeil + " shadeadaptive=" + shadeAdaptive + " shadecap=" + shadeCap + " shadelift=" + shadeLift + " veilmax=" + veilMax + " shadeveilshare=" + shadeVeilShare + " stylelo=" + styleLo + " stylehi=" + styleHi + " lightglass=" + lightGlass + " lighttone=" + Integer.toHexString(lightTone) + " lightedge=" + lightEdge + " lightoutline=" + lightOutline + " shadelightglass=" + shadeLightGlass + " shadedarkglass=" + shadeDarkGlass + " livedarkalpha=" + liveDarkAlpha + " livedarkfill=" + liveDarkFill + " liverim=" + liveRim + " kgdarkalpha=" + kgDarkAlpha + " kgdarkfill=" + kgDarkFill + " kgrim=" + kgRim + " kgglint=" + kgGlint + " textswap=" + textSwap + " headertone=" + headerTone + " icontone=" + iconTone + " popuptone=" + popupTone + " popuplock=" + popupLock + " orphandraw=" + orphanDraw + " shadescaleveil=" + shadeScaleVeil + " shadelocal=" + shadeLocal + " paneldim=" + panelDim + " paneldimramp=" + panelDimRampMs + " shadehdr=" + shadeHdr + " panelblurcap=" + panelBlurCap + " panelnativegray=" + panelNativeGray + " panelcolor=" + Integer.toHexString(panelColor) + " sfoptics=" + sfOptics + " shaderefract=" + shadeRefract + " shaderefractradius=" + shadeRefractRadius + " shadecardradius=" + shadeCardRadius + " sfshadefilter=" + sfShadeFilter + " sfshaderim=" + sfShadeRim + " shaderefractdiag=" + shadeRefractDiag + " sfshaderefract=" + sfShadeRefract + " kgwinblur=" + kgWinBlur + " headergap=" + headerGap + " perf=" + perf + " trace=" + trace + " mediaart=" + mediaArt + " qsmediaart=" + qsMediaArt + " edgepremul=" + edgePremulMode
                 + " iconmode=" + iconMode + " iconcardsize=" + notificationIconScale
                 + " statusiconsize=" + statusIconScale + " statusmaxicons=" + statusMaxIcons
                 + " iconinkmode=" + notificationIconInkMode + " statusinkmode=" + statusIconInkMode
@@ -705,7 +821,10 @@ public final class Tuning {
                 + " kgsharedoptics=" + kgSharedOptics + " popuplinegain=" + popupLineGain
                 + " kglinegain=" + lockscreenLineGain + " shadelinegain=" + shadeLineGain
                 + " popuplinebase=" + popupLineBase + " kglinebase=" + lockscreenLineBase + " shadelinebase=" + shadeLineBase
-                + " lockedshadetone=" + lockedShadeTone + " shadediffuse=" + shadeDiffuse + " shadediffreach=" + shadeDiffReach + " shadebodylift=" + shadeBodyLift
+                + " lockedshadetone=" + lockedShadeTone + " shadediffuse=" + shadeDiffuse + " shadediffreach=" + shadeDiffReach + " shadebodylift=" + shadeBodyLift + " shadeinkonly=" + shadeInkOnly + " shadeexcept=" + shadeExceptional + " tmfine=" + sfShadeTonemapFine
+                + " shadelightadapt=" + shadeLightAdapt + " shaderegionfade=" + shadeRegionFade + " shadestructpanel=" + shadeStructPanel + " sfShadeStruct=" + sfShadeStruct + " hupolicy=" + huPolicy + " shadesample=" + shadeSampleMs + " shadeinkprefer=" + shadeInkPrefer
+                + " shadebodyneutralgain=" + shadeBodyNeutralGain + " shadebodychromagain=" + shadeBodyChromaGain
+                + " shadeedgeneutralgain=" + shadeEdgeNeutralGain + " shadeedgechromagain=" + shadeEdgeChromaGain
                 + " energymode=" + energyMode + " energythreshold=" + energyThreshold + " energyhysteresis=" + energyHysteresis
                 + " energysurfaces=" + energySurfaces + " energycharging=" + energyCharging + " energysaver=" + energySaver;
     }
@@ -769,6 +888,18 @@ public final class Tuning {
         return Math.round(Math.max(10f, Math.min(40f, v)));
     }
 
+    /** shadecardradius: negative (or invalid) the panel's radius (0 here), 0-9 raised to 10, at most 60. */
+    static int cardRadius(float v) {
+        if (Float.isNaN(v) || Float.isInfinite(v) || v < 0f) return 0;
+        return Math.round(Math.max(10f, Math.min(60f, v)));
+    }
+
+    /** shadeveilshare: 0.50-0.90; invalid values keep the default 0.50. */
+    static float veilShare(float v) {
+        if (Float.isNaN(v) || Float.isInfinite(v)) return 0.50f;
+        return Math.max(0.50f, Math.min(0.90f, v));
+    }
+
     /** The shade filter in a debug.oulg.sf.clear state: rf:0 native, anything else (or none) the disc, 1. */
     static int compiledShadeFilter(String state) {
         if (state == null) return 1;
@@ -779,6 +910,20 @@ public final class Tuning {
         return 1;
     }
 
+    /** sf.clear's st:1 (PR 235 R5); absent: no structure operator compiled. */
+    static boolean compiledShadeStruct(String state) {
+        if (state == null) return false;
+        for (String raw : state.split(",")) if (raw.trim().equals("st:1")) return true;
+        return false;
+    }
+
+    /** sf.clear's qsst:1 (optics 30); absent: QS structural tag not compiled. */
+    static boolean compiledQsStruct(String state) {
+        if (state == null) return false;
+        for (String raw : state.split(",")) if (raw.trim().equals("qsst:1")) return true;
+        return false;
+    }
+
     /** sf.clear's rm:1 (optics 29); absent (older binaries) or rm:0: no compositor rim. */
     static boolean compiledShadeRim(String state) {
         if (state == null) return false;
@@ -786,8 +931,53 @@ public final class Tuning {
         return false;
     }
 
+    /** Default of a technical kill-switch read with number() but not registered as a setting. */
+    private static final float KILL_SWITCH_ON = 1f;
+
+    /** sf.clear's tm:1/tm:2 (optics 30); absent (older binaries) or tm:0: no compositor regional tone. */
+    static boolean compiledShadeTonemap(String state) {
+        if (state == null) return false;
+        for (String raw : state.split(",")) if (raw.trim().equals("tm:1") || raw.trim().equals("tm:2")) return true;
+        return false;
+    }
+
+    /** sf.clear's tm:2 (PR239): the fine gain decode; tm:1 (optics 30's coarse scale) is never sent a gain. */
+    static boolean compiledShadeTonemapFine(String state) {
+        if (state == null) return false;
+        for (String raw : state.split(",")) if (raw.trim().equals("tm:2")) return true;
+        return false;
+    }
+
     /** The compositor optics whose profile-2 strength channel the module encodes (sfhook/refract.h). */
     public static final int SHADE_REFRACT_OPTICS = 27;
+
+    /** PR 235 R5e: keys whose provenance the physical rounds verify (TUNING_SOURCE). */
+    static final String[] SOURCED = {"panelblurcap", "shaderefractradius", "shadecardradius", "shaderefract", "shadeveilshare", "shadestructpanel",
+            "paneldim", "paneldimramp", "shadehdr", "textswap"};
+    private static String lastSources;
+
+    /**
+     * Where a key's effective value comes from: "app" (the app's config provider, which wins), "prop"
+     * (debug.oulg.KEY, read only when the app sends no value) or "default". The R5d preflight saw
+     * debug.oulg.shaderefractradius = 0 while the effective value was the app's saved 20.
+     */
+    public static String source(String key) {
+        if (io.github.igorcv88.oneuiliquidglass.config.ConfigClient.override(key) != null) return "app";
+        return systemProp(key, "").isEmpty() ? "default" : "prop";
+    }
+
+    /** key=value@source for SOURCED; an app value that hides a different raw property adds /prop=raw. */
+    static String sources() {
+        StringBuilder b = new StringBuilder();
+        for (String key : SOURCED) {
+            String app = io.github.igorcv88.oneuiliquidglass.config.ConfigClient.override(key);
+            String raw = systemProp(key, "");
+            if (b.length() > 0) b.append(' ');
+            b.append(key).append('=').append(app != null ? app : raw.isEmpty() ? "-" : raw).append('@').append(source(key));
+            if (app != null && !raw.isEmpty() && !raw.equals(app)) b.append("/prop=").append(raw);
+        }
+        return b.toString();
+    }
 
     private static float number(String key, float fallback) {
         String v = prop(key, "");

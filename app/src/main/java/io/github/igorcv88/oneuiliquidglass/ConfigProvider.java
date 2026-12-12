@@ -49,6 +49,33 @@ public final class ConfigProvider extends ContentProvider {
                 || ClockSettings.known(key);
     }
 
+    static boolean systemPackageAllowed(
+            android.content.pm.PackageManager pm,
+            int uid,
+            String callingPackage,
+            String expectedPackage) {
+        if (pm == null || expectedPackage == null) return false;
+        if (callingPackage != null && !expectedPackage.equals(callingPackage)) return false;
+        try {
+            String[] packages = pm.getPackagesForUid(uid);
+            if (packages == null || !java.util.Arrays.asList(packages).contains(expectedPackage))
+                return false;
+            android.content.pm.ApplicationInfo info = pm.getApplicationInfo(expectedPackage, 0);
+            return info.uid == uid
+                    && (info.flags & android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0;
+        } catch (android.content.pm.PackageManager.NameNotFoundException | RuntimeException e) {
+            return false;
+        }
+    }
+
+    private boolean systemPackageCaller(String expectedPackage) {
+        return systemPackageAllowed(
+                getContext().getPackageManager(),
+                Binder.getCallingUid(),
+                getCallingPackage(),
+                expectedPackage);
+    }
+
     private boolean isolatedCaller(String expectedPackage) {
         int uid = Binder.getCallingUid();
         try {
@@ -104,6 +131,23 @@ public final class ConfigProvider extends ContentProvider {
     @Override
     public Cursor query(
             Uri uri, String[] projection, String selection, String[] args, String sort) {
+        if (Config.CONNECTIVITY_CONFIG.equals(uri)) {
+            if (!systemPackageCaller(Config.SETTINGS_PACKAGE))
+                throw new SecurityException("Connectivity surface config is restricted");
+            if (projection != null || selection != null || args != null || sort != null
+                    || uri.getQuery() != null || uri.getFragment() != null)
+                throw new IllegalArgumentException("Unsupported connectivity query");
+            android.content.SharedPreferences prefs = Config.open(getContext());
+            MatrixCursor cursor = new MatrixCursor(
+                    new String[] {Config.KEY_ENABLED, ProductFlags.QUICK_SETTINGS});
+            cursor.addRow(new Object[] {
+                    prefs.getBoolean(Config.KEY_ENABLED, false) ? 1 : 0,
+                    prefs.getBoolean(
+                            ProductFlags.QUICK_SETTINGS,
+                            ProductFlags.defaultEnabled(ProductFlags.QUICK_SETTINGS)) ? 1 : 0
+            });
+            return cursor;
+        }
         boolean installer = Config.INSTALLER_CONFIG.equals(uri);
         if (installer || Config.QUICK_TOOLS_CONFIG.equals(uri)) {
             if (!isolatedCaller(installer ? Config.INSTALLER_PACKAGE : Config.QUICK_TOOLS_PACKAGE))

@@ -1,0 +1,9 @@
+# QS connectivity coverage recovery
+
+The two physical archives identify build 6ceb1d42ab. At the last layout both connectivity details retained an owned 1312 × 1372 inner background and an unowned 1320 × 1380 DetailBG. Both fills were transparent. The optical logs stop before that layout, but the per-node log limits make that fact alone inconclusive. The visual regression is the acceptance failure. The independent gfxinfo delta was 1205 frames, 131 janky, 111 Slow UI thread, and 27 Missed Vsync. It is not a performance acceptance result.
+
+Compared with a0598c933b, QuickSettingsGlass, QsOpticsCoverage and QsLitRims are unchanged. The retained changes in QuickSettingsHooks concern Brightness/Sound ownership plus this patch's capture of the original DetailBG fill. QsCapsuleOptics retains its existing shader and the connectivity-only line gain has been removed. The verified outline-to-content relationship still aligns the compositor region to the inner bounds. Its absence no longer blocks the container draw. Wi-Fi and Bluetooth return to independent container alpha refresh and region recovery. Rebind releases an old container region before the replacement publishes geometry. Existing weak element-identity recovery remains available for remounts.
+
+A matched outer DetailBG stays transparent only after its corresponding inner node has recorded both a compositor region and the AGSL pass. Loss of that coverage invalidates only the paired outer background, which uses the saved native color. This records Java-side work; it cannot certify SurfaceFlinger presentation or physical appearance. Brightness and Sound keep their separate outer-detail path.
+
+Physical acceptance: in one QS session, open and close Wi-Fi and check both tiles, then open and close Bluetooth and check both tiles. Repeat in reverse order. Check Brightness and Sound once as controls. No benchmark or log collection is needed for this round.

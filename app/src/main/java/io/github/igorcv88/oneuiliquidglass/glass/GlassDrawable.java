@@ -151,6 +151,28 @@ public final class GlassDrawable extends Drawable {
     }
     float diffuseGainForTest() { return diffuseGain; }
     /**
+     * Round R3: the unlocked shade's edge gains over a neutral / colourful backdrop (ShadeChroma). The
+     * factor multiplies the Java edge only (outer line, basal line, diffusion, the dark boundary on bright
+     * bodies) and is read at draw time from the eased body backdrop, so it moves with the body instead of
+     * jumping. 1/1 (defaults, and every other surface): exactly 1, the R2 uniforms.
+     */
+    private float edgeNeutralGain = 1f, edgeChromaGain = 1f;
+    private final float[] edgeRgb = new float[3];
+    public void setEdgeChromaGains(float neutral, float chroma) {
+        if (edgeNeutralGain == neutral && edgeChromaGain == chroma) return;
+        edgeNeutralGain = neutral; edgeChromaGain = chroma;
+        invalidateSelf();
+        if (bodyInvalidator != null) bodyInvalidator.run();
+    }
+    /** This draw's edge factor (1 at defaults; unknown backdrop: the neutral gain). */
+    float edgeChromaFactor() {
+        if (edgeNeutralGain == 1f && edgeChromaGain == 1f) return 1f;
+        float[] rgb = null;
+        if (bodyRamp.known()) { bodyRamp.backdrop(android.os.SystemClock.uptimeMillis(), edgeRgb); rgb = edgeRgb; }
+        else if (hasMeasuredUnder) rgb = measuredUnder;
+        return ShadeChroma.gain(rgb, edgeNeutralGain, edgeChromaGain);
+    }
+    /**
      * Body brightness (BodyLift; lift 0: none). backdrop is the measured mean colour behind the
      * card (null: unknown, nothing is added); lightText holds the lifted body under cap.
      */
@@ -191,19 +213,32 @@ public final class GlassDrawable extends Drawable {
     /**
      * @param opening the owner's opening animation is running (BodyRamp.OPENING_MS for a
      *                replaced measurement instead of LATER_MS)
-     * @return the ramp's duration for this change in ms (0: applied at once), or -1 when nothing changed
+     * @return the ramp's duration for this change in ms (0: applied at once), -1 when nothing changed, or
+     *         {@link #TEXT_ONLY} when only the ink or the cap changed
      */
+    /** {@link #setBodyLift}'s answer when only the ink or the cap changed: the measured inputs and their ramp are kept. */
+    public static final float TEXT_ONLY = -2f;
     public float setBodyLift(float lift, float[] backdrop, float bright, boolean lightText, float cap, boolean opening) {
+        return setBodyLift(lift, backdrop, bright, lightText, cap, opening, null);
+    }
+    /**
+     * @param ownerVisible the owner's view is really on screen (BodyRamp.hiddenReason); null: unknown,
+     *                     the drawable's last draw decides as before
+     */
+    public float setBodyLift(float lift, float[] backdrop, float bright, boolean lightText, float cap, boolean opening,
+                             Boolean ownerVisible) {
         boolean known = BodyRamp.known(backdrop != null, lift, bodyRamp.known());
         long now = android.os.SystemClock.uptimeMillis();
-        boolean visible = bodyDrawnAt != 0 && now - bodyDrawnAt < 100;
+        boolean visible = BodyRamp.visible(ownerVisible, bodyDrawnAt, now);
         boolean textChanged = bodyLightText != lightText || bodyCap != cap;
         float ms = bodyRamp.set(known, backdrop, lift, bright, visible, opening, now);
         if (ms < 0f && !textChanged) return -1f;
         bodyLightText = lightText; bodyCap = cap;
         bodyReported = false;
         bodyInvalidate();
-        return Math.max(ms, 0f);
+        // Round R3: the ink (or cap) alone changed; the ramp in flight is untouched (BodyRamp.set returned
+        // -1 for the same inputs). Reported apart so the trace does not read it as a cancelled ease.
+        return ms < 0f ? TEXT_ONLY : ms;
     }
     float[] bodyLightForTest() { return bodyLight.clone(); }
     /** The veil/region tint and fill the last draw put over the backdrop (bottom first); MATERIAL_BASIS. */
@@ -462,7 +497,7 @@ public final class GlassDrawable extends Drawable {
                     brightBoundary.setStyle(Paint.Style.STROKE);
                     brightBoundary.setStrokeWidth(GlassSpec.hairPx(spec.hairDp, density));
                     brightBoundary.setColor(0xff202020);
-                    brightBoundary.setAlpha(Math.round(alpha * shadeBrightEdge * .085f));
+                    brightBoundary.setAlpha(Math.min(255, Math.round(alpha * shadeBrightEdge * .085f * edgeChromaFactor())));
                     canvas.drawPath(clip, brightBoundary);
                 }
                 if (!reportedEdgeDraw && Probe.trace) {
@@ -627,10 +662,11 @@ public final class GlassDrawable extends Drawable {
         }
         boolean live = t.live && backdrop instanceof BackgroundBlurBridge;
         s.setFloatUniform("hairGain", edgeEnabled ? 1f : 0f);
-        s.setFloatUniform("notificationLineGain", notificationLineGain);
-        s.setFloatUniform("notificationLineBase", notificationLineBase);
+        float edgeGain = edgeChromaFactor();
+        s.setFloatUniform("notificationLineGain", notificationLineGain * edgeGain);
+        s.setFloatUniform("notificationLineBase", notificationLineBase * edgeGain);
         float bright = s == shader && route.plus ? shadeBrightEdge : 0f;
-        s.setFloatUniform("diffuseGain", diffuseGain * (1f - .75f * bright));
+        s.setFloatUniform("diffuseGain", diffuseGain * (1f - .75f * bright) * edgeGain);
         s.setFloatUniform("diffuseReach", diffuseReach * (1f - .5f * bright));
         s.setFloatUniform("decor", edgeEnabled ? (live ? t.liveOptics : 1f) : 0f);
         s.setFloatUniform("live", edgeModelUniform(live, directionalCornerWrap));

@@ -15,6 +15,9 @@ public final class Config {
     public static final String INSTALLER_PACKAGE = "com.google.android.packageinstaller";
     public static final android.net.Uri INSTALLER_CONFIG =
             android.net.Uri.parse("content://" + AUTHORITY + "/v1/installer");
+    public static final String SETTINGS_PACKAGE = "com.android.settings";
+    public static final android.net.Uri CONNECTIVITY_CONFIG =
+            android.net.Uri.parse("content://" + AUTHORITY + "/v1/connectivity");
     public static final String PREFS = "glass";
     public static final String KEY_ENABLED = "enabled";
 

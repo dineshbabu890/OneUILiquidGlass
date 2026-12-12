@@ -285,6 +285,18 @@
     "  mediump float body = %.3f * (1.0 - oulg_smootherstep(0.0, oulg_bv, oulg_dp));\n" \
     "  return c * (body * (1.0 - g.a)) + vec4(g.rgb * g.a, g.a) * c.a;\n" \
     "}\n"
+// Optics 30 (WP2): when qsxfade > 0, a tagged single-image FillRRect profile 3 draws what the
+// untouched two-image program draws for the same region: RenderEngine's r < 10 crossfade
+// vec4(mix(original, blurred, k).rgb, 1) * paint alpha. Here dst is the original at the draw and c
+// is blurred * paint alpha (premultiplied, the blurred backdrop opaque), so src-over of c * k gives
+// original * (1 - a k) + blurred * a k: the same result for every paint alpha a, without a split,
+// clamp, extra blur, tint or field/lift (none of which the approved two-image route shows). The
+// glow/bevel arguments are still formatted, unused, so both variants share one argument list.
+#define OULG_FS_EDGE_XFADE_FMT \
+    "mediump vec4 oulg_edge(sampler2D s, highp vec2 uv, mediump vec4 c) {\n" \
+    "  // oulg_glow(%.3f, %.3f, %.3f, %.3f), body %.3f: not applied in the crossfade state.\n" \
+    "  return c * %.4f;\n" \
+    "}\n"
 // Profile 1's material (core, sat, tone, flat, level, cool x3, tilt, rim, line, spec); profile 0
 // passes through untouched. Colour is handled unpremultiplied (the region is opaque; a = 1 in
 // practice). Body, scaled by the body-blur weight:
@@ -613,7 +625,11 @@ struct oulg_profile { float core; int taps; float ramp; float sat; float tone; f
 //     C1 around the arcs) and the native path can add an edge light taken from the colour it read
 //     (debug.oulg.sf.srrim, OULG_FS_SHADE_RIM_FMT). srlong 1 + srrim 0 generate the GLSL of 28; off,
 //     the generated GLSL is still that of 25.
-#define OULG_OPTICS_VERSION "29"
+// 30: consolidates WP2 (qsxfade crossfade emulation in profile 3), WP3 (regional linear tonal
+//     operator oulg_regional_tone in oulg_shade via TR corner FP16 gain channel), and QS structural
+//     suppression equivalence (OULG_STRUCT_QS_R = 46.25). With srtonemap=0, qsst=0, qsxfade=0, the
+//     generated GLSL is byte-for-byte identical to optics 29.
+#define OULG_OPTICS_VERSION "30"
 static const struct oulg_profile OULG_PROFILES_DEFAULT[OULG_PROFILES] = {
     {OULG_CORE_DEFAULT, OULG_HU_TAPS_DEFAULT, OULG_HU_RAMP_DEFAULT, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 400.0f, 1.0f, 0.0f, 1.0f,
      OULG_HU_BLOOM_DEFAULT, 0.0f, 0.0f, OULG_HU_BODYLENS_DEFAULT, 1.0f, OULG_HU_EDGE_DEFAULT,
@@ -741,9 +757,19 @@ static int oulg_is_rrect_vertex(const char *src) {
 
 // full: computes the tag; otherwise the outputs are declared and zeroed, which keeps a rewritten
 // fragment shader linkable if the full version ever fails to compile on the driver.
-static char *oulg_rewrite_vertex(const char *src, int full) {
+// PR239 WP3 fine transport (sf.clear tm:2): the TR fraction's 11 slots in [0.25, 0.875] carry
+// log2 gain in [-0.5, +0.5] (0.1 octave per slot, 7.2 %), not optics 30's [-2, +1.5] (0.35 octave,
+// 27 %). The exceptional correction is small and bounded (ShadeInkPolicy budget 0.74-1.35); the module
+// encodes it only after reading tm:2, so an older module (tm:1 only) never sends a coarse value that
+// this decode would misread, and an older compositor (tm:1) never receives a fine one.
+#define OULG_RGAIN_LOG2_LO "-0.5"
+#define OULG_RGAIN_LOG2_SPAN "1.0"
+#define OULG_TONEMAP_PROTOCOL 2
+// tonemap: optics 30 WP3 regional gain varying (voulg_rgain); 0 emits exact optics-29 vertex GLSL.
+static char *oulg_rewrite_vertex_ex(const char *src, int full, int tonemap) {
     if (!oulg_is_rrect_vertex(src)) return NULL;
-    char *s = oulg_insert_after((char *) src, 0, OULG_VS_DECL_AT, OULG_VS_DECL);
+    const char *vsDecl = tonemap ? OULG_VS_DECL "flat out highp float voulg_rgain;\n" : OULG_VS_DECL;
+    char *s = oulg_insert_after((char *) src, 0, OULG_VS_DECL_AT, vsDecl);
     if (full) {
         s = oulg_insert_after(s, 1, OULG_VS_RADII_AT, "highp vec2 oulg_r0 = radii;\n");
         s = oulg_insert_before(s, 1, OULG_VS_POS_AT,
@@ -783,11 +809,26 @@ static char *oulg_rewrite_vertex(const char *src, int full) {
 #endif
             "voulg_vp = vertexpos;\n"
             "}\n");
+        if (tonemap && s) {
+            s = oulg_insert_before(s, 1, "voulg_vp = vertexpos;\n",
+                "highp float oulg_r_tl = radii_x.x * oulg_hs.x;\n"
+                "highp float oulg_r_tr = radii_x.y * oulg_hs.x;\n"
+                "highp float oulg_ftl = fract(oulg_r_tl);\n"
+                "highp float oulg_ftr = fract(oulg_r_tr);\n"
+                "bool oulg_gok = oulg_d.x < 0.02 && oulg_d.y < 0.02 && oulg_r_tl > 40.0 && oulg_r_tr > 40.0"
+                " && abs(floor(oulg_r_tl) - floor(oulg_r_tr)) <= 1.0"
+                " && oulg_ftl >= 0.04 && oulg_ftl <= 0.21 && oulg_ftr >= 0.22 && oulg_ftr <= 0.90;\n"
+                "if (oulg_gok) { voulg_tag = vec4(" OULG_DECODE("oulg_ftl", "0.54", "0.71", "0.55", "0.29", "0.46", "0.30", "0.04", "0.21", "0.05", "0.79", "0.96", "0.80") ", oulg_r_tl, oulg_hs); }\n"
+                "voulg_rgain = oulg_gok ? exp2(" OULG_RGAIN_LOG2_LO " + " OULG_RGAIN_LOG2_SPAN " * clamp((oulg_ftr - 0.25) / 0.625, 0.0, 1.0)) : 1.0;\n");
+        }
     } else {
-        s = oulg_insert_before(s, 1, OULG_VS_POS_AT, "voulg_tag = vec4(0.0);\nvoulg_vp = vec2(0.0);\n" OULG_NB_INIT);
+        s = oulg_insert_before(s, 1, OULG_VS_POS_AT,
+            tonemap ? "voulg_tag = vec4(0.0);\nvoulg_vp = vec2(0.0);\nvoulg_rgain = 1.0;\n" OULG_NB_INIT
+                    : "voulg_tag = vec4(0.0);\nvoulg_vp = vec2(0.0);\n" OULG_NB_INIT);
     }
     return s;
 }
+static inline char *oulg_rewrite_vertex(const char *src, int full) { return oulg_rewrite_vertex_ex(src, full, 0); }
 
 // Out-of-range values fall back to the profile's defaults.
 // Profile i leaves its default edge diffusion (and so needs oulg_glowd). Profile 1's veil is a share
@@ -935,7 +976,15 @@ struct oulg_clear {
     float sdim, slight;                             // panel dim continued when the tag asks (1 - sdim); edge-light gain
     int sfilter;                                    // optics 28: 0 native (one read), 1 optics-27 disc chain
     float slong, srim;                              // optics 29: long-edge gain G (1 = 28), rim gain (0 = none)
+    int qsproof;                                    // exact Optics 29 QS proof selector, opt-in
     int sdiag;                                      // 1: compile the s >= 0.7 diagnostic in (default 0: absent)
+    // PR 235 R5: structure suppression on the shade blur (struct.h). sstruct 0: nothing emitted.
+    float sstruct, sreach, slo;                     // strength k (0 off), middle ring reach (px), relative-contrast threshold
+    int staps, stdiag;                              // taps (4, 6, 8, 12); 1: compile the weight diagnostic in
+    // Optics 30: WP3 regional tonal operator (srtonemap), QS structural suppression (qsst),
+    // and WP2 profile-3 crossfade emulation (qsxfade). All 0 = byte-identical optics 29 GLSL.
+    int srtonemap, qsst;
+    float qsxfade;
 };
 // The approved visual defaults apply ONLY when each Clear selector opts in. Mode selectors
 // remain off by default (Frosted unchanged). Valid debug.oulg.sf.* overrides take precedence.
@@ -947,9 +996,17 @@ static const struct oulg_clear OULG_CLEAR_DEFAULT = {
     0.04f, 0.85f, 0.0f, 0.0f, 1.0f, 0.5f,
     {2.0f, 2.0f}, 1.05f, 0.0f, 0.0f,
     1.0f, {0.30f, 0.0f}, 0.75f, 0, 0.0f,
-    0, 0.60f, 0.30f, 0.03f, 24.0f, 44.0f, 0.08f, 0.0f, 0, 2.0f, 0.5f, 0};
+    0, 0.60f, 0.30f, 0.03f, 24.0f, 44.0f, 0.08f, 0.0f, 0, 2.0f, 0.5f, 0, 0,
+    0.0f, 96.0f, 0.08f, 12, 0,
+    0, 0, 0.0f};
 
 static float oulg_in(float v, float lo, float hi, float fallback) { return v >= lo && v <= hi ? v : fallback; }
+#include "struct.h"
+
+static void oulg_fix_optics30(struct oulg_clear *c) {
+    if (c->srtonemap != 1 || c->smode != 1 || c->sfilter != 0) c->srtonemap = 0;
+    c->qsxfade = oulg_in(c->qsxfade, 0.0f, 1.0f, 0.0f);
+}
 
 // Out-of-range values fall back to the starting values; edge > core is lowered to core, and a dome
 // with l0 + 3 l2 > 0.45 reverts to the starting dome.
@@ -998,6 +1055,8 @@ static void oulg_fix_clear(struct oulg_clear *c) {
     c->slong = oulg_in(c->slong, 1.0f, 2.5f, d->slong);
     c->srim = oulg_in(c->srim, 0.0f, 1.5f, d->srim);
     if (c->sdiag != 1 || c->smode != 1) c->sdiag = 0;
+    oulg_fix_optics30(c);
+    oulg_fix_struct(c);
 }
 
 // Unlocked-shade refraction (smode 1). The Notification Shade's cards draw no compositor optics in
@@ -1152,6 +1211,56 @@ static inline int oulg_shade_reads(const struct oulg_clear *c) { return c->sfilt
     "}\n"
 // Optics 29: the rim is drawn (native path, gain > 0); the module reads it from sf.clear rm:<0|1>.
 static inline int oulg_shade_rim(const struct oulg_clear *c) { return c->smode == 1 && c->sfilter == 0 && c->srim > 0.0f; }
+// Optics 30: WP3 regional linear tonal operator (native path, srtonemap == 1; sf.clear tm:1).
+static inline int oulg_tonemap_on(const struct oulg_clear *c) { return c && c->smode == 1 && c->sfilter == 0 && c->srtonemap == 1; }
+#define OULG_FS_REGIONAL_TONE \
+    "highp float oulg_rgain = 1.0;\n" \
+    "mediump vec3 oulg_srgb_to_lin(mediump vec3 c) {\n" \
+    "  mediump vec3 p = max(c, vec3(0.0));\n" \
+    "  return mix(p / 12.92, pow((p + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), p));\n" \
+    "}\n" \
+    "mediump vec3 oulg_lin_to_srgb(mediump vec3 y) {\n" \
+    "  mediump vec3 p = max(y, vec3(0.0));\n" \
+    "  return mix(p * 12.92, 1.055 * pow(p, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), p));\n" \
+    "}\n" \
+    "mediump vec4 oulg_regional_tone(mediump vec4 c, highp float g, highp float bw) {\n" \
+    "  if (abs(g - 1.0) < 1e-3 || c.a < 1e-3) return c;\n" \
+    "  highp float ge = mix(1.0, g, clamp(bw, 0.0, 1.0));\n" \
+    "  if (abs(ge - 1.0) < 1e-3) return c;\n" \
+    "  mediump vec3 lin = oulg_srgb_to_lin(c.rgb / c.a);\n" \
+    "  mediump float mx = max(lin.r, max(lin.g, lin.b));\n" \
+    "  if (ge <= 1.0 || mx <= 1e-5 || ge * mx <= 1.0) {\n" \
+    "    lin *= ge;\n" \
+    "  } else if (mx < 1.0) {\n" \
+    "    const mediump vec3 w709 = vec3(0.2126, 0.7152, 0.0722);\n" \
+    "    mediump float yt = min(1.0, dot(lin, w709) * ge);\n" \
+    "    mediump vec3 l1 = lin / mx;\n" \
+    "    mediump float y1 = dot(l1, w709);\n" \
+    "    mediump float t = (yt > y1 && y1 < 0.9999) ? clamp((yt - y1) / (1.0 - y1), 0.0, 1.0) : 0.0;\n" \
+    "    lin = mix(l1, vec3(1.0), t);\n" \
+    "  }\n" \
+    "  return vec4(oulg_lin_to_srgb(lin) * c.a, c.a);\n" \
+    "}\n"
+// Native shade body with regional tone (applied after dim and before rim, exact WP3 order).
+#define OULG_FS_SHADE_NATIVE_TM_FMT \
+    "mediump vec4 oulg_shade(sampler2D s, highp vec2 uv) {\n" \
+    "  mediump vec4 c = textureLod(s, uv, 0.0);\n" \
+    "  c.rgb = clamp(c.rgb * (oulg_sk >= 0.3 ? %.4f : 1.0), 0.0, 1.0);\n" \
+    "  c = oulg_regional_tone(c, oulg_rgain, oulg_bw);\n" \
+    "%s" \
+    "  return vec4(clamp(c.rgb, 0.0, 1.0), c.a);\n" \
+    "}\n"
+#define OULG_FS_SHADE_RIM_TM_FMT \
+    "mediump vec4 oulg_shade(sampler2D s, highp vec2 uv) {\n" \
+    "  mediump vec4 c = textureLod(s, uv, 0.0);\n" \
+    "  c.rgb = clamp(c.rgb * (oulg_sk >= 0.3 ? %.4f : 1.0), 0.0, 1.0);\n" \
+    "  mediump float rl = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));\n" \
+    "  mediump float rk = 1.0 + %.4f * oulg_rw * max(c.a - rl, 0.0);\n" \
+    "  c = oulg_regional_tone(c, oulg_rgain, oulg_bw);\n" \
+    "  c.rgb *= max(min(rk, c.a / max(max(c.r, max(c.g, c.b)), 1e-3)), 1.0);\n" \
+    "%s" \
+    "  return vec4(clamp(c.rgb, 0.0, 1.0), c.a);\n" \
+    "}\n"
 // The field of 28 is emitted unless the long-edge weight or the rim asks for the field of 29.
 static inline int oulg_shade_field29(const struct oulg_clear *c) { return c->slong != 1.0f || oulg_shade_rim(c); }
 
@@ -1500,6 +1609,7 @@ static int oulg_lib_into(char *out, size_t cap, int external, int debug, const s
     size_t at = 0;
     int wrap = oulg_clear_on(cl, 0) || oulg_clear_on(cl, 1) || debug >= 3;
     if (!oulg_append(out, cap, &at, "%s", OULG_FS_GLOBALS)) return 0;
+    if (oulg_struct_on(cl) && !oulg_append(out, cap, &at, "%s", OULG_STRUCT_GLOBAL)) return 0;
     if (wrap && !oulg_append(out, cap, &at, "%s", "highp float oulg_cl;\nhighp vec4 oulg_map;\n")) return 0;
     if (oulg_hu_hl_on(cl) && !oulg_append(out, cap, &at, "%s", "highp float oulg_sd = 0.0;\n")) return 0;
     if (!external) {
@@ -1511,7 +1621,12 @@ static int oulg_lib_into(char *out, size_t cap, int external, int debug, const s
             if (!ok) return 0;
         }
     }
-    if (!oulg_field_text(tmp, OULG_TEXT_CAP, p)) return 0;
+    // WP2 crossfade state: profile 3 samples the backdrop where the untouched two-image program
+    // does, so its bevel shift is 0 (lens 0 formats the profile-3 branch with a zero amplitude).
+    struct oulg_profile fp[OULG_PROFILES];
+    memcpy(fp, p, sizeof fp);
+    if (cl->qsxfade > 0.0f) fp[3].lens = 0.0f;
+    if (!oulg_field_text(tmp, OULG_TEXT_CAP, fp)) return 0;
     if (oulg_shade_on(cl)) {
         // The shade field before oulg_shift, which then returns it for profile 2.
         char field[3072], amp[24], cap[24];
@@ -1563,10 +1678,22 @@ static int oulg_lib_into(char *out, size_t cap, int external, int debug, const s
         "}\n")) return 0;
 #endif
     if (!external && !oulg_append(out, cap, &at, OULG_FS_TONE_FMT, (double) p[2].cap, (double) p[2].lift)) return 0;
-    if (!external && oulg_shade_on(cl) && cl->sfilter == 0 && !oulg_shade_rim(cl)
-        && !oulg_append(out, cap, &at, OULG_FS_SHADE_NATIVE_FMT, oulg_shade_diag(cl), 1.0 - (double) cl->sdim)) return 0;
-    if (!external && oulg_shade_rim(cl)
-        && !oulg_append(out, cap, &at, OULG_FS_SHADE_RIM_FMT, (double) cl->srim, oulg_shade_diag(cl), 1.0 - (double) cl->sdim)) return 0;
+    if (!external && oulg_struct_on(cl) && !oulg_struct_text(out, cap, &at, cl)) return 0;
+    if (!external && oulg_tonemap_on(cl) && !oulg_append(out, cap, &at, "%s", OULG_FS_REGIONAL_TONE)) return 0;
+    size_t shadeAt = at;
+    if (!external && oulg_shade_on(cl) && cl->sfilter == 0 && !oulg_shade_rim(cl)) {
+        int ok = oulg_tonemap_on(cl)
+            ? oulg_append(out, cap, &at, OULG_FS_SHADE_NATIVE_TM_FMT, 1.0 - (double) cl->sdim, oulg_shade_diag(cl))
+            : oulg_append(out, cap, &at, OULG_FS_SHADE_NATIVE_FMT, oulg_shade_diag(cl), 1.0 - (double) cl->sdim);
+        if (!ok) return 0;
+    }
+    if (!external && oulg_shade_rim(cl)) {
+        int ok = oulg_tonemap_on(cl)
+            ? oulg_append(out, cap, &at, OULG_FS_SHADE_RIM_TM_FMT, 1.0 - (double) cl->sdim, (double) cl->srim, oulg_shade_diag(cl))
+            : oulg_append(out, cap, &at, OULG_FS_SHADE_RIM_FMT, (double) cl->srim, oulg_shade_diag(cl), 1.0 - (double) cl->sdim);
+        if (!ok) return 0;
+    }
+    if (!external && oulg_struct_on(cl) && !oulg_struct_patch_shade(out, cap, &at, shadeAt)) return 0;
     if (!external && oulg_shade_on(cl) && cl->sfilter != 0
         && !(oulg_append(out, cap, &at, OULG_FS_DISC_FMT, 2, OULG_SHADE_TAPS, OULG_SHADE_TAPS)
              && oulg_append(out, cap, &at, OULG_FS_SHADE_FMT, oulg_shade_diag(cl), 1.0 - (double) cl->sdim))) return 0;
@@ -1584,14 +1711,35 @@ static int oulg_lib_into(char *out, size_t cap, int external, int debug, const s
                                                          (double) p[i].lwidth, (double) p[i].lfloor, (double) p[i].lcap)) return 0;
         }
         if (!oulg_append(out, cap, &at, "%s", "  return c;\n}\n")) return 0;
-        if (!oulg_append(out, cap, &at, OULG_FS_EDGE_FMT, (double) p[3].light, (double) p[3].lwidth, (double) p[3].lfloor,
-                         (double) p[3].lcap, p[3].lens > 0.0f ? (double) p[3].body : 0.0)) return 0;
+        size_t edge_at = at;
+        int edge_ok = cl->qsxfade > 0.0f
+            ? oulg_append(out, cap, &at, OULG_FS_EDGE_XFADE_FMT, (double) p[3].light, (double) p[3].lwidth, (double) p[3].lfloor,
+                          (double) p[3].lcap, p[3].lens > 0.0f ? (double) p[3].body : 0.0, (double) cl->qsxfade)
+            : oulg_append(out, cap, &at, OULG_FS_EDGE_FMT, (double) p[3].light, (double) p[3].lwidth, (double) p[3].lfloor,
+                          (double) p[3].lcap, p[3].lens > 0.0f ? (double) p[3].body : 0.0);
+        if (!edge_ok) return 0;
+        if (cl->qsproof == 1) {
+            static const char edge_head[] = "mediump vec4 oulg_edge(sampler2D s, highp vec2 uv, mediump vec4 c) {\n";
+            static const char proof[] =
+                "  if (abs(voulg_tag.y - 125.8125) < 0.025 && abs(voulg_tag.z * 2.0 - 1312.0) <= 3.0"
+                " && abs(voulg_tag.w * 2.0 - 1372.0) <= 3.0 && oulg_dp > 12.0 && oulg_dp < 20.0"
+                " && abs(voulg_vp.x) < 0.4) return vec4(0.0, 0.85, 0.2, 1.0);\n";
+            size_t insert = edge_at + sizeof(edge_head) - 1;
+            size_t length = sizeof(proof) - 1;
+            if (at + length >= cap || memcmp(out + edge_at, edge_head, sizeof(edge_head) - 1) != 0) return 0;
+            memmove(out + insert + length, out + insert, at - insert + 1);
+            memcpy(out + insert, proof, length);
+            at += length;
+        }
         const char *slot = debug == 2 ? "if (oulg_on > 0.0 && oulg_pf > 0.5 && oulg_pf < 1.5) return oulg_kg_luma_probe(s, uv);\n"
                          : debug >= 3 ? "if (oulg_on > 0.0) return oulg_map;\n" : "";
         if (!oulg_lens_text(tmp, OULG_TEXT_CAP, p, slot)) return 0;
         if (oulg_shade_on(cl)
             && !(oulg_replace_once(tmp, OULG_TEXT_CAP, "oulg_tone(texture(s, uv, bias))", "oulg_shade(s, uv)")
                  && oulg_replace_once(tmp, OULG_TEXT_CAP, "oulg_tone(texture(s, uv))", "oulg_shade(s, uv)"))) return 0;
+        if (oulg_struct_on(cl)
+            && !(oulg_replace_once(tmp, OULG_TEXT_CAP, OULG_STRUCT_SAMPLE_AT, OULG_STRUCT_SAMPLE_TO)
+                 && oulg_replace_once(tmp, OULG_TEXT_CAP, OULG_STRUCT_SAMPLE_BIAS_AT, OULG_STRUCT_SAMPLE_BIAS_TO))) return 0;
         if (oulg_hu_material_on(cl)) {
             if (!oulg_append(out, cap, &at, OULG_FS_HU_MATERIAL_FMT, oulg_hu_legacy_material_on(cl) ? (double) cl->neutral : 0.0, (double) cl->hsat, (double) cl->scrim,
                              (double) (cl->scrimmax - cl->scrim))) return 0;
@@ -1770,6 +1918,17 @@ static char *oulg_rewrite_fragment_cl(const char *src, int debug, const struct o
         "}\n",
         coords, coords, coords, debug == 1 ? "1.0" : "0.0");
     if (n <= 0 || (size_t) n >= sizeof block) return NULL;
+    int external = strstr(src, "samplerExternalOES uTextureSampler_0_S1") != NULL;
+    if (oulg_struct_on(&cl)) {
+        const char *sp = oulg_qs_struct_on(&cl) ? OULG_STRUCT_PANEL_VS_QS : OULG_STRUCT_PANEL_VS;
+        if ((size_t) n + strlen(sp) + 1 > sizeof block) return NULL;
+        strcat(block, sp);
+    }
+    if (!external && oulg_tonemap_on(&cl)) {
+        static const char rg[] = "oulg_rgain = voulg_rgain;\n";
+        if (strlen(block) + sizeof rg > sizeof block) return NULL;
+        strcat(block, rg);
+    }
 
     // Splice from the end backwards so earlier offsets stay valid.
     // Debug mode paints tagged cards magenta: proof that the tag reached this program.
@@ -1778,7 +1937,6 @@ static char *oulg_rewrite_fragment_cl(const char *src, int debug, const struct o
     char *s = oulg_splice(src, (size_t) (final - src), 0, debug == OULG_DEBUG_PROBE ? probe
         : "output_S1.rgb = mix(output_S1.rgb, vec3(output_S1.a, 0.0, output_S1.a), oulg_dbg * 0.6);\n");
     if (!s) return NULL;
-    int external = strstr(src, "samplerExternalOES uTextureSampler_0_S1") != NULL;
     char *u = oulg_route_sample(s, (size_t) (call - src) + strlen("texture(uTextureSampler_0_S1, "), strlen(coords), external);
     if (!u) return NULL;
     u = oulg_insert_after(u, 1, "void main() {\n", block);
@@ -1786,8 +1944,9 @@ static char *oulg_rewrite_fragment_cl(const char *src, int debug, const struct o
     size_t libCap = oulg_lib_cap(libDebug, &cl, p);
     char *lib = malloc(libCap);
     if (!lib || !oulg_lib(lib, libCap, external, libDebug, p, &cl)) { free(lib); free(u); return NULL; }
-    char *v = oulg_insert_after(u, 1, OULG_FS_DECL_AT, OULG_FS_DECL);
-    char *out = oulg_insert_after(v, 1, OULG_FS_DECL, lib);
+    const char *fsDecl = oulg_tonemap_on(&cl) ? OULG_FS_DECL "flat in highp float voulg_rgain;\n" : OULG_FS_DECL;
+    char *v = oulg_insert_after(u, 1, OULG_FS_DECL_AT, fsDecl);
+    char *out = oulg_insert_after(v, 1, fsDecl, lib);
     free(lib);
     return out;
 }
@@ -1859,6 +2018,9 @@ static char *oulg_rewrite_clip_cl(const char *src, int debug, const struct oulg_
     oulg_fix_params(p);
     struct oulg_clear cl = clear ? *clear : OULG_CLEAR_DEFAULT;
     oulg_fix_clear(&cl);
+    // Clip programs reconstruct geometry in fragment coordinates; they have no FillRRect varying.
+    // Leave this variant executable when the FillRRect-only marker is armed.
+    cl.qsproof = 0;
     oulg_shade_profiles(p, &cl);
     int flip = strstr(src, "u_skRTFlip") != NULL;
     char block[3584];
@@ -1962,6 +2124,11 @@ static char *oulg_rewrite_clip_cl(const char *src, int debug, const struct oulg_
         debug == 1 ? "1.0" : "0.0", rect, rect,
         flip ? "  oulg_off.y *= u_skRTFlip.y;\n  oulg_e.y *= u_skRTFlip.y;\n" : "");
     if (n <= 0 || (size_t) n >= sizeof block) return NULL;
+    if (!ellipse && oulg_struct_on(&cl)) {
+        const char *spc = oulg_qs_struct_on(&cl) ? OULG_STRUCT_PANEL_CLIP_QS : OULG_STRUCT_PANEL_CLIP;
+        if ((size_t) n + strlen(spc) + 1 > sizeof block) return NULL;
+        strcat(block, spc);
+    }
     char probe[640];
     if (debug == OULG_DEBUG_PROBE && !oulg_probe_line(probe, sizeof probe, src)) return NULL;
     char *s = oulg_splice(src, (size_t) (final - src), 0, debug == OULG_DEBUG_PROBE ? probe

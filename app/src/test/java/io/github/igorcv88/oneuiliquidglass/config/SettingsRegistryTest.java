@@ -36,6 +36,12 @@ public class SettingsRegistryTest {
         while (c.find()) readers.add(c.group(1));
         Set<String> registered = new TreeSet<>();
         for (SettingSpec s : SettingsRegistry.all()) registered.add(s.key);
+        // The explicit sized qslayers selector is an ephemeral string, not a saved numeric setting.
+        assertTrue(readers.remove("qslayers"));
+        // Optics 30 technical kill-switches (governed automatically by sf.shaderefract/srstruct; not UI controls).
+        for (String k : new String[]{"sf.srtonemap", "sf.qsstruct", "sf.qsxfade", "sf.dedupcompile", "sf.xfadediag", "shadeinkonly", "shadeexcept"}) {
+            readers.remove(k);
+        }
         assertEquals(registered.size(), readers.size());
         assertEquals(readers, registered);
     }

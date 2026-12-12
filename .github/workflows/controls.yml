@@ -58,7 +58,11 @@ jobs:
       - name: Shader checks
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y glslang-tools libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri
+          sudo apt-get install -y glslang-tools libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri python3-venv
+          python3 -m venv "$RUNNER_TEMP/shader-venv"
+          . "$RUNNER_TEMP/shader-venv/bin/activate"
+          python -m pip install --only-binary=numpy numpy==2.5.3
+          python3 -c 'import numpy; print(numpy.__version__)'
           sh sfhook/tools/check.sh
       # Only the owner's same-repository PRs may request an APK signed with the release key.
       # Fork PRs still run every check above, without receiving secrets or signed artifacts.

@@ -37,6 +37,83 @@ public final class CardBasis {
      * The screen rows [out[0], out[1]) a card's background draws: from its top clip to its actual
      * height less its bottom clip, at least one row. actual <= 0 (unknown): the view's height.
      */
+    /**
+     * WP3a §4.2: the height a stack row adds to the shade's text region. The drawn height
+     * (mActualHeight) when known, never more than the layout height; a collapsed card laid out at
+     * 923-1074 px but drawn at 216 px adds 216. The row's alpha is not read: it is the opening's fade
+     * (PR239 C: at the acquisition every row was still transparent, rows=0, basis=whole).
+     */
+    public static int stackRowHeight(int viewH, int actual) {
+        if (viewH <= 0) return 0;
+        return actual > 0 ? Math.min(actual, viewH) : viewH;
+    }
+
+    /**
+     * Which rows make the stack region: the VISIBLE ones; when none is VISIBLE yet (the acquisition
+     * before the first frame), every laid-out row of this session, with its drawn height.
+     */
+    public static boolean stackRowEligible(boolean visible, boolean anyVisible) {
+        return visible || !anyVisible;
+    }
+
+    /**
+     * True when the laid-out rows are stacked/overlapping (e.g. collapsed at ty=4, 144, 144, 144
+     * before the opening animation runs). Two consecutive rows whose tops are closer than half the
+     * previous row's drawn height are not yet at their resting positions.
+     */
+    public static boolean rowsOverlapping(int[] rowTops, int[] rowHeights, int count) {
+        if (count < 2) return false;
+        for (int i = 1; i < count; i++) {
+            int minStep = Math.max(1, rowHeights[i - 1] / 2);
+            if (rowTops[i] - rowTops[i - 1] < minStep) return true;
+        }
+        return false;
+    }
+
+    /**
+     * WP3 resting stack geometry from the native stack algorithm's parameters:
+     * {@code stackOrigin + topPadding} for the first row, advancing by {@code drawnHeight + gap}
+     * per row (including leading media rows, which push the text rows down without joining the
+     * text band). Returns {@code [top, bottom]} clipped to {@code containerBottom}, or {@code null}
+     * if no text row fits. Independent of transient opening translations and prior sessions.
+     */
+    public static int[] restingStackBand(int stackOrigin, int topPadding, int gap,
+                                         int[] drawnHeights, boolean[] isMedia, int count,
+                                         int containerBottom) {
+        if (count <= 0) return null;
+        int cursor = stackOrigin + Math.max(0, topPadding);
+        int g = Math.max(0, gap);
+        int textTop = Integer.MAX_VALUE;
+        int textBottom = Integer.MIN_VALUE;
+        for (int i = 0; i < count; i++) {
+            int h = Math.max(0, drawnHeights[i]);
+            if (h <= 0) continue;
+            if (!isMedia[i]) {
+                if (textTop == Integer.MAX_VALUE) textTop = cursor;
+                textBottom = Math.max(textBottom, cursor + h);
+            }
+            cursor += h + g;
+        }
+        if (textTop == Integer.MAX_VALUE || textBottom <= textTop) return null;
+        int clippedBottom = containerBottom > textTop ? Math.min(containerBottom, textBottom) : textBottom;
+        return clippedBottom > textTop ? new int[]{textTop, clippedBottom} : null;
+    }
+
+    /**
+     * PR239 WP3: each row's resting top (the same walk as {@link #restingStackBand}), written into
+     * {@code tops[0..count)}: the projected place of every card, media rows included, before the
+     * opening animation has moved them there. A row with no height keeps the cursor.
+     */
+    public static void restingRowTops(int stackOrigin, int topPadding, int gap, int[] drawnHeights, int count, int[] tops) {
+        int cursor = stackOrigin + Math.max(0, topPadding);
+        int g = Math.max(0, gap);
+        for (int i = 0; i < count; i++) {
+            tops[i] = cursor;
+            int h = Math.max(0, drawnHeights[i]);
+            if (h > 0) cursor += h + g;
+        }
+    }
+
     public static void drawnRows(int y, int viewH, int actual, int clipTop, int clipBottom, int[] out) {
         int h = actual > 0 ? actual : viewH;
         int top = Math.max(0, clipTop);

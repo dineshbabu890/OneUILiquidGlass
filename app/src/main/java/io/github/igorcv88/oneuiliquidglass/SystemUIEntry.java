@@ -32,8 +32,14 @@ public final class SystemUIEntry implements IXposedHookLoadPackage, IXposedHookZ
             OhoHooks.install(p.classLoader);
             return;
         }
+        if (io.github.igorcv88.oneuiliquidglass.hooks.ConnectivityDialogGlass.admits(p.packageName, p.processName)) {
+            io.github.igorcv88.oneuiliquidglass.hooks.ConnectivityDialogGlass.install(p.classLoader);
+            if ("com.android.settings".equals(p.packageName) && p.packageName.equals(p.processName)) {
+                SettingsHooks.install(p.classLoader);
+            }
+            return;
+        }
         if ("com.android.settings".equals(p.packageName) && p.packageName.equals(p.processName)) {
-            io.github.igorcv88.oneuiliquidglass.diagnostics.ConnectivityDialogProbe.install();
             SettingsHooks.install(p.classLoader);
             return;
         }

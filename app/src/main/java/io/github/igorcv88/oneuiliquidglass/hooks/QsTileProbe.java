@@ -64,6 +64,7 @@ final class QsTileProbe {
                     @Override protected void beforeHookedMethod(MethodHookParam p) {
                         Object model=tileLambdas.get(p.thisObject);
                         if(model==null)return;
+                        QsDeopt.hit();
                         p.setObjectExtra("qsDeferredTileBound",true);
                         p.setObjectExtra("qsDeferredTileModelPrevious",currentModel.get());
                         p.setObjectExtra("qsDeferredTileLambdaPrevious",inTileLambda.get());
@@ -82,7 +83,7 @@ final class QsTileProbe {
                         if(oldLambda==null)inTileLambda.remove();else inTileLambda.set((Boolean)oldLambda);
                     }
                 });
-                try { XposedBridge.class.getMethod("deoptimizeMethod",java.lang.reflect.Member.class).invoke(null,m); }
+                if(QsDeopt.broad()) try { XposedBridge.class.getMethod("deoptimizeMethod",java.lang.reflect.Member.class).invoke(null,m); }
                 catch(ReflectiveOperationException|RuntimeException ignored){}
                 hooks++;
             }

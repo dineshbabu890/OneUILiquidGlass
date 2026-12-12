@@ -159,4 +159,12 @@ public final class QuickSettingsGlassTest {
         assertEquals(rim & 0xffffff, faint & 0xffffff);
         assertTrue((faint >>> 24) > 0 && (faint >>> 24) < (rim >>> 24));
     }
+
+    @Test public void edgeBlurClampsToValidRange() {
+        assertEquals(8, QuickSettingsGlass.EDGE_BLUR_PX);
+        assertEquals(1, QuickSettingsGlass.edgeBlurPx(0));
+        assertEquals(6, QuickSettingsGlass.edgeBlurPx(6));
+        assertEquals(10, QuickSettingsGlass.edgeBlurPx(10));
+        assertEquals(32, QuickSettingsGlass.edgeBlurPx(64));
+    }
 }

@@ -86,7 +86,7 @@ final class Foreground {
         if (color == r.applied) return InkAnimator.rebind(key, color);
         if (!themeTone(color, r.lightText)) { InkAnimator.cancel(key); swapped.remove(key); if (key instanceof TextView) reshadow((TextView) key); return null; }
         r.saved = saver.apply(color);
-        r.applied = mirror(color);
+        r.applied = key instanceof TextView ? textMirror(color) : mirror(color);
         intercepted++;
         Integer intermediate = InkAnimator.rebind(key, r.applied);
         return intermediate == null ? r.applied : intermediate;
@@ -617,15 +617,62 @@ final class Foreground {
 
     static int apply(View root, boolean swap, boolean lightText, java.util.List<View> tracked,
                      boolean animate, InkAnimator.Timeline transition, View leasedIcon) {
+        return apply(root, swap, lightText, tracked, animate, transition, leasedIcon, Float.NaN, false);
+    }
+    /**
+     * R5d: {@code ownFill}: the walk of a surface whose text views may draw their own solid fill (the
+     * unlocked shade's footer actions under the shelf's walk). Such a view takes the ink of its own fill
+     * over {@code back} (the scene's sRGB luma, NaN unknown), SurfaceInk.onFill, instead of the scene's
+     * swap; a view without a fill that owns its body keeps the scene's decision. Off for every other walk.
+     */
+    static int apply(View root, boolean swap, boolean lightText, java.util.List<View> tracked,
+                     boolean animate, InkAnimator.Timeline transition, View leasedIcon, float back, boolean ownFill) {
         if (tracked != null) tracked.clear();
         if (root == null) return 0;
         host = root.getContext().getPackageName();
         boolean before = animating;
         InkAnimator.Timeline previous = timeline;
         View previousIcon = excludedIcon;
+        boolean previousOwn = ownFillWalk;
+        float previousBack = ownFillBack;
         applying = true; animating = animate; timeline = transition; excludedIcon = leasedIcon;
+        ownFillWalk = ownFill; ownFillBack = back;
         try { return walk(root, swap, lightText, tracked); }
-        finally { applying = false; animating = before; timeline = previous; excludedIcon = previousIcon; }
+        finally {
+            applying = false; animating = before; timeline = previous; excludedIcon = previousIcon;
+            ownFillWalk = previousOwn; ownFillBack = previousBack;
+        }
+    }
+    private static boolean ownFillWalk;
+    private static float ownFillBack = Float.NaN;
+    /** A view's own fill as last read, keyed by its background and size (read again only when either changes). */
+    private static final WeakHashMap<View, long[]> fills = new WeakHashMap<>();
+    private static final WeakHashMap<View, io.github.igorcv88.oneuiliquidglass.glass.SurfaceInk.Decision> fillInk = new WeakHashMap<>();
+    private static int fillLogs;
+    /** The swap a text view takes in an own-fill walk: its fill's ink, or the scene's when it has none. */
+    static boolean ownFillSwap(View v, boolean sceneSwap, boolean lightText) {
+        android.graphics.drawable.Drawable bg = v.getBackground();
+        if (bg == null) return sceneSwap;
+        long key = ((long) System.identityHashCode(bg) << 32) ^ ((long) v.getWidth() << 16) ^ v.getHeight()
+                ^ ((long) java.util.Arrays.hashCode(bg.getState()) << 8);
+        long[] cached = fills.get(v);
+        int fill;
+        if (cached != null && cached[0] == key) fill = (int) cached[1];
+        else {
+            fill = DrawnColour.centre(bg);
+            fills.put(v, new long[] {key, fill});
+        }
+        io.github.igorcv88.oneuiliquidglass.glass.SurfaceInk.Decision previous = fillInk.get(v);
+        io.github.igorcv88.oneuiliquidglass.glass.SurfaceInk.Decision d =
+                io.github.igorcv88.oneuiliquidglass.glass.SurfaceInk.onFill(fill, ownFillBack,
+                        previous == io.github.igorcv88.oneuiliquidglass.glass.SurfaceInk.Decision.SCENE ? null : previous);
+        if (d != previous) {
+            fillInk.put(v, d);
+            if (fillLogs++ < 24 || io.github.igorcv88.oneuiliquidglass.diagnostics.Probe.trace)
+                io.github.igorcv88.oneuiliquidglass.diagnostics.Probe.log("OWN_FILL_INK", describe(v) + " fill=" + Integer.toHexString(fill)
+                        + " back=" + ownFillBack + " decision=" + d + " from=" + previous + " sceneSwap=" + sceneSwap);
+        }
+        return io.github.igorcv88.oneuiliquidglass.glass.SurfaceInk.swap(d, lightText, sceneSwap);
     }
     /** Set by apply(..., animate): the views changed by this walk transition instead of jumping. */
     private static boolean animating;
@@ -762,6 +809,17 @@ final class Foreground {
         lastDrift = null;
         return null;
     }
+    /**
+     * PR 235 R5i: the colour {@code t} rests at: the one this class gave it (also while animating
+     * towards it), the one it is being restored to, or its own.
+     */
+    static int restingTextColor(TextView t) {
+        Rec r = swapped.get(t);
+        if (r != null) return r.applied;
+        Rec leaving = restoring.get(t);
+        if (leaving != null) return new Text(t).colorOf(leaving.saved);
+        return t.getCurrentTextColor();
+    }
     /** Whether a view swapped by this class shows a colour other than the one it was given. */
     static boolean drifted(Ink ink, Map<Object, Rec> swapped) {
         Rec r = swapped.get(ink.key());
@@ -800,10 +858,12 @@ final class Foreground {
                             +" privateSurface="+!customSurface(v)+" tracked="+swapped.containsKey(v));
             }
             if (eligible || swapped.containsKey(v) || restoring.containsKey(v)) {
-                changed += ink(new Text((TextView) v), swap && eligible, lightText, swapped, animating) ? 1 : 0;
+                boolean viewSwap = swap && eligible;
+                if (ownFillWalk && eligible) viewSwap = ownFillSwap(v, viewSwap, lightText);
+                changed += ink(new Text((TextView) v), viewSwap, lightText, swapped, animating) ? 1 : 0;
                 Rec record = swapped.get(v);
                 if (record != null) record.custom = !standard(v, false);
-                shadowFor((TextView) v, swap && eligible);
+                shadowFor((TextView) v, viewSwap);
             }
         } else if (v instanceof ImageView && ShelfIconTint.owns((ImageView) v)) {
             // The shade palette owns this glyph, including native-only monochrome icons.
@@ -874,10 +934,16 @@ final class Foreground {
             }, timeline, false);
             return true;
         }
-        if (r != null && (now == r.applied || moving)) return false;
-        Rec leaving = restoring.remove(key);
+        // PR239 WP3: a swapped text whose secondary opacity floor changed is re-applied from its saved
+        // native colour (never re-saved: the mirrored colour on screen is not the native one).
+        boolean refloor = false;
+        if (r != null && (now == r.applied || moving)) {
+            if (moving || !(key instanceof TextView) || textMirror(ink.colorOf(r.saved)) == r.applied) return false;
+            refloor = true;
+        }
+        Rec leaving = refloor ? null : restoring.remove(key);
         boolean reversing = leaving != null && moving;
-        int nativeColor = reversing ? ink.colorOf(leaving.saved) : now;
+        int nativeColor = refloor ? ink.colorOf(r.saved) : reversing ? ink.colorOf(leaving.saved) : now;
         if (!themeTone(nativeColor, lightText)) {
             InkAnimator.cancel(key);
             if (r != null) swapped.remove(key);
@@ -886,10 +952,10 @@ final class Foreground {
         boolean fresh = r == null && !reversing;
         if (reversing) r = leaving;
         else if (r == null) r = new Rec(ink.save());
-        else r.saved = ink.save();
+        else if (!refloor) r.saved = ink.save();
         swapped.put(key, r);
         r.lightText = lightText;
-        r.applied = mirror(nativeColor);
+        r.applied = key instanceof TextView ? textMirror(nativeColor) : mirror(nativeColor);
         if (animate) InkAnimator.run(key, target(ink), r.applied, true, null, null, timeline, fresh);
         else { InkAnimator.cancel(key); ink.set(r.applied); }
         return true;
@@ -980,6 +1046,20 @@ final class Foreground {
     /** The grey on the other side of the scale, alpha kept: white to black, a light grey to a dark one. */
     static int mirror(int c) {
         return (c & 0xff000000) | (~c & 0x00ffffff);
+    }
+
+    /**
+     * PR239 WP3 (ShadeInkPolicy, foreground first): the lowest opacity (0-255) a swapped translucent
+     * text grey is drawn with; 0 keeps every alpha. Opaque text (the primary) is never changed, so the
+     * hierarchy holds within the policy's cap. Set on the main thread by the shade's ink decision.
+     */
+    static volatile int textAlphaFloor;
+
+    /** {@link #mirror} for text, with {@link #textAlphaFloor} raising a translucent secondary grey. */
+    static int textMirror(int c) {
+        int m = mirror(c);
+        int a = c >>> 24, floor = textAlphaFloor;
+        return a < 255 && floor > a ? (floor << 24) | (m & 0x00ffffff) : m;
     }
     /** Whether a colour is the theme's notification text tone (near white or near black, greys included). */
     static boolean themeTone(int c, boolean lightText) {
