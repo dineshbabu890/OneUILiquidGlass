@@ -1,13 +1,14 @@
 #!/data/data/com.termux/files/usr/bin/sh
-# OneUILiquidGlass — Shade contrast (PR240 R3): final physical validation (one build, one collector).
+# OneUILiquidGlass — Shade contrast (PR240 R4): final physical validation (one build, one collector).
 #
-# Termux, root (su). PREREQUISITE: the R3 compositor (SF v0.56.0, sf.clear tm:3) installed by you from
+# Termux, root (su). PREREQUISITE: the R4 compositor (SF v0.57.0, sf.clear tm:4) installed by you from
 # the app, and SurfaceFlinger restarted BY YOU beforehand; this script never restarts anything. Without
-# tm:3 the run is still valid for polarity and geometry, and every dark card stays "unreachable".
+# tm:4 the run is still valid for polarity, timing and owners, and every dark card stays "unreachable".
 #
-# Stages: HOME, SOUND (SoundCloud + player), GOV_MIXED (gov.br mixed light/dark), GOV_LIGHT (gov.br on
-# a very light page), TIKTOK_PAUSED (one paused frame, six openings), TIKTOK_FRAMES (a different paused
-# frame before each opening), optional EXTREME (black/white page). Per stage: [Enter] here, switch to
+# Stages: GOV_MIXED (gov.br mixed light/dark: collapsed openings, then openings where you expand the
+# group; the expansion is located by SystemUI's own setUserExpanded event, not by a Termux return),
+# GOV_LIGHT (gov.br on a very light page), HOME, SOUND (SoundCloud + player). No timers that end a
+# stage, no restart. Per stage: [Enter] here, switch to
 # the app, do ALL the openings of the stage there WITHOUT coming back to Termux (openings are numbered
 # by their order in the log), then come back and 'f' + [Enter]. 'c' + [Enter] arms ONE screenshot taken
 # 8 s later (switch to the app and open the shade meanwhile); at most 2 per stage.
@@ -20,7 +21,7 @@
 # not touched. Clocks: OULG 't=' is elapsedRealtime (ms), 'captured='/'up=' are uptime (ms), logcat's
 # own column is wall time: compare like with like.
 #
-# Output: /storage/emulated/0/Download/OULG_SHADE_CONTRAST_FINAL_<ts>.tar.gz (kept under ~30 MB). The
+# Output: /storage/emulated/0/Download/OULG_SHADE_CONTRAST_R4_<ts>.tar.gz (kept under ~30 MB). The
 # screenshots and logs can show personal content: keep the archive private, never attach it to a PR.
 #
 # Usage: sh collect-shade-contrast-final.sh
@@ -28,7 +29,7 @@
 set -u
 
 TS="$(date +%Y%m%d_%H%M%S)"
-NAME="OULG_SHADE_CONTRAST_FINAL_${TS}"
+NAME="OULG_SHADE_CONTRAST_R4_${TS}"
 BASE="/storage/emulated/0/Download"
 OUT="${BASE}/${NAME}"
 ARCHIVE="${BASE}/${NAME}.tar.gz"
@@ -122,7 +123,8 @@ summary() {
                     if (match($0, /scene=\[[^]]*\]/)) scene[g] = substr($0, RSTART + 7, RLENGTH - 8)
                     if (match($0, /tones=\[[^]]*\]/)) tones[g] = substr($0, RSTART + 7, RLENGTH - 8)
                     if (match($0, /admission=\[[^]]*\]/)) adm[g] = substr($0, RSTART + 11, RLENGTH - 12)
-                    toe[g] = val("toe")
+                    toe[g] = val("expo") " places=" val("places") " projDy=" val("projDy") " early=" val("early")
+                    if (match($0, /owners=\[[^]]*\]/)) own[g] = substr($0, RSTART + 8, RLENGTH - 9)
                 }
                 seq[g] = seq[g] " " val("applied") "@" val("tFromOpen") "ms(" val("cause") ",plan=" val("plan") ",early=" val("earlyDraws") ")"
                 if (val("cause") !~ /^opening/) rev[g]++
@@ -132,7 +134,7 @@ summary() {
                 if (/revision:pending/) pend[g]++
                 last[g] = "applied=" val("applied") " candidate=" val("candidate") " note=" val("note") " revisions=" val("revisions") " exceptions=" val("exceptions")
                 n = split($0, parts, /\//)
-                for (i = 1; i <= n; i++) if (parts[i] ~ /^(unreachable(:toe)?|legible|gain|toe|noDarken|noSample|notMeasured|disagree|waitingSecond|transport|revisionPending|unreliable|imperceptible|committed:[a-zA-Z]+)/) { sub(/[];].*$/, "", parts[i]); why[g, parts[i]]++; whys[g] = 1 }
+                for (i = 1; i <= n; i++) if (parts[i] ~ /^(unreachable(:expo)?|legible|gain|expo|noDarken|noSample|notMeasured|noGlass|pending|retry[0-9]|unstable|confirmed|released|adjusted|early|waitingSecond|transport|revisionPending|unreliable|imperceptible|committed:[a-zA-Z]+)/) { sub(/[];].*$/, "", parts[i]); why[g, parts[i]]++; whys[g] = 1 }
             }
             /event=SHADE_INK_SAMPLE/ { endo[gen()] = val("endorsed") }
             /event=SHADE_INK_MEMORY/ { g = gen(); stored[g] = val("stored") "/units=" val("units") "/" val("lattice") }
@@ -140,7 +142,9 @@ summary() {
                 g = gen(); proj[g] = val("worstDy") " section=" val("section") " place=" val("place")
                 if (match($0, /sections=[^] ]+/)) proj[g] = proj[g] " " substr($0, RSTART, RLENGTH)
             }
-            /event=SHADE_INK_CORRECTION/ && !/ to=1\.000/ { corr[gen()]++; curves[gen()] = curves[gen()] " " val("curve") }
+            /event=SHADE_INK_CORRECTION/ && !/ to=1\.000/ { corr[gen()]++; curves[gen()] = curves[gen()] " " val("curve") "/" val("via") "/sent=" val("sent") }
+            /event=SHADE_INK_NEWROW/ { nr[gen()] = nr[gen()] " " val("row") ":" val("plan") }
+            /callback=setUserExpanded/ { if (ng > 0) exp_[order[ng]]++ }
             END {
                 p = ""; flips = 0; prev = ""
                 for (j = 1; j <= ng; j++) {
@@ -154,12 +158,28 @@ summary() {
                     g = order[j]
                     r = ""
                     for (k in why) { split(k, kk, SUBSEP); if (kk[1] == g) r = r " " kk[2] "=" why[k] }
-                    printf "gen=%s opening=%s decisions=%d revisions=%d samples=%d pendingSamples=%d correctionsEntered=%d projWorstDy=%s\n  fresh=%s admission=[%s] hold=[%s] toe=%s\n  scene=[%s]\n  tones=[%s]\n  seq=%s\n  evidence=%s\n  memory=%s endorsed=%s stored=%s\n  last: %s\n  reasons:%s\n  curves:%s\n",
-                        g, at[g] == "" ? "?" : at[g], dec[g], rev[g], smp[g], pend[g], corr[g], (g in proj) ? proj[g] : "-",
-                        fresh[g], adm[g], hold[g], toe[g], scene[g], tones[g], seq[g], ev[g],
+                    printf "gen=%s opening=%s expansions=%d decisions=%d revisions=%d samples=%d pendingSamples=%d correctionsEntered=%d projWorstDy=%s\n  owners=[%s] newRows=%s\n  fresh=%s admission=[%s] hold=[%s] expo=%s\n  scene=[%s]\n  tones=[%s]\n  seq=%s\n  evidence=%s\n  memory=%s endorsed=%s stored=%s\n  last: %s\n  reasons:%s\n  curves:%s\n",
+                        g, at[g] == "" ? "?" : at[g], exp_[g], dec[g], rev[g], smp[g], pend[g], corr[g], (g in proj) ? proj[g] : "-",
+                        own[g], (g in nr) ? nr[g] : "-", fresh[g], adm[g], hold[g], toe[g], scene[g], tones[g], seq[g], ev[g],
                         (g in mem) ? mem[g] : "-", (g in endo) ? endo[g] : "-", (g in stored) ? stored[g] : "-", last[g], r, curves[g]
                 }
             }' "$f"
+        # Timing (all on the OULG t= clock, elapsedRealtime ms): per card (background view id), first
+        # visible frame against its first non-identity correction; dt <= 0: the tone was set before or
+        # on the first visible frame.
+        awk '
+            function v(k,   r) { if (match($0, " " k "=[^ ]+")) return substr($0, RSTART + length(k) + 2, RLENGTH - length(k) - 2); return "" }
+            /event=SHADE_OPEN_BEGIN/ { g = v("generation"); open[g] = v("t") }
+            /event=FIRST_VISIBLE_MATERIAL/ { k = v("generation") "/" v("viewId"); if (!(k in vis)) vis[k] = v("t") }
+            /event=SHADE_INK_CORRECTION/ && !/ to=1\.000/ { k = v("generation") "/" v("viewId"); if (!(k in cor)) { cor[k] = v("t"); slot[k] = v("slot"); via[k] = v("via") } }
+            END {
+                for (k in cor) {
+                    split(k, a, "/")
+                    printf "  timing gen=%s view=%s visible=%s correction=%s dt=%s slot=%s via=%s\n", a[1], a[2],
+                        (k in vis && a[1] in open) ? vis[k] - open[a[1]] : "?", (a[1] in open) ? cor[k] - open[a[1]] : "?",
+                        (k in vis) ? cor[k] - vis[k] : "?", slot[k], via[k]
+                }
+            }' "$f" | sort
         echo "panelDim!=0: $(grep -c 'panelDim=0\.[0-9]*[1-9]' "$f")"
         echo "MEDIA_INK changes: $(grep -c 'event=MEDIA_INK' "$f")"
     } >> "$OUT/summary.txt"
@@ -213,12 +233,12 @@ root "id" 2>/dev/null | grep -q "uid=0" || { echo "root (su) required"; exit 1; 
 identity "$OUT/identity-before.txt"
 cat "$OUT/identity-before.txt"
 case "$(getprop debug.oulg.sf.clear)" in
-    *tm:3*) echo "OK tm:3 present (lift and shadow toe can be carried)";;
-    *tm:2*) echo "NOTE tm:2 only: the lift can be carried, the shadow toe cannot (older compositor; install v0.56.0 and restart SF yourself)";;
-    *) echo "NOTE no tm:2/tm:3: every correction stays identity (expected fallback: foreground only)";; esac
+    *tm:4*) echo "OK tm:4 present (whole-card exposure can be carried)";;
+    *tm:2*|*tm:3*) echo "NOTE tm:2/tm:3: only the lift; the whole-card exposure cannot be carried (install v0.57.0 and restart SF yourself)";;
+    *) echo "NOTE no tm:2/3/4: every correction stays identity (expected fallback: foreground only)";; esac
 case "$(root 'cat /data/misc/surfaceflinger/oulg_build' 2>/dev/null)" in
-    v0.56.0/*) echo "OK sf build v0.56.0";;
-    *) echo "NOTE sf build is not v0.56.0: the R3 compositor is not running";; esac
+    v0.57.0/*) echo "OK sf build v0.57.0";;
+    *) echo "NOTE sf build is not v0.57.0: the R4 compositor is not running";; esac
 root "setprop debug.oulg.trace 1"
 echo "debug.oulg.trace=1 for the stages (restored on exit)."
 
@@ -227,32 +247,22 @@ cat <<'EOF'
 Protocol, for each stage: press [Enter] here, switch to the app, open the shade, keep it still about
 3 s, close it; repeat for the stage's openings WITHOUT returning to Termux. Then come back, 'f' +
 [Enter]. Do not switch apps while the shade is moving. Arm a screenshot ('c') for anything wrong (wrong
-ink, a flip after opening, a dark veil in the middle of the cards, a dark card turned muddy grey).
+ink, a flip after opening, a dark cloud in the middle of a card, a card that lightens visibly AFTER it
+appeared, a milky/whitened card).
 Expected (references, not rules per app):
-  HOME          : white from the first appearance; native glass; no correction.
-  SOUND         : white on every opening; the player unchanged. Last opening: expand a group.
-  GOV_MIXED     : black from the first appearance (no flip); light cards untouched; the dark cards
-                  get the shadow toe ("toe" / curve=toe:F) with tm:3, else "unreachable". Scroll once.
-  GOV_LIGHT     : a very light gov.br page: black from the first appearance.
-  TIKTOK_PAUSED : one paused frame, six openings: white every time ("changes ...: 0").
-  TIKTOK_FRAMES : before each of four openings pause on a DIFFERENT frame (light, dark, colourful):
-                  white unless the frame is predominantly very light.
+  GOV_MIXED : black from the first appearance (no flip); light cards untouched; dark cards already
+              lighter (whole card, edge included) on the first frame ("early", curve=expo:x/sN).
+              Openings 1-2: group COLLAPSED. Openings 3-4: once the shade is still, EXPAND the group
+              (tap its chevron), wait ~3 s, close. The expansion is found from SystemUI's own event.
+  GOV_LIGHT : a very light gov.br page: black from the first appearance; no correction.
+  HOME      : white from the first appearance; native glass; no correction.
+  SOUND     : white on every opening; the player unchanged.
 EOF
 
-stage HOME "Launcher (home screen with the reference wallpaper). Three openings."
-stage SOUND "SoundCloud in front with the player. Three openings (last: expand a group)."
-stage GOV_MIXED "gov.br in front on a mixed light/dark page. Three openings (last: scroll the stack)."
+stage GOV_MIXED "gov.br on a mixed light/dark page. Four openings: 2 collapsed, then 2 expanding the group."
 stage GOV_LIGHT "gov.br in front on a very light page. Three openings."
-stage TIKTOK_PAUSED "TikTok paused on one frame. Six openings; do not touch the app in between."
-stage TIKTOK_FRAMES "TikTok: before each of four openings, pause on a different frame (light, dark, colourful)."
-
-HTML="$BASE/oulg_extreme.html"
-cat > "$HTML" <<'EOF'
-<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>OULG extreme</title></head>
-<body style="margin:0;height:100vh;background:#000" onload="var b=0;setInterval(function(){b=!b;document.body.style.background=b?'#fff':'#000'},4000)"></body></html>
-EOF
-stage EXTREME "Optional (p to skip). Open Download/oulg_extreme.html in the browser (black/white every 4 s). Open the shade ONCE and keep it open ~12 s (three swaps), then close."
-rm -f "$HTML"
+stage HOME "Launcher (home screen with the reference wallpaper). Three openings."
+stage SOUND "SoundCloud in front with the player. Three openings."
 
 # ---------------------------------------------------------------- package
 identity "$OUT/identity-after.txt"

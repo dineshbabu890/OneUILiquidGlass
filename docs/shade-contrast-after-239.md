@@ -113,7 +113,11 @@ Declared approximation of the replay: each card is rebuilt as two samples that g
 logged white and black scores, and the viewport lattice as uniform at the logged whole luma (the
 cells were not logged by that build; they are now: `scene=[... dist=dark/mid/light ...]`).
 
-### Shadow toe for dark cards under black ink (sf.clear tm:3)
+### Shadow toe for dark cards under black ink (sf.clear tm:3) — superseded by R4 (tm:4)
+
+> Rejected on the device (R4 collection): applied only through the body mask `oulg_bw`, it read as a
+> dark central cloud, and it ramped one slot per ~40 ms after ~0.8 s. Kept below as history; the
+> code and `ShadeToeTest` are removed.
 
 GOV's dark cards under black ink score 1.22-2.40:1 (body Y 0.011-0.070). The ×1.35 lift reaches 3:1
 only from Y ≈ 0.074, so none of them is reachable by the gain. R3 adds a **localized shadow toe** on
@@ -150,6 +154,88 @@ the card body, chosen only when the gain cannot reach 3:1:
 
 Activation needs the new compositor: install SF v0.56.0 from the app and restart SurfaceFlinger
 yourself. Until then `tm:2` stays and every dark card is `unreachable`, as before.
+
+## PR240 R4 — whole-card exposure, plan before the first draw, owners
+
+Cause (R4 trace, SF v0.56.0 installed): (1) the tm:3 toe was multiplied by `oulg_bw`, the field's
+body/bevel depth weight: zero at the optical edge, full in the middle: a central cloud, never the
+whole card; (2) the toe darkened-to-grey in the deepest shadow only and stepped one slot per
+~40-44 ms; (3) the first correction was committed at ~0.76 s (measured capture at +505 ms, second
+capture at +758 ms) although the acquisition at +1 ms already had the real-layout projection
+(`units=4 layout=4`, later measured `worstDy=0`); (4) the collapsed group 45870ea has no glass of its
+own (`glassOwned=false`), and its expanded children d212231/59ff36e were locked at identity by one
+disagreeing capture (`committed:disagree`).
+
+### A/B — the operator (sf.clear tm:4, SF v0.57.0)
+
+* `oulg_regional_expo` (mirror `RegionalTone.expoRgb`), linear light, **whole card**: no `oulg_bw`
+  (that weight still drives the optics it belongs to). Order: refracted read → dim → exposure → rim
+  from the exposed body (a lit card gets the rim a naturally lighter card would get).
+* `lin = src·g`; neutral black lift `min(0.03, 0.0035(g−1))·q²`, q = max(1 − Y/0.1, 0) (only pixels
+  still below Y 0.1); shoulder on the largest channel above 0.8, `0.8 + 0.2(1 − e^{(0.8−m)/0.2})`,
+  **bounded below by the input's own largest channel**: no pixel is ever darker than its input, white
+  stays white, the three channels are scaled together (hue and chroma ratios kept). No white mix.
+* 11 slots, g = 2^(0.1(k+1) + 0.022k²): ×1.07 … ×9.85. Identity = no slot: the program output is
+  bit-identical to the tone-less program (render check).
+* Transport versioned: `OULG_TONEMAP_PROTOCOL 4`; the compositor advertises `tm:4` only; tm:4 decodes
+  neither tm:2 gains nor tm:3 toes; the module sends tm:4 slots only after reading `tm:4`, tm:2 gains
+  only after reading tm:2/tm:3 (`Tuning.compiledShadeTonemapExpo` / `…Fine`).
+* Choice (`ShadeInkPolicy.exposure`): dark ink only, measured or real-layout places, main < 3:1:
+  the **smallest** slot whose main text reaches 3:1 (`CORRECTION_ACCEPT`, the operating floor;
+  4.5:1 is reported only; no conformance is claimed); none reaches it: identity
+  (`unreachable:expo`).
+* Cost, stated plainly (GOV g15/g16 dark-card fixtures): six of eight need slot 7-10 (×3.7-×9.85),
+  two slot 3/5. The darkest part of such a card goes from sRGB ≈ 0.11-0.14 to ≈ 0.36-0.41 (a mid
+  grey); its lighter parts approach white through the shoulder. That is what 3:1 with black text
+  costs on those bodies; whether it reads as "the light cards' material" is for the physical review.
+* Tests: `tone_render_check.py` (headless Mesa EGL, the real generated program): uniform fields
+  (spread ≤ 1/255 inside, equal to the model within 2/255), gradients and colours at centre and
+  periphery, nothing changed outside the card, alpha untouched, rim of an exposed card = rim of a
+  naturally lighter card, monotonic in the slot. `ShadeExpoTest`: Java constants = shader text,
+  identity, monotonicity, never darker, hue order, transport round trip, capability, policy.
+* SDR/P3/HDR limit: sRGB transfer and BT.709 luma on the body as the compositor samples it;
+  negative (P3-in-709) components are clamped to 0; extended values are never darkened and never
+  pushed above their own peak, but no HDR headroom is added and an 8-bit target clips at 1.
+
+### C — plan before the first draw
+
+* At the acquisition, on the same capture: `ShadeInkState.planEarly`. Place quality is logged
+  (`places=measured|layout|generic|none`, `projDy=`): `layout` = SystemUI's own resting layout with a
+  known section gap and no measured projection error above 12 px; generic bands never plan.
+* A **clear** deficit (still one with the backdrop 4 L* lighter) commits at once and is drawn from the
+  first frame (no ramp). Anything else stays identity, undecided. Exactly one confirmation follows:
+  agree → kept (no pulse), legible → released, else adjusted once.
+* Later decisions: a clear demand on one reliable measured capture; a marginal one on two agreeing
+  captures; identity only on two legible readings (one transient reading never locks it); after 3
+  captures without either, identity (`unstable`).
+* A change of a visible card moves over 120 ms on the absolute frame clock (log magnitude): a late
+  frame lands where the clock says (`ShadeEarlyPlanTest`).
+* A unit that first appears later (expanded group child, scroll) is planned before its first draw on
+  the last fresh capture (`SHADE_INK_NEWROW`), once per generation.
+
+### D — owners and populations
+
+* Unit → optical owner: a row's own glass; a collapsed group (no glass) is drawn by its children's
+  glass, which inherit its plan; expanded, each child is its own unit and the group header has no
+  owner (`noGlass`, never committed, not an exception). Logged as `owners=[glass inherit unresolved
+  pill media noGlass]`. A unit with no registered glass at all stays owned (unresolved), never
+  assumed absent.
+* Polarity is decided on the visible initial population; a later population (expansion) without a
+  backdrop change never revises it (replay of GOV_MIXED 50-54, collapsed and expanded, in
+  `ShadeEarlyPlanTest`). Not changed: the admission thresholds. Consequence, not hidden: GOV_MIXED
+  gen 52/53 stay white (one practically invisible card of four, cat 0.25 < 1/3), and under white no
+  correction exists (darkening is not offered), so that card stays unreadable. Changing that needs a
+  calibration decision, not a silent threshold change.
+
+### Instrumentation
+
+`SHADE_INK_DECISION`: `places=`, `projDy=`, `early=`, `owners=[…]`, per card `reason@path`
+(early/confirmed/released/adjusted/single/clear/second/legible/unstable). `SHADE_INK_CORRECTION`: one
+line per change of the **encoded** slot: row, uptime `t`, policy `target`, drawn value, `slot=a->b`,
+`sent` (radii really re-sent), `via` (path). Target, slot and emission are distinct fields.
+
+Activation needs SF v0.57.0 (tm:4): install it from the app and restart SurfaceFlinger yourself.
+Against v0.56.0 (tm:3) the module falls back to the tm:2 gain path (dark cards stay unreachable).
 
 ## Thresholds and their units
 
