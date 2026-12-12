@@ -15,6 +15,12 @@ final class QsOpticsCoverage {
         /** The box (its BoxWithOutline restart scope) and whether its outline was built attenuated. */
         volatile java.lang.ref.WeakReference<Object> box;
         volatile boolean rimAttenuated;
+        // Draw-thread state belongs to this outline, not the pooled blur bridge.
+        boolean rimSuppressedByPopup;
+        int transientInvalidFrames;
+        boolean rimHidden() {
+            return rimSuppressedByPopup || (transientInvalidFrames > 0 && transientInvalidFrames <= 2);
+        }
         /** WP1: the box's outline node and its two brushes (QsRimControl), set on the UI thread. */
         volatile java.lang.ref.WeakReference<Object> node;
         volatile Object fullBrush, litBrush;
