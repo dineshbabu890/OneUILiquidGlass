@@ -237,6 +237,102 @@ line per change of the **encoded** slot: row, uptime `t`, policy `target`, drawn
 Activation needs SF v0.57.0 (tm:4): install it from the app and restart SurfaceFlinger yourself.
 Against v0.56.0 (tm:3) the module falls back to the tm:2 gain path (dark cards stay unreachable).
 
+## PR240 R5 — bidirectional exposure, decoupled chroma, owner handoff
+
+R4 was progress, not the final state: the lifted Shizuku card read as an intense yellow/green and
+neighbouring cards had unequal intensity; under white ink a card whose text was practically invisible
+over a very light area had no correction at all (`pending:noDarken` gen24, `committed:noDarken`
+gen26 with L 1.00/1.00/1.36). R5 replaces R4's absolute prohibition of darkening and keeps the rest
+of R4. Nothing per application.
+
+### A — the lift with luminance and chroma decoupled (sf.clear tm:5, SF v0.58.0)
+
+* Order unchanged: refracted read → dim → exposure → rim from the transformed body; whole card;
+  identity (no slot) returns the sample untouched (bit-identical to the tone-less program).
+* Y → Y′ is R4's monotone exposure of the luminance (×g, black lift below Y 0.1, soft shoulder from
+  0.8, never below Y); on a neutral the result is exactly R4's (`aNeutralLiftIsExactlyR4sExposure`).
+* Y′ is capped where the gamut could not keep half the chroma at it:
+  `Y′cap = max(1, src max) / (1 + 0.5 (src max / Y − 1))` (1 on a neutral, never below Y). Without
+  it, ×9.85 took a Y 0.25 yellow to pure white.
+* `RGBscaled = src · Y′/Y` (luminance Y′), `out = Y′ + k (RGBscaled − Y′)`: the chroma term has zero
+  luminance, so the luminance is exactly Y′ and the hue stays on its line through the white point.
+  `k = min(k_pref, k_gamut)`, `k_pref = clamp(1 − log2 g · (0.05 + 0.07 sat), 0.5, 1)` (exposure and
+  source saturation), `k_gamut` the largest k keeping every channel in [0, max(1, src max)]: no
+  global k.
+* Measured on software EGL against R4 (same slot, `tone_render_check.py` prints them): a Y 0.25
+  yellow at slot 7 goes to Y 0.895 with relative chroma 0.99 → 0.56 (R4: Y 0.796, chroma 0.99, a
+  neon); green slot 10 Y 0.85 / 0.63 (R4 0.74 / 1.27); blue slot 10 Y 0.253 / 2.99 (R4 0.145 /
+  5.96); hue within 1°. Whether this reads as "slightly more neutral light, not white" is for the
+  physical review; no SDR/P3/HDR equivalence is claimed (sRGB transfer, BT.709 weights, body clamped
+  to [0, 1] before the operator as in R4; uncorrected paths untouched).
+* Known consequence: the policy predicts a lift from the card's luminance only (grey codes); on a
+  strongly saturated dark-blue card the delivered luminance is lower than predicted (the gamut limit
+  above). R4 delivered even less there (blue slot 10: Y 0.145).
+
+### B — the reduction for light ink
+
+* `out = src · g`, g = 1/2^(0.1(k+1)+0.022k²) (×0.93 … ×0.10): chromaticity exact, in gamut,
+  monotone; same stage, whole card, before the rim (a reduced card gets the rim a naturally darker
+  card would get). No black overlay, no mask, no alpha change.
+* Admission (`ShadeInkPolicy.reduction`): light ink, measured places, main text ≤ 1.5:1
+  (`CATASTROPHIC`), and every sample under the text (its darkest included) ≤ 2:1, also with the
+  backdrop 4 L* darker: a backdrop light only in part is not admitted (`notRobust:dim`). A mild
+  deficit is identity (`mild:dim`): HOME gen27 2.61/3.04/3.83/4.65 and children 2.18–2.72, gen26
+  688ac23 2.48 → identity (`ShadeR5Test`). Then the smallest slot reaching 3:1; none:
+  `unreachable:dim`. Illustration: white at 3:1 needs Yb ≤ 0.30 (asserted on the L 1.00 fixtures).
+  The early commit still needs a clear demand (the same 4 L* margin), else two agreeing captures.
+* The stack keeps one polarity (the R3 decision and memory are unchanged); only the cards
+  incompatible with it are treated: lift for black over dark, reduction for white over light.
+
+### ABI tm:5
+
+* Same TR fraction band and slots as tm:4; the direction is `floor(TR) − floor(TL)`: 0 lift, −1
+  reduction, +1 no value (identity). A lift is never shifted (encoded − TL ≤ 0.835 px), a reduction
+  always by −1; exact in FP16 below 128 px. tm:4 shifted its two top slots by −1 for small tag
+  fractions, which tm:5 would read as reductions: the R5 compositor therefore advertises `tm:5`
+  only, a tm:4-only module sends nothing to it, and the R5 module sends reductions only after reading
+  `tm:5` (to a tm:4 compositor: lifts only, encoded the tm:4 way). The transport value is −g (lift)
+  / −1/g (reduction); one slot per state change, no double gain (the bridge re-sends radii only on a
+  new slot or direction). `ShadeR5Test` round-trips every slot both ways in Java; the shader's decode
+  and both operators are rendered by `tone_render_check.py` (headless Mesa EGL: the generated
+  program's arithmetic, not the device GPU).
+
+### C — timing and owners
+
+* Handoff (`ShadeInkHandoff`, per glass): when the unit a glass draws for changes (collapsed child →
+  its own unit on expansion, or back), the glass keeps the value it really drew until the new unit's
+  plan is decided (≤ 1.5 s), then moves from it over 120 ms on the frame clock; the same slot and
+  direction is taken at once (no reset, no ramp: gen21's ×9.85 → 1 → ×9.85 pulse); a different target
+  moves from the inherited value, never via 1 (gen23); an identity plan or the bound releases it; a
+  glass that drew identity holds nothing (no speculative value).
+* New rows (`planNewRow`): "evaluated" (planned by an evaluation) is separate from "seen"; a transient
+  failure (`noFreshCapture`, `notAUnit`) no longer consumes the row: it is retried when the evidence
+  token changes (a new capture or a topology event), at most 4 times, never twice on the same
+  evidence (per-frame cost: two map lookups).
+* Expansion/collapse (`setUserExpanded`, before its pre-draw) is a topology event: one prioritized
+  capture is asked for (`SHADE_INK_CAPTURE requested`/`ready latencyMs`), coalesced with one in
+  flight or asked for within 150 ms, at most 8 per opening; it advances the periodic resample (no new
+  client, no faster preview) and takes its own capture, never an earlier preview frame (a backdrop
+  stability proof is not available, so no older sample is reused).
+* A plan made after a card's first tone pass is sent by its next pre-draw (R4 sent it one frame later:
+  first visible 31–37 ms, first command 42–54 ms).
+* Not done, stated: the geometric gate of the native region (a stacked card may have no region) is
+  unchanged; a value is transported at the first eligible frame.
+
+### Instrumentation (one clock)
+
+The OULG line prefix `t=` (elapsedRealtime) is the clock of the timing summary; in-line uptimes are
+now `up=` (R4 repeated `t=` with uptime). `SHADE_INK_CORRECTION`: `row=` and `owner=` (target and
+path are the owner's), `enc=L3->D4`, `handoff=`, `sent=`; `SHADE_INK_OWNER` (own, owner a→b, note,
+drawn, target, decided); `SHADE_INK_ROUTE` (first eligible frame per glass); `SHADE_INK_NEWROW`
+(`attempt`, `topology`, `ageMs`); `SHADE_INK_CAPTURE` (requested / coalesced / ready with latency).
+
+Activation needs SF v0.58.0 (tm:5): install it from the app and restart SurfaceFlinger yourself.
+Against v0.57.0 (tm:4) the module sends lifts only (no reduction).
+
+No physical validation of R5 has been done; the unit and software-EGL tests do not show what the
+device's GPU draws nor the perceived result.
+
 ## Thresholds and their units
 
 * `SEVERE` 3:1 (WCAG large text / non-text floor), `TARGET` 4.5:1 (reported only), `COVERAGE` 0.90 of a region's area.
@@ -259,7 +355,10 @@ Against v0.56.0 (tm:3) the module falls back to the tm:2 gain path (dark cards s
 
 ## Physical validation
 
-`tools/collect-shade-contrast-final.sh` (Termux, root), R3: stages HOME, SOUND (expand a group on the
+`tools/collect-shade-contrast-final.sh` (Termux, root). R5: three stages, GOV_DARK_INK (collapsed,
+then expanding the group, once collapsing it again), GOV_LIGHT_INK (still, then expanding and
+scrolling) and CONTROL (HOME, then SoundCloud), preflight `tm:5` / v0.58.0, per glass timing on the
+prefix clock with owner, encoded value and handoff. Earlier (R3): stages HOME, SOUND (expand a group on the
 last opening), GOV_MIXED (scroll once), GOV_LIGHT, TIKTOK_PAUSED (one paused frame, six openings),
 TIKTOK_FRAMES (a different paused frame before each of four openings) and an optional EXTREME stage.
 Inside a stage all openings are done in the app without returning to Termux; they are numbered by

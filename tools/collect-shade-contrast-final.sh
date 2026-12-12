@@ -1,27 +1,33 @@
 #!/data/data/com.termux/files/usr/bin/sh
-# OneUILiquidGlass — Shade contrast (PR240 R4): final physical validation (one build, one collector).
+# OneUILiquidGlass — Shade contrast (PR240 R5): physical validation of one build (one collector).
 #
-# Termux, root (su). PREREQUISITE: the R4 compositor (SF v0.57.0, sf.clear tm:4) installed by you from
-# the app, and SurfaceFlinger restarted BY YOU beforehand; this script never restarts anything. Without
-# tm:4 the run is still valid for polarity, timing and owners, and every dark card stays "unreachable".
+# Termux, root (su). PREREQUISITE: the R5 compositor (SF v0.58.0, sf.clear tm:5) installed by you from
+# the app, and SurfaceFlinger restarted BY YOU beforehand; this script never restarts anything. With a
+# tm:4 compositor the run is still valid for polarity, timing and owners (lifts only, no reduction);
+# without tm:4/tm:5 every correction stays identity.
 #
-# Stages: GOV_MIXED (gov.br mixed light/dark: collapsed openings, then openings where you expand the
-# group; the expansion is located by SystemUI's own setUserExpanded event, not by a Termux return),
-# GOV_LIGHT (gov.br on a very light page), HOME, SOUND (SoundCloud + player). No timers that end a
-# stage, no restart. Per stage: [Enter] here, switch to
-# the app, do ALL the openings of the stage there WITHOUT coming back to Termux (openings are numbered
-# by their order in the log), then come back and 'f' + [Enter]. 'c' + [Enter] arms ONE screenshot taken
-# 8 s later (switch to the app and open the shade meanwhile); at most 2 per stage.
+# Stages (three; the opening count is read from the log, never from a Termux return):
+#   GOV_DARK_INK  gov.br where the stack decides BLACK ink over dark cards: 2 openings with the group
+#                 collapsed, then 2 where you EXPAND the group once the shade is still (one of them:
+#                 collapse it again before closing). The expansion is SystemUI's own setUserExpanded.
+#   GOV_LIGHT_INK gov.br where the stack decides WHITE ink and some cards sit over a very light area:
+#                 2 openings still, then 2 where you expand the group and SCROLL the stack a little.
+#   CONTROL       HOME (3 openings), then SoundCloud with the player (2 openings), in the same stage.
+# No timers that end a stage, no restart. Per stage: [Enter] here, switch to the app, do ALL the
+# openings of the stage there WITHOUT coming back to Termux, then come back and 'f' + [Enter]. 'c' +
+# [Enter] arms ONE screenshot taken 8 s later (switch to the app and open the shade meanwhile); at most
+# 2 per stage.
 #
 # R2 method (validated): no background logcat (it failed in R1), no 'logcat -c', no compositor or
 # SystemUI restart, no optical property changed. Each stage writes a BEGIN and an END marker to the
 # log buffer; after END the buffer is dumped ONCE ('logcat -d') and the lines between the two markers
 # are kept (OULG tags only). Both markers and the dump's exit code are checked and recorded. Java
 # trace (debug.oulg.trace) is set to 1 during the stages and restored on any exit; the native trace is
-# not touched. Clocks: OULG 't=' is elapsedRealtime (ms), 'captured='/'up=' are uptime (ms), logcat's
-# own column is wall time: compare like with like.
+# not touched. Clocks: the OULG line prefix 't=' is elapsedRealtime (ms) and is the ONE clock the timing
+# summary uses; 'up='/'captured='/'requested=' inside a line are uptime (ms), compared only with each
+# other; logcat's own column is wall time.
 #
-# Output: /storage/emulated/0/Download/OULG_SHADE_CONTRAST_R4_<ts>.tar.gz (kept under ~30 MB). The
+# Output: /storage/emulated/0/Download/OULG_SHADE_CONTRAST_R5_<ts>.tar.gz (kept under ~30 MB). The
 # screenshots and logs can show personal content: keep the archive private, never attach it to a PR.
 #
 # Usage: sh collect-shade-contrast-final.sh
@@ -29,7 +35,7 @@
 set -u
 
 TS="$(date +%Y%m%d_%H%M%S)"
-NAME="OULG_SHADE_CONTRAST_R4_${TS}"
+NAME="OULG_SHADE_CONTRAST_R5_${TS}"
 BASE="/storage/emulated/0/Download"
 OUT="${BASE}/${NAME}"
 ARCHIVE="${BASE}/${NAME}.tar.gz"
@@ -134,7 +140,7 @@ summary() {
                 if (/revision:pending/) pend[g]++
                 last[g] = "applied=" val("applied") " candidate=" val("candidate") " note=" val("note") " revisions=" val("revisions") " exceptions=" val("exceptions")
                 n = split($0, parts, /\//)
-                for (i = 1; i <= n; i++) if (parts[i] ~ /^(unreachable(:expo)?|legible|gain|expo|noDarken|noSample|notMeasured|noGlass|pending|retry[0-9]|unstable|confirmed|released|adjusted|early|waitingSecond|transport|revisionPending|unreliable|imperceptible|committed:[a-zA-Z]+)/) { sub(/[];].*$/, "", parts[i]); why[g, parts[i]]++; whys[g] = 1 }
+                for (i = 1; i <= n; i++) if (parts[i] ~ /^(unreachable(:expo|:dim)?|mild:dim|notRobust:dim|dim|legible|gain|expo|noDarken|noSample|notMeasured|noGlass|pending|retry[0-9]|unstable|confirmed|released|adjusted|early|waitingSecond|transport|revisionPending|unreliable|imperceptible|committed:[a-zA-Z]+)/) { sub(/[];].*$/, "", parts[i]); why[g, parts[i]]++; whys[g] = 1 }
             }
             /event=SHADE_INK_SAMPLE/ { endo[gen()] = val("endorsed") }
             /event=SHADE_INK_MEMORY/ { g = gen(); stored[g] = val("stored") "/units=" val("units") "/" val("lattice") }
@@ -142,8 +148,10 @@ summary() {
                 g = gen(); proj[g] = val("worstDy") " section=" val("section") " place=" val("place")
                 if (match($0, /sections=[^] ]+/)) proj[g] = proj[g] " " substr($0, RSTART, RLENGTH)
             }
-            /event=SHADE_INK_CORRECTION/ && !/ to=1\.000/ { corr[gen()]++; curves[gen()] = curves[gen()] " " val("curve") "/" val("via") "/sent=" val("sent") }
-            /event=SHADE_INK_NEWROW/ { nr[gen()] = nr[gen()] " " val("row") ":" val("plan") }
+            /event=SHADE_INK_CORRECTION/ && !/ to=1\.000/ { corr[gen()]++; curves[gen()] = curves[gen()] " " val("curve") "/" val("enc") "/" val("via") "/" val("handoff") "/sent=" val("sent") }
+            /event=SHADE_INK_NEWROW/ { nr[gen()] = nr[gen()] " " val("row") "#" val("attempt") ":" val("plan") "(age=" val("ageMs") ")" }
+            /event=SHADE_INK_OWNER/ { ho[gen()] = ho[gen()] " " val("own") ":" val("owner") ":" val("note") ":" val("drawn") "->" val("target") }
+            /event=SHADE_INK_CAPTURE/ { cap[gen()] = cap[gen()] " " val("reason") ":" val("state") (val("latencyMs") == "-" ? "" : "/" val("latencyMs") "ms") }
             /callback=setUserExpanded/ { if (ng > 0) exp_[order[ng]]++ }
             END {
                 p = ""; flips = 0; prev = ""
@@ -158,28 +166,35 @@ summary() {
                     g = order[j]
                     r = ""
                     for (k in why) { split(k, kk, SUBSEP); if (kk[1] == g) r = r " " kk[2] "=" why[k] }
-                    printf "gen=%s opening=%s expansions=%d decisions=%d revisions=%d samples=%d pendingSamples=%d correctionsEntered=%d projWorstDy=%s\n  owners=[%s] newRows=%s\n  fresh=%s admission=[%s] hold=[%s] expo=%s\n  scene=[%s]\n  tones=[%s]\n  seq=%s\n  evidence=%s\n  memory=%s endorsed=%s stored=%s\n  last: %s\n  reasons:%s\n  curves:%s\n",
+                    printf "gen=%s opening=%s expansions=%d decisions=%d revisions=%d samples=%d pendingSamples=%d correctionsEntered=%d projWorstDy=%s\n  owners=[%s] newRows=%s\n  handoffs=%s\n  captures=%s\n  fresh=%s admission=[%s] hold=[%s] expo=%s\n  scene=[%s]\n  tones=[%s]\n  seq=%s\n  evidence=%s\n  memory=%s endorsed=%s stored=%s\n  last: %s\n  reasons:%s\n  curves:%s\n",
                         g, at[g] == "" ? "?" : at[g], exp_[g], dec[g], rev[g], smp[g], pend[g], corr[g], (g in proj) ? proj[g] : "-",
-                        own[g], (g in nr) ? nr[g] : "-", fresh[g], adm[g], hold[g], toe[g], scene[g], tones[g], seq[g], ev[g],
+                        own[g], (g in nr) ? nr[g] : "-", (g in ho) ? ho[g] : "-", (g in cap) ? cap[g] : "-", fresh[g], adm[g], hold[g], toe[g], scene[g], tones[g], seq[g], ev[g],
                         (g in mem) ? mem[g] : "-", (g in endo) ? endo[g] : "-", (g in stored) ? stored[g] : "-", last[g], r, curves[g]
                 }
             }' "$f"
-        # Timing (all on the OULG t= clock, elapsedRealtime ms): per card (background view id), first
-        # visible frame against its first non-identity correction; dt <= 0: the tone was set before or
-        # on the first visible frame.
+        # Timing, all on the OULG line prefix t= (elapsedRealtime ms), from the opening: per glass
+        # (background view id) its first visible frame, its first eligible ink route, its first
+        # non-identity encoded value (enc: L lift / D reduction + slot) with the owner it drew for, the
+        # last value it was sent, and dt = correction - visible (<= 0: on or before the first frame).
         awk '
             function v(k,   r) { if (match($0, " " k "=[^ ]+")) return substr($0, RSTART + length(k) + 2, RLENGTH - length(k) - 2); return "" }
             /event=SHADE_OPEN_BEGIN/ { g = v("generation"); open[g] = v("t") }
             /event=FIRST_VISIBLE_MATERIAL/ { k = v("generation") "/" v("viewId"); if (!(k in vis)) vis[k] = v("t") }
-            /event=SHADE_INK_CORRECTION/ && !/ to=1\.000/ { k = v("generation") "/" v("viewId"); if (!(k in cor)) { cor[k] = v("t"); slot[k] = v("slot"); via[k] = v("via") } }
+            /event=SHADE_INK_CORRECTION/ {
+                k = v("generation") "/" v("viewId"); fin[k] = v("enc"); fat[k] = v("t"); fown[k] = v("owner")
+                if (!/ to=1\.000/ && !(k in cor)) { cor[k] = v("t"); enc[k] = v("enc"); via[k] = v("via"); own[k] = v("row") ">" v("owner"); hand[k] = v("handoff") }
+            }
             END {
-                for (k in cor) {
+                for (k in fin) {
                     split(k, a, "/")
-                    printf "  timing gen=%s view=%s visible=%s correction=%s dt=%s slot=%s via=%s\n", a[1], a[2],
-                        (k in vis && a[1] in open) ? vis[k] - open[a[1]] : "?", (a[1] in open) ? cor[k] - open[a[1]] : "?",
-                        (k in vis) ? cor[k] - vis[k] : "?", slot[k], via[k]
+                    o = (a[1] in open) ? open[a[1]] : ""
+                    printf "  timing gen=%s view=%s visible=%s correction=%s dt=%s enc=%s via=%s owner=%s handoff=%s final=%s@%s(%s)\n", a[1], a[2],
+                        (k in vis && o != "") ? vis[k] - o : "?", (k in cor && o != "") ? cor[k] - o : "-",
+                        (k in vis && k in cor) ? cor[k] - vis[k] : "-", (k in cor) ? enc[k] : "-", (k in cor) ? via[k] : "-",
+                        (k in cor) ? own[k] : "-", (k in cor) ? hand[k] : "-", fin[k], (o != "") ? fat[k] - o : "?", fown[k]
                 }
             }' "$f" | sort
+        echo "SHADE_INK_ROUTE (first eligible frame per glass): $(grep -c 'event=SHADE_INK_ROUTE' "$f")"
         echo "panelDim!=0: $(grep -c 'panelDim=0\.[0-9]*[1-9]' "$f")"
         echo "MEDIA_INK changes: $(grep -c 'event=MEDIA_INK' "$f")"
     } >> "$OUT/summary.txt"
@@ -233,12 +248,13 @@ root "id" 2>/dev/null | grep -q "uid=0" || { echo "root (su) required"; exit 1; 
 identity "$OUT/identity-before.txt"
 cat "$OUT/identity-before.txt"
 case "$(getprop debug.oulg.sf.clear)" in
-    *tm:4*) echo "OK tm:4 present (whole-card exposure can be carried)";;
-    *tm:2*|*tm:3*) echo "NOTE tm:2/tm:3: only the lift; the whole-card exposure cannot be carried (install v0.57.0 and restart SF yourself)";;
-    *) echo "NOTE no tm:2/3/4: every correction stays identity (expected fallback: foreground only)";; esac
+    *tm:5*) echo "OK tm:5 present (lift and reduction can be carried)";;
+    *tm:4*) echo "NOTE tm:4: lifts only, no reduction (install v0.58.0 and restart SF yourself)";;
+    *tm:2*|*tm:3*) echo "NOTE tm:2/tm:3: no whole-card exposure (install v0.58.0 and restart SF yourself)";;
+    *) echo "NOTE no tm:2-5: every correction stays identity (expected fallback: foreground only)";; esac
 case "$(root 'cat /data/misc/surfaceflinger/oulg_build' 2>/dev/null)" in
-    v0.57.0/*) echo "OK sf build v0.57.0";;
-    *) echo "NOTE sf build is not v0.57.0: the R4 compositor is not running";; esac
+    v0.58.0/*) echo "OK sf build v0.58.0";;
+    *) echo "NOTE sf build is not v0.58.0: the R5 compositor is not running";; esac
 root "setprop debug.oulg.trace 1"
 echo "debug.oulg.trace=1 for the stages (restored on exit)."
 
@@ -250,19 +266,20 @@ Protocol, for each stage: press [Enter] here, switch to the app, open the shade,
 ink, a flip after opening, a dark cloud in the middle of a card, a card that lightens visibly AFTER it
 appeared, a milky/whitened card).
 Expected (references, not rules per app):
-  GOV_MIXED : black from the first appearance (no flip); light cards untouched; dark cards already
-              lighter (whole card, edge included) on the first frame ("early", curve=expo:x/sN).
-              Openings 1-2: group COLLAPSED. Openings 3-4: once the shade is still, EXPAND the group
-              (tap its chevron), wait ~3 s, close. The expansion is found from SystemUI's own event.
-  GOV_LIGHT : a very light gov.br page: black from the first appearance; no correction.
-  HOME      : white from the first appearance; native glass; no correction.
-  SOUND     : white on every opening; the player unchanged.
+  GOV_DARK_INK : black from the first appearance (no flip); light cards untouched; dark cards lighter
+                 and less saturated (a pale, not neon, tint; whole card, edge included) on the first
+                 frame. Expanding a group: a child keeps the group's value until its own plan, then
+                 moves once (handoff=held/sameTarget/transferred); never a flash to native and back.
+  GOV_LIGHT_INK: white from the first appearance; a card whose white text is practically invisible
+                 over a very light area turns darker as a whole (dim:x/sN, no black veil); every
+                 other card untouched. Scrolling does not change the ink.
+  CONTROL      : HOME white, native glass, NO correction (its mild deficits stay identity);
+                 SoundCloud white on every opening, the player unchanged.
 EOF
 
-stage GOV_MIXED "gov.br on a mixed light/dark page. Four openings: 2 collapsed, then 2 expanding the group."
-stage GOV_LIGHT "gov.br in front on a very light page. Three openings."
-stage HOME "Launcher (home screen with the reference wallpaper). Three openings."
-stage SOUND "SoundCloud in front with the player. Three openings."
+stage GOV_DARK_INK "gov.br with black ink over dark cards. Four openings: 2 collapsed, then 2 expanding the group (one collapses it again)."
+stage GOV_LIGHT_INK "gov.br with white ink and a very light area under some cards. Four openings: 2 still, then 2 expanding the group and scrolling a little."
+stage CONTROL "HOME (reference wallpaper): 3 openings; then SoundCloud with the player: 2 openings. Same stage, no Termux in between."
 
 # ---------------------------------------------------------------- package
 identity "$OUT/identity-after.txt"
