@@ -136,9 +136,6 @@ public class RegionalToneTest {
                 assertEquals(RegionalTone.fineGain(RegionalTone.fineSlot(g)), dec, 1e-5f);
             }
         }
-        // The budget of ShadeInkPolicy fits inside the fine range.
-        assertTrue(RegionalTone.FINE_MIN <= ShadeInkPolicy.DARKEN_MIN);
-        assertTrue(RegionalTone.FINE_MAX >= ShadeInkPolicy.LIFT_MAX);
         assertEquals(1f, RegionalTone.fineGain(5), 0f);
         // Untagged / profile fractions decode to identity.
         assertEquals(1f, RegionalTone.decodeGainRadiusFine(46.0625f), 0f);

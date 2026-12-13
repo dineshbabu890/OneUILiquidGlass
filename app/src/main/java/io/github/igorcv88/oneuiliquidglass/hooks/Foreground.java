@@ -1043,6 +1043,23 @@ final class Foreground {
         if (!ours) return false;
         return entry == null || entry.toLowerCase(java.util.Locale.ROOT).contains("expand");
     }
+    /**
+     * Shade contrast after #239: the native (theme) text colour of {@code tv}, stable across our own
+     * swaps: the colour SystemUI set, as this class saved it when it swapped the view, else the current
+     * one. Never the mirrored colour with the secondary floor applied (reading that back fed the floor
+     * into the next decision).
+     */
+    static int nativeTextColor(TextView tv) {
+        Rec r = swapped.get(tv);
+        if (r == null) r = restoring.get(tv);
+        if (r != null && r.saved instanceof ColorStateList) return ((ColorStateList) r.saved).getDefaultColor();
+        if (r != null && r.saved instanceof Integer) return (Integer) r.saved;
+        return tv.getCurrentTextColor();
+    }
+
+    /** Whether this class currently draws {@code tv} with a swapped (mirrored) colour. */
+    static boolean textSwapped(TextView tv) { return swapped.containsKey(tv); }
+
     /** The grey on the other side of the scale, alpha kept: white to black, a light grey to a dark one. */
     static int mirror(int c) {
         return (c & 0xff000000) | (~c & 0x00ffffff);
