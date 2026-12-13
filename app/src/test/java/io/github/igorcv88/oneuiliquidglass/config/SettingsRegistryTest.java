@@ -39,7 +39,7 @@ public class SettingsRegistryTest {
         // The explicit sized qslayers selector is an ephemeral string, not a saved numeric setting.
         assertTrue(readers.remove("qslayers"));
         // Optics 30 technical kill-switches (governed automatically by sf.shaderefract/srstruct; not UI controls).
-        for (String k : new String[]{"sf.srtonemap", "sf.qsstruct", "sf.qsxfade", "sf.dedupcompile", "sf.xfadediag", "shadeinkonly", "shadeexcept"}) {
+        for (String k : new String[]{"sf.srtonemap", "sf.qsstruct", "sf.qsxfade", "sf.dedupcompile", "sf.xfadediag", "shadeexcept"}) {
             readers.remove(k);
         }
         assertEquals(registered.size(), readers.size());

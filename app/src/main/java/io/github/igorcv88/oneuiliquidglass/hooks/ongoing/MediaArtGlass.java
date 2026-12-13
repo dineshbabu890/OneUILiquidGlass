@@ -138,6 +138,32 @@ public final class MediaArtGlass implements View.OnAttachStateChangeListener, Vi
         }
         return media.artLuma;
     }
+    /**
+     * Shade contrast after #239: whether {@code row} hosts the shade media player, by STRUCTURE (its
+     * registered media glass, or a descendant whose id is the player's root or art), independent of
+     * the art's transient alpha and of whether the row is shown yet. The ink policy reserves this row's
+     * height without scoring it: the player owns its own foreground (R2: at the opening's acquisition
+     * the art's alpha still read 1 and the player was scored as a notification).
+     */
+    public static boolean shadeMediaRow(View row) {
+        if (row == null) return false;
+        WeakReference<MediaArtGlass> ref = SHADE_ROWS.get(row);
+        if (ref != null && ref.get() != null) return true;
+        int[] budget = {200};
+        return named(row, 0, budget);
+    }
+    private static boolean named(View v, int depth, int[] budget) {
+        if (v == null || depth > 6 || budget[0]-- <= 0) return false;
+        if (v.getId() != View.NO_ID) {
+            String n = LiveStackExternalProbe.resourceName(v);
+            if (names.root.equals(n) || names.art.equals(n)) return true;
+        }
+        if (!(v instanceof ViewGroup)) return false;
+        ViewGroup g = (ViewGroup) v;
+        for (int i = 0; i < g.getChildCount(); i++) if (named(g.getChildAt(i), depth + 1, budget)) return true;
+        return false;
+    }
+
     public static float shadeArtAlpha(View row) {
         MediaArtGlass media = shadeMedia(row);
         if (media == null || media.art == null || !media.artLease.held()) return 1f;

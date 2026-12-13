@@ -194,11 +194,12 @@ int main(void) {
     const GLchar *fsrc[1] = { SAMPLE_FRAG };
     glShaderSource(11, 1, fsrc, NULL);
     assert(strstr(last_source, "oulg_sample") != NULL);
-    assert(strstr(last_source, "oulg_regional_tone") != NULL);
+    assert(strstr(last_source, "oulg_regional_expo") != NULL);
     assert(health_rewrite == 1);
     assert(strcmp(prop_optics, "30") == 0);
     assert(strstr(prop_clear, "o:30") != NULL);
-    assert(strstr(prop_clear, "tm:2") != NULL);
+    assert(strstr(prop_clear, "tm:6") != NULL);
+    assert(strstr(prop_clear, "tm:2") == NULL && strstr(prop_clear, "tm:3") == NULL && strstr(prop_clear, "tm:4") == NULL);
     assert(strstr(prop_clear, "qsst:1") != NULL);
 
     // Dedup check: calling oulg_compile_shader(11) immediately after skips redundant recompile.
