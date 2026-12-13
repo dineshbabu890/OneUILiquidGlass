@@ -122,4 +122,101 @@ public class CardBasisTest {
         org.junit.Assert.assertEquals(tops[0], band[0]);
         org.junit.Assert.assertEquals(tops[3] + h[3], band[1]);
     }
+
+    // ---- PR240: the native walk at rest (R2 gen 14 SHADE_STACK_GEOMETRY) ----
+
+    static final int[] R2_HEIGHTS = {450, 216, 231, 216, 231, 231};
+    static final boolean[] R2_MEDIA = {true, false, false, false, false, false};
+
+    @Test public void nativeWalkReproducesTheR2RestingRowsPerRow() {
+        // Inset 4 before the first row, gap 24, section gap 36 where the media section ends.
+        CardBasis.Rest rest = new CardBasis.Rest(0, 386, 4, 24, 36);
+        boolean[] begins = {false, true, false, false, false, false};
+        int[] tops = new int[6];
+        CardBasis.restingRowTops(rest, begins, R2_HEIGHTS, 6, tops);
+        assertArrayEquals(new int[]{390, 900, 1140, 1395, 1635, 1890}, tops);
+        int[] band = CardBasis.restingStackBand(rest, begins, R2_HEIGHTS, R2_MEDIA, 6, 3120);
+        assertArrayEquals(new int[]{900, 1890 + 231}, band);
+    }
+
+    @Test public void legacyWalkIsTheMeasuredFortyPixelError() {
+        // The walk without the native inset and section gap: every text row 40 px above its rest.
+        int[] tops = new int[6];
+        CardBasis.restingRowTops(0, 386, 24, R2_HEIGHTS, 6, tops);
+        int[] rest = {390, 900, 1140, 1395, 1635, 1890};
+        assertEquals(-4, tops[0] - rest[0]);
+        for (int i = 1; i < 6; i++) assertEquals(-40, tops[i] - rest[i]);
+        // The legacy API is unchanged.
+        assertArrayEquals(CardBasis.restingStackBand(0, 386, 24, R2_HEIGHTS, R2_MEDIA, 6, 3120),
+                CardBasis.restingStackBand(new CardBasis.Rest(0, 386, 0, 24, 0), null, R2_HEIGHTS, R2_MEDIA, 6, 3120));
+    }
+
+    @Test public void sectionGapOnlyAtABoundaryAfterARowWithHeight() {
+        CardBasis.Rest rest = new CardBasis.Rest(100, 0, 0, 10, 50);
+        int[] tops = new int[3];
+        // The first row never takes the section gap; a zero-height row keeps the cursor.
+        CardBasis.restingRowTops(rest, new boolean[]{true, true, false}, new int[]{0, 20, 30}, 3, tops);
+        assertArrayEquals(new int[]{100, 100, 130}, tops);
+        CardBasis.restingRowTops(rest, new boolean[]{false, false, true}, new int[]{20, 30, 40}, 3, tops);
+        assertArrayEquals(new int[]{100, 130, 220}, tops);
+    }
+
+    @Test public void offscreenRowsAreNotVisibleAndPartialOnesAreClipped() {
+        assertEquals(null, CardBasis.visible(new int[]{0, 3200, 100, 3400}, 0, 3120));
+        assertEquals(null, CardBasis.visible(new int[]{0, -300, 100, -10}, 0, 3120));
+        assertArrayEquals(new int[]{0, 3000, 100, 3120}, CardBasis.visible(new int[]{0, 3000, 100, 3300}, 0, 3120));
+    }
+
+    // ---- PR240 R3: SystemUI's own layout (REPEAT collection, generation 8) ----
+
+    /** Media 450 then text rows 216 (the ninth 231), as SHADE_STACK_GEOMETRY logged them. */
+    static final int[] G8_HEIGHTS = {450, 216, 216, 216, 216, 216, 216, 216, 216, 231};
+    static final int[] G8_PRE = {4, 514, 754, 994, 1234, 1474, 1714, 1954, 2194, 2434};
+    static final int[] G8_REST = {390, 900, 1140, 1380, 1620, 1860, 2100, 2340, 2580, 2820};
+    /** The walk the device ran: pad 386, inset 4, gap 24, mGapHeight read 0. */
+    static final CardBasis.Rest G8_WALK = new CardBasis.Rest(0, 386, 4, 24, 0);
+
+    static boolean[] mediaBoundary() { boolean[] b = new boolean[10]; b[1] = true; return b; }
+
+    @Test public void theZeroSectionGapIsTheThirtySixPixelErrorOfTheCollection() {
+        int[] tops = new int[10];
+        CardBasis.restingRowTops(G8_WALK, mediaBoundary(), G8_HEIGHTS, 10, tops);
+        assertEquals(0, tops[0] - G8_REST[0]);
+        for (int i = 1; i < 10; i++) assertEquals(-36, tops[i] - G8_REST[i]);
+    }
+
+    @Test public void theSectionGapIsLearntFromTheLaidOutRowsWhateverTheProviderSays() {
+        for (int[] rows : new int[][]{G8_PRE, G8_REST}) {
+            // Provider true at the media boundary: 36 px, flags agree.
+            CardBasis.SectionObservation t = CardBasis.observeSections(rows, G8_HEIGHTS, mediaBoundary(), 10, 24);
+            assertEquals(36, t.sectionGap());
+            assertEquals(1, t.boundaries());
+            assertTrue(t.flagsAgree());
+            // Provider false everywhere: the same gap, flags disagree (the structural boundary is used).
+            CardBasis.SectionObservation f = CardBasis.observeSections(rows, G8_HEIGHTS, new boolean[10], 10, 24);
+            assertEquals(36, f.sectionGap());
+            assertFalse(f.flagsAgree());
+            // No provider (null): the same gap, nothing flagged.
+            assertEquals(36, CardBasis.observeSections(rows, G8_HEIGHTS, null, 10, 24).sectionGap());
+        }
+        // A truly zero section gap: none observed, a flag on that row disagrees, the value stays unknown.
+        int[] flat = new int[10];
+        for (int i = 1; i < 10; i++) flat[i] = flat[i - 1] + G8_HEIGHTS[i - 1] + 24;
+        CardBasis.SectionObservation z = CardBasis.observeSections(flat, G8_HEIGHTS, mediaBoundary(), 10, 24);
+        assertEquals(-1, z.sectionGap());
+        assertFalse(z.flagsAgree());
+        // Collapsed rows before the spread (ty 4, 144, 144...): not a resting layout.
+        int[] collapsed = {4, 144, 144, 144, 144, 144, 144, 144, 144, 144};
+        assertEquals(null, CardBasis.observeSections(collapsed, G8_HEIGHTS, mediaBoundary(), 10, 24));
+    }
+
+    @Test public void theWalkWithTheLearntGapAndTheLayoutProjectionReachTheRestingRows() {
+        int[] walk = new int[10], layout = new int[10];
+        CardBasis.Rest learnt = new CardBasis.Rest(0, 386, 4, 24,
+                CardBasis.observeSections(G8_REST, G8_HEIGHTS, mediaBoundary(), 10, 24).sectionGap());
+        CardBasis.restingRowTops(learnt, mediaBoundary(), G8_HEIGHTS, 10, walk);
+        assertArrayEquals(G8_REST, walk);
+        CardBasis.layoutRowTops(G8_WALK, G8_PRE, G8_HEIGHTS, 10, layout);
+        assertArrayEquals(G8_REST, layout);
+    }
 }

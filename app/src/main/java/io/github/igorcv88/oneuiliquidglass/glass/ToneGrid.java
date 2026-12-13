@@ -239,6 +239,55 @@ public final class ToneGrid {
      * No allocation; cells without samples are skipped.
      */
     public int cellMeans(int[] rect, float[] codes, float[] weights, int at) {
+        return cells(rect, codes, null, weights, at);
+    }
+
+    /**
+     * Shade contrast after #239: the cells under {@code rect} as their mean sRGB colour (r, g, b per
+     * cell in {@code rgb}, 3 values from {@code 3 * at}), weighted by overlap; returns the next free
+     * index. The colour is the per-channel mean of the encoded values, i.e. what a blur over encoded
+     * values shows; its relative luminance ({@link #luminance}) is then computed in linear light, which
+     * the luma-of-codes mean is not for a saturated colour (pure blue: luma code 0.07, luminance code
+     * 0.30). No allocation.
+     */
+    public int cellColors(int[] rect, float[] rgb, float[] weights, int at) {
+        return cells(rect, null, rgb, weights, at);
+    }
+
+    /** Relative luminance (linear, 0-1) of an sRGB colour given as encoded codes. */
+    public static float luminance(float r, float g, float b) {
+        return 0.2126f * RegionalTone.srgbToLinear(clamp01(r)) + 0.7152f * RegionalTone.srgbToLinear(clamp01(g))
+                + 0.0722f * RegionalTone.srgbToLinear(clamp01(b));
+    }
+    private static float clamp01(float v) { return Float.isFinite(v) ? Math.max(0f, Math.min(1f, v)) : 0f; }
+
+    /**
+     * Shade contrast after #239: the mean relative luminance (linear) of the backdrop over {@code rect}
+     * from the cells' mean colours, area-weighted; NaN when no cell with samples overlaps.
+     */
+    public float meanLuminance(int[] rect) {
+        if (cells == null || rect == null || rect.length < 4) return Float.NaN;
+        int x0 = Math.max(rect[0], cells.left), x1 = Math.min(rect[2], cells.left + cells.cellW * cells.cols);
+        int y0 = Math.max(rect[1], top), y1 = Math.min(rect[3], top + band * cells.rows);
+        if (x1 <= x0 || y1 <= y0) return Float.NaN;
+        double sum = 0, weight = 0;
+        for (int row = (y0 - top) / band; row < cells.rows && top + row * band < y1; row++) {
+            int oy = Math.min(y1, top + (row + 1) * band) - Math.max(y0, top + row * band);
+            if (oy <= 0) continue;
+            for (int col = (x0 - cells.left) / cells.cellW; col < cells.cols && cells.left + col * cells.cellW < x1; col++) {
+                int ox = Math.min(x1, cells.left + (col + 1) * cells.cellW) - Math.max(x0, cells.left + col * cells.cellW);
+                if (ox <= 0) continue;
+                int c = row * cells.cols + col;
+                if (cells.count[c] == 0) continue;
+                double w = (double) ox * oy;
+                sum += luminance(cells.rgb[3 * c], cells.rgb[3 * c + 1], cells.rgb[3 * c + 2]) * w;
+                weight += w;
+            }
+        }
+        return weight > 0 ? (float) (sum / weight) : Float.NaN;
+    }
+
+    private int cells(int[] rect, float[] codes, float[] rgb, float[] weights, int at) {
         if (cells == null || rect == null || rect.length < 4) return at;
         int x0 = Math.max(rect[0], cells.left), x1 = Math.min(rect[2], cells.left + cells.cellW * cells.cols);
         int y0 = Math.max(rect[1], top), y1 = Math.min(rect[3], top + band * cells.rows);
@@ -251,8 +300,12 @@ public final class ToneGrid {
                 if (ox <= 0) continue;
                 int c = row * cells.cols + col;
                 if (cells.count[c] == 0) continue;
-                if (at >= codes.length || at >= weights.length) return at;
-                codes[at] = cells.luma[c];
+                if (at >= weights.length || (codes != null && at >= codes.length)
+                        || (rgb != null && 3 * at + 2 >= rgb.length)) return at;
+                if (codes != null) codes[at] = cells.luma[c];
+                if (rgb != null) {
+                    rgb[3 * at] = cells.rgb[3 * c]; rgb[3 * at + 1] = cells.rgb[3 * c + 1]; rgb[3 * at + 2] = cells.rgb[3 * c + 2];
+                }
                 weights[at] = (float) ox * oy;
                 at++;
             }

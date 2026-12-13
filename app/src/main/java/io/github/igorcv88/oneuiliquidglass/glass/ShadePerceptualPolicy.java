@@ -700,6 +700,20 @@ public final class ShadePerceptualPolicy {
     }
 
     /**
+     * Shade contrast after #239: the identity body over a backdrop COLOUR (encoded sRGB per channel),
+     * composed per channel as the GPU composes it (tint and fill over the blur, then the Body brightness
+     * term at {@code weight}), returned as the body's relative luminance encoded as an sRGB code, the
+     * domain {@link ShadeInkPolicy#contrast} reads. For a grey it equals {@link #identityBody}'s luma.
+     */
+    public static float identityBodyLuminance(float r, float g, float b, Model model, float weight) {
+        float[] rgb = {clamp(r), clamp(g), clamp(b)}, body = new float[3], illumination = new float[3];
+        BodyLift.body(rgb, new int[]{model.nativeTint, model.fill}, body);
+        if (weight > 0f) BodyLift.delta(body, model.bodyLift(rgb[0], rgb[1], rgb[2]) * weight, model.nativeLightInk, model.cap, illumination);
+        float y = ToneGrid.luminance(clamp(body[0] + illumination[0]), clamp(body[1] + illumination[1]), clamp(body[2] + illumination[2]));
+        return RegionalTone.linearToSrgb(y);
+    }
+
+    /**
      * PR239 WP3: only the optical tracking of a fresh sample (Body brightness weight and basis), for the
      * ink-only route where {@link #offer} no longer decides any material. Returns whether it changed.
      */
