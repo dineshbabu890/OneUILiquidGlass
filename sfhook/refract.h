@@ -279,6 +279,9 @@
 //    and fades into Samsung's panel by the end of the bevel; past it the region is transparent;
 //  - the shared edge light over it.
 // Black behind the edge adds no light; nothing is tied to a direction or a corner.
+// A/B only. Match the captured FillRRect across scroll and clipping. Neither
+// screen origin nor displayH/2 participates. The signature is not a role ID.
+#define OULG_GRID6 "abs(voulg_tag.y - 143.875) < 0.025 && abs(voulg_tag.z - 672.0) < 0.5 && voulg_tag.w >= 500.0"
 #define OULG_FS_EDGE_FMT \
     "mediump vec4 oulg_edge(sampler2D s, highp vec2 uv, mediump vec4 c) {\n" \
     "  mediump vec4 g = oulg_glow(s, uv, %.3f, %.3f, %.3f, %.3f);\n" \
@@ -973,7 +976,7 @@ struct oulg_clear {
     float sdim, slight;                             // panel dim continued when the tag asks (1 - sdim); edge-light gain
     int sfilter;                                    // optics 28: 0 native (one read), 1 optics-27 disc chain
     float slong, srim;                              // optics 29: long-edge gain G (1 = 28), rim gain (0 = none)
-    int qsproof;                                    // exact Optics 29 QS proof selector, opt-in
+    int qsproof;                                    // 1: Optics 29 marker, 2: DZIF grid crossfade trial
     int sdiag;                                      // 1: compile the s >= 0.7 diagnostic in (default 0: absent)
     // PR 235 R5: structure suppression on the shade blur (struct.h). sstruct 0: nothing emitted.
     float sstruct, sreach, slo;                     // strength k (0 off), middle ring reach (px), relative-contrast threshold
@@ -1627,6 +1630,9 @@ static int oulg_lib_into(char *out, size_t cap, int external, int debug, const s
     memcpy(fp, p, sizeof fp);
     if (cl->qsxfade > 0.0f) fp[3].lens = 0.0f;
     if (!oulg_field_text(tmp, OULG_TEXT_CAP, fp)) return 0;
+    if (cl->qsproof == 2 && !oulg_replace_once(tmp, OULG_TEXT_CAP,
+            "    oulg_br = 0.0;\n    oulg_bv = bevel;\n",
+            "    oulg_br = 0.0;\n    oulg_bv = bevel;\n    if (" OULG_GRID6 ") return vec2(0.0);\n")) return 0;
     if (oulg_shade_on(cl)) {
         // The shade field before oulg_shift, which then returns it for profile 2.
         char field[3072], amp[24], cap[24];
@@ -1718,17 +1724,20 @@ static int oulg_lib_into(char *out, size_t cap, int external, int debug, const s
             : oulg_append(out, cap, &at, OULG_FS_EDGE_FMT, (double) p[3].light, (double) p[3].lwidth, (double) p[3].lfloor,
                           (double) p[3].lcap, p[3].lens > 0.0f ? (double) p[3].body : 0.0);
         if (!edge_ok) return 0;
-        if (cl->qsproof == 1) {
+        if (cl->qsproof == 1 || cl->qsproof == 2) {
             static const char edge_head[] = "mediump vec4 oulg_edge(sampler2D s, highp vec2 uv, mediump vec4 c) {\n";
             static const char proof[] =
                 "  if (abs(voulg_tag.y - 125.8125) < 0.025 && abs(voulg_tag.z * 2.0 - 1312.0) <= 3.0"
                 " && abs(voulg_tag.w * 2.0 - 1372.0) <= 3.0 && oulg_dp > 12.0 && oulg_dp < 20.0"
                 " && abs(voulg_vp.x) < 0.4) return vec4(0.0, 0.85, 0.2, 1.0);\n";
             size_t insert = edge_at + sizeof(edge_head) - 1;
-            size_t length = sizeof(proof) - 1;
+            // Hypothesis r/10, pending device validation. Preserve premultiplied alpha.
+            static const char grid[] = "  if (" OULG_GRID6 ") return c * 0.6000;\n";
+            const char *arm = cl->qsproof == 2 ? grid : proof;
+            size_t length = strlen(arm);
             if (at + length >= cap || memcmp(out + edge_at, edge_head, sizeof(edge_head) - 1) != 0) return 0;
             memmove(out + insert + length, out + insert, at - insert + 1);
-            memcpy(out + insert, proof, length);
+            memcpy(out + insert, arm, length);
             at += length;
         }
         const char *slot = debug == 2 ? "if (oulg_on > 0.0 && oulg_pf > 0.5 && oulg_pf < 1.5) return oulg_kg_luma_probe(s, uv);\n"
