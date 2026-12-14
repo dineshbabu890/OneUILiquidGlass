@@ -1,0 +1,381 @@
+package io.github.igorcv88.oneuiliquidglass.diagnostics.installerx;
+
+import android.app.Dialog;
+import android.content.Context;
+import android.graphics.Rect;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
+import android.view.Window;
+import android.view.WindowManager;
+import de.robv.android.xposed.XC_MethodHook;
+import de.robv.android.xposed.XposedBridge;
+import io.github.igorcv88.oneuiliquidglass.glass.Tuning;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * The windows of the InstallerX process: lifecycle and attributes (type, flags, dim, blur behind,
+ * insets, animations), the Compose hosts each holds, and the per-frame scheduling of samples, dumps,
+ * captured frames, screenshots requests and the experimental stage. Main thread only.
+ */
+final class IxWindows {
+    private IxWindows() {}
+
+    static final int MAX_NODES = 4000;
+    static final int DUMP_LINES = 2500;
+    private static final Map<View, Win> WINDOWS = new IdentityHashMap<>();
+    private static final Map<View, String> DIALOGS = new IdentityHashMap<>();
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static boolean environmentLogged;
+    private static int sequence;
+
+    static final class Win implements ViewTreeObserver.OnDrawListener, View.OnAttachStateChangeListener {
+        final View root;
+        final String id;
+        final int type;
+        final String kind;
+        final long added = SystemClock.uptimeMillis();
+        final List<IxTree> trees = new ArrayList<>();
+        final List<Class<?>> failedClasses = new ArrayList<>();
+        String lastParams = "";
+        ViewTreeObserver observer;
+        boolean removed;
+        long lastScan = -1, changedAt = -1, hotUntil = -1, lastCapture = -1, lastSurface = -1;
+        int captured, hotFrames;
+        boolean captureNext, surfaceLogged;
+        String captureReason = "", pendingReason = "";
+        IxRegion region;
+
+        Win(View root, int type) {
+            this.root = root;
+            this.type = type;
+            this.id = "W" + (++sequence) + ":" + IxFormat.id(root);
+            this.kind = type == WindowManager.LayoutParams.TYPE_BASE_APPLICATION ? "activity"
+                    : type == WindowManager.LayoutParams.TYPE_APPLICATION ? "dialog"
+                    : type >= 1000 && type <= 1999 ? "sub" : "other";
+        }
+
+        int maxDumps() { return "dialog".equals(kind) ? 80 : "activity".equals(kind) ? 60 : 30; }
+        int maxFrames() { return "dialog".equals(kind) ? 500 : "activity".equals(kind) ? 260 : 120; }
+
+        IxTree treeOf(Object node) {
+            if (node == null) return null;
+            for (IxTree t : trees) if (t.bounds(node) != null) return t;
+            return null;
+        }
+
+        void attach() {
+            ViewTreeObserver vto = root.getViewTreeObserver();
+            if (vto == observer || !vto.isAlive()) return;
+            observer = vto;
+            vto.addOnDrawListener(this);
+        }
+
+        void detach() {
+            if (observer != null && observer.isAlive()) {
+                try { observer.removeOnDrawListener(this); } catch (IllegalStateException ignored) { }
+            }
+            observer = null;
+        }
+
+        @Override public void onViewAttachedToWindow(View v) { attach(); }
+        @Override public void onViewDetachedFromWindow(View v) { detach(); }
+
+        @Override public void onDraw() {
+            if (removed) return;
+            if (!IxGate.probe()) {
+                if (region != null) region.release("probe-off");
+                IxDraw.beginWindow(this, false);
+                return;
+            }
+            try { frame(); }
+            catch (RuntimeException | LinkageError e) { IxLog.error("IX_FRAME_FAILED", e); }
+        }
+
+        private void frame() {
+            long now = SystemClock.uptimeMillis();
+            if (now - lastSurface >= 1000) { lastSurface = now; surface(); }
+            if (lastScan < 0 || now - lastScan >= (trees.isEmpty() ? 300 : 2000)) { lastScan = now; scan(); }
+            boolean hot = now < hotUntil;
+            for (IxTree t : trees) {
+                // Large trees (the main activity) are sampled at most every 50 ms even while moving.
+                if (now - t.lastSample < (hot ? (t.nodeCount <= 600 ? 0 : 50) : 100)) continue;
+                t.lastSample = now;
+                IxTree.Sample s = t.sample(MAX_NODES);
+                long before = t.signature;
+                List<Object> added = t.diff(s, id, hot);
+                t.adopt(added);
+                if (s.signature != before) {
+                    if (now >= hotUntil) hotFrames = 0;
+                    changedAt = now;
+                    hotUntil = now + 800;
+                }
+                if (s.signature != t.dumpedSignature && changedAt >= 0 && now - changedAt >= 350 && t.dumps < maxDumps()) {
+                    t.dump(id, s, DUMP_LINES);
+                    requestFullFrame(t, "dump" + (t.dumps - 1));
+                    shot(this, "stable-" + (t.dumps - 1), false);
+                }
+            }
+            boolean capture = false;
+            if (captureNext) { capture = true; captureNext = false; captureReason = pendingReason; }
+            else if (now < hotUntil && hotFrames < 30 && now - lastCapture >= 33) { capture = true; hotFrames++; captureReason = "motion"; }
+            if (captured >= maxFrames()) capture = false;
+            if (capture) {
+                captured++;
+                lastCapture = now;
+                if (region != null && region.waiting() && captureReason.startsWith("dump")) IxDraw.collector = region.collector();
+                MAIN.postAtFrontOfQueue(IxDraw::endFrame);
+            }
+            IxDraw.beginWindow(this, capture);
+            if (region != null) region.onDraw();
+        }
+
+        /** A full re-record of the host's layers on the next frame, captured whole. */
+        void requestFullFrame(IxTree t, String reason) {
+            MAIN.post(() -> {
+                if (removed) return;
+                boolean all = t.invalidateAll();
+                pendingReason = reason + (all ? "" : "-partial");
+                captureNext = true;
+                root.invalidate();
+            });
+        }
+
+        private void scan() {
+            for (int i = trees.size() - 1; i >= 0; i--) if (!trees.get(i).view.isAttachedToWindow()) {
+                IxLog.line("IX_HOST", "w=" + id + " host=" + trees.get(i).id + " event=detached");
+                trees.remove(i);
+            }
+            List<View> found = new ArrayList<>();
+            collect(root, 0, found, new int[]{600});
+            for (View v : found) {
+                boolean known = false;
+                for (IxTree t : trees) if (t.view == v) known = true;
+                if (known) continue;
+                ComposeAbi.Result r = ComposeAbi.resolve(v, v.getWidth(), v.getHeight());
+                if (r.abi == null) {
+                    if (!failedClasses.contains(v.getClass())) {
+                        failedClasses.add(v.getClass());
+                        IxLog.line("IX_ABI", "w=" + id + " view=" + v.getClass().getName() + " ready=false failure=" + r.failure);
+                    }
+                    continue;
+                }
+                IxTree t = new IxTree(v, r.abi);
+                trees.add(t);
+                logAbi(r.abi);
+                IxLog.line("IX_HOST", "w=" + id + " host=" + t.id + " event=found class=" + v.getClass().getName()
+                        + " size=" + v.getWidth() + "x" + v.getHeight() + " path=" + path(v));
+            }
+        }
+
+        private void surface() {
+            try {
+                Method get = View.class.getMethod("getViewRootImpl");
+                Object vri = get.invoke(root);
+                Object sc = vri == null ? null : vri.getClass().getMethod("getSurfaceControl").invoke(vri);
+                if (sc != null) IxDraw.SURFACES.put(System.identityHashCode(sc), id);
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+                if (!surfaceLogged) {
+                    surfaceLogged = true;
+                    IxLog.line("IX_SURFACE", "w=" + id + " association=unavailable error=" + e.getClass().getSimpleName());
+                }
+            }
+        }
+    }
+
+    private static final List<String> LOGGED_ABI = new ArrayList<>();
+
+    private static void logAbi(ComposeAbi abi) {
+        String key = abi.viewClass.getName();
+        if (LOGGED_ABI.contains(key)) return;
+        LOGGED_ABI.add(key);
+        IxLog.line("IX_ABI", "ready=true " + abi.describe());
+    }
+
+    private static void collect(View v, int depth, List<View> out, int[] budget) {
+        if (depth > 16 || budget[0]-- <= 0) return;
+        if (!ComposeAbi.framework(v.getClass()) && ComposeAbi.candidateView(v.getClass())) { out.add(v); return; }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) collect(g.getChildAt(i), depth + 1, out, budget);
+        }
+    }
+
+    private static String path(View v) {
+        StringBuilder b = new StringBuilder();
+        for (Object p = v; p instanceof View && b.length() < 600; p = ((View) p).getParent())
+            b.insert(0, "/" + p.getClass().getName());
+        return b.toString();
+    }
+
+    // ------------------------------------------------------------------ hooks
+
+    static void install() {
+        int hooked = 0;
+        try {
+            Class<?> impl = Class.forName("android.view.WindowManagerImpl");
+            for (Method m : impl.getDeclaredMethods()) {
+                String n = m.getName();
+                Class<?>[] p = m.getParameterTypes();
+                if (p.length == 0 || p[0] != View.class) continue;
+                if (n.equals("addView") && p.length == 2) { XposedBridge.hookMethod(m, ADD); hooked++; }
+                else if (n.equals("updateViewLayout") && p.length == 2) { XposedBridge.hookMethod(m, UPDATE); hooked++; }
+                else if ((n.equals("removeView") || n.equals("removeViewImmediate")) && p.length == 1) { XposedBridge.hookMethod(m, REMOVE); hooked++; }
+            }
+        } catch (Throwable t) { IxLog.error("IX_HOOK_WINDOWS", t); }
+        try {
+            XposedBridge.hookMethod(Dialog.class.getDeclaredMethod("show"), DIALOG_SHOW); hooked++;
+            XposedBridge.hookMethod(Dialog.class.getDeclaredMethod("dismiss"), DIALOG_DISMISS); hooked++;
+        } catch (Throwable t) { IxLog.error("IX_HOOK_DIALOG", t); }
+        IxLog.line("IX_HOOK", "windows=" + hooked);
+    }
+
+    private static final XC_MethodHook ADD = new XC_MethodHook() {
+        @Override protected void afterHookedMethod(MethodHookParam p) {
+            if (p.hasThrowable() || !IxGate.probe() || !(p.args[0] instanceof View)) return;
+            try { add((View) p.args[0], (ViewGroup.LayoutParams) p.args[1]); }
+            catch (RuntimeException | LinkageError e) { IxLog.error("IX_WINDOW_FAILED", e); }
+        }
+    };
+
+    private static final XC_MethodHook UPDATE = new XC_MethodHook() {
+        @Override protected void afterHookedMethod(MethodHookParam p) {
+            if (p.hasThrowable() || !IxGate.probe()) return;
+            Win w = WINDOWS.get(p.args[0]);
+            if (w == null || !(p.args[1] instanceof WindowManager.LayoutParams)) return;
+            String now = params((WindowManager.LayoutParams) p.args[1]);
+            if (now.equals(w.lastParams)) return;
+            w.lastParams = now;
+            IxLog.line("IX_WINDOW", "w=" + w.id + " event=update " + now);
+        }
+    };
+
+    private static final XC_MethodHook REMOVE = new XC_MethodHook() {
+        @Override protected void beforeHookedMethod(MethodHookParam p) {
+            Win w = WINDOWS.remove(p.args[0]);
+            if (w == null) return;
+            w.removed = true;
+            if (w.region != null) w.region.release("window-removed");
+            w.detach();
+            w.root.removeOnAttachStateChangeListener(w);
+            if (IxDraw.current == w) IxDraw.endFrame();
+            IxLog.line("IX_WINDOW", "w=" + w.id + " event=remove kind=" + w.kind + " aliveMs="
+                    + (SystemClock.uptimeMillis() - w.added) + " capturedFrames=" + w.captured);
+        }
+    };
+
+    private static final XC_MethodHook DIALOG_SHOW = new XC_MethodHook() {
+        @Override protected void afterHookedMethod(MethodHookParam p) {
+            if (p.hasThrowable() || !IxGate.probe()) return;
+            Dialog d = (Dialog) p.thisObject;
+            Window window = d.getWindow();
+            View decor = window == null ? null : window.peekDecorView();
+            if (decor == null) return;
+            DIALOGS.put(decor, d.getClass().getName());
+            Win w = WINDOWS.get(decor);
+            IxLog.line("IX_DIALOG", "event=show dialog=" + IxFormat.id(d) + " class=" + d.getClass().getName()
+                    + " w=" + (w == null ? "?" : w.id));
+        }
+    };
+
+    private static final XC_MethodHook DIALOG_DISMISS = new XC_MethodHook() {
+        @Override protected void beforeHookedMethod(MethodHookParam p) {
+            if (!IxGate.probe()) return;
+            Dialog d = (Dialog) p.thisObject;
+            Window window = d.getWindow();
+            View decor = window == null ? null : window.peekDecorView();
+            Win w = decor == null ? null : WINDOWS.get(decor);
+            IxLog.line("IX_DIALOG", "event=dismiss dialog=" + IxFormat.id(d) + " w=" + (w == null ? "?" : w.id));
+        }
+    };
+
+    private static void add(View root, ViewGroup.LayoutParams lp) {
+        if (WINDOWS.containsKey(root)) return;
+        int type = lp instanceof WindowManager.LayoutParams ? ((WindowManager.LayoutParams) lp).type : -1;
+        Win w = new Win(root, type);
+        WINDOWS.put(root, w);
+        if (!environmentLogged) { environmentLogged = true; environment(root.getContext()); }
+        w.lastParams = lp instanceof WindowManager.LayoutParams ? params((WindowManager.LayoutParams) lp) : "params=" + lp;
+        IxLog.line("IX_WINDOW", "w=" + w.id + " event=add kind=" + w.kind + " root=" + root.getClass().getName()
+                + " dialog=" + DIALOGS.get(root) + " " + w.lastParams + " crossWindowBlur=" + crossWindowBlur(root.getContext()));
+        root.addOnAttachStateChangeListener(w);
+        if (root.isAttachedToWindow()) w.attach();
+        if ("dialog".equals(w.kind) && IxGate.regionCycle()) {
+            w.region = new IxRegion(w);
+            IxLog.line("IX_REGION_PHASE", "w=" + w.id + " phase=armed experimental=1");
+        }
+        MAIN.postDelayed(() -> { if (!w.removed) shot(w, "window-added", true); }, 700L);
+    }
+
+    static String params(WindowManager.LayoutParams a) {
+        StringBuilder b = new StringBuilder(256);
+        b.append("type=").append(a.type).append(" flags=0x").append(Integer.toHexString(a.flags))
+                .append(" dimBehind=").append((a.flags & WindowManager.LayoutParams.FLAG_DIM_BEHIND) != 0 ? 1 : 0)
+                .append(" blurBehindFlag=").append((a.flags & WindowManager.LayoutParams.FLAG_BLUR_BEHIND) != 0 ? 1 : 0)
+                .append(" dim=").append(IxFormat.f(a.dimAmount)).append(" alpha=").append(IxFormat.f(a.alpha))
+                .append(" format=").append(a.format).append(" gravity=0x").append(Integer.toHexString(a.gravity))
+                .append(" size=").append(a.width).append('x').append(a.height).append(" xy=").append(a.x).append(',').append(a.y)
+                .append(" anim=0x").append(Integer.toHexString(a.windowAnimations))
+                .append(" softInput=0x").append(Integer.toHexString(a.softInputMode))
+                .append(" cutout=").append(a.layoutInDisplayCutoutMode);
+        if (Build.VERSION.SDK_INT >= 31) b.append(" blurBehindRadius=").append(a.getBlurBehindRadius());
+        try {
+            Object insets = WindowManager.LayoutParams.class.getField("surfaceInsets").get(a);
+            if (insets instanceof Rect) b.append(" surfaceInsets=").append(((Rect) insets).toShortString());
+        } catch (ReflectiveOperationException | RuntimeException e) { b.append(" surfaceInsets=hidden"); }
+        try {
+            Object pf = WindowManager.LayoutParams.class.getField("privateFlags").get(a);
+            b.append(" privateFlags=0x").append(Integer.toHexString((Integer) pf));
+        } catch (ReflectiveOperationException | RuntimeException e) { b.append(" privateFlags=hidden"); }
+        return b.toString();
+    }
+
+    private static String crossWindowBlur(Context c) {
+        if (Build.VERSION.SDK_INT < 31) return "n/a";
+        try {
+            WindowManager wm = c.getSystemService(WindowManager.class);
+            return wm == null ? "?" : String.valueOf(wm.isCrossWindowBlurEnabled());
+        } catch (RuntimeException e) { return "error"; }
+    }
+
+    private static void environment(Context c) {
+        String version = "?";
+        try {
+            android.content.pm.PackageInfo info = c.getPackageManager().getPackageInfo(c.getPackageName(), 0);
+            version = info.versionName + "/" + info.getLongVersionCode();
+        } catch (Exception ignored) { }
+        String disable = "?";
+        try { disable = String.valueOf(android.provider.Settings.Global.getInt(c.getContentResolver(), "disable_window_blurs", 0)); }
+        catch (RuntimeException ignored) { }
+        android.util.DisplayMetrics dm = c.getResources().getDisplayMetrics();
+        IxLog.line("IX_ENV", "package=" + c.getPackageName() + " version=" + version + " sdk=" + Build.VERSION.SDK_INT
+                + " density=" + dm.density + " display=" + dm.widthPixels + "x" + dm.heightPixels
+                + " crossWindowBlur=" + crossWindowBlur(c) + " disableWindowBlurs=" + disable
+                + " compositorReady=" + Tuning.quickToolsCompositorReady()
+                + " region=" + (IxGate.regionCycle() ? "cycle" : "off"));
+    }
+
+    // ------------------------------------------------------------------ capture requests for the script
+
+    private static long lastShot = -1;
+
+    /**
+     * Asks the collection script for a screenshot (and, when compositor is set, a SurfaceFlinger
+     * snapshot) of the state just reached; at most one per 700 ms unless forced.
+     */
+    static void shot(Win w, String reason, boolean compositor) {
+        long now = SystemClock.uptimeMillis();
+        if (!IxGate.probe() || (!compositor && lastShot >= 0 && now - lastShot < 700)) return;
+        lastShot = now;
+        IxLog.line(compositor ? "IX_SF" : "IX_SHOT", "w=" + w.id + " kind=" + w.kind + " reason=" + reason
+                + " uptime=" + now);
+    }
+}
