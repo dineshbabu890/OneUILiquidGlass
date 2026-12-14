@@ -121,9 +121,13 @@ final class IxComposeHost {
      * PositionDialog is on this thread's stack is that dialog. android.app.Dialog is never obfuscated.
      */
     private static void installReleaseAnchor(ClassLoader loader, IxNames names) {
-        // R8 reuses short names across overloads: only PositionDialog has this many parameters.
+        // R8 reuses short names across overloads and drops unused parameters (26.09 keeps 17 of
+        // 33): accept the static void overload that still starts with the Modifier.
+        Class<?> modifier = names.load(loader, UI+"Modifier");
+        if (modifier == null) { IxLog.line("IX_POSITION_ABI", "anchor=none modifier=absent build=" + names.label); return; }
         Method position = names.methodOf(loader, m -> java.lang.reflect.Modifier.isStatic(m.getModifiers())
-                        && m.getReturnType() == void.class && m.getParameterTypes().length >= 20,
+                        && m.getReturnType() == void.class && m.getParameterTypes().length >= 10
+                        && m.getParameterTypes()[0] == modifier,
                 APP+"page.main.installer.components.PositionDialogKt.PositionDialog-LYo5umU",
                 APP+"family.md3.installer.components.PositionDialogKt.PositionDialog-LYo5umU");
         if (position == null) {
