@@ -41,7 +41,7 @@ final class IxWindows {
         final View root;
         final String id;
         final int type;
-        final String kind;
+        final String kind, owner;
         final long added = SystemClock.uptimeMillis();
         final List<IxTree> trees = new ArrayList<>();
         final List<Class<?>> failedClasses = new ArrayList<>();
@@ -58,6 +58,7 @@ final class IxWindows {
         Win(View root, int type) {
             this.root = root;
             this.type = type;
+            this.owner = ownerOf(root.getContext());
             this.id = "W" + (++sequence) + ":" + IxFormat.id(root);
             this.kind = type == WindowManager.LayoutParams.TYPE_BASE_APPLICATION ? "activity"
                     : type == WindowManager.LayoutParams.TYPE_APPLICATION ? "dialog"
@@ -306,12 +307,22 @@ final class IxWindows {
         }
     };
 
+    static String ownerOf(Context c) {
+        for (int i=0; i<16 && c instanceof android.content.ContextWrapper; i++) {
+            if (c instanceof android.app.Activity) return c.getClass().getName();
+            c=((android.content.ContextWrapper)c).getBaseContext();
+        }
+        return "unknown";
+    }
+
     private static void add(View root, ViewGroup.LayoutParams lp) {
         if (WINDOWS.containsKey(root)) return;
         int type = lp instanceof WindowManager.LayoutParams ? ((WindowManager.LayoutParams) lp).type : -1;
         if (IxGate.glass && type != WindowManager.LayoutParams.TYPE_APPLICATION) return;
         Win w = new Win(root, type);
         WINDOWS.put(root, w);
+        if (IxGate.glass) IxLog.line("IX_OWNER","w="+w.id+" package="+root.getContext().getPackageName()
+                +" pid="+android.os.Process.myPid()+" activity="+w.owner);
         if (!environmentLogged) { environmentLogged = true; environment(root.getContext()); }
         w.lastParams = lp instanceof WindowManager.LayoutParams ? params((WindowManager.LayoutParams) lp) : "params=" + lp;
         IxLog.line("IX_WINDOW", "w=" + w.id + " event=add kind=" + w.kind + " root=" + root.getClass().getName()

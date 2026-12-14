@@ -1,10 +1,10 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# PR 245. Four manual, separately reset samples. No package operations or automatic advancement.
+# PR 245. Manual owner comparison, no graphics benchmark.
 set -uo pipefail
 pkg=com.rosan.installer.x.revived.test
 prop=debug.oulg.ixprobe
 region=debug.oulg.ixregion
-out=/storage/emulated/0/Download/IX_DIALOG_$(date +%Y%m%d_%H%M%S)
+out=/storage/emulated/0/Download/IX_OWNER_$(date +%Y%m%d_%H%M%S)
 root() { su -c "$*" </dev/null; }
 ask() {
     printf '\n%s\n[Enter] continuar | q + Enter sair > ' "$1"
@@ -43,9 +43,18 @@ if [[ ${1:-} == --ativar ]]; then
     echo 'Vidro ativado somente nos diálogos do .test.'
     exit 0
 fi
+worker=""
+stop_watch() {
+    if [[ -n $worker ]]; then
+        rm -f "$out/running"
+        wait "$worker" || echo "Falha no observador de janela" >&2
+        worker=""
+    fi
+}
 finish() {
     local rc=$? key val
     trap - EXIT INT TERM
+    stop_watch
     for key in "$region" "$prop"; do
         val=$prev
         [[ $key != "$prop" ]] || val=$old
@@ -68,41 +77,53 @@ mark() {
     echo "$1 ${up%% *} $(date '+%m-%d %H:%M:%S')" >> "$out/marks.txt"
     root "log -t IX_MARK '${out##*/}-$1'" || fail marcador
 }
-ask 'Feche operações pendentes. Separe um APK e um APKM. Use os mesmos arquivos, gerenciador e tema nos dois modos. Não confirme instalação.' || exit 0
+# Read the focused window's session PID, owner UID and ActivityRecord in the same dump.
+# Sampling never starts, advances or ends a user step.
+watch_owner() {
+    local name=$1 sample=0
+    while [[ -f "$out/running" ]] && kill -0 "$$" 2>/dev/null; do
+        ((sample+=1))
+        printf 'sample=%s %s\n' "$sample" "$(date '+%H:%M:%S.%3N')"
+        root 'dumpsys window' | awk '
+        /mCurrentFocus=Window\{/ {split($0,b,"Window[{]");split(b[2],c," ");focus[c[1]]=1}
+        /Window #[0-9]+ Window\{/ {split($0,b,"Window[{]");split(b[2],c," ");id=c[1]}
+        id!="" && /mSession=Session\{/ {split($0,b,"Session[{]");split(b[2],c," ");split(c[2],p,":");pid[id]=p[1]}
+        id!="" && /mOwnerUid=/ {for(i=1;i<=NF;i++) if($i~/^(mOwnerUid|package)=/) own[id]=own[id]" "$i}
+        id!="" && /mActivityRecord=ActivityRecord\{/ {for(i=1;i<=NF;i++) if($i~/^[a-zA-Z0-9_.]+\/[a-zA-Z0-9_.$]+$/) act[id]=$i}
+        END {for(k in focus) print "focus="k,"pid="pid[k],own[k],"activity="act[k]}' || echo "Falha em dumpsys window" >&2
+        root 'dumpsys activity activities' | awk '
+        /topResumedActivity=|mResumedActivity:|ResumedActivity:/ {for(i=1;i<=NF;i++)if($i~/^[a-zA-Z0-9_.]+\/[a-zA-Z0-9_.$]+$/)print "resumed="$i}
+        /\* Hist #[0-9]+: ActivityRecord/ {top=($0~/[Ii]nstaller/)}
+        top && /app=ProcessRecord/ {print "process=" $0;top=0}' || echo 'Falha em dumpsys activity' >&2
+        root 'ps -A -o PID,NAME' | awk '/[Ii]nstaller|[Pp]ackage[Ii]nstaller/{print "candidate="$0}' || echo 'Falha em ps' >&2
+        sleep .6
+    done
+}
+ask 'Feche operações pendentes no InstallerX .test. Prepare o APKM problemático e um APK de controle. Use o mesmo gerenciador de arquivos de sempre.' || exit 0
 trap finish EXIT
 trap 'exit 130' INT TERM
-verified "$region" optic || fail 'ixregion'
-for mode in 0 glass; do
-    stop_test || fail 'não foi possível isolar o processo'
-    verified "$prop" "$mode" || fail 'ixprobe'
-    arm=A
-    [[ $mode == 0 ]] || arm=B
-    mark "$arm-launch"
-    root "monkey -p $pkg -c android.intent.category.LAUNCHER 1" > "$out/$arm-launch.txt" || fail 'abertura do .test'
-    ask "$arm ($mode). Após a tela inicial carregar, volte ao Termux. Confira que a tela inicial está nativa." || exit 0
-    pid=$(root "pidof $pkg") || fail PID
-    [[ $pid =~ ^[0-9]+$ ]] || fail 'PID inválido'
-    echo "$arm $pid" >> "$out/status.txt"
-    for file in APK APKM; do
-        name=$arm-$file
-        root "dumpsys gfxinfo $pkg reset" > "$out/$name-reset.txt" || fail 'reset gfxinfo'
-        mark "$name-begin"
-        ask "$name. Abra o $file no .test. Espere estabilizar, observe o fundo e os botões, cancele e volte ao Termux." || exit 0
-        mark "$name-end"
-        [[ $(root "pidof $pkg") == "$pid" ]] || fail 'O processo mudou durante a amostra'
-        root "dumpsys gfxinfo $pkg framestats" > "$out/$name-gfx.txt" || fail 'gfxinfo'
-        root 'logcat -d -v threadtime -s OULG:I IX_MARK:I "*:S"' |
-            awk -v k="${out##*/}-$name" -v pid="$pid" '
-                index($0,k "-begin"){seen=1;active=1}
-                active && ($3==pid && /event=IX_/ || /IX_MARK/){print}
-                index($0,k "-end"){active=0;done=1}
-                END{if (!seen || !done) exit 1}' > "$out/$name.log" || fail 'logcat ou marcadores ausentes'
-        awk -v name="$name" '/Total frames rendered:|Janky frames:|99th percentile:/{print name,$0} /99th percentile:/{exit}' "$out/$name-gfx.txt" | tee -a "$out/summary.txt"
-        if [[ $arm == B ]] && ! grep -q 'IX_FINAL .*fills=[1-9]' "$out/$name.log"; then
-            echo "$name sem confirmação do vidro. Não usar como amostra B válida." | tee -a "$out/status.txt" >&2
-        fi
-        printf 'Observação opcional sobre %s [Enter] > ' "$name"
-        IFS= read -r note </dev/tty || exit 1
-        echo "$name $note" >> "$out/notes.txt"
-    done
+stop_test || fail 'não foi possível encerrar .test'
+verified "$region" optic && verified "$prop" glass || fail 'configuração do vidro'
+for file in APKM APK; do
+    ask "Iniciar $file? Após Enter, abra como de costume, sem trocar o aplicativo padrão. Mantenha o diálogo visível enquanto observa fundo, divisórias e texto. Cancele e volte ao Termux." || exit 0
+    mark "$file-begin"
+    touch "$out/running" || fail 'marcador de leitura'
+    watch_owner "$file" > "$out/$file-owner.txt" &
+    worker=$!
+    ask "Capturando $file. Pressione Enter somente após cancelar o diálogo." || exit 0
+    stop_watch
+    mark "$file-end"
+    # No PID filter. Keep only IX events and component names, never URI paths.
+    root 'logcat -d -b main -b system -b events -v threadtime -s IX_MARK:I OULG:I ActivityTaskManager:I wm_create_activity:I wm_set_resumed_activity:I wm_resume_activity:I am_proc_start:I "*:S"' |
+        awk -v k="${out##*/}-$file" '
+        index($0,k "-begin"){active=1;seen=1}
+        active && (/IX_MARK/ || /event=IX_/) {print;nextLine=1}
+        active && !nextLine && /wm_create_activity|wm_resume_activity|wm_set_resumed_activity|ActivityTaskManager.*START |am_proc_start/ {
+            if(match($0,/[a-zA-Z0-9_.]+\/[a-zA-Z0-9_.$]+/)) print $1,$2,$6,substr($0,RSTART,RLENGTH)
+        }
+        {nextLine=0}
+        index($0,k "-end"){active=0;done=1}
+        END{if (!seen || !done) exit 1}' > "$out/$file.log" || fail 'logcat ou marcadores incompletos'
+    sort -u "$out/$file-owner.txt" | grep -E '^(focus|resumed)=' || echo 'Sem foco identificado, confira os eventos.' >&2
+    grep -E 'IX_OWNER|IX_FINAL' "$out/$file.log" || echo 'Sem registro do módulo para esta etapa.'
 done

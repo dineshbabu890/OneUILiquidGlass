@@ -29,6 +29,7 @@ public final class IxProbe {
             IxDraw.install();
             if (IxGate.glass) {
                 IxComposeHost.install(loader);
+                IxActions.install(loader);
                 try { IxDraw.watchDrawClass(Class.forName("androidx.compose.foundation.BackgroundNode", false, loader)); }
                 catch (ClassNotFoundException ignored) { /* discover structurally on first traversal */ }
             }

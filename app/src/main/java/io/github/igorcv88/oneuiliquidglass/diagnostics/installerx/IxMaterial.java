@@ -23,7 +23,7 @@ final class IxMaterial {
     private float sent = -1;
     private int reports, owners, fills, buttons, lastWidth, lastHeight, covered;
     private final Set<Object> actionNodes = Collections.newSetFromMap(new WeakHashMap<>());
-    private final Paint actionRim = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint separator = new Paint(Paint.ANTI_ALIAS_FLAG);
     private boolean started, failed, ready;
     private String phase = "optic";
 
@@ -99,6 +99,7 @@ final class IxMaterial {
     boolean draw(Object node, Canvas canvas, Object[] args, Paint paint) throws ReflectiveOperationException {
         if (!"dialog".equals(win.kind) || !started || failed || win.removed || paint.getStyle() != Paint.Style.FILL || paint.getAlpha() < 224
                 || paint.getShader() != null) return false;
+        if (!IxComposeHost.installer(win.root) && !IxSurface.operation(win.owner)) return false;
         Path path = null;
         float r;
         if (args[0] instanceof Path) {
@@ -174,39 +175,66 @@ final class IxMaterial {
                 IxLog.line("IX_SELECT", "w="+win.id+" role="+role+" dn="+IxFormat.id(node)+" ln="+IxFormat.id(ln)
                         +" depth="+depth+" size="+w+"x"+h+" r="+r+" phase="+phase);
             if (phase.equals("native")) { reports++; return false; }
+            if (button) {
+                // Suppress just the opaque fill. Compose still draws text, indication and content.
+                int sides = dividers(a,ln,density);
+                separator.setColor(Color.red(paint.getColor()) > 150 ? 0x35000000 : 0x40ffffff);
+                float stroke = Math.max(1f, density*.45f);
+                separator.setStrokeWidth(stroke);
+                float inset = Math.min(12*density,h*.23f);
+                if ((sides & IxSurface.ABOVE)!=0) canvas.drawLine(inset,stroke,w-inset,stroke,separator);
+                if ((sides & IxSurface.LEFT)!=0) canvas.drawLine(stroke,inset,stroke,h-inset,separator);
+                buttons++;
+                if (IxGate.validation && actionNodes.add(node))
+                    IxLog.line("IX_ACTION","w="+win.id+" separators="+sides);
+                return true;
+            }
             box.round(bounds);
             boolean local = !dialog || !ready || QuickSettingsGlass.edgeTag(r) < 0;
             if (!local && !phase.equals("veil")) regions(canvas, r);
             tint.setColor(paint.getColor());
-            tint.setAlpha(button ? (Color.red(paint.getColor()) > 150 ? 174 : 140) : local ? 172 : 64);
+            tint.setAlpha(local ? 172 : 64);
             int save = canvas.save();
             boolean shader = false;
             try {
                 if (path != null) { canvas.clipPath(path); canvas.drawPath(path, tint); }
                 else canvas.drawRoundRect(box, r, r, tint);
-                if (button) {
-                    // Only a local highlight. No extra compositor regions on small grouped keys.
-                    actionRim.setStyle(Paint.Style.STROKE);
-                    actionRim.setStrokeWidth(density*.55f);
-                    actionRim.setColor((paint.getColor() & 0x00ffffff) | 0x99000000);
-                    if (path != null) canvas.drawPath(path,actionRim);
-                    else canvas.drawRoundRect(box,r,r,actionRim);
-                }
                 if (phase.equals("optic")) {
                     boolean light = Color.red(tint.getColor()) > 150;
                     shader = path == null ? optics.draw(node, canvas, 0, 0, w, h, r, density, light)
                             : asymmetric(node, canvas, path, w, h, density, light);
-                    if (!shader && !button) { if (dialog) drop(); return false; }
+                    if (!shader) { if (dialog) drop(); return false; }
                 }
             } finally { canvas.restoreToCount(save); }
             if (dialog) fills++;
-            if (button) buttons++;
-            if (IxGate.validation && (button ? actionNodes.add(node) : reports++ < 24))
+            if (IxGate.validation && reports++ < 24)
                 IxLog.line("IX_MATERIAL", "w="+win.id+" role="+role+" phase="+phase+" alpha="+tint.getAlpha()
                         +" local="+local+" body="+(dialog && body!=null)+" edge="+(dialog && edge!=null)+" agsl="+shader);
             return true;
         }
         return false;
+    }
+
+    private int dividers(ComposeAbi a, Object node, float d) {
+        int result=0;
+        // A split row can be wrapped in a Box below the first, full-width action.
+        for (int level=0; level<3 && node!=null && node!=layout; level++) {
+            Object parent=a.parent(node);
+            if (parent==null || parent==layout) break;
+            Object coord=a.outer(node);
+            int[] pos=a.position(coord), size=a.size(coord);
+            if (size[1] > 65*d) break;
+            for (Object sibling : a.children(parent)) {
+                if (sibling==node) continue;
+                Object other=a.outer(sibling);
+                int[] at=a.position(other), wh=a.size(other);
+                if (wh[1]<40*d || wh[1]>65*d || wh[0]<2*wh[1]) continue;
+                int side=IxSurface.neighbor(pos[0],pos[1],size[0],size[1],at[0],at[1],wh[0],wh[1],Math.round(10*d));
+                if (level==0 || side==IxSurface.ABOVE) result|=side;
+            }
+            node=parent;
+        }
+        return result;
     }
 
     private float containerRadius;
@@ -237,7 +265,7 @@ final class IxMaterial {
         } catch (ReflectiveOperationException | RuntimeException ignored) { return false; }
     }
 
-    // Unequal menu corners are emitted as a convex Path. Recover tangent distances at each
+    // Unequal sheet corners are emitted as a convex Path. Recover tangent distances at each
     // horizontal edge and clip each shader pass to its quarter and the original path.
     private boolean asymmetric(Object node, Canvas c, Path path, float w, float h, float d, boolean light) {
         float[] p = path.approximate(.25f);

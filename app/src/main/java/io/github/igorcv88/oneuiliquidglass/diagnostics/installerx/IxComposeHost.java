@@ -18,6 +18,11 @@ final class IxComposeHost {
     private static Field active;
     private static Method size, invalidate;
 
+    static View activeInstaller() {
+        for (View v : dialogs.keySet()) if (v != null && v.isAttachedToWindow()) return v;
+        return null;
+    }
+
     static boolean installer(View root) { return dialogs.containsKey(root); }
 
     static boolean owns(Object scope, Object node) throws IllegalAccessException {
