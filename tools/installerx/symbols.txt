@@ -18,6 +18,12 @@ method androidx.compose.material3.ColorScheme.getPrimary-0d7_KjU
 method androidx.compose.material3.ColorScheme.getError-0d7_KjU
 method androidx.compose.material3.ColorScheme.getOnSurface-0d7_KjU
 method androidx.compose.material3.ColorScheme.getOnPrimaryContainer-0d7_KjU
+# Action tone: ButtonDefaults.buttonColors(...) = defaultButtonColors.copy(container, content, disabled...).
+class  androidx.compose.material3.ButtonColors
+method androidx.compose.material3.ButtonColors.copy-jRlVdoo
+field  androidx.compose.material3.ButtonColors#contentColor
+field  androidx.compose.material3.ButtonColors#disabledContentColor
+field  androidx.compose.material3.ColorScheme#defaultButtonColorsCached
 class  androidx.compose.ui.Modifier
 class  androidx.compose.ui.graphics.Shape
 class  androidx.compose.runtime.Composer

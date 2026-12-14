@@ -19,6 +19,11 @@ method inlined androidx.compose.material3.ColorScheme.getPrimary-0d7_KjU -
 method inlined androidx.compose.material3.ColorScheme.getError-0d7_KjU -
 method inlined androidx.compose.material3.ColorScheme.getOnSurface-0d7_KjU -
 method inlined androidx.compose.material3.ColorScheme.getOnPrimaryContainer-0d7_KjU -
+class kept androidx.compose.material3.ButtonColors me0
+method kept androidx.compose.material3.ButtonColors.copy-jRlVdoo me0.a
+field kept androidx.compose.material3.ButtonColors#contentColor me0.b
+field kept androidx.compose.material3.ButtonColors#disabledContentColor me0.d
+field kept androidx.compose.material3.ColorScheme#defaultButtonColorsCached wm0.W
 class kept androidx.compose.ui.Modifier dv3
 class kept androidx.compose.ui.graphics.Shape hl5
 class kept androidx.compose.runtime.Composer ps0

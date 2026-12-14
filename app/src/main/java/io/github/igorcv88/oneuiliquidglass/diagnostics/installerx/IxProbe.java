@@ -19,7 +19,7 @@ public final class IxProbe {
 
     static final String BACKGROUND_NODE = "androidx.compose.foundation.BackgroundNode";
 
-    public static synchronized void install(ClassLoader loader, String pkg, String apkPath) {
+    public static synchronized void install(ClassLoader loader, String pkg, android.content.pm.ApplicationInfo app) {
         if (installed) return;
         installed = true;
         if (!IxGate.probeAtStart()) return;
@@ -30,18 +30,25 @@ public final class IxProbe {
                     + " pid=" + Process.myPid());
             return;
         }
-        // The test build is unobfuscated. A release resolves names only through a table proven for
-        // its exact dex; an unknown release installs nothing rather than hooking guessed names.
-        IxNames names = TEST_PACKAGE.equals(pkg) ? IxNames.identity()
-                : IxNames.forApk(IxProbe.class.getClassLoader(), apkPath);
+        // A build resolves names through a table proven for its exact dex (CRC, size, SHA-256), or by
+        // its own names when they demonstrably exist (unobfuscated). Anything else installs nothing.
+        String apkPath = app == null ? null : app.sourceDir;
+        java.io.File cache = app == null || app.dataDir == null ? null : new java.io.File(app.dataDir, "code_cache");
+        long t0 = android.os.SystemClock.elapsedRealtime();
+        IxNames names = apkPath == null ? IxNames.unmapped("no-apk-path")
+                : IxNames.forApk(IxProbe.class.getClassLoader(), apkPath, loader, cache);
         IxNames.current = names;
         if (!names.usable()) {
             IxLog.line("IX_PROBE", "ready=0 reason=unmapped-build package=" + pkg + " detail=" + names.label
-                    + " pid=" + Process.myPid());
+                    + " ms=" + (android.os.SystemClock.elapsedRealtime() - t0) + " pid=" + Process.myPid());
             return;
         }
         try {
-            IxLog.line("IX_NAMES", "mode=" + names.mode + " build=" + names.label);
+            java.util.Map<String, String> oulg = io.github.igorcv88.oneuiliquidglass.diagnostics.ModuleIdentity.loaded();
+            IxLog.line("IX_NAMES", "mode=" + names.mode + " build=" + names.label + " package=" + pkg
+                    + " ms=" + (android.os.SystemClock.elapsedRealtime() - t0)
+                    + " oulgCommit=" + (oulg == null ? "?" : oulg.get("commit"))
+                    + " oulgNonce=" + (oulg == null ? "?" : oulg.get("nonce")));
             IxLog.line("IX_PROBE", "ready=1 pid=" + Process.myPid() + " sdk=" + Build.VERSION.SDK_INT
                     + " regionCycle=" + IxGate.regionCycle());
             IxWindows.install();

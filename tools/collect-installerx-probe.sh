@@ -1,17 +1,23 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# PR 245 — InstallerX operation dialogs: which installer opens, by which route, and whether the
-# OULG glass ran there. Termux + root (su). No reboot, no system_server restart, no logcat -c.
+# InstallerX operation dialogs (PR 245/246): which installer opens, by which route, which build
+# OULG identified, and whether the glass ran. Termux + root (su). No reboot, no system_server
+# restart, no logcat -c.
 #
-#   collect-installerx-probe.sh              diagnóstico: 4 etapas (APK, APKM, XAPK, livre)
-#   collect-installerx-probe.sh --ativar     só ativa o vidro no .test (sem coleta)
-#   collect-installerx-probe.sh --desativar  desliga o vidro (debug.oulg.ixprobe vazio)
+#   collect-installerx-probe.sh [--alvo prod|test]              validação física em etapas
+#   collect-installerx-probe.sh [--alvo prod|test] --ativar     só ativa o vidro no alvo (sem coleta)
+#   collect-installerx-probe.sh [--alvo prod|test] --desativar  desliga o vidro
 #
+# Alvo padrão: prod (InstallerX oficial, com.rosan.installer.x.revived). test = ".test".
+# Só o pacote do alvo é encerrado. O ".test" não precisa estar instalado para validar a produção.
 # Em cada pergunta: Enter avança, s + Enter pula a etapa, q + Enter encerra (restaura tudo).
+# Nenhuma etapa avança sozinha; capturas automáticas ocorrem dentro da etapa em curso.
 # Só metadados: URIs viram esquema://autoridade/…extensão; nenhum nome de arquivo, caminho,
 # texto de notificação ou valor de extra é gravado.
 set -uo pipefail
 TEST=com.rosan.installer.x.revived.test
 PROD=com.rosan.installer.x.revived
+OULG=io.github.igorcv88.oneuiliquidglass
+INXLOCKER=io.github.chimio.inxlocker
 PROP=debug.oulg.ixprobe
 REGION=debug.oulg.ixregion
 TARGET=debug.oulg.ixtarget
@@ -21,6 +27,17 @@ out=/storage/emulated/0/Download/IX_ROUTE_$STAMP
 
 fail() { echo "ERRO: $*" >&2; exit 1; }
 root() { su -c "$*" </dev/null; }
+
+alvo=prod action=collect
+while (($#)); do
+    case "$1" in
+        --alvo) [[ ${2:-} == prod || ${2:-} == test ]] || fail '--alvo prod|test'; alvo=$2; shift 2 ;;
+        --ativar) action=on; shift ;;
+        --desativar) action=off; shift ;;
+        *) fail "opção desconhecida: $1" ;;
+    esac
+done
+if [[ $alvo == prod ]]; then PKG=$PROD; TARGET_VALUE=release; else PKG=$TEST; TARGET_VALUE=''; fi
 
 # One read source for the whole run. A failed read is reported, never taken as "quit".
 exec 3</dev/tty || fail 'terminal indisponível (/dev/tty); rode no Termux em primeiro plano'
@@ -48,35 +65,35 @@ verified() {   # setprop and read back; both failures are reported
     [[ "$got" == "$2" ]] || { echo "$1 lido '$got', esperado '$2'" >&2; return 1; }
 }
 
-stop_pkg() {   # force-stop and confirm no process is left
+stop_pkg() {   # force-stop exactly one package and confirm no process of it is left
     local rc=0 msg
     msg=$(root "am force-stop $1" 2>&1) || rc=$?
     if ((rc)) || [[ $msg == *Failure* || $msg == *Error* ]]; then
         echo "force-stop $1 falhou (rc=$rc) $msg" >&2; return 1
     fi
-    if root "pidof $1" >/dev/null 2>&1; then echo "$1 continua ativo" >&2; return 1; fi
+    sleep .3
+    if root "pidof $1" >/dev/null 2>&1; then echo "$1 continua ativo após force-stop" >&2; return 1; fi
     return 0
 }
 
 old_prop=$(root "getprop $PROP") || fail "getprop $PROP"
 old_region=$(root "getprop $REGION") || fail "getprop $REGION"
-target=$(root "getprop $TARGET") || fail "getprop $TARGET"
-[[ $old_prop$old_region$target =~ ^[a-zA-Z0-9._-]*$ ]] || fail 'valores de propriedade inesperados'
-root "pm path $TEST" | grep -q '^package:' || fail 'InstallerX .test ausente'
+old_target=$(root "getprop $TARGET") || fail "getprop $TARGET"
+[[ $old_prop$old_region$old_target =~ ^[a-zA-Z0-9._-]*$ ]] || fail 'valores de propriedade inesperados'
+root "pm path $PKG" | grep -q '^package:' || fail "alvo $PKG não instalado"
 
-case "${1:-}" in
-    --ativar)
+case $action in
+    on)
+        verified "$TARGET" "$TARGET_VALUE" || fail 'alvo não confirmado'
         verified "$PROP" glass || fail 'ativação não confirmada'
-        stop_pkg "$TEST" || fail 'vidro configurado, mas o .test não encerrou; feche-o manualmente'
-        echo "Vidro ativo nos diálogos de operação de $TEST (alvo: ${target:-test}). Sem coleta."
+        stop_pkg "$PKG" || fail "vidro configurado, mas $PKG não encerrou; feche-o manualmente"
+        echo "Vidro ativo nos diálogos de operação de $PKG. Sem coleta."
         exit 0 ;;
-    --desativar)
+    off)
         verified "$PROP" '' || fail 'desativação não confirmada'
-        stop_pkg "$TEST" || echo 'Aviso: .test não encerrou; o vidro sai no próximo início do processo.' >&2
+        stop_pkg "$PKG" || echo "Aviso: $PKG não encerrou; o vidro sai no próximo início do processo." >&2
         echo 'Vidro desligado.'
         exit 0 ;;
-    '') ;;
-    *) fail "opção desconhecida: $1" ;;
 esac
 
 mkdir -p "$out" || fail 'Download indisponível'
@@ -95,10 +112,11 @@ finish() {
     local rc=$? ok=1
     trap - EXIT INT TERM
     stop_watch
-    if verified "$REGION" "$old_region"; then status "$REGION restaurado ($old_region)"; else ok=0; fi
-    if verified "$PROP" "$old_prop"; then status "$PROP restaurado ($old_prop)"; else ok=0; fi
-    if stop_pkg "$TEST"; then status "$TEST encerrado (aplica a configuração restaurada)"
-    else status "$TEST não encerrou; feche-o manualmente"; ok=0; fi
+    if verified "$REGION" "$old_region"; then status "$REGION restaurado ('$old_region')"; else ok=0; fi
+    if verified "$PROP" "$old_prop"; then status "$PROP restaurado ('$old_prop')"; else ok=0; fi
+    if verified "$TARGET" "$old_target"; then status "$TARGET restaurado ('$old_target')"; else ok=0; fi
+    if stop_pkg "$PKG"; then status "$PKG encerrado (aplica a configuração restaurada)"
+    else status "$PKG não encerrou; feche-o manualmente"; ok=0; fi
     ((ok)) || rc=1
     if tar -czf "$out.tar.gz" -C "${out%/*}" "${out##*/}"; then
         echo; cat "$out/summary.txt" 2>/dev/null
@@ -118,14 +136,40 @@ mark() {   # boot-relative time from /proc/uptime (root) + wall clock + logcat m
     root "log -t IX_MARK 'IX_ROUTE_$STAMP-$1'" || fail "marcador $1"
 }
 
+pkg_field() { root "dumpsys package $1" | awk -F= -v k="$2" '$0 ~ "^ *"k"=" {print $2; exit}' | awk '{print $1}'; }
+
 # ---------------------------------------------------------------- environment (metadata only)
 {
-    echo "run=$STAMP"
-    echo "props: $PROP='$old_prop' $REGION='$old_region' $TARGET='$target'"
-    for p in "$TEST" "$PROD" io.github.chimio.inxlocker io.github.igorcv88.oneuiliquidglass; do
-        v=$(root "dumpsys package $p" | awk -F= '/versionName=/{print $2; exit}') || v=''
-        echo "package $p version=${v:-ausente}"
+    echo "run=$STAMP alvo=$alvo ($PKG)"
+    echo "props originais: $PROP='$old_prop' $REGION='$old_region' $TARGET='$old_target'"
+    for p in "$PROD" "$TEST" "$INXLOCKER" "$OULG"; do
+        if root "pm path $p" | grep -q '^package:'; then
+            echo "package $p versionName=$(pkg_field "$p" versionName) versionCode=$(pkg_field "$p" versionCode) lastUpdateTime=$(root "dumpsys package $p" | awk -F= '/lastUpdateTime=/{print $2; exit}')"
+        else
+            echo "package $p ausente"
+        fi
     done
+    # Installed build identity: base.apk SHA-256 and, when unzip exists, the dex CRC32/size the
+    # OULG tables key on. The official 26.09 online APK is fe7ac473…ae85b (workflow run 49312381841).
+    apk=$(root "pm path $PKG" | sed -n 's/^package://p' | grep '/base.apk$' | head -1)
+    echo "alvo base.apk sha256=$(root "sha256sum '$apk'" | awk '{print $1}')"
+    if command -v unzip >/dev/null; then
+        root "cat '$apk'" > "$out/.alvo.apk" && unzip -v "$out/.alvo.apk" 'classes*.dex' \
+            | awk '$NF ~ /^classes[0-9]*\.dex$/ {print "dex " $NF " crc=" $7 " size=" $1}'
+        rm -f "$out/.alvo.apk"
+    else
+        echo "dex: unzip ausente no Termux (pkg install unzip); o OULG registra o resultado em IX_NAMES/IX_PROBE"
+    fi
+    # Installed OULG identity, to compare with oulgNonce in IX_NAMES (code actually loaded by LSPosed).
+    oapk=$(root "pm path $OULG" | sed -n 's/^package://p' | grep '/base.apk$' | head -1)
+    if [[ -n $oapk ]]; then
+        echo "OULG base.apk sha256=$(root "sha256sum '$oapk'" | awk '{print $1}')"
+        if command -v unzip >/dev/null; then
+            root "cat '$oapk'" > "$out/.oulg.apk" && unzip -p "$out/.oulg.apk" oulg/build-info.txt \
+                | grep -E '^(commit|versionName|versionCode|nonce)=' | sed 's/^/OULG instalado /'
+            rm -f "$out/.oulg.apk"
+        fi
+    fi
     # System resolution per format, without any app's remembered choice (who can receive it).
     for spec in 'apk application/vnd.android.package-archive' 'apkm application/vnd.apkm' \
                 'xapk application/xapk-package-archive' 'apks application/octet-stream'; do
@@ -136,12 +180,13 @@ mark() {   # boot-relative time from /proc/uptime (root) + wall clock + logcat m
     done
 } > "$out/environment.txt"
 
-ask "Feche operações pendentes do InstallerX. Tenha à mão: um .apk, um .apkm e um .xapk (e opcionalmente .apks, atualização ou desinstalação). Use o gerenciador de arquivos de sempre, sem trocar o app padrão." || exit 0
+ask "Alvo: $PKG. Feche operações pendentes do InstallerX. Tenha à mão os arquivos das etapas (APK, APKM; opcionalmente XAPK/APKS). Use o gerenciador de arquivos de sempre, sem trocar o app padrão." || exit 0
 
-stop_pkg "$TEST" || fail "não foi possível encerrar $TEST"
+stop_pkg "$PKG" || fail "não foi possível encerrar $PKG"
+verified "$TARGET" "$TARGET_VALUE" || fail "$TARGET"
 verified "$REGION" optic || fail "$REGION"
 verified "$PROP" validate || fail "$PROP"
-status "vidro em modo validate no próximo início do $TEST (alvo: ${target:-test})"
+status "vidro em modo validate no próximo início de $PKG"
 
 # Screenshot once per new focused InstallerX window, after the enter animation settles.
 watch_focus() {
@@ -197,40 +242,64 @@ extract() {
     END { if (!begin || !end) exit 1 }' > "$out/$stage.log" || { echo "logcat ou marcadores incompletos em $stage" >&2; return 1; }
 }
 
+last() { grep -o "event=$1.*" "$2" | tail -1; }
+
+# One explicit verdict per stage, in the order the chain can break.
 conclude() {
-    local stage=$1 log="$out/$1.log" who route glass inx
+    local stage=$1 log="$out/$1.log" who route verdict inx names
     who=$(grep -oE "($TEST|$PROD)/[A-Za-z0-9_.\$]+" "$log" | sort -u | tr '\n' ' ')
     if grep -q "wm_create_activity.*$TEST/" "$log"; then route=".test"
     elif grep -q "wm_create_activity.*$PROD/" "$log"; then route="PRODUÇÃO"
     elif grep -qE "wm_set_resumed_activity.*($TEST|$PROD)/" "$log"; then route="InstallerX já aberto (sem nova activity)"
     else route="nenhum InstallerX"; fi
-    if grep -q 'event=IX_FINAL' "$log"; then glass=$(grep -o 'event=IX_FINAL.*' "$log" | tail -1)
-    elif grep -q 'event=IX_PROBE ready=0' "$log"; then glass='módulo carregado e recusado (pacote não é o alvo)'
-    elif grep -q 'event=IX_PROBE ready=1' "$log"; then glass='módulo carregado, nenhum diálogo concluído'
-    else glass='nenhuma linha OULG (processo fora do escopo LSPosed, ou já em execução antes da etapa)'; fi
+    names=$(last IX_NAMES "$log")
+    if grep -q 'IX_PROBE ready=0 reason=not-target' "$log"; then verdict="not-target: o processo aberto não é o alvo ($alvo)"
+    elif grep -q 'IX_PROBE ready=0 reason=unmapped-build' "$log"; then verdict="unmapped-build: $(last 'IX_PROBE ready=0' "$log")"
+    elif grep -q 'IX_PROBE_FAILED' "$log"; then verdict="falha de inicialização: $(last IX_PROBE_FAILED "$log")"
+    elif ! grep -q 'event=IX_PROBE ready=1' "$log"; then
+        if [[ $route == "nenhum InstallerX" ]]; then verdict='sem InstallerX nesta etapa'
+        else verdict='falha de injeção: nenhuma linha OULG (fora do escopo LSPosed, ou processo já em execução antes da etapa)'; fi
+    elif grep -qE 'IX_(HOST|POSITION|OUTLINE|ACTION)_ABI .*(error|anchor=none)|IX_ACTION_TONE available=0' "$log"; then
+        verdict="falha de resolução de símbolo (ver linhas ABI abaixo)"
+    elif grep -q 'IX_FINAL .*failed=true' "$log"; then verdict="falha de aplicação visual: $(last IX_FINAL "$log")"
+    elif grep -q 'event=IX_FINAL' "$log"; then verdict="aplicado: $(last IX_FINAL "$log")"
+    else verdict='resolvido e pronto, nenhum diálogo concluído'; fi
     inx=$(grep -o 'route decision=.*\|routed from=.*' "$log" | sort -u)
     {
         echo "== $stage"
-        echo "alvo efetivo: $route"
+        echo "alvo efetivo: $route   (alvo do vidro: $PKG)"
         echo "componentes: ${who:-nenhum}"
         grep -o 'START u0 {[^}]*}[^(]*' "$log" | grep -E "$TEST|$PROD" | sed 's/^/start: /' | sort -u
         if [[ -n $inx ]]; then sed 's/^/InxLocker: /' <<< "$inx"
         else echo 'InxLocker: sem linha de rota (sem interceptação, versão antiga ou log de depuração desligado)'; fi
-        echo "OULG: $glass"
+        echo "OULG modo: ${names:-sem IX_NAMES}"
+        grep -oE 'event=IX_(HOST_ABI|OUTLINE_ABI|POSITION_ABI|ACTION_TONE|DRAW_NODE_HOOK) .*' "$log" | sort -u | sed 's/^event=/  /'
+        grep -oE 'event=IX_POSITION .*' "$log" | sort -u | sed 's/^event=/janela: /'
+        grep -oE 'event=IX_(ACTION|SEPARATORS|MATERIAL) .*' "$log" | sort | uniq -c | sort -rn | head -6 | sed 's/^/  /'
+        echo "OULG: $verdict"
         [[ -f "$out/focus.txt" ]] && grep "^shot=$stage-" "$out/focus.txt" | sed 's/^/captura: /'
         echo
     } >> "$out/summary.txt"
 }
 
-n=0
-for spec in 'APK:um .apk' 'APKM:um .apkm' 'XAPK:um .xapk' 'LIVRE:um .apks, uma atualização ou uma desinstalação'; do
+stages=(
+    'APK:abrir um .apk (instalação nova ou atualização)'
+    'APKM:abrir um .apkm'
+    'VERSAO:atualização, reinstalação ou downgrade (o que tiver disponível)'
+    'DESINSTALAR:desinstalar um app pelo InstallerX'
+    'FILES:instalar um APK pelo Files by Google (confirmação de sessão)'
+    'MIUIX:um diálogo de operação com o tema Miuix; depois abra a tela principal do InstallerX e confira que ela continua nativa'
+    'XAPK_APKS:opcional: abrir um .xapk ou .apks'
+)
+total=${#stages[@]} n=0
+for spec in "${stages[@]}"; do
     stage=${spec%%:*}; what=${spec#*:}; ((n+=1))
-    ask "Etapa $n/4 ($stage): pronto para abrir $what?" || { printf '== %s: pulada\n\n' "$stage" >> "$out/summary.txt"; continue; }
+    ask "Etapa $n/$total ($stage): $what. Pronto?" || { printf '== %s: pulada\n\n' "$stage" >> "$out/summary.txt"; continue; }
     mark "$stage-begin"
     touch "$out/.running" || fail 'arquivo de controle'
     watch_focus "$stage" &
     worker=$!
-    while ! ask "Abra $what como de costume. Mantenha o diálogo visível ~2 s (captura automática), cancele e volte ao Termux. Enter encerra a etapa."; do
+    while ! ask "Execute a etapa. Mantenha cada diálogo visível ~2 s (captura automática), conclua ou cancele e volte ao Termux. Enter encerra a etapa."; do
         echo 'A etapa já começou: encerre-a com Enter (q encerra tudo).'
     done
     stop_watch

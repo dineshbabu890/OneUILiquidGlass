@@ -135,8 +135,17 @@ final class IxDraw {
             Method outline = names.methodOf(c.getClassLoader(), x -> x.getDeclaringClass() == c
                     && x.getReturnType() == void.class && !Modifier.isStatic(x.getModifiers())
                     && x.getParameterTypes().length == 1, IxProbe.BACKGROUND_NODE + ".drawOutline");
+            // Order: drawOutline, then the mapped draw, then the structural draw found above (fallback).
+            Method draw = outline != null ? null : names.methodOf(c.getClassLoader(), x -> x.getDeclaringClass() == c
+                    && x.getReturnType() == void.class && !Modifier.isStatic(x.getModifiers())
+                    && x.getParameterTypes().length == 1, IxProbe.BACKGROUND_NODE + ".draw");
+            String using = outline != null ? "outline" : draw != null ? "mapped-draw" : m != null ? "structural-draw" : "none";
             if (outline != null) m = outline;
-            else if (IxGate.validation) IxLog.line("IX_OUTLINE_ABI", "outline=" + names.status(IxProbe.BACKGROUND_NODE + ".drawOutline") + " using=draw");
+            else if (draw != null) {
+                if (m != null && !m.equals(draw)) IxLog.line("IX_OUTLINE_ABI", "structural=" + m.getName() + " mapped=" + draw.getName() + " using=mapped");
+                m = draw;
+            }
+            if (IxGate.validation) IxLog.line("IX_OUTLINE_ABI", "outline=" + names.status(IxProbe.BACKGROUND_NODE + ".drawOutline") + " using=" + using);
         }
         if (m == null) return;
         synchronized (HOOKED_DRAW) {

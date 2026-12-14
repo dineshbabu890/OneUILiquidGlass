@@ -7,76 +7,123 @@ import de.robv.android.xposed.XposedBridge;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 
-/** Only the content color read inside MD3 installer DialogButtonsKt.InnerButton. */
+/**
+ * The text colour of InnerButton's actions, in the test build and in R8-obfuscated releases.
+ *
+ * <p>InnerButton builds its colours with ButtonDefaults.buttonColors(container, content), which is
+ * MaterialTheme.colorScheme.defaultButtonColors.copy(container, content, Unspecified, Unspecified).
+ * ButtonColors.copy survives R8 (26.09: a residual "(JJJJ)" method) while the ColorScheme getters
+ * do not, so only the content argument of that call is replaced, and only while InnerButton is on
+ * this thread's stack. Container, disabled colours, press feedback and recomposition stay native;
+ * no ColorScheme field is ever written.
+ *
+ * <p>Rule: every enabled action reads as one neutral text (onSurface), a destructive action as the
+ * scheme's error colour. onSurface is recovered from the receiver itself (its disabled content is
+ * onSurface at 38 %); error from the ColorScheme whose cached default ButtonColors is the receiver.
+ */
 final class IxActions {
-    private static final ThreadLocal<Method> tone = new ThreadLocal<>();
-
+    private static final ThreadLocal<int[]> role = new ThreadLocal<>();
+    private static final java.util.Set<Object> schemes =
+            java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
     private static final String MD3 = "com.rosan.installer.ui.family.md3.installer.dialog.";
     private static final String PAGE = "com.rosan.installer.ui.page.main.installer.dialog.";
-    private static final String SCHEME = "androidx.compose.material3.ColorScheme.";
+    static final String COLORS = "androidx.compose.material3.ButtonColors";
+    static final String SCHEME = "androidx.compose.material3.ColorScheme";
 
     static void install(ClassLoader loader) {
         IxNames names = IxNames.current;
         try {
             Class<?> button = names.load(loader, MD3+"DialogButton", PAGE+"DialogButton");
-            if (button == null) { IxLog.line("IX_ACTION_ABI", "button=absent build=" + names.label); return; }
-            // Fields, not getters: R8 inlines the getters in releases, the fields survive in every build.
+            Class<?> colors = names.load(loader, COLORS);
+            Class<?> scheme = names.load(loader, SCHEME);
             Field enabled = names.fieldOf(loader, MD3+"DialogButton#enabled", PAGE+"DialogButton#enabled");
             Field label = names.fieldOf(loader, MD3+"DialogButton#text", PAGE+"DialogButton#text");
-            Method inner = names.methodOf(loader, m -> m.getParameterTypes().length > 0 && m.getParameterTypes()[0] == button,
+            Method inner = button == null ? null : names.methodOf(loader,
+                    m -> m.getParameterTypes().length > 0 && m.getParameterTypes()[0] == button,
                     MD3+"DialogButtonsKt.InnerButton", PAGE+"DialogButtonsKt.InnerButton");
-            // The tone is swapped where InnerButton reads onPrimaryContainer. Releases inline that
-            // getter into a field read, which no hook can intercept: the tone is then unavailable,
-            // and the glass, fill suppression and separators still apply.
-            java.util.function.Predicate<Method> getter = m -> m.getReturnType() == long.class && m.getParameterTypes().length == 0;
-            Method accent = names.methodOf(loader, getter, SCHEME+"getPrimary-0d7_KjU");
-            Method error = names.methodOf(loader, getter, SCHEME+"getError-0d7_KjU");
-            Method neutral = names.methodOf(loader, getter, SCHEME+"getOnSurface-0d7_KjU");
-            Method original = names.methodOf(loader, getter, SCHEME+"getOnPrimaryContainer-0d7_KjU");
-            if (enabled == null || label == null || inner == null || accent == null || error == null || neutral == null || original == null) {
-                IxLog.line("IX_ACTION_TONE", "available=0 inner=" + (inner != null) + " fields=" + (enabled != null && label != null)
-                        + " getter=" + names.status(SCHEME+"getOnPrimaryContainer-0d7_KjU") + " build=" + names.label);
+            Method copy = colors == null ? null : names.methodOf(loader, m -> m.getReturnType() == colors
+                    && !java.lang.reflect.Modifier.isStatic(m.getModifiers())
+                    && java.util.Arrays.equals(m.getParameterTypes(), new Class<?>[]{long.class,long.class,long.class,long.class}),
+                    COLORS+".copy-jRlVdoo");
+            Field disabledContent = names.fieldOf(loader, COLORS+"#disabledContentColor");
+            Field cached = names.fieldOf(loader, SCHEME+"#defaultButtonColorsCached");
+            Field error = names.fieldOf(loader, SCHEME+"#error");
+            if (enabled == null || label == null || inner == null || copy == null || disabledContent == null) {
+                IxLog.line("IX_ACTION_TONE", "available=0 inner=" + (inner != null) + " copy=" + (copy != null)
+                        + " fields=" + (enabled != null && label != null && disabledContent != null) + " build=" + names.label);
                 return;
             }
+            boolean destructive = scheme != null && cached != null && error != null && cached.getType() == colors
+                    && error.getType() == long.class;
+            if (destructive) XposedBridge.hookAllConstructors(scheme, new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam p) {
+                    if (!p.hasThrowable()) synchronized (schemes) { schemes.add(p.thisObject); }
+                }
+            });
             XposedBridge.hookMethod(inner,new XC_MethodHook() {
                 @Override protected void beforeHookedMethod(MethodHookParam p) {
-                    p.setObjectExtra("ixPriorTone",tone.get());
-                    tone.remove();
+                    p.setObjectExtra("ixPriorRole",role.get());
+                    role.remove();
                     View decor = IxComposeHost.activeInstaller();
                     if (decor == null || !IxGate.probe() || IxGate.validation && "native".equals(IxGate.read(IxGate.REGION))) return;
                     try {
                         if (!enabled.getBoolean(p.args[0])) return;
                         Object text = label.get(p.args[0]);
                         if (!(text instanceof String)) return;
-                        int role = role(decor.getContext(),(String)text);
-                        if (role == ERROR) tone.set(error);
-                        else if (role == NEUTRAL) tone.set(neutral);
-                        else if (role == ACCENT) tone.set(accent);
-                        else if (IxGate.validation) IxLog.line("IX_ACTION_TONE","role=unmapped");
-                    } catch (ReflectiveOperationException | RuntimeException ignored) { tone.remove(); }
+                        int r = role(decor.getContext(),(String)text);
+                        if (r == UNMAPPED && IxGate.validation) IxLog.line("IX_ACTION_TONE","role=unmapped");
+                        role.set(new int[]{r});
+                    } catch (ReflectiveOperationException | RuntimeException ignored) { role.remove(); }
                 }
                 @Override protected void afterHookedMethod(MethodHookParam p) {
-                    Method previous = (Method)p.getObjectExtra("ixPriorTone");
-                    if (previous == null) tone.remove(); else tone.set(previous);
+                    int[] previous = (int[])p.getObjectExtra("ixPriorRole");
+                    if (previous == null) role.remove(); else role.set(previous);
                 }
             });
-            XposedBridge.hookMethod(original,new XC_MethodHook() {
-                @Override protected void afterHookedMethod(MethodHookParam p) {
-                    Method value = tone.get();
-                    if (value == null || p.hasThrowable()) return;
-                    tone.remove();
-                    try { p.setResult(value.invoke(p.thisObject)); }
-                    catch (ReflectiveOperationException | RuntimeException ignored) { /* keep original */ }
+            XposedBridge.hookMethod(copy,new XC_MethodHook() {
+                @Override protected void beforeHookedMethod(MethodHookParam p) {
+                    int[] r = role.get();
+                    if (r == null) return;
+                    role.remove(); // one copy per InnerButton composition: never leak into nested buttons
+                    try {
+                        long neutral = opaque(disabledContent.getLong(p.thisObject));
+                        long tone = neutral;
+                        if (r[0] == ERROR && destructive) {
+                            Long e = errorOf(p.thisObject, cached, error);
+                            if (e != null) tone = e;
+                        }
+                        if (tone != 0L) p.args[1] = tone;
+                    } catch (ReflectiveOperationException | RuntimeException ignored) { /* keep native */ }
                 }
             });
+            IxLog.line("IX_ACTION_TONE", "available=1 destructive=" + destructive + " copy="
+                    + copy.getDeclaringClass().getName() + "." + copy.getName() + " build=" + names.label);
         } catch (Throwable e) { IxLog.error("IX_ACTION_ABI",e); }
+    }
+
+    /** The scheme's error colour when receiver is that scheme's cached default ButtonColors. */
+    private static Long errorOf(Object receiver, Field cached, Field error) throws IllegalAccessException {
+        synchronized (schemes) {
+            for (Object s : schemes)
+                if (s != null && cached.get(s) == receiver) return error.getLong(s);
+        }
+        return null;
+    }
+
+    /**
+     * Same colour at full alpha, for an sRGB packed Compose Color (ARGB in the high 32 bits,
+     * colour-space id 0 in the low 6 bits). Any other colour space returns 0 (keep native).
+     */
+    static long opaque(long packed) {
+        if ((packed & 0x3fL) != 0L) return 0L;
+        return ((packed >>> 32) | 0xff000000L) << 32;
     }
 
     static final int UNMAPPED = 0, ACCENT = 1, NEUTRAL = 2, ERROR = 3;
 
     /*
-     * One rule for every operation dialog (InstallerX md3 dialogs, source f88bdf4): the action that
-     * performs the operation is accent, navigation and dismissal are neutral, removal is error.
+     * Roles of every operation dialog's labels (source f88bdf4 and official 26.09). Accent and
+     * neutral now render alike (one neutral text); the distinction stays for logs and tests.
      * The primary labels are InstallStateUiMapper's buttonTextId values; a missing entry ("upgrade"
      * before this table) silently rendered the primary action neutral.
      */

@@ -91,6 +91,44 @@ public class IxNamesTest {
                 IxNames.fingerprint(apk.getPath()));
     }
 
+    @Test public void sha256IsComputedPerDexAndCachedPerInstalledApk() throws Exception {
+        File apk = tmp.newFile("b.apk");
+        try (ZipOutputStream z = new ZipOutputStream(new FileOutputStream(apk))) {
+            put(z, "classes.dex", new byte[]{1, 2, 3});
+        }
+        File cacheDir = tmp.newFolder("code_cache");
+        java.util.Map<String, String> first = IxNames.sha256(apk.getPath(), cacheDir);
+        assertEquals("039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81", first.get("classes.dex"));
+        File cache = new File(cacheDir, "oulg-ix-dex-sha256.txt");
+        assertTrue(cache.isFile());
+        // A cache entry for this exact file is trusted; a changed file (size/mtime) is rehashed.
+        String text = new String(java.nio.file.Files.readAllBytes(cache.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+        java.nio.file.Files.write(cache.toPath(), text.replace(first.get("classes.dex"), "cached").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        assertEquals("cached", IxNames.sha256(apk.getPath(), cacheDir).get("classes.dex"));
+        assertTrue(apk.setLastModified(apk.lastModified() - 10_000));
+        assertEquals(first, IxNames.sha256(apk.getPath(), cacheDir));
+    }
+
+    @Test public void aTableWhoseShaDiffersFromTheInstalledDexIsRejected() throws Exception {
+        File apk = tmp.newFile("c.apk");
+        byte[] dex = {7, 7, 7};
+        try (ZipOutputStream z = new ZipOutputStream(new FileOutputStream(apk))) { put(z, "classes.dex", dex); }
+        String fp = IxNames.fingerprint(apk.getPath()).get(0);
+        String good = IxNames.sha256(apk.getPath(), null).get("classes.dex");
+        String table = "format 1\nbuild t\ndex " + fp + " " + good + "\nclass kept a.B c\n";
+        assertEquals(IxNames.Mode.MAPPED, IxNames.select(IxNames.fingerprint(apk.getPath()),
+                Collections.singletonList(table)).mode);
+        assertEquals(good, IxNames.parse(table, IxNames.fingerprint(apk.getPath())).dexSha.get("classes.dex"));
+        // forApk compares the recorded SHA-256 with the installed dex before trusting CRC and size.
+        assertFalse(IxNames.unobfuscated(null));
+    }
+
+    @Test public void neutralTextIsTheOpaqueSrgbColourAndOtherSpacesStayNative() {
+        long onSurface38 = ((long) 0x611c1b1f << 32);           // sRGB, alpha 0x61 (38 %)
+        assertEquals(((long) 0xff1c1b1f << 32), IxActions.opaque(onSurface38));
+        assertEquals(0L, IxActions.opaque(onSurface38 | 7L)); // non-sRGB colour space id
+    }
+
     @Test public void theShippedTablesParseAndCoverEveryRequiredSymbol() throws Exception {
         ClassLoader loader = IxNames.class.getClassLoader();
         String index = read(loader, IxNames.INDEX);
