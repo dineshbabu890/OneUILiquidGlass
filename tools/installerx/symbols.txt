@@ -1,0 +1,43 @@
+# Every name OULG resolves by reflection inside InstallerX Revived.
+# kind   original (class | class#field | class.method)
+# A method R8 inlined has no residual body: the extractor reports it as "inlined",
+# and the runtime must reach that behaviour through a surviving symbol instead.
+class  com.rosan.installer.ui.family.md3.installer.dialog.DialogButton
+field  com.rosan.installer.ui.family.md3.installer.dialog.DialogButton#text
+field  com.rosan.installer.ui.family.md3.installer.dialog.DialogButton#enabled
+method com.rosan.installer.ui.family.md3.installer.dialog.DialogButton.getText
+method com.rosan.installer.ui.family.md3.installer.dialog.DialogButton.getEnabled
+method com.rosan.installer.ui.family.md3.installer.dialog.DialogButtonsKt.InnerButton
+class  com.rosan.installer.R$string
+class  androidx.compose.material3.ColorScheme
+field  androidx.compose.material3.ColorScheme#primary
+field  androidx.compose.material3.ColorScheme#error
+field  androidx.compose.material3.ColorScheme#onSurface
+field  androidx.compose.material3.ColorScheme#onPrimaryContainer
+method androidx.compose.material3.ColorScheme.getPrimary-0d7_KjU
+method androidx.compose.material3.ColorScheme.getError-0d7_KjU
+method androidx.compose.material3.ColorScheme.getOnSurface-0d7_KjU
+method androidx.compose.material3.ColorScheme.getOnPrimaryContainer-0d7_KjU
+class  androidx.compose.ui.Modifier
+class  androidx.compose.ui.graphics.Shape
+class  androidx.compose.runtime.Composer
+class  androidx.compose.runtime.ComposerImpl
+class  androidx.compose.ui.node.NodeCoordinator
+method androidx.compose.ui.node.NodeCoordinator.getSize-YbymL2g
+class  androidx.compose.ui.node.LayoutNode
+method androidx.compose.ui.node.LayoutNode.invalidateLayers$androidx_compose_ui_ui
+class  androidx.compose.ui.node.LayoutNodeDrawScope
+field  androidx.compose.ui.node.LayoutNodeDrawScope#drawNode
+class  androidx.compose.ui.graphics.drawscope.ContentDrawScope
+class  androidx.compose.foundation.BackgroundNode
+method androidx.compose.foundation.BackgroundNode.draw
+method androidx.compose.foundation.BackgroundNode.drawOutline
+method androidx.compose.foundation.BackgroundNode.drawRect
+class  com.rosan.installer.ui.family.md3.installer.components.PositionDialogKt
+method com.rosan.installer.ui.family.md3.installer.components.PositionDialogKt.PositionDialog_LYo5umU$lambda$0
+method com.rosan.installer.ui.family.md3.installer.components.PositionDialogKt.PositionDialog-LYo5umU
+class  com.rosan.installer.ui.util.BlurUtilKt
+method com.rosan.installer.ui.util.BlurUtilKt.findCurrentWindow
+class  kotlin.jvm.functions.Function0
+class  kotlin.jvm.functions.Function2
+class  kotlin.Unit

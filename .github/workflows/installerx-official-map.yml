@@ -1,0 +1,147 @@
+name: InstallerX official build symbol map
+# Rebuilds an official InstallerX Revived release from its tag and accepts the R8 mapping only
+# when every rebuilt classes*.dex is byte-identical to the dex inside the official APK. Only then
+# is the mapping the one the official build was made with. No secret is used: upstream code is
+# built with read-only permissions and the default debug key (the signature does not touch dex).
+on:
+  pull_request:
+    paths:
+      - .github/workflows/installerx-official-map.yml
+      - tools/installerx/**
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Official release tag (empty = latest stable)
+        required: false
+        default: ""
+permissions:
+  contents: read
+  # The upstream settings resolve Miuix from GitHub Packages, which requires a token even for
+  # public packages. The job token carries only contents:read and packages:read.
+  packages: read
+concurrency:
+  group: ix-official-map-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  reproduce:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      UPSTREAM: wxxsfxyzm/InstallerX-Revived
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: oulg
+          persist-credentials: false
+
+      - name: Resolve the official release
+        id: rel
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_INPUT: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [[ -n "${TAG_INPUT:-}" ]]; then
+            [[ "$TAG_INPUT" =~ ^v[0-9]+(\.[0-9]+){1,3}$ ]] || { echo "::error::bad tag $TAG_INPUT"; exit 1; }
+            TAG="$TAG_INPUT"
+          else
+            TAG=$(gh api "repos/$UPSTREAM/releases/latest" --jq .tag_name)
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          mkdir -p official
+          gh api "repos/$UPSTREAM/releases/tags/$TAG" --jq '.assets[]|select(.name|endswith(".apk"))|.name+" "+.browser_download_url' > official/assets.txt
+          cat official/assets.txt
+          test -s official/assets.txt
+          while read -r name url; do
+            [[ "$name" =~ ^[A-Za-z0-9._+-]+\.apk$ ]] || { echo "::error::unexpected asset name"; exit 1; }
+            curl -fsSL --retry 3 -o "official/$name" "$url"
+          done < official/assets.txt
+          sha256sum official/*.apk
+
+      - name: Check out the upstream tag
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ env.UPSTREAM }}
+          ref: ${{ steps.rel.outputs.tag }}
+          path: upstream
+          persist-credentials: false
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: zulu
+          java-version: "25"
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-disabled: true
+
+      - name: Read the official version name
+        id: ver
+        run: |
+          set -euo pipefail
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;35.0.0' >/dev/null
+          AAPT2="$ANDROID_HOME/build-tools/35.0.0/aapt2"
+          : > official/badging.txt
+          for apk in official/*.apk; do
+            line=$("$AAPT2" dump badging "$apk" | head -1)
+            echo "$(basename "$apk") $line" | tee -a official/badging.txt
+          done
+          NAMES=$(grep -o "versionName='[^']*'" official/badging.txt | sort -u)
+          [[ $(wc -l <<< "$NAMES") -eq 1 ]] || { echo "::error::assets disagree on versionName"; exit 1; }
+          echo "name=$(sed "s/versionName='\(.*\)'/\1/" <<< "$NAMES")" >> "$GITHUB_OUTPUT"
+
+      - name: Rebuild the official variants
+        working-directory: upstream
+        env:
+          VERSION_NAME: ${{ steps.ver.outputs.name }}
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleOnlineStableRelease assembleOfflineStableRelease -PVERSION_NAME="$VERSION_NAME"
+
+      - name: Compare dex byte for byte and extract the symbol table
+        env:
+          TAG: ${{ steps.rel.outputs.tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          status=0
+          for flavor in online offline; do
+            official=$(ls official/*.apk | grep -i -- "-$flavor-" | head -1 || true)
+            rebuilt=$(find upstream/app/build/outputs/apk/${flavor}Stable/release -name '*.apk' | head -1)
+            mapping=upstream/app/build/outputs/mapping/${flavor}StableRelease/mapping.txt
+            if [[ -z "$official" || -z "$rebuilt" || ! -s "$mapping" ]]; then
+              echo "$flavor: missing official=$official rebuilt=$rebuilt mapping=$(test -s "$mapping" && echo yes || echo no)" | tee -a out/report.txt
+              status=1; continue
+            fi
+            rm -rf d && mkdir -p d/o d/r
+            unzip -q -o "$official" 'classes*.dex' -d d/o
+            unzip -q -o "$rebuilt" 'classes*.dex' -d d/r
+            (cd d/o && sha256sum classes*.dex | sort -k2) > "out/$flavor-official-dex.txt"
+            (cd d/r && sha256sum classes*.dex | sort -k2) > "out/$flavor-rebuilt-dex.txt"
+            if cmp -s "out/$flavor-official-dex.txt" "out/$flavor-rebuilt-dex.txt"; then
+              echo "$flavor: REPRODUCED $(basename "$official")" | tee -a out/report.txt
+              args=()
+              while read -r h f; do args+=(--dex "$f:$h"); done < "out/$flavor-official-dex.txt"
+              python3 -I oulg/tools/installerx/ix_symbols.py "$mapping" oulg/tools/installerx/symbols.txt \
+                --label "$TAG $flavor" "${args[@]}" > "out/ix-symbols-$TAG-$flavor.txt"
+              cat "out/ix-symbols-$TAG-$flavor.txt"
+            else
+              echo "$flavor: NOT REPRODUCED $(basename "$official")" | tee -a out/report.txt
+              diff "out/$flavor-official-dex.txt" "out/$flavor-rebuilt-dex.txt" | tee -a out/report.txt || true
+              status=1
+            fi
+          done
+          cat out/report.txt >> "$GITHUB_STEP_SUMMARY"
+          exit $status
+
+      - name: Keep the verified tables for one day
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: installerx-official-symbols
+          path: out/
+          if-no-files-found: ignore
+          retention-days: 1
