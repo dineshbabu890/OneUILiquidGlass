@@ -15,7 +15,9 @@ import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.DrawableWrapper;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.inputmethodservice.InputMethodService;
 import android.view.View;
 import android.view.ViewGroup;
@@ -267,7 +269,7 @@ public final class KeyboardHooks {
                 clearGboardOpaqueChildren((ViewGroup) bv.board, bv.board.getWidth(), bv.board.getHeight(), bv.keys, 0);
             }
             for (View key : bv.keys) {
-                attachKey(key, dark, p);
+                attachGboardKey(key, dark, p);
             }
         } else {
             boolean hasToolbar = bv.toolbar != null && bv.toolbar.isShown()
@@ -393,13 +395,24 @@ public final class KeyboardHooks {
             String cls = c.getClass().getSimpleName().toLowerCase(Locale.ROOT);
             String entry = entryName(c).toLowerCase(Locale.ROOT);
 
-            if (cls.contains("softkeyview") || cls.contains("keyview") || entry.startsWith("key_pos_")) {
-                keys.add(c);
-                continue;
-            }
             if (cls.contains("popup") || cls.contains("bubble") || cls.contains("preview")
                     || entry.contains("popup") || entry.contains("tooltip")) {
                 continue;
+            }
+            boolean namedKey = cls.contains("softkeyview") || cls.contains("keyview") || entry.startsWith("key_pos_");
+            boolean keySized = c.getWidth() >= boardW * 0.055f && c.getWidth() <= boardW * 0.56f
+                    && c.getHeight() >= boardH * 0.055f && c.getHeight() <= boardH * 0.24f;
+            if (namedKey) {
+                keys.add(c);
+                collectKeyBgChildren(c, keys, 0);
+                continue;
+            }
+            if (keySized && !(c instanceof ImageView)) {
+                Drawable bg = c.getBackground();
+                if (bg != null && !(bg instanceof GlassSlabDrawable)
+                        && !(bg instanceof ColorDrawable && ((ColorDrawable) bg).getAlpha() == 0)) {
+                    keys.add(c);
+                }
             }
 
             boolean fullWide = c.getWidth() >= boardW * 0.72f;
@@ -585,6 +598,64 @@ public final class KeyboardHooks {
             }
         }
         return blur;
+    }
+
+    private static void collectKeyBgChildren(View v, List<View> keys, int depth) {
+        if (!(v instanceof ViewGroup) || depth > 2) return;
+        ViewGroup vg = (ViewGroup) v;
+        for (int i = 0; i < vg.getChildCount(); i++) {
+            View c = vg.getChildAt(i);
+            if (c == null || !c.isShown() || c instanceof ImageView) continue;
+            Drawable bg = c.getBackground();
+            if (bg != null && !(bg instanceof GlassSlabDrawable)
+                    && !(bg instanceof ColorDrawable && ((ColorDrawable) bg).getAlpha() == 0)) {
+                keys.add(c);
+            }
+            collectKeyBgChildren(c, keys, depth + 1);
+        }
+    }
+
+    private static void attachGboardKey(View key, boolean dark, Prefs p) {
+        try {
+            Drawable bg = key.getBackground();
+            if (bg == null || bg instanceof GlassSlabDrawable) return;
+            boolean accent = isAccent(key);
+            int pct = accent ? p.accentTint : p.keyTint;
+            int alpha = clampByte(Math.round(pct * 2.55f));
+            applyDrawableAlpha(bg.mutate(), alpha, p.rim == 0);
+
+            if (p.reflection > 0 || p.rim > 0) {
+                float kr = 8f * key.getResources().getDisplayMetrics().density;
+                if (bg instanceof GradientDrawable) {
+                    float gr = ((GradientDrawable) bg).getCornerRadius();
+                    if (gr > 0) kr = gr;
+                }
+                Drawable fg = key.getForeground();
+                if (fg instanceof KeyGlassOverlay) {
+                    ((KeyGlassOverlay) fg).update(kr, dark, p.reflection, p.rim);
+                } else {
+                    key.setForeground(new KeyGlassOverlay(kr, dark, p.reflection, p.rim));
+                }
+            } else if (key.getForeground() instanceof KeyGlassOverlay) {
+                key.setForeground(null);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private static void applyDrawableAlpha(Drawable d, int alpha, boolean stripBorder) {
+        if (d == null) return;
+        d.setAlpha(alpha);
+        if (stripBorder && d instanceof GradientDrawable) {
+            try { ((GradientDrawable) d).setStroke(0, Color.TRANSPARENT); } catch (Throwable ignored) {}
+        }
+        if (d instanceof LayerDrawable) {
+            LayerDrawable ld = (LayerDrawable) d;
+            for (int i = 0; i < ld.getNumberOfLayers(); i++) {
+                applyDrawableAlpha(ld.getDrawable(i), alpha, stripBorder);
+            }
+        } else if (d instanceof DrawableWrapper) {
+            applyDrawableAlpha(((DrawableWrapper) d).getDrawable(), alpha, stripBorder);
+        }
     }
 
     private static void attachKey(View key, boolean dark, Prefs p) {
