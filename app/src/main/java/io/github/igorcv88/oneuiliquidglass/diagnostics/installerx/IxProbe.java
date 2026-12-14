@@ -22,14 +22,60 @@ public final class IxProbe {
     public static synchronized void install(ClassLoader loader, String pkg, android.content.pm.ApplicationInfo app) {
         if (installed) return;
         installed = true;
-        if (!IxGate.probeAtStart()) return;
-        String target = "release".equals(IxGate.read("debug.oulg.ixtarget")) ? PACKAGE : TEST_PACKAGE;
-        if (IxGate.glass && !pkg.equals(target)) {
-            // Proves "opened, in scope, declined by target" apart from "never loaded" (no line at all).
-            IxLog.line("IX_PROBE", "ready=0 reason=not-target package=" + pkg + " target=" + target
-                    + " pid=" + Process.myPid());
+        String override = IxGate.overrideAtStart();
+        if (IxGate.on(override)) {
+            // Diagnostics: the property decides, and selects which of the two builds it applies to.
+            IxGate.startFromProperty(override);
+            String target = "release".equals(IxGate.read(IxGate.TARGET)) ? PACKAGE : TEST_PACKAGE;
+            if (IxGate.glass && !pkg.equals(target)) {
+                // Proves "opened, in scope, declined by target" apart from "never loaded" (no line at all).
+                IxLog.line("IX_PROBE", "ready=0 reason=not-target package=" + pkg + " target=" + target
+                        + " pid=" + Process.myPid());
+                return;
+            }
+            IxLog.line("IX_GATE", "source=debug-prop mode=" + override + " package=" + pkg + " pid=" + Process.myPid());
+            start(loader, pkg, app);
             return;
         }
+        if (IxGate.forcedOff(override)) {
+            IxLog.line("IX_GATE", "source=debug-prop mode=off package=" + pkg + " pid=" + Process.myPid());
+            return;
+        }
+        IxSettings settings = IxSettings.fromLsposed();
+        if (settings.readable) {
+            fromSetting(settings, "lsposed-prefs", loader, pkg, app);
+            return;
+        }
+        // Preferences not redirected by LSPosed: ask the module's provider once the process has a
+        // Context, which is before any activity (and so before any dialog) exists.
+        try {
+            de.robv.android.xposed.XposedHelpers.findAndHookMethod(android.app.Application.class, "attach",
+                    android.content.Context.class, new de.robv.android.xposed.XC_MethodHook() {
+                        private boolean asked;
+                        @Override protected void afterHookedMethod(MethodHookParam p) {
+                            synchronized (IxProbe.class) {
+                                if (asked) return;
+                                asked = true;
+                            }
+                            fromSetting(IxSettings.fromProvider((android.content.Context) p.args[0]), "provider", loader, pkg, app);
+                        }
+                    });
+        } catch (RuntimeException | LinkageError e) {
+            IxLog.line("IX_GATE", "source=none reason=" + e.getClass().getSimpleName() + " package=" + pkg + " pid=" + Process.myPid());
+        }
+    }
+
+    private static void fromSetting(IxSettings s, String via, ClassLoader loader, String pkg,
+            android.content.pm.ApplicationInfo app) {
+        IxLog.line("IX_GATE", "source=settings via=" + via + " readable=" + (s.readable ? 1 : 0)
+                + " master=" + (s.master ? 1 : 0) + " installerx=" + (s.flag ? 1 : 0)
+                + " package=" + pkg + " pid=" + Process.myPid());
+        if (!s.on()) return;
+        IxGate.startFromSetting(s.live);
+        start(loader, pkg, app);
+    }
+
+    private static void start(ClassLoader loader, String pkg, android.content.pm.ApplicationInfo app) {
         // A build resolves names through a table proven for its exact dex (CRC, size, SHA-256), or by
         // its own names when they demonstrably exist (unobfuscated). Anything else installs nothing.
         String apkPath = app == null ? null : app.sourceDir;

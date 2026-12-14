@@ -598,4 +598,12 @@
     <string name="clock_date_desc">Independente do estilo do relógio e desligada por padrão: a data acima do relógio usa uma fonte de texto seminegrito, levemente translúcida quando o vidro está ativo. Desligada: data da Samsung</string>
     <string name="clock_date_on">Data no estilo Apple ativada</string>
     <string name="clock_date_off">Data da Samsung restaurada</string>
+    <string name="home_apps">Outros apps</string>
+    <string name="home_installerx">Diálogos do InstallerX</string>
+    <string name="home_installerx_glass">Vidro nos diálogos do InstallerX</string>
+    <string name="installerx_supported">Build %1$s reconhecida</string>
+    <string name="installerx_unsupported">Build não reconhecida · diálogos nativos</string>
+    <string name="installerx_not_installed">InstallerX não instalado</string>
+    <string name="installerx_test_only">Build de teste · verificada ao abrir</string>
+    <string name="installerx_on">Ligado a partir da próxima abertura do InstallerX · %1$s</string>
 </resources>

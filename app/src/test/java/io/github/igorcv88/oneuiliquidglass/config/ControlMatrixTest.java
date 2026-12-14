@@ -184,6 +184,13 @@ public class ControlMatrixTest {
                         .append(effect).append(" | inativo (opt-in) | ativo | ativo |\n");
                 continue;
             }
+            if (k.equals(ProductFlags.INSTALLERX)) {
+                // Read in InstallerX's own process at its start, never by SystemUI.
+                String probe = new String(Files.readAllBytes(SRC.resolve("diagnostics/installerx/IxSettings.java")), StandardCharsets.UTF_8);
+                assertTrue(k, probe.contains("ProductFlags.INSTALLERX"));
+                b.append("| `").append(k).append("` | diagnostics/installerx/IxProbe (`IxSettings`, no início do processo do InstallerX) | diálogos do InstallerX nativos a partir da próxima abertura; build sem tabela verificada fica nativa | inativo (opt-in) | ativo | ativo |\n");
+                continue;
+            }
             boolean quick = k.equals(ProductFlags.QUICK_SETTINGS);
             assertTrue(k, quick ? qs.contains("ProductFlags.QUICK_SETTINGS") : live.contains("ConfigClient.flag(s.flag)"));
             String effect = quick ? "Central de controle volta ao visual nativo"

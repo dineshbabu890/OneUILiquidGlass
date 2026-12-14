@@ -102,6 +102,7 @@ final class PresetsSheet extends Sheet {
             if (ProductFlags.LIVE_ACTIVITY.equals(key)) return context.getString(R.string.home_surface_glass, context.getString(R.string.home_live_activity));
             if (ProductFlags.NOW_BAR.equals(key)) return context.getString(R.string.home_surface_glass, context.getString(R.string.now_bar));
             if (ProductFlags.TOAST.equals(key)) return context.getString(R.string.home_surface_glass, context.getString(R.string.home_toast));
+            if (ProductFlags.INSTALLERX.equals(key)) return context.getString(R.string.home_installerx_glass);
             String[] p = key.split("\\.");
             Controls.Surface s = Controls.Surface.of(p.length > 1 ? p[1] : "");
             if (p.length == 3) return context.getString(R.string.preset_glass_surface, HomePage.surfaceLabel(context, s));

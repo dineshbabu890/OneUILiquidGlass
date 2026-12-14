@@ -148,6 +148,21 @@ public final class ConfigProvider extends ContentProvider {
             });
             return cursor;
         }
+        if (Config.INSTALLERX_CONFIG.equals(uri)) {
+            if (!isolatedCaller(io.github.igorcv88.oneuiliquidglass.diagnostics.installerx.IxProbe.PACKAGE)
+                    && !isolatedCaller(io.github.igorcv88.oneuiliquidglass.diagnostics.installerx.IxProbe.TEST_PACKAGE))
+                throw new SecurityException("InstallerX config is restricted");
+            if (projection != null || selection != null || args != null || sort != null
+                    || uri.getQuery() != null || uri.getFragment() != null)
+                throw new IllegalArgumentException("Unsupported InstallerX query");
+            android.content.SharedPreferences prefs = Config.open(getContext());
+            MatrixCursor cursor = new MatrixCursor(new String[] {Config.KEY_ENABLED, ProductFlags.INSTALLERX});
+            cursor.addRow(new Object[] {
+                    prefs.getBoolean(Config.KEY_ENABLED, false) ? 1 : 0,
+                    prefs.getBoolean(ProductFlags.INSTALLERX, ProductFlags.defaultEnabled(ProductFlags.INSTALLERX)) ? 1 : 0
+            });
+            return cursor;
+        }
         boolean installer = Config.INSTALLER_CONFIG.equals(uri);
         if (installer || Config.QUICK_TOOLS_CONFIG.equals(uri)) {
             if (!isolatedCaller(installer ? Config.INSTALLER_PACKAGE : Config.QUICK_TOOLS_PACKAGE))

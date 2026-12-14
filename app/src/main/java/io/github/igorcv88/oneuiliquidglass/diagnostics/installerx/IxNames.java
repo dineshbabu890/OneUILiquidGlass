@@ -173,6 +173,21 @@ final class IxNames {
         return new ArrayList<>(dex.values());
     }
 
+    /** The tables this module ships, as listed by its index. */
+    static List<String> bundledTables(ClassLoader moduleLoader) throws IOException {
+        List<String> tables = new ArrayList<>();
+        try (InputStream index = moduleLoader == null ? null : moduleLoader.getResourceAsStream(INDEX)) {
+            if (index != null) for (String line : read(index).split("\n")) {
+                String name = line.trim();
+                if (name.isEmpty() || name.startsWith("#") || name.contains("/") || name.contains("..")) continue;
+                try (InputStream t = moduleLoader.getResourceAsStream(TABLE_DIR + name)) {
+                    if (t != null) tables.add(read(t));
+                }
+            }
+        }
+        return tables;
+    }
+
     /** Picks the one table whose dex fingerprint equals the running build's. */
     static IxNames select(List<String> fingerprint, List<String> tables) {
         for (String text : tables) {
@@ -193,18 +208,9 @@ final class IxNames {
         List<String> fingerprint;
         try { fingerprint = fingerprint(apkPath); }
         catch (IOException | RuntimeException e) { return unmapped("unreadable-apk " + e.getClass().getSimpleName()); }
-        List<String> tables = new ArrayList<>();
-        try (InputStream index = moduleLoader == null ? null : moduleLoader.getResourceAsStream(INDEX)) {
-            if (index != null) for (String line : read(index).split("\n")) {
-                String name = line.trim();
-                if (name.isEmpty() || name.startsWith("#") || name.contains("/") || name.contains("..")) continue;
-                try (InputStream t = moduleLoader.getResourceAsStream(TABLE_DIR + name)) {
-                    if (t != null) tables.add(read(t));
-                }
-            }
-        } catch (IOException | RuntimeException e) {
-            return unmapped("unreadable-tables " + e.getClass().getSimpleName());
-        }
+        List<String> tables;
+        try { tables = bundledTables(moduleLoader); }
+        catch (IOException | RuntimeException e) { return unmapped("unreadable-tables " + e.getClass().getSimpleName()); }
         IxNames n = select(fingerprint, tables);
         if (n.mode == Mode.MAPPED) {
             try {
