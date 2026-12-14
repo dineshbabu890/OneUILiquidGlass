@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Resolve the InstallerX symbols OULG needs against an R8 mapping.
 
-Usage: ix_symbols.py MAPPING SYMBOLS [--dex SHA256 ...] [--label TEXT] > table
+Usage: ix_symbols.py MAPPING SYMBOLS [--dex NAME:SHA256 ...] [--label TEXT] [--ids DEX_IDS] > table
+
+With --ids (the output of dex_ids.py for the target APK) every kept symbol is also checked
+against the dex itself; one the dex does not declare becomes "missing-in-dex".
 
 Each symbol gets one status:
   kept     the original survives under an obfuscated name (class, field or residual method)
@@ -82,15 +85,33 @@ def resolve(kind, sym, classes, fields, residual, frames):
     return ('inlined', '-') if sym in frames else ('absent', '-')
 
 
+def desc(name):
+    return 'L' + name.replace('.', '/') + ';'
+
+
+def verify(kind, target, ids):
+    """True when the dex declares the obfuscated symbol the mapping promises."""
+    if kind == 'class':
+        return 'C ' + desc(target) in ids
+    cls, member = target.rsplit('.', 1)
+    tag = 'F ' if kind == 'field' else 'M '
+    prefix = tag + desc(cls) + '->' + member + (':' if kind == 'field' else '(')
+    return any(i.startswith(prefix) for i in ids)
+
+
 def main(argv):
     if len(argv) < 3:
         sys.stderr.write(__doc__)
         return 2
     mapping, symbols = argv[1], argv[2]
-    dex, label, i = [], '', 3
+    dex, label, ids, i = [], '', None, 3
     while i < len(argv):
         if argv[i] == '--dex':
             dex.append(argv[i + 1]); i += 2
+        elif argv[i] == '--ids':
+            with open(argv[i + 1], encoding='utf-8') as fh:
+                ids = set(line.rstrip('\n') for line in fh)
+            i += 2
         elif argv[i] == '--label':
             label = argv[i + 1]; i += 2
         else:
@@ -107,6 +128,8 @@ def main(argv):
                 continue
             kind, sym = line.split(None, 1)
             status, target = resolve(kind, sym.strip(), *tables)
+            if ids is not None and status == 'kept' and not all(verify(kind, t, ids) for t in target.split(',')):
+                status = 'missing-in-dex'
             out.append(f'{kind} {status} {sym.strip()} {target}')
     sys.stdout.write('\n'.join(out) + '\n')
     return 0

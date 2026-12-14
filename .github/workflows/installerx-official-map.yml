@@ -106,39 +106,69 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon "${tasks[@]}" -PVERSION_NAME="$VERSION_NAME"
 
-      - name: Compare dex byte for byte and extract the symbol table
+      - name: Compare dex and extract the symbol table
         env:
           TAG: ${{ steps.rel.outputs.tag }}
         run: |
           set -euo pipefail
           mkdir -p out
+          T=oulg/tools/installerx
           dexset() { rm -rf "$2" && mkdir -p "$2" && unzip -q -o "$1" 'classes*.dex' -d "$2" && (cd "$2" && sha256sum classes*.dex | sort -k2); }
+          ids() { python3 -I "$T/dex_ids.py" "$1"/classes*.dex; }
           status=0
           for official in official/*.apk; do
             base=$(basename "$official" .apk)
-            dexset "$official" d/official > "out/$base-official-dex.txt"
-            match=""
+            dexset "$official" "d/$base-official" > "out/$base-official-dex.txt"
+            ids "d/$base-official" > "out/$base-official-ids.txt"
+            match="" level=""
             while IFS= read -r rebuilt; do
               variant=$(basename "$(dirname "$(dirname "$rebuilt")")")
-              dexset "$rebuilt" "d/$variant" > "out/$base-rebuilt-$variant-dex.txt"
-              if cmp -s "out/$base-official-dex.txt" "out/$base-rebuilt-$variant-dex.txt"; then match=$variant; break; fi
+              dexset "$rebuilt" "d/$base-rebuilt-$variant" > "out/$base-rebuilt-$variant-dex.txt"
+              if cmp -s "out/$base-official-dex.txt" "out/$base-rebuilt-$variant-dex.txt"; then
+                match=$variant level=bytes; break
+              fi
+              ids "d/$base-rebuilt-$variant" > "out/$base-rebuilt-$variant-ids.txt"
+              if cmp -s "out/$base-official-ids.txt" "out/$base-rebuilt-$variant-ids.txt"; then
+                match=$variant level=identifiers; break
+              fi
+              {
+                echo "-- $variant: dex bytes and identifiers differ"
+                echo "   only official: $(comm -23 "out/$base-official-ids.txt" "out/$base-rebuilt-$variant-ids.txt" | wc -l)  only rebuilt: $(comm -13 "out/$base-official-ids.txt" "out/$base-rebuilt-$variant-ids.txt" | wc -l)"
+                comm -3 "out/$base-official-ids.txt" "out/$base-rebuilt-$variant-ids.txt" | head -40
+              } >> "out/$base-diff.txt"
             done < <(find upstream/app/build/outputs/apk -path '*/release/*.apk' | sort)
             if [[ -z "$match" ]]; then
               echo "$base: NOT REPRODUCED" | tee -a out/report.txt
-              for f in out/$base-rebuilt-*-dex.txt; do echo "-- vs ${f#out/}"; diff "out/$base-official-dex.txt" "$f" || true; done | tee -a out/report.txt
+              cat "out/$base-diff.txt" | tee -a out/report.txt
               status=1; continue
             fi
             mapping="upstream/app/build/outputs/mapping/${match}Release/mapping.txt"
             [[ -s "$mapping" ]] || { echo "$base: reproduced by $match but $mapping is missing" | tee -a out/report.txt; status=1; continue; }
-            echo "$base: REPRODUCED by variant $match" | tee -a out/report.txt
+            # "bytes": the dex files are identical. "identifiers": code bytes or constants differ but
+            # every type, field and method name and signature is identical, which is what a name
+            # mapping relies on. Each kept symbol is additionally checked against the official dex.
+            echo "$base: REPRODUCED ($level) by variant $match" | tee -a out/report.txt
             args=()
             while read -r h f; do args+=(--dex "$f:$h"); done < "out/$base-official-dex.txt"
-            python3 -I oulg/tools/installerx/ix_symbols.py "$mapping" oulg/tools/installerx/symbols.txt \
-              --label "$TAG $base" "${args[@]}" > "out/ix-symbols-$base.txt"
+            python3 -I "$T/ix_symbols.py" "$mapping" "$T/symbols.txt" --ids "out/$base-official-ids.txt" \
+              --label "$TAG $base reproduced=$level" "${args[@]}" > "out/ix-symbols-$base.txt"
             cat "out/ix-symbols-$base.txt"
+            if grep -q ' missing-in-dex ' "out/ix-symbols-$base.txt"; then
+              echo "$base: a kept symbol is not declared by the official dex" | tee -a out/report.txt; status=1
+            fi
           done
+          rm -f out/*-ids.txt
           cat out/report.txt >> "$GITHUB_STEP_SUMMARY"
           exit $status
+
+      - name: Keep the dex for analysis when reproduction fails
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: installerx-official-dex
+          path: d/
+          if-no-files-found: ignore
+          retention-days: 1
 
       - name: Keep the verified tables for one day
         if: always()
