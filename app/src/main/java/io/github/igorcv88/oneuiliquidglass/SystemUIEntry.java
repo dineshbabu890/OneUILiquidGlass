@@ -22,9 +22,9 @@ public final class SystemUIEntry implements IXposedHookLoadPackage, IXposedHookZ
         io.github.igorcv88.oneuiliquidglass.diagnostics.ModuleIdentity.modulePath(param == null ? null : param.modulePath);
     }
     @Override public void handleLoadPackage(XC_LoadPackage.LoadPackageParam p) {
-        if (KeyboardHooks.PACKAGE.equals(p.packageName)
+        if (KeyboardHooks.admits(p.packageName)
                 && p.packageName.equals(p.processName)) {
-            KeyboardHooks.install(p.classLoader);
+            KeyboardHooks.install(p.classLoader, p.packageName);
             return;
         }
         if (OhoHooks.PACKAGE.equals(p.packageName)

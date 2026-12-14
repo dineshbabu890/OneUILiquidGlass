@@ -168,6 +168,12 @@ public final class HomePage implements Page {
         surfaces.addView(Ui.divider(a, t, t.dp(72)));
         surfaces.addView(keyboardRow);
 
+        LinearLayout gboardRow = Ui.listRow(a, t, Icon.LAYERS, "Gboard Samsung",
+                "Glass Gboard Samsung keys and panel", Ui.chevron(a, t));
+        gboardRow.setOnClickListener(v -> new GboardSheet(host).show());
+        surfaces.addView(Ui.divider(a, t, t.dp(72)));
+        surfaces.addView(gboardRow);
+
         SharedPreferences hookPrefs = Config.open(a);
 
         Toggle volumeToggle = new Toggle(a, t);
