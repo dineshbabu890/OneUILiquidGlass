@@ -38,6 +38,16 @@ method com.rosan.installer.ui.family.md3.installer.components.PositionDialogKt.P
 method com.rosan.installer.ui.family.md3.installer.components.PositionDialogKt.PositionDialog-LYo5umU
 class  com.rosan.installer.ui.util.BlurUtilKt
 method com.rosan.installer.ui.util.BlurUtilKt.findCurrentWindow
+# Official 26.09 keeps the same dialog UI under ui.page.main.installer (dev moved it to family.md3).
+class  com.rosan.installer.ui.page.main.installer.dialog.DialogButton
+field  com.rosan.installer.ui.page.main.installer.dialog.DialogButton#text
+field  com.rosan.installer.ui.page.main.installer.dialog.DialogButton#enabled
+method com.rosan.installer.ui.page.main.installer.dialog.DialogButtonsKt.InnerButton
+method com.rosan.installer.ui.page.main.installer.dialog.DialogButtonsKt.dialogButtons
+class  com.rosan.installer.ui.page.main.installer.components.PositionDialogKt
+method com.rosan.installer.ui.page.main.installer.components.PositionDialogKt.PositionDialog-LYo5umU
+method com.rosan.installer.ui.page.main.installer.components.PositionDialogKt.PositionDialog_LYo5umU$lambda$0
+method com.rosan.installer.ui.util.BlurUtilKt.WindowBlurEffect
 class  kotlin.jvm.functions.Function0
 class  kotlin.jvm.functions.Function2
 class  kotlin.Unit

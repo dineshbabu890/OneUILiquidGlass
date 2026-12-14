@@ -153,6 +153,7 @@ jobs:
             python3 -I "$T/ix_symbols.py" "$mapping" "$T/symbols.txt" --ids "out/$base-official-ids.txt" \
               --label "$TAG $base reproduced=$level" "${args[@]}" > "out/ix-symbols-$base.txt"
             cat "out/ix-symbols-$base.txt"
+            cp "$mapping" "out/mapping-$base.txt"
             if grep -q ' missing-in-dex ' "out/ix-symbols-$base.txt"; then
               echo "$base: a kept symbol is not declared by the official dex" | tee -a out/report.txt; status=1
             fi
