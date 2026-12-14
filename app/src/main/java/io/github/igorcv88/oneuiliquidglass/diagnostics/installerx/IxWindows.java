@@ -176,7 +176,7 @@ final class IxWindows {
                 }
                 IxTree t = new IxTree(v, r.abi);
                 trees.add(t);
-                if (IxGate.glass) material.discover(t);
+                if (IxGate.glass && !IxDraw.outlineInstalled) material.discover(t);
                 logAbi(r.abi);
                 IxLog.line("IX_HOST", "w=" + id + " host=" + t.id + " event=found class=" + v.getClass().getName()
                         + " size=" + v.getWidth() + "x" + v.getHeight() + " path=" + path(v));

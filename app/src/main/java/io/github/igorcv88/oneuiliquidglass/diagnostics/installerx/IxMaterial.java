@@ -7,7 +7,6 @@ import io.github.igorcv88.oneuiliquidglass.glass.Tuning;
 import io.github.igorcv88.oneuiliquidglass.hooks.InstallerDialogGlass;
 import io.github.igorcv88.oneuiliquidglass.hooks.QsCapsuleOptics;
 import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.util.*;
 
 /** Records the material in the same display list as the fill, before drawContent. */
@@ -53,7 +52,10 @@ final class IxMaterial {
             Object n = q.remove();
             for (Object m : tree.abi.modifiers(n)) {
                 Class<?> c = m.getClass();
-                if (colors.computeIfAbsent(c, this::colorField).isPresent()) IxDraw.watchDrawClass(c);
+                if (colors.computeIfAbsent(c, this::colorField).isPresent()) {
+                    IxDraw.watchDrawClass(c);
+                    if (c.getName().equals("androidx.compose.foundation.BackgroundNode")) return;
+                }
             }
             q.addAll(tree.abi.children(n));
         }
@@ -81,14 +83,7 @@ final class IxMaterial {
                 reports = 0;
                 drop();
                 if (layout != null || !win.trees.isEmpty()) {
-                    boolean invalidated = false;
-                    if (layout != null) for (Method m : layout.getClass().getDeclaredMethods()) {
-                        if (!m.getName().split("\\$")[0].equals("invalidateLayer")
-                                || m.getParameterCount() != 0) continue;
-                        try { m.setAccessible(true); m.invoke(layout); invalidated = true; }
-                        catch (ReflectiveOperationException | RuntimeException e) { IxLog.error("IX_INVALIDATE", e); }
-                        break;
-                    }
+                    boolean invalidated = IxComposeHost.invalidate(layout);
                     if (!invalidated) for (IxTree t : win.trees) invalidated |= t.invalidateAll();
                     if (!invalidated) IxLog.line("IX_INVALIDATE", "w=" + win.id + " fallback=view");
                     win.root.invalidate();
@@ -125,7 +120,7 @@ final class IxMaterial {
             ComposeAbi a = tree.abi;
             Object coord = a.modCoordinator(node), ln = a.coordinatorNode(coord);
             if (ln == null) continue;
-            int[] size = a.size(coord);
+            int[] size = IxComposeHost.size(coord,a);
             if (Math.abs(size[0]-w)>1 || Math.abs(size[1]-h)>1) continue;
             Object root = ln;
             int depth = 0;
@@ -134,6 +129,10 @@ final class IxMaterial {
             String role = IxSurface.role(win.kind, depth, w, h, tree.view.getWidth(), density, r, path != null);
             if (role == null) return false;
             boolean dialog = role.equals("dialog");
+            if (dialog && IxComposeHost.installer(win.root)) {
+                if (depth > 4 || w < .95f*tree.view.getWidth()) return false;
+                role = "positionDialog";
+            }
             if (dialog) {
                 if (target != null && target != node && a.modCoordinator(target) != null) return false;
                 target = node;

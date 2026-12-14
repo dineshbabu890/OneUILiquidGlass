@@ -123,15 +123,26 @@ final class IxDraw {
     // ------------------------------------------------------------------ draw nodes
 
     private static final Set<Method> HOOKED_DRAW = new HashSet<>();
+    static boolean outlineInstalled;
 
     static void watchDrawClass(Class<?> c) {
         Method m = ComposeAbi.drawMethod(c);
+        if (IxGate.glass && c.getName().equals("androidx.compose.foundation.BackgroundNode")) {
+            try {
+                Class<?> scope = c.getClassLoader().loadClass("androidx.compose.ui.graphics.drawscope.ContentDrawScope");
+                m = c.getDeclaredMethod("drawOutline", scope);
+                if (m.getReturnType() != void.class || Modifier.isStatic(m.getModifiers())) return;
+            } catch (ReflectiveOperationException | LinkageError e) {
+                IxLog.error("IX_OUTLINE_ABI", e);
+            }
+        }
         if (m == null) return;
         synchronized (HOOKED_DRAW) {
             if (!HOOKED_DRAW.add(m)) return;
         }
         try {
             XposedBridge.hookMethod(m, DRAW_NODE);
+            if (m.getName().equals("drawOutline") && c.getName().equals("androidx.compose.foundation.BackgroundNode")) outlineInstalled = true;
             IxLog.line("IX_DRAW_NODE_HOOK", "class=" + m.getDeclaringClass().getName() + " method=" + m.getName()
                     + " scope=" + m.getParameterTypes()[0].getName());
         } catch (Throwable t) {
@@ -142,6 +153,10 @@ final class IxDraw {
     private static final XC_MethodHook DRAW_NODE = new XC_MethodHook() {
         @Override protected void beforeHookedMethod(MethodHookParam p) {
             if (!tracking() || Looper.myLooper() != Looper.getMainLooper()) return;
+            if (IxGate.glass) {
+                try { if (!IxComposeHost.owns(p.args[0],p.thisObject)) return; }
+                catch (IllegalAccessException e) { IxLog.error("IX_OWNER",e); return; }
+            }
             drawNodes.push(p.thisObject);
             p.setObjectExtra("ix", Boolean.TRUE);
         }
