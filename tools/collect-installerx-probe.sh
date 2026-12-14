@@ -33,7 +33,6 @@ launch() {
     root "am force-stop $pkg && setprop $prop $1 && monkey -p $pkg -c android.intent.category.LAUNCHER 1" > "$out/launch-$1.txt"
 }
 pidcheck() {
-    local pid
     pid=$(root "pidof $pkg")
     [[ $pid =~ ^[0-9]+$ ]] || { echo "PID inesperado $pid"; exit 1; }
     echo "$pkg $pid" >> "$out/pids.txt"
@@ -51,8 +50,8 @@ root "logcat -d -v threadtime --pid=$pid -s OULG:I IX_MARK:I" > "$out/start.txt"
 grep -F 'event=IX_PROBE ready=1' "$out/start.txt" || { echo 'Módulo ausente no PID alvo.'; exit 1; }
 echo 'Abra um APK no InstallerX de teste. Mantenha o diálogo aberto, sem confirmar.'
 echo 'Pressione VOLUME PARA BAIXO uma vez em cada fase após estabilizar. Aguarde a vibração antes de avançar.'
-echo 'Ordem: original, transparência, corpo, óptica. Depois da quarta vibração volte ao Termux.'
-for phase in native veil body optic; do
+echo 'Ordem: original, transparência, corpo, borda, óptica completa. Depois da quinta vibração volte ao Termux.'
+for phase in native veil body edge optic; do
     root "setprop $region $phase"
     mark "$phase"
     # Stop only this reader after a physical key press. No automatic transition.

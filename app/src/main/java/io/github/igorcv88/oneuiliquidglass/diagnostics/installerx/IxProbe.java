@@ -3,11 +3,7 @@ package io.github.igorcv88.oneuiliquidglass.diagnostics.installerx;
 import android.os.Build;
 import android.os.Process;
 
-/**
- * Entry of the InstallerX Revived diagnostic probe (read-only instrumentation of the app's own
- * windows; the app, its installs, sessions and privileges are never touched). Nothing is hooked
- * unless debug.oulg.ixprobe=1 when the process starts.
- */
+/** InstallerX main-process entry. The ordinary glass path skips capture and RenderNode hooks. */
 public final class IxProbe {
     /** Release build of InstallerX Revived. */
     public static final String PACKAGE = "com.rosan.installer.x.revived";

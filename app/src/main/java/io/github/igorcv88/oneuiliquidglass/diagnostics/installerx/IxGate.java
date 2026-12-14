@@ -2,14 +2,7 @@ package io.github.igorcv88.oneuiliquidglass.diagnostics.installerx;
 
 import android.os.SystemClock;
 
-/**
- * Switches of the InstallerX Revived diagnostic probe. Off by default: nothing is hooked unless
- * debug.oulg.ixprobe=1 when the InstallerX process starts; clearing it later stops every log and
- * releases the experimental region (read with a one-second cache).
- *
- * debug.oulg.ixregion=cycle enables the isolated, reversible experimental stage on Compose dialog
- * windows (native, veil, body, optic, restored); any other value keeps it off.
- */
+/** Process-start modes: 1 for the legacy probe, validate for manual phases, glass for normal use. */
 public final class IxGate {
     private IxGate() {}
     public static final String PROBE = "debug.oulg.ixprobe";

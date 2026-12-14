@@ -63,7 +63,11 @@ final class IxMaterial {
         if (started) return;
         started = true;
         ready = Tuning.quickToolsCompositorReady();
-        if (IxGate.validation) poll.run();
+        if (IxGate.validation) {
+            String initial = IxGate.read(IxGate.REGION);
+            if ("native".equals(initial)) phase = initial;
+            win.root.post(poll);
+        }
     }
 
     // Manual phase changes only. A stationary dialog otherwise has no reason to re-record.
@@ -71,21 +75,22 @@ final class IxMaterial {
         @Override public void run() {
             if (win.removed || failed) return;
             String next = IxGate.read(IxGate.REGION);
-            if (next != null && Arrays.asList("native","veil","body","optic").contains(next)
+            if (next != null && Arrays.asList("native","veil","body","edge","optic").contains(next)
                     && !next.equals(phase)) {
                 phase = next;
                 reports = 0;
                 drop();
-                if (layout != null) {
+                if (layout != null || !win.trees.isEmpty()) {
                     boolean invalidated = false;
-                    for (Method m : layout.getClass().getDeclaredMethods()) {
+                    if (layout != null) for (Method m : layout.getClass().getDeclaredMethods()) {
                         if (!m.getName().split("\\$")[0].equals("invalidateLayer")
                                 || m.getParameterCount() != 0) continue;
                         try { m.setAccessible(true); m.invoke(layout); invalidated = true; }
                         catch (ReflectiveOperationException | RuntimeException e) { IxLog.error("IX_INVALIDATE", e); }
                         break;
                     }
-                    if (!invalidated) for (IxTree t : win.trees) t.invalidateAll();
+                    if (!invalidated) for (IxTree t : win.trees) invalidated |= t.invalidateAll();
+                    if (!invalidated) IxLog.line("IX_INVALIDATE", "w=" + win.id + " fallback=view");
                     win.root.invalidate();
                 }
                 IxLog.line("IX_PHASE", "w=" + win.id + " phase=" + phase);
@@ -134,7 +139,7 @@ final class IxMaterial {
                 target = node;
                 layout = ln;
             }
-            if (IxGate.validation && reports < 12)
+            if (IxGate.validation && reports < 24)
                 IxLog.line("IX_SELECT", "w="+win.id+" role="+role+" dn="+IxFormat.id(node)+" ln="+IxFormat.id(ln)
                         +" depth="+depth+" size="+w+"x"+h+" r="+r+" phase="+phase);
             if (phase.equals("native")) { reports++; return false; }
@@ -152,10 +157,10 @@ final class IxMaterial {
                     boolean light = Color.red(tint.getColor()) > 150;
                     shader = path == null ? optics.draw(node, canvas, 0, 0, w, h, r, density, light)
                             : asymmetric(node, canvas, path, w, h, density, light);
-                    if (!shader) { drop(); return false; }
+                    if (!shader) { if (dialog) drop(); return false; }
                 }
             } finally { canvas.restoreToCount(save); }
-            if (IxGate.validation && reports++ < 12)
+            if (IxGate.validation && reports++ < 24)
                 IxLog.line("IX_MATERIAL", "w="+win.id+" role="+role+" phase="+phase+" alpha="+tint.getAlpha()
                         +" local="+local+" body="+(dialog && body!=null)+" edge="+(dialog && edge!=null)+" agsl="+shader);
             return true;
@@ -188,7 +193,7 @@ final class IxMaterial {
 
     private void regions(Canvas c, float radius) throws ReflectiveOperationException {
         if (body == null) body = BackgroundBlurBridge.create(win.root);
-        if (edge == null && phase.equals("optic")) edge = BackgroundBlurBridge.create(win.root);
+        if (edge == null && (phase.equals("edge") || phase.equals("optic"))) edge = BackgroundBlurBridge.create(win.root);
         if (sent != radius) {
             Arrays.fill(corners, (float)Math.floor(radius));
             body.update(InstallerDialogGlass.BODY_BLUR_PX, 0, corners);

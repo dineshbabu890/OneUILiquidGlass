@@ -165,7 +165,7 @@ final class IxWindows {
             for (View v : found) {
                 boolean known = false;
                 for (IxTree t : trees) if (t.view == v) known = true;
-                if (known) continue;
+                if (known || v.getWidth() <= 0 || v.getHeight() <= 0) continue;
                 ComposeAbi.Result r = ComposeAbi.resolve(v, v.getWidth(), v.getHeight());
                 if (r.abi == null) {
                     if (!failedClasses.contains(v.getClass())) {
