@@ -21,7 +21,13 @@ public final class IxProbe {
         if (installed) return;
         installed = true;
         if (!IxGate.probeAtStart()) return;
-        if (IxGate.glass && !pkg.equals("release".equals(IxGate.read("debug.oulg.ixtarget")) ? PACKAGE : TEST_PACKAGE)) return;
+        String target = "release".equals(IxGate.read("debug.oulg.ixtarget")) ? PACKAGE : TEST_PACKAGE;
+        if (IxGate.glass && !pkg.equals(target)) {
+            // Proves "opened, in scope, declined by target" apart from "never loaded" (no line at all).
+            IxLog.line("IX_PROBE", "ready=0 reason=not-target package=" + pkg + " target=" + target
+                    + " pid=" + Process.myPid());
+            return;
+        }
         try {
             IxLog.line("IX_PROBE", "ready=1 pid=" + Process.myPid() + " sdk=" + Build.VERSION.SDK_INT
                     + " regionCycle=" + IxGate.regionCycle());

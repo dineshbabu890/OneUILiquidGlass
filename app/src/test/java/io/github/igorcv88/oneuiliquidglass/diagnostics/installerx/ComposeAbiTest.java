@@ -220,12 +220,8 @@ public class ComposeAbiTest {
         assertNull(IxSurface.role("activity",4,960,1029,960,3,84,false));
     }
 
-    @Test public void actionSeparatorsAreSingleSided() {
-        assertEquals(IxSurface.ABOVE,IxSurface.neighbor(0,157,864,145,0,0,864,145,30));
-        assertEquals(0,IxSurface.neighbor(0,0,864,145,0,157,864,145,30));
-        assertEquals(IxSurface.LEFT,IxSurface.neighbor(438,0,426,145,0,0,426,145,30));
-        assertEquals(0,IxSurface.neighbor(0,0,426,145,438,0,426,145,30));
-        assertEquals(0,IxSurface.neighbor(438,157,426,145,0,0,426,145,30));
+    @Test public void onlyOperationActivitiesAreDialogOwners() {
+        // Separator geometry: IxActionLayoutTest.
         assertTrue(!IxSurface.operation("com.rosan.installer.ui.activity.SettingsActivity"));
         assertTrue(IxSurface.operation("com.rosan.installer.ui.activity.InstallerActivity"));
         assertTrue(IxSurface.operation("com.rosan.installer.ui.activity.UninstallerActivity"));

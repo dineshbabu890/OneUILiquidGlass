@@ -15,15 +15,46 @@ final class IxSurface {
         return null;
     }
 
-    static final int ABOVE = 1, LEFT = 2;
-
-    // A shared edge belongs only to the lower or right-hand action, including RTL layouts.
-    static int neighbor(int x, int y, int w, int h, int sx, int sy, int sw, int sh, int gap) {
-        if (sw <= 0 || sh <= 0) return 0;
-        int dx = x-sx-sw, dy = y-sy-sh;
-        if (dx >= 0 && dx <= gap && Math.abs(y-sy) <= 1 && Math.abs(h-sh) <= 1) return LEFT;
-        if (dy >= 0 && dy <= gap && Math.abs(x-sx) <= 1 && Math.abs(w-sw) <= 1) return ABOVE;
-        return 0;
+    /**
+     * Shared separators of one action group, as {x0,y0,x1,y1} quadruples in the container's
+     * coordinates. rects are {left,top,right,bottom}. One horizontal hairline spans the whole group
+     * between consecutive rows (centred in the gap), and one vertical hairline divides adjacent
+     * actions of a row, starting on that horizontal line so the two meet in a single junction.
+     * Nothing is drawn around the outside of the group, and no action gets its own box.
+     */
+    static float[] separators(int[][] rects, float d) {
+        if (rects == null || rects.length < 2 || !(d > 0)) return new float[0];
+        int[][] r = rects.clone();
+        java.util.Arrays.sort(r, (p, q) -> p[1] != q[1] ? Integer.compare(p[1], q[1]) : Integer.compare(p[0], q[0]));
+        java.util.List<java.util.List<int[]>> rows = new java.util.ArrayList<>();
+        for (int[] x : r) {
+            java.util.List<int[]> last = rows.isEmpty() ? null : rows.get(rows.size() - 1);
+            if (last != null && Math.abs(last.get(0)[1] - x[1]) <= 1) last.add(x);
+            else { java.util.List<int[]> row = new java.util.ArrayList<>(); row.add(x); rows.add(row); }
+        }
+        int left = Integer.MAX_VALUE, right = Integer.MIN_VALUE;
+        for (int[] x : r) { left = Math.min(left, x[0]); right = Math.max(right, x[2]); }
+        java.util.List<Float> out = new java.util.ArrayList<>();
+        float prevBottom = Float.NaN;
+        for (java.util.List<int[]> row : rows) {
+            row.sort((p, q) -> Integer.compare(p[0], q[0]));
+            float top = Integer.MAX_VALUE, bottom = Integer.MIN_VALUE;
+            for (int[] x : row) { top = Math.min(top, x[1]); bottom = Math.max(bottom, x[3]); }
+            float lineY = Float.NaN;
+            if (!Float.isNaN(prevBottom)) {
+                lineY = (prevBottom + top) / 2f;
+                java.util.Collections.addAll(out, (float) left, lineY, (float) right, lineY);
+            }
+            float inset = Math.min(12 * d, (bottom - top) * .23f);
+            for (int i = 1; i < row.size(); i++) {
+                float x = (row.get(i - 1)[2] + row.get(i)[0]) / 2f;
+                java.util.Collections.addAll(out, x, Float.isNaN(lineY) ? top + inset : lineY, x, bottom - inset);
+            }
+            prevBottom = bottom;
+        }
+        float[] a = new float[out.size()];
+        for (int i = 0; i < a.length; i++) a[i] = out.get(i);
+        return a;
     }
 
     static boolean action(float width, float height, float parentWidth, float d) {

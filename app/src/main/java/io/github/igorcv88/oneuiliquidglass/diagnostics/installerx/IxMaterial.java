@@ -176,17 +176,10 @@ final class IxMaterial {
                         +" depth="+depth+" size="+w+"x"+h+" r="+r+" phase="+phase);
             if (phase.equals("native")) { reports++; return false; }
             if (button) {
-                // Suppress just the opaque fill. Compose still draws text, indication and content.
-                int sides = dividers(a,ln,density);
-                separator.setColor(Color.red(paint.getColor()) > 150 ? 0x35000000 : 0x40ffffff);
-                float stroke = Math.max(1f, density*.45f);
-                separator.setStrokeWidth(stroke);
-                float inset = Math.min(12*density,h*.23f);
-                if ((sides & IxSurface.ABOVE)!=0) canvas.drawLine(inset,stroke,w-inset,stroke,separator);
-                if ((sides & IxSurface.LEFT)!=0) canvas.drawLine(stroke,inset,stroke,h-inset,separator);
+                // Suppress just the opaque fill. Compose still draws text, indication and content;
+                // the shared separators belong to the container (drawn with the plate below).
                 buttons++;
-                if (IxGate.validation && actionNodes.add(node))
-                    IxLog.line("IX_ACTION","w="+win.id+" separators="+sides);
+                if (IxGate.validation && actionNodes.add(node)) IxLog.line("IX_ACTION","w="+win.id+" fill=suppressed");
                 return true;
             }
             box.round(bounds);
@@ -206,7 +199,10 @@ final class IxMaterial {
                     if (!shader) { if (dialog) drop(); return false; }
                 }
             } finally { canvas.restoreToCount(save); }
-            if (dialog) fills++;
+            if (dialog) {
+                fills++;
+                separators(canvas, a, ln, coord, w, density, paint.getColor());
+            }
             if (IxGate.validation && reports++ < 24)
                 IxLog.line("IX_MATERIAL", "w="+win.id+" role="+role+" phase="+phase+" alpha="+tint.getAlpha()
                         +" local="+local+" body="+(dialog && body!=null)+" edge="+(dialog && edge!=null)+" agsl="+shader);
@@ -215,26 +211,84 @@ final class IxMaterial {
         return false;
     }
 
-    private int dividers(ComposeAbi a, Object node, float d) {
-        int result=0;
-        // A split row can be wrapped in a Box below the first, full-width action.
-        for (int level=0; level<3 && node!=null && node!=layout; level++) {
-            Object parent=a.parent(node);
-            if (parent==null || parent==layout) break;
-            Object coord=a.outer(node);
-            int[] pos=a.position(coord), size=a.size(coord);
-            if (size[1] > 65*d) break;
-            for (Object sibling : a.children(parent)) {
-                if (sibling==node) continue;
-                Object other=a.outer(sibling);
-                int[] at=a.position(other), wh=a.size(other);
-                if (wh[1]<40*d || wh[1]>65*d || wh[0]<2*wh[1]) continue;
-                int side=IxSurface.neighbor(pos[0],pos[1],size[0],size[1],at[0],at[1],wh[0],wh[1],Math.round(10*d));
-                if (level==0 || side==IxSurface.ABOVE) result|=side;
+    /**
+     * The action group's separators, recorded in the plate's own display list so each line is one
+     * continuous stroke across the group instead of per-button segments clipped by every button.
+     */
+    private void separators(Canvas canvas, ComposeAbi a, Object container, Object coord, float w, float d, int fill) {
+        List<int[]> group = actionGroup(a, container, coord, w, d);
+        float[] lines = IxSurface.separators(group.toArray(new int[0][]), d);
+        if (IxGate.validation && reports < 24)
+            IxLog.line("IX_SEPARATORS","w="+win.id+" actions="+group.size()+" lines="+lines.length/4);
+        if (lines.length == 0) return;
+        separator.setColor(Color.red(fill) > 150 ? 0x35000000 : 0x40ffffff);
+        separator.setStrokeWidth(Math.max(1f, d*.45f));
+        separator.setStrokeCap(Paint.Cap.BUTT);
+        canvas.drawLines(lines, separator);
+    }
+
+    /**
+     * Clickable action-shaped nodes under the plate, restricted to the one group that tightly wraps
+     * the lowest action (the dialog's button column): list rows or chips elsewhere in the content are
+     * never mistaken for actions. Rects are relative to the plate's draw origin.
+     */
+    private List<int[]> actionGroup(ComposeAbi a, Object container, Object coord, float w, float d) {
+        List<Object> nodes = new ArrayList<>();
+        List<int[]> rects = new ArrayList<>();
+        long origin = offset(a, coord);
+        ArrayDeque<Object> q = new ArrayDeque<>(a.children(container));
+        for (int i = 0; !q.isEmpty() && i < 600; i++) {
+            Object n = q.remove();
+            Object outer = a.outer(n);
+            int[] size = a.size(outer);
+            if (clickable(a, n) && IxSurface.action(size[0], size[1], w, d)) {
+                long at = offset(a, outer);
+                int x = (int) (at >> 32) - (int) (origin >> 32), y = (int) at - (int) origin;
+                nodes.add(n);
+                rects.add(new int[]{x, y, x + size[0], y + size[1]});
+                continue;
             }
-            node=parent;
+            q.addAll(a.children(n));
         }
-        return result;
+        if (rects.size() < 2) return Collections.emptyList();
+        int last = 0;
+        for (int i = 1; i < rects.size(); i++) if (rects.get(i)[3] > rects.get(last)[3]) last = i;
+        float slack = 8 * d;
+        List<int[]> best = Collections.emptyList();
+        Object g = nodes.get(last);
+        for (int level = 0; level < 3; level++) {
+            g = a.parent(g);
+            if (g == null || g == container) break;
+            Object outer = a.outer(g);
+            long at = offset(a, outer);
+            int[] size = a.size(outer);
+            int gx = (int) (at >> 32) - (int) (origin >> 32), gy = (int) at - (int) origin;
+            List<int[]> inside = new ArrayList<>();
+            int top = Integer.MAX_VALUE, bottom = Integer.MIN_VALUE, left = Integer.MAX_VALUE, right = Integer.MIN_VALUE;
+            for (int i = 0; i < nodes.size(); i++) {
+                if (!descendant(a, nodes.get(i), g)) continue;
+                int[] r = rects.get(i);
+                inside.add(r);
+                top = Math.min(top, r[1]); bottom = Math.max(bottom, r[3]);
+                left = Math.min(left, r[0]); right = Math.max(right, r[2]);
+            }
+            boolean tight = Math.abs(gy - top) <= slack && Math.abs(gy + size[1] - bottom) <= slack
+                    && gx >= left - slack && gx + size[0] <= right + slack;
+            if (!tight) break;
+            if (inside.size() >= best.size()) best = inside;
+        }
+        return best;
+    }
+
+    /** Offset of a coordinator from the Compose root, packed x<<32|y, summing every wrapper. */
+    private static long offset(ComposeAbi a, Object c) {
+        long x = 0, y = 0;
+        for (int i = 0; c != null && i < 512; i++) {
+            int[] p = a.position(c);
+            x += p[0]; y += p[1];
+            c = a.wrappedBy(c);
+        }
+        return (x << 32) | (y & 0xffffffffL);
     }
 
     private float containerRadius;

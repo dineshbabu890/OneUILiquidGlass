@@ -35,9 +35,11 @@ final class IxActions {
                         if (!Boolean.TRUE.equals(enabled.invoke(p.args[0]))) return;
                         String text = (String)label.invoke(p.args[0]);
                         Context c = decor.getContext();
-                        if (matches(c,strings,text,"uninstall")) tone.set(error);
-                        else if (matches(c,strings,text,"cancel","back","previous","install_choice")) tone.set(neutral);
-                        else if (matches(c,strings,text,"install","install_anyway","confirm","next","reinstall","update")) tone.set(accent);
+                        int role = role(c,strings,text);
+                        if (role == ERROR) tone.set(error);
+                        else if (role == NEUTRAL) tone.set(neutral);
+                        else if (role == ACCENT) tone.set(accent);
+                        else if (IxGate.validation) IxLog.line("IX_ACTION_TONE","role=unmapped");
                     } catch (ReflectiveOperationException | RuntimeException ignored) { tone.remove(); }
                 }
                 @Override protected void afterHookedMethod(MethodHookParam p) {
@@ -57,13 +59,36 @@ final class IxActions {
         } catch (Throwable e) { IxLog.error("IX_ACTION_ABI",e); }
     }
 
-    // Match localized resources, never infer destructive intent from position or substrings.
-    private static boolean matches(Context c, Class<?> strings, String text, String... names) {
-        for (String name : names) {
-            try {
-                if (c.getString(strings.getField(name).getInt(null)).equals(text)) return true;
-            } catch (ReflectiveOperationException | RuntimeException ignored) { /* optional resource */ }
-        }
-        return false;
+    static final int UNMAPPED = 0, ACCENT = 1, NEUTRAL = 2, ERROR = 3;
+
+    /*
+     * One rule for every operation dialog (InstallerX md3 dialogs, source f88bdf4): the action that
+     * performs the operation is accent, navigation and dismissal are neutral, removal is error.
+     * The primary labels are InstallStateUiMapper's buttonTextId values; a missing entry ("upgrade"
+     * before this table) silently rendered the primary action neutral.
+     */
+    static final String[] ACCENT_LABELS = {"install","upgrade","reinstall","install_anyway","unarchive",
+            "unarchive_restore","next","open","open_lsposed","suggestion_allow_unknown_source","confirm"};
+    static final String[] NEUTRAL_LABELS = {"cancel","close","previous","back","finish","menu",
+            "install_choice","installer_move_to_background"};
+    static final String[] ERROR_LABELS = {"uninstall","uninstall_archive"};
+
+    /** The resource-name role, for tests and for the table above. */
+    static int roleOf(String resourceName) {
+        for (String n : ERROR_LABELS) if (n.equals(resourceName)) return ERROR;
+        for (String n : NEUTRAL_LABELS) if (n.equals(resourceName)) return NEUTRAL;
+        for (String n : ACCENT_LABELS) if (n.equals(resourceName)) return ACCENT;
+        return UNMAPPED;
+    }
+
+    // Match localized resources, never infer the role from position or substrings.
+    private static int role(Context c, Class<?> strings, String text) {
+        for (String[] group : new String[][]{ERROR_LABELS, NEUTRAL_LABELS, ACCENT_LABELS})
+            for (String name : group) {
+                try {
+                    if (c.getString(strings.getField(name).getInt(null)).equals(text)) return roleOf(name);
+                } catch (ReflectiveOperationException | RuntimeException ignored) { /* optional resource */ }
+            }
+        return UNMAPPED;
     }
 }
