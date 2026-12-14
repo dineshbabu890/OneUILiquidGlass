@@ -148,10 +148,8 @@ jobs:
             # every type, field and method name and signature is identical, which is what a name
             # mapping relies on. Each kept symbol is additionally checked against the official dex.
             echo "$base: REPRODUCED ($level) by variant $match" | tee -a out/report.txt
-            args=()
-            while read -r h f; do args+=(--dex "$f:$h"); done < "out/$base-official-dex.txt"
             python3 -I "$T/ix_symbols.py" "$mapping" "$T/symbols.txt" --ids "out/$base-official-ids.txt" \
-              --label "$TAG $base reproduced=$level" "${args[@]}" > "out/ix-symbols-$base.txt"
+              --apk "$official" --label "$TAG $base reproduced=$level" > "out/ix-symbols-$base.txt"
             cat "out/ix-symbols-$base.txt"
             cp "$mapping" "out/mapping-$base.txt"
             if grep -q ' missing-in-dex ' "out/ix-symbols-$base.txt"; then

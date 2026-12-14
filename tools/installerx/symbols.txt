@@ -29,6 +29,10 @@ method androidx.compose.ui.node.LayoutNode.invalidateLayers$androidx_compose_ui_
 class  androidx.compose.ui.node.LayoutNodeDrawScope
 field  androidx.compose.ui.node.LayoutNodeDrawScope#drawNode
 class  androidx.compose.ui.graphics.drawscope.ContentDrawScope
+class  androidx.compose.foundation.ClickableNode
+class  androidx.compose.foundation.CombinedClickableNode
+class  androidx.compose.foundation.AbstractClickableNode
+field  androidx.compose.foundation.AbstractClickableNode#enabled
 class  androidx.compose.foundation.BackgroundNode
 method androidx.compose.foundation.BackgroundNode.draw
 method androidx.compose.foundation.BackgroundNode.drawOutline

@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Resolve the InstallerX symbols OULG needs against an R8 mapping.
 
-Usage: ix_symbols.py MAPPING SYMBOLS [--dex NAME:SHA256 ...] [--label TEXT] [--ids DEX_IDS] > table
+Usage: ix_symbols.py MAPPING SYMBOLS [--apk APK] [--label TEXT] [--ids DEX_IDS] > table
+
+With --apk every classes*.dex is listed as "dex NAME CRC32 SIZE SHA256". The runtime matches the
+installed build by CRC32 and size from the zip central directory (no hashing on the device).
 
 With --ids (the output of dex_ids.py for the target APK) every kept symbol is also checked
 against the dex itself; one the dex does not declare becomes "missing-in-dex".
@@ -14,8 +17,10 @@ Each symbol gets one status:
 A method counts as kept only when it is the outermost frame of a residual range, so a
 name that survives purely as inlined frames is never offered as a hook target.
 """
+import hashlib
 import re
 import sys
+import zipfile
 
 CLASS = re.compile(r'^(\S+) -> (\S+):$')
 MEMBER = re.compile(r'^\s+(?:(\d+):(\d+):)?(\S+) ([^\s(]+)(\([^)]*\))?(?::\d+(?::\d+)?)? -> (\S+)$')
@@ -106,8 +111,13 @@ def main(argv):
     mapping, symbols = argv[1], argv[2]
     dex, label, ids, i = [], '', None, 3
     while i < len(argv):
-        if argv[i] == '--dex':
-            dex.append(argv[i + 1]); i += 2
+        if argv[i] == '--apk':
+            with zipfile.ZipFile(argv[i + 1]) as z:
+                for info in sorted(z.infolist(), key=lambda x: x.filename):
+                    if re.fullmatch(r'classes\d*\.dex', info.filename):
+                        sha = hashlib.sha256(z.read(info)).hexdigest()
+                        dex.append(f'{info.filename} {info.CRC:08x} {info.file_size} {sha}')
+            i += 2
         elif argv[i] == '--ids':
             with open(argv[i + 1], encoding='utf-8') as fh:
                 ids = set(line.rstrip('\n') for line in fh)
