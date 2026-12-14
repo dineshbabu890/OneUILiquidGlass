@@ -56,7 +56,7 @@ final class IxMaterial {
                 Class<?> c = m.getClass();
                 if (colors.computeIfAbsent(c, this::colorField).isPresent()) {
                     IxDraw.watchDrawClass(c);
-                    if (c.getName().equals("androidx.compose.foundation.BackgroundNode")) return;
+                    if (IxNames.current.is(c, IxProbe.BACKGROUND_NODE)) return;
                 }
             }
             q.addAll(tree.abi.children(n));
@@ -301,9 +301,12 @@ final class IxMaterial {
         return false;
     }
 
+    static final String CLICKABLE = "androidx.compose.foundation.ClickableNode";
+    static final String CLICKABLE_ENABLED = "androidx.compose.foundation.AbstractClickableNode#enabled";
+
     private static Object clickNode(ComposeAbi a, Object ln) {
         for (Object modifier : a.modifiers(ln))
-            if (modifier.getClass().getName().equals("androidx.compose.foundation.ClickableNode")) return modifier;
+            if (IxNames.current.is(modifier.getClass(), CLICKABLE)) return modifier;
         return null;
     }
 
@@ -313,9 +316,8 @@ final class IxMaterial {
         Object click=clickNode(a,ln);
         if (click==null) return false;
         try {
-            Field enabled=click.getClass().getSuperclass().getDeclaredField("enabled");
-            enabled.setAccessible(true);
-            return enabled.getBoolean(click);
+            Field enabled=IxNames.current.fieldOf(click.getClass().getClassLoader(), CLICKABLE_ENABLED);
+            return enabled != null && enabled.getDeclaringClass().isInstance(click) && enabled.getBoolean(click);
         } catch (ReflectiveOperationException | RuntimeException ignored) { return false; }
     }
 

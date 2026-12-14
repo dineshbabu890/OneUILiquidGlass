@@ -127,14 +127,16 @@ final class IxDraw {
 
     static void watchDrawClass(Class<?> c) {
         Method m = ComposeAbi.drawMethod(c);
-        if (IxGate.glass && c.getName().equals("androidx.compose.foundation.BackgroundNode")) {
-            try {
-                Class<?> scope = c.getClassLoader().loadClass("androidx.compose.ui.graphics.drawscope.ContentDrawScope");
-                m = c.getDeclaredMethod("drawOutline", scope);
-                if (m.getReturnType() != void.class || Modifier.isStatic(m.getModifiers())) return;
-            } catch (ReflectiveOperationException | LinkageError e) {
-                IxLog.error("IX_OUTLINE_ABI", e);
-            }
+        IxNames names = IxNames.current;
+        boolean background = names.is(c, IxProbe.BACKGROUND_NODE);
+        if (IxGate.glass && background) {
+            // drawOutline is the narrow target; R8 inlines it into draw in official releases, where
+            // the structural draw method found above is the only correct hook.
+            Method outline = names.methodOf(c.getClassLoader(), x -> x.getDeclaringClass() == c
+                    && x.getReturnType() == void.class && !Modifier.isStatic(x.getModifiers())
+                    && x.getParameterTypes().length == 1, IxProbe.BACKGROUND_NODE + ".drawOutline");
+            if (outline != null) m = outline;
+            else if (IxGate.validation) IxLog.line("IX_OUTLINE_ABI", "outline=" + names.status(IxProbe.BACKGROUND_NODE + ".drawOutline") + " using=draw");
         }
         if (m == null) return;
         synchronized (HOOKED_DRAW) {
@@ -142,7 +144,7 @@ final class IxDraw {
         }
         try {
             XposedBridge.hookMethod(m, DRAW_NODE);
-            if (m.getName().equals("drawOutline") && c.getName().equals("androidx.compose.foundation.BackgroundNode")) outlineInstalled = true;
+            if (background) outlineInstalled = true;
             IxLog.line("IX_DRAW_NODE_HOOK", "class=" + m.getDeclaringClass().getName() + " method=" + m.getName()
                     + " scope=" + m.getParameterTypes()[0].getName());
         } catch (Throwable t) {

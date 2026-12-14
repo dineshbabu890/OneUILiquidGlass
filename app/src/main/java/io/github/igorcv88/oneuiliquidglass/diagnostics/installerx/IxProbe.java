@@ -17,7 +17,9 @@ public final class IxProbe {
         return (PACKAGE.equals(pkg) || TEST_PACKAGE.equals(pkg)) && pkg.equals(process);
     }
 
-    public static synchronized void install(ClassLoader loader, String pkg) {
+    static final String BACKGROUND_NODE = "androidx.compose.foundation.BackgroundNode";
+
+    public static synchronized void install(ClassLoader loader, String pkg, String apkPath) {
         if (installed) return;
         installed = true;
         if (!IxGate.probeAtStart()) return;
@@ -28,7 +30,18 @@ public final class IxProbe {
                     + " pid=" + Process.myPid());
             return;
         }
+        // The test build is unobfuscated. A release resolves names only through a table proven for
+        // its exact dex; an unknown release installs nothing rather than hooking guessed names.
+        IxNames names = TEST_PACKAGE.equals(pkg) ? IxNames.identity()
+                : IxNames.forApk(IxProbe.class.getClassLoader(), apkPath);
+        IxNames.current = names;
+        if (!names.usable()) {
+            IxLog.line("IX_PROBE", "ready=0 reason=unmapped-build package=" + pkg + " detail=" + names.label
+                    + " pid=" + Process.myPid());
+            return;
+        }
         try {
+            IxLog.line("IX_NAMES", "mode=" + names.mode + " build=" + names.label);
             IxLog.line("IX_PROBE", "ready=1 pid=" + Process.myPid() + " sdk=" + Build.VERSION.SDK_INT
                     + " regionCycle=" + IxGate.regionCycle());
             IxWindows.install();
@@ -36,8 +49,9 @@ public final class IxProbe {
             if (IxGate.glass) {
                 IxComposeHost.install(loader);
                 IxActions.install(loader);
-                try { IxDraw.watchDrawClass(Class.forName("androidx.compose.foundation.BackgroundNode", false, loader)); }
-                catch (ClassNotFoundException ignored) { /* discover structurally on first traversal */ }
+                Class<?> background = names.load(loader, BACKGROUND_NODE);
+                if (background != null) IxDraw.watchDrawClass(background);
+                // else: discovered structurally on first traversal
             }
         } catch (RuntimeException | LinkageError e) {
             IxLog.error("IX_PROBE_FAILED", e);

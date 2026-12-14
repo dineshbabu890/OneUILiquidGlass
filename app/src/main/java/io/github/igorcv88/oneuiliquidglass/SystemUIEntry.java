@@ -25,7 +25,8 @@ public final class SystemUIEntry implements IXposedHookLoadPackage, IXposedHookZ
         }
         if (io.github.igorcv88.oneuiliquidglass.diagnostics.installerx.IxProbe.admits(p.packageName, p.processName)) {
             // InstallerX only. Glass and diagnostics are opt-in at process start.
-            io.github.igorcv88.oneuiliquidglass.diagnostics.installerx.IxProbe.install(p.classLoader, p.packageName);
+            io.github.igorcv88.oneuiliquidglass.diagnostics.installerx.IxProbe.install(p.classLoader, p.packageName,
+                    p.appInfo == null ? null : p.appInfo.sourceDir);
             return;
         }
         if (io.github.igorcv88.oneuiliquidglass.hooks.QuickToolsHooks.admits(p.packageName, p.processName)) {

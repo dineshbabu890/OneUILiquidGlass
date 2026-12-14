@@ -19,11 +19,27 @@ final class IxComposeHost {
     private static Method size, invalidate;
 
     static View activeInstaller() {
+        adoptWindows();
         for (View v : dialogs.keySet()) if (v != null && v.isAttachedToWindow()) return v;
         return null;
     }
 
-    static boolean installer(View root) { return dialogs.containsKey(root); }
+    static boolean installer(View root) {
+        if (dialogs.containsKey(root)) return true;
+        adoptWindows();
+        return dialogs.containsKey(root);
+    }
+
+    // Release builds: windows of android.app.Dialog objects constructed while PositionDialog composes.
+    private static final WeakHashMap<Window, Boolean> windows = new WeakHashMap<>();
+
+    private static void adoptWindows() {
+        for (Window w : windows.keySet()) {
+            View decor = w == null ? null : w.peekDecorView();
+            if (decor != null && dialogs.put(decor, Boolean.TRUE) == null && IxGate.validation)
+                IxLog.line("IX_POSITION", "decor=" + IxFormat.id(decor) + " anchor=dialog-ctor");
+        }
+    }
 
     static boolean owns(Object scope, Object node) throws IllegalAccessException {
         return active == null || !active.getDeclaringClass().isInstance(scope) || active.get(scope) == node;
@@ -42,16 +58,22 @@ final class IxComposeHost {
     }
 
     static void install(ClassLoader loader) {
+        IxNames names = IxNames.current;
         try {
-            Class<?> coordinator = loader.loadClass(UI+"node.NodeCoordinator");
-            Method getter = coordinator.getDeclaredMethod("getSize-YbymL2g");
-            if (getter.getReturnType() == long.class) size = getter;
-            invalidate = loader.loadClass(UI+"node.LayoutNode")
-                    .getDeclaredMethod("invalidateLayers$androidx_compose_ui_ui");
-            Field f = loader.loadClass(UI+"node.LayoutNodeDrawScope").getDeclaredField("drawNode");
-            f.setAccessible(true);
-            active = f;
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) { IxLog.error("IX_HOST_ABI",e); }
+            size = names.methodOf(loader, m -> m.getReturnType() == long.class && m.getParameterTypes().length == 0
+                    && !java.lang.reflect.Modifier.isStatic(m.getModifiers()), UI+"node.NodeCoordinator.getSize-YbymL2g");
+            // Absent in official 26.09: invalidate() then reports false and the frame redraws on its own.
+            invalidate = names.methodOf(loader, m -> m.getParameterTypes().length == 0
+                    && !java.lang.reflect.Modifier.isStatic(m.getModifiers()),
+                    UI+"node.LayoutNode.invalidateLayers$androidx_compose_ui_ui");
+            active = names.fieldOf(loader, UI+"node.LayoutNodeDrawScope#drawNode");
+            if (IxGate.validation) IxLog.line("IX_HOST_ABI", "size=" + (size != null) + " invalidate=" + (invalidate != null)
+                    + " drawNode=" + (active != null));
+        } catch (RuntimeException | LinkageError e) { IxLog.error("IX_HOST_ABI",e); }
+        if (names.mode != IxNames.Mode.IDENTITY) {
+            installReleaseAnchor(loader, names);
+            return;
+        }
         try {
             Class<?> composer = loader.loadClass("androidx.compose.runtime.Composer");
             Class<?>[] signature = new Class<?>[29];
@@ -90,5 +112,45 @@ final class IxComposeHost {
                 }
             });
         } catch (Throwable e) { IxLog.error("IX_POSITION_ABI",e); }
+    }
+
+    /*
+     * R8 inlines the position-content lambda and findCurrentWindow into other classes in releases,
+     * but keeps PositionDialog itself. Compose's Dialog() constructs its android.app.Dialog inside
+     * remember{} during PositionDialog's first composition, so a framework Dialog constructed while
+     * PositionDialog is on this thread's stack is that dialog. android.app.Dialog is never obfuscated.
+     */
+    private static void installReleaseAnchor(ClassLoader loader, IxNames names) {
+        // R8 reuses short names across overloads: only PositionDialog has this many parameters.
+        Method position = names.methodOf(loader, m -> java.lang.reflect.Modifier.isStatic(m.getModifiers())
+                        && m.getReturnType() == void.class && m.getParameterTypes().length >= 20,
+                APP+"page.main.installer.components.PositionDialogKt.PositionDialog-LYo5umU",
+                APP+"family.md3.installer.components.PositionDialogKt.PositionDialog-LYo5umU");
+        if (position == null) {
+            IxLog.line("IX_POSITION_ABI", "anchor=none build=" + names.label);
+            return;
+        }
+        try {
+            XposedBridge.hookMethod(position, new XC_MethodHook() {
+                @Override protected void beforeHookedMethod(MethodHookParam p) {
+                    Integer depth = content.get();
+                    content.set(depth == null ? 1 : depth+1);
+                }
+                @Override protected void afterHookedMethod(MethodHookParam p) {
+                    Integer depth = content.get();
+                    if (depth == null || depth <= 1) content.remove();
+                    else content.set(depth-1);
+                }
+            });
+            XposedBridge.hookAllConstructors(android.app.Dialog.class, new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam p) {
+                    if (content.get() == null || p.hasThrowable()) return;
+                    Window w = ((android.app.Dialog) p.thisObject).getWindow();
+                    if (w != null) windows.put(w, Boolean.TRUE);
+                }
+            });
+            if (IxGate.validation) IxLog.line("IX_POSITION_ABI", "anchor=dialog-ctor method=" + position.getDeclaringClass().getName()
+                    + "." + position.getName() + " build=" + names.label);
+        } catch (Throwable e) { IxLog.error("IX_POSITION_ABI", e); }
     }
 }

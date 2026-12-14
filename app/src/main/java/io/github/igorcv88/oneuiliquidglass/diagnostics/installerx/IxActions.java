@@ -4,27 +4,40 @@ import android.content.Context;
 import android.view.View;
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 
 /** Only the content color read inside MD3 installer DialogButtonsKt.InnerButton. */
 final class IxActions {
     private static final ThreadLocal<Method> tone = new ThreadLocal<>();
 
+    private static final String MD3 = "com.rosan.installer.ui.family.md3.installer.dialog.";
+    private static final String PAGE = "com.rosan.installer.ui.page.main.installer.dialog.";
+    private static final String SCHEME = "androidx.compose.material3.ColorScheme.";
+
     static void install(ClassLoader loader) {
+        IxNames names = IxNames.current;
         try {
-            String pkg = "com.rosan.installer.ui.family.md3.installer.dialog.";
-            Class<?> button = loader.loadClass(pkg+"DialogButton");
-            Method inner = loader.loadClass(pkg+"DialogButtonsKt").getDeclaredMethod("InnerButton",button,
-                    loader.loadClass("androidx.compose.ui.Modifier"),
-                    loader.loadClass("androidx.compose.runtime.Composer"),int.class,int.class);
-            Method enabled = button.getDeclaredMethod("getEnabled");
-            Method label = button.getDeclaredMethod("getText");
-            Class<?> strings = loader.loadClass("com.rosan.installer.R$string");
-            Class<?> scheme = loader.loadClass("androidx.compose.material3.ColorScheme");
-            Method accent = scheme.getDeclaredMethod("getPrimary-0d7_KjU");
-            Method error = scheme.getDeclaredMethod("getError-0d7_KjU");
-            Method neutral = scheme.getDeclaredMethod("getOnSurface-0d7_KjU");
-            Method original = scheme.getDeclaredMethod("getOnPrimaryContainer-0d7_KjU");
+            Class<?> button = names.load(loader, MD3+"DialogButton", PAGE+"DialogButton");
+            if (button == null) { IxLog.line("IX_ACTION_ABI", "button=absent build=" + names.label); return; }
+            // Fields, not getters: R8 inlines the getters in releases, the fields survive in every build.
+            Field enabled = names.fieldOf(loader, MD3+"DialogButton#enabled", PAGE+"DialogButton#enabled");
+            Field label = names.fieldOf(loader, MD3+"DialogButton#text", PAGE+"DialogButton#text");
+            Method inner = names.methodOf(loader, m -> m.getParameterTypes().length > 0 && m.getParameterTypes()[0] == button,
+                    MD3+"DialogButtonsKt.InnerButton", PAGE+"DialogButtonsKt.InnerButton");
+            // The tone is swapped where InnerButton reads onPrimaryContainer. Releases inline that
+            // getter into a field read, which no hook can intercept: the tone is then unavailable,
+            // and the glass, fill suppression and separators still apply.
+            java.util.function.Predicate<Method> getter = m -> m.getReturnType() == long.class && m.getParameterTypes().length == 0;
+            Method accent = names.methodOf(loader, getter, SCHEME+"getPrimary-0d7_KjU");
+            Method error = names.methodOf(loader, getter, SCHEME+"getError-0d7_KjU");
+            Method neutral = names.methodOf(loader, getter, SCHEME+"getOnSurface-0d7_KjU");
+            Method original = names.methodOf(loader, getter, SCHEME+"getOnPrimaryContainer-0d7_KjU");
+            if (enabled == null || label == null || inner == null || accent == null || error == null || neutral == null || original == null) {
+                IxLog.line("IX_ACTION_TONE", "available=0 inner=" + (inner != null) + " fields=" + (enabled != null && label != null)
+                        + " getter=" + names.status(SCHEME+"getOnPrimaryContainer-0d7_KjU") + " build=" + names.label);
+                return;
+            }
             XposedBridge.hookMethod(inner,new XC_MethodHook() {
                 @Override protected void beforeHookedMethod(MethodHookParam p) {
                     p.setObjectExtra("ixPriorTone",tone.get());
@@ -32,10 +45,10 @@ final class IxActions {
                     View decor = IxComposeHost.activeInstaller();
                     if (decor == null || !IxGate.probe() || IxGate.validation && "native".equals(IxGate.read(IxGate.REGION))) return;
                     try {
-                        if (!Boolean.TRUE.equals(enabled.invoke(p.args[0]))) return;
-                        String text = (String)label.invoke(p.args[0]);
-                        Context c = decor.getContext();
-                        int role = role(c,strings,text);
+                        if (!enabled.getBoolean(p.args[0])) return;
+                        Object text = label.get(p.args[0]);
+                        if (!(text instanceof String)) return;
+                        int role = role(decor.getContext(),(String)text);
                         if (role == ERROR) tone.set(error);
                         else if (role == NEUTRAL) tone.set(neutral);
                         else if (role == ACCENT) tone.set(accent);
@@ -81,13 +94,15 @@ final class IxActions {
         return UNMAPPED;
     }
 
-    // Match localized resources, never infer the role from position or substrings.
-    private static int role(Context c, Class<?> strings, String text) {
+    // Match localized resources by resource name, never infer the role from position or substrings.
+    // Resource names survive R8 (the R class does not), so this holds in every build.
+    private static int role(Context c, String text) {
+        android.content.res.Resources res = c.getResources();
         for (String[] group : new String[][]{ERROR_LABELS, NEUTRAL_LABELS, ACCENT_LABELS})
             for (String name : group) {
-                try {
-                    if (c.getString(strings.getField(name).getInt(null)).equals(text)) return roleOf(name);
-                } catch (ReflectiveOperationException | RuntimeException ignored) { /* optional resource */ }
+                int id = res.getIdentifier(name, "string", c.getPackageName());
+                try { if (id != 0 && c.getString(id).equals(text)) return roleOf(name); }
+                catch (RuntimeException ignored) { /* optional resource */ }
             }
         return UNMAPPED;
     }
