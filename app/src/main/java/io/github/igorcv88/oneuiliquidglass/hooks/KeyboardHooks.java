@@ -306,6 +306,9 @@ public final class KeyboardHooks {
             }
         }
 
+        if (bv.genericGboard && lastSummary.isEmpty() && bv.board instanceof ViewGroup) {
+            dumpGboardTop((ViewGroup) bv.board, bv.board.getHeight(), 0);
+        }
         String summary = "scan mode=" + (bv.genericGboard ? "gboard" : "honeyboard")
                 + " follow=" + p.followProfile
                 + " keys=" + bv.keys.size() + " blurOk=" + blurOk
@@ -313,6 +316,25 @@ public final class KeyboardHooks {
         if (!summary.equals(lastSummary)) {
             lastSummary = summary;
             XposedBridge.log(TAG + summary);
+        }
+    }
+
+    private static void dumpGboardTop(ViewGroup g, int boardH, int depth) {
+        if (depth > 9) return;
+        for (int i = 0; i < g.getChildCount(); i++) {
+            View c = g.getChildAt(i);
+            if (c == null || !c.isShown() || c.getWidth() <= 0 || c.getHeight() <= 0) continue;
+            int[] loc = new int[2];
+            c.getLocationOnScreen(loc);
+            Drawable bg = c.getBackground();
+            String bgName = bg == null ? "null" : bg.getClass().getSimpleName();
+            String entry = entryName(c);
+            if (c.getTop() < boardH * 0.35f || entry.contains("header") || entry.contains("access") || entry.contains("toolbar")) {
+                XposedBridge.log(TAG + "d=" + depth + " " + c.getClass().getSimpleName()
+                        + " id=" + entry + " " + c.getWidth() + "x" + c.getHeight()
+                        + " bg=" + bgName + (c.getBackgroundTintList() != null ? "+tint" : ""));
+            }
+            if (c instanceof ViewGroup) dumpGboardTop((ViewGroup) c, boardH, depth + 1);
         }
     }
 
@@ -389,7 +411,7 @@ public final class KeyboardHooks {
     }
 
     private static void clearGboardOpaqueChildren(ViewGroup group, int boardW, int boardH, List<View> keys, int depth) {
-        if (depth > 8) return;
+        if (depth > 14) return;
         for (int i = 0; i < group.getChildCount(); i++) {
             View c = group.getChildAt(i);
             if (c == null || !c.isShown() || c.getWidth() <= 0 || c.getHeight() <= 0) continue;
@@ -418,6 +440,9 @@ public final class KeyboardHooks {
                     Drawable bg = c.getBackground();
                     if (bg != null && !(bg instanceof GlassSlabDrawable)
                             && !(bg instanceof ColorDrawable && ((ColorDrawable) bg).getAlpha() == 0)) {
+                        keys.add(c);
+                    } else if (entry.contains("background") || entry.contains("bg")
+                            || entry.contains("pill") || entry.contains("circle")) {
                         keys.add(c);
                     }
                 }
@@ -609,7 +634,7 @@ public final class KeyboardHooks {
     }
 
     private static void collectKeyBgChildren(View v, List<View> keys, int depth) {
-        if (!(v instanceof ViewGroup) || depth > 2) return;
+        if (!(v instanceof ViewGroup) || depth > 5) return;
         ViewGroup vg = (ViewGroup) v;
         for (int i = 0; i < vg.getChildCount(); i++) {
             View c = vg.getChildAt(i);
@@ -625,12 +650,26 @@ public final class KeyboardHooks {
 
     private static void attachGboardKey(View key, boolean dark, Prefs p) {
         try {
-            Drawable bg = key.getBackground();
-            if (bg == null || bg instanceof GlassSlabDrawable) return;
             boolean accent = isAccent(key);
             int pct = accent ? p.accentTint : p.keyTint;
             int alpha = clampByte(Math.round(pct * 2.55f));
+
+            Drawable bg = key.getBackground();
+            if (bg == null && key instanceof ImageView) {
+                Drawable src = ((ImageView) key).getDrawable();
+                if (src != null) applyDrawableAlpha(src.mutate(), alpha, p.rim == 0);
+                return;
+            }
+            if (bg == null || bg instanceof GlassSlabDrawable) return;
             applyDrawableAlpha(bg.mutate(), alpha, p.rim == 0);
+
+            ColorStateList tint = key.getBackgroundTintList();
+            if (tint != null) {
+                int def = tint.getDefaultColor();
+                if (Color.alpha(def) > alpha) {
+                    key.setBackgroundTintList(tint.withAlpha(alpha));
+                }
+            }
 
             if (p.reflection > 0 || p.rim > 0) {
                 float kr = 8f * key.getResources().getDisplayMetrics().density;
