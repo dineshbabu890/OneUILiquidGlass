@@ -90,7 +90,7 @@ jobs:
           [[ $(wc -l <<< "$NAMES") -eq 1 ]] || { echo "::error::assets disagree on versionName"; exit 1; }
           echo "name=$(sed "s/versionName='\(.*\)'/\1/" <<< "$NAMES")" >> "$GITHUB_OUTPUT"
 
-      - name: Rebuild the official variants
+      - name: Rebuild with the tag's own stable-release command
         working-directory: upstream
         env:
           VERSION_NAME: ${{ steps.ver.outputs.name }}
@@ -98,8 +98,13 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          # The task names change between releases (flavours were dropped after 2.3.x), so take
+          # them from the release workflow shipped in the very tag being reproduced.
+          mapfile -t tasks < <(grep -oE '\bassemble[A-Za-z]*Release\b' .github/workflows/manual-stable-release.yml | sort -u)
+          [[ ${#tasks[@]} -gt 0 ]] || { echo "::error::no assemble task in the tag's release workflow"; exit 1; }
+          echo "tasks: ${tasks[*]}"
           chmod +x gradlew
-          ./gradlew --no-daemon assembleOnlineStableRelease assembleOfflineStableRelease -PVERSION_NAME="$VERSION_NAME"
+          ./gradlew --no-daemon "${tasks[@]}" -PVERSION_NAME="$VERSION_NAME"
 
       - name: Compare dex byte for byte and extract the symbol table
         env:
@@ -107,32 +112,30 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p out
+          dexset() { rm -rf "$2" && mkdir -p "$2" && unzip -q -o "$1" 'classes*.dex' -d "$2" && (cd "$2" && sha256sum classes*.dex | sort -k2); }
           status=0
-          for flavor in online offline; do
-            official=$(ls official/*.apk | grep -i -- "-$flavor-" | head -1 || true)
-            rebuilt=$(find upstream/app/build/outputs/apk/${flavor}Stable/release -name '*.apk' | head -1)
-            mapping=upstream/app/build/outputs/mapping/${flavor}StableRelease/mapping.txt
-            if [[ -z "$official" || -z "$rebuilt" || ! -s "$mapping" ]]; then
-              echo "$flavor: missing official=$official rebuilt=$rebuilt mapping=$(test -s "$mapping" && echo yes || echo no)" | tee -a out/report.txt
+          for official in official/*.apk; do
+            base=$(basename "$official" .apk)
+            dexset "$official" d/official > "out/$base-official-dex.txt"
+            match=""
+            while IFS= read -r rebuilt; do
+              variant=$(basename "$(dirname "$(dirname "$rebuilt")")")
+              dexset "$rebuilt" "d/$variant" > "out/$base-rebuilt-$variant-dex.txt"
+              if cmp -s "out/$base-official-dex.txt" "out/$base-rebuilt-$variant-dex.txt"; then match=$variant; break; fi
+            done < <(find upstream/app/build/outputs/apk -path '*/release/*.apk' | sort)
+            if [[ -z "$match" ]]; then
+              echo "$base: NOT REPRODUCED" | tee -a out/report.txt
+              for f in out/$base-rebuilt-*-dex.txt; do echo "-- vs ${f#out/}"; diff "out/$base-official-dex.txt" "$f" || true; done | tee -a out/report.txt
               status=1; continue
             fi
-            rm -rf d && mkdir -p d/o d/r
-            unzip -q -o "$official" 'classes*.dex' -d d/o
-            unzip -q -o "$rebuilt" 'classes*.dex' -d d/r
-            (cd d/o && sha256sum classes*.dex | sort -k2) > "out/$flavor-official-dex.txt"
-            (cd d/r && sha256sum classes*.dex | sort -k2) > "out/$flavor-rebuilt-dex.txt"
-            if cmp -s "out/$flavor-official-dex.txt" "out/$flavor-rebuilt-dex.txt"; then
-              echo "$flavor: REPRODUCED $(basename "$official")" | tee -a out/report.txt
-              args=()
-              while read -r h f; do args+=(--dex "$f:$h"); done < "out/$flavor-official-dex.txt"
-              python3 -I oulg/tools/installerx/ix_symbols.py "$mapping" oulg/tools/installerx/symbols.txt \
-                --label "$TAG $flavor" "${args[@]}" > "out/ix-symbols-$TAG-$flavor.txt"
-              cat "out/ix-symbols-$TAG-$flavor.txt"
-            else
-              echo "$flavor: NOT REPRODUCED $(basename "$official")" | tee -a out/report.txt
-              diff "out/$flavor-official-dex.txt" "out/$flavor-rebuilt-dex.txt" | tee -a out/report.txt || true
-              status=1
-            fi
+            mapping="upstream/app/build/outputs/mapping/${match}Release/mapping.txt"
+            [[ -s "$mapping" ]] || { echo "$base: reproduced by $match but $mapping is missing" | tee -a out/report.txt; status=1; continue; }
+            echo "$base: REPRODUCED by variant $match" | tee -a out/report.txt
+            args=()
+            while read -r h f; do args+=(--dex "$f:$h"); done < "out/$base-official-dex.txt"
+            python3 -I oulg/tools/installerx/ix_symbols.py "$mapping" oulg/tools/installerx/symbols.txt \
+              --label "$TAG $base" "${args[@]}" > "out/ix-symbols-$base.txt"
+            cat "out/ix-symbols-$base.txt"
           done
           cat out/report.txt >> "$GITHUB_STEP_SUMMARY"
           exit $status
