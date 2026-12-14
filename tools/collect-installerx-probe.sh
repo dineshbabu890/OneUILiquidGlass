@@ -3,9 +3,14 @@
 # OULG identified, and whether the glass ran. Termux + root (su). No reboot, no system_server
 # restart, no logcat -c.
 #
-#   collect-installerx-probe.sh [--alvo prod|test]              validação física em etapas
-#   collect-installerx-probe.sh [--alvo prod|test] --ativar     só ativa o vidro no alvo (sem coleta)
-#   collect-installerx-probe.sh [--alvo prod|test] --desativar  desliga o vidro
+#   collect-installerx-probe.sh [--alvo prod|test] [--modo validate|glass|app]   validação em etapas
+#   collect-installerx-probe.sh [--alvo prod|test] --ativar     override de depuração: vidro no alvo
+#   collect-installerx-probe.sh [--alvo prod|test] --desativar  remove o override (vale o switch do app)
+#
+# Uso normal: o switch "Diálogos do InstallerX" no app do OULG, sem propriedades.
+# --modo validate (padrão): fases manuais e instrumentação de diagnóstico.
+# --modo glass: só o vidro, sem instrumentação pesada (comparação de fluidez).
+# --modo app: nenhuma propriedade; confirma que o switch do app decide sozinho (IX_GATE source=settings).
 #
 # Alvo padrão: prod (InstallerX oficial, com.rosan.installer.x.revived). test = ".test".
 # Só o pacote do alvo é encerrado. O ".test" não precisa estar instalado para validar a produção.
@@ -28,10 +33,11 @@ out=/storage/emulated/0/Download/IX_ROUTE_$STAMP
 fail() { echo "ERRO: $*" >&2; exit 1; }
 root() { su -c "$*" </dev/null; }
 
-alvo=prod action=collect
+alvo=prod action=collect modo=validate
 while (($#)); do
     case "$1" in
         --alvo) [[ ${2:-} == prod || ${2:-} == test ]] || fail '--alvo prod|test'; alvo=$2; shift 2 ;;
+        --modo) [[ ${2:-} == validate || ${2:-} == glass || ${2:-} == app ]] || fail '--modo validate|glass|app'; modo=$2; shift 2 ;;
         --ativar) action=on; shift ;;
         --desativar) action=off; shift ;;
         *) fail "opção desconhecida: $1" ;;
@@ -90,9 +96,9 @@ case $action in
         echo "Vidro ativo nos diálogos de operação de $PKG. Sem coleta."
         exit 0 ;;
     off)
-        verified "$PROP" '' || fail 'desativação não confirmada'
-        stop_pkg "$PKG" || echo "Aviso: $PKG não encerrou; o vidro sai no próximo início do processo." >&2
-        echo 'Vidro desligado.'
+        verified "$PROP" '' || fail 'remoção do override não confirmada'
+        stop_pkg "$PKG" || echo "Aviso: $PKG não encerrou; vale no próximo início do processo." >&2
+        echo 'Override removido. Vale o switch "Diálogos do InstallerX" do app do OULG.'
         exit 0 ;;
 esac
 
@@ -136,7 +142,9 @@ mark() {   # boot-relative time from /proc/uptime (root) + wall clock + logcat m
     root "log -t IX_MARK 'IX_ROUTE_$STAMP-$1'" || fail "marcador $1"
 }
 
-pkg_field() { root "dumpsys package $1" | awk -F= -v k="$2" '$0 ~ "^ *"k"=" {print $2; exit}' | awk '{print $1}'; }
+# Every dumpsys pipeline reads to the end: an early exit (grep -m1, awk exit) closes the pipe and
+# dumpsys reports "Failed to write while dumping service …: Broken pipe".
+pkg_field() { root "dumpsys package $1" | awk -F= -v k="$2" '!f && $0 ~ "^ *"k"=" {print $2; f=1}' | awk '{print $1}'; }
 
 # ---------------------------------------------------------------- environment (metadata only)
 {
@@ -144,7 +152,7 @@ pkg_field() { root "dumpsys package $1" | awk -F= -v k="$2" '$0 ~ "^ *"k"=" {pri
     echo "props originais: $PROP='$old_prop' $REGION='$old_region' $TARGET='$old_target'"
     for p in "$PROD" "$TEST" "$INXLOCKER" "$OULG"; do
         if root "pm path $p" | grep -q '^package:'; then
-            echo "package $p versionName=$(pkg_field "$p" versionName) versionCode=$(pkg_field "$p" versionCode) lastUpdateTime=$(root "dumpsys package $p" | awk -F= '/lastUpdateTime=/{print $2; exit}')"
+            echo "package $p versionName=$(pkg_field "$p" versionName) versionCode=$(pkg_field "$p" versionCode) lastUpdateTime=$(root "dumpsys package $p" | awk -F= '!f && /lastUpdateTime=/{print $2; f=1}')"
         else
             echo "package $p ausente"
         fi
@@ -185,14 +193,18 @@ ask "Alvo: $PKG. Feche operações pendentes do InstallerX. Tenha à mão os arq
 stop_pkg "$PKG" || fail "não foi possível encerrar $PKG"
 verified "$TARGET" "$TARGET_VALUE" || fail "$TARGET"
 verified "$REGION" optic || fail "$REGION"
-verified "$PROP" validate || fail "$PROP"
-status "vidro em modo validate no próximo início de $PKG"
+case $modo in
+    validate) verified "$PROP" validate || fail "$PROP"; status "vidro em modo validate no próximo início de $PKG" ;;
+    glass) verified "$PROP" glass || fail "$PROP"; status "vidro sem instrumentação (glass) no próximo início de $PKG" ;;
+    app) verified "$PROP" '' || fail "$PROP"; status "sem override: o switch do app decide no próximo início de $PKG" ;;
+esac
 
 # Screenshot once per new focused InstallerX window, after the enter animation settles.
 watch_focus() {
     local stage=$1 seen="" n=0 line id pkg used
     while [[ -f "$out/.running" ]]; do
-        line=$(root 'dumpsys window' | grep -m1 'mCurrentFocus=') || { echo 'dumpsys window falhou' >&2; sleep 1; continue; }
+        line=$(root 'dumpsys window' | awk '!f && /mCurrentFocus=/ {print; f=1}')
+        [[ -n $line ]] || { echo 'dumpsys window sem mCurrentFocus' >&2; sleep 1; continue; }
         id=$(sed -n 's/.*Window{\([0-9a-f]*\) .*/\1/p' <<< "$line")
         pkg=$(sed -n 's/.*Window{[0-9a-f]* u[0-9]* \([^/ }]*\).*/\1/p' <<< "$line")
         if [[ -n $id && ( $pkg == "$TEST" || $pkg == "$PROD" ) && " $seen " != *" $id "* ]]; then
@@ -252,13 +264,33 @@ conclude() {
     elif grep -q "wm_create_activity.*$PROD/" "$log"; then route="PRODUÇÃO"
     elif grep -qE "wm_set_resumed_activity.*($TEST|$PROD)/" "$log"; then route="InstallerX já aberto (sem nova activity)"
     else route="nenhum InstallerX"; fi
+    # Injection happens once per process. A process started in an earlier stage keeps its hooks and
+    # logs no new IX_PROBE/IX_NAMES: its window lines (same PID) prove it is injected.
+    awk '/ OULG +: .*event=IX_PROBE ready=1/ {print $3}' "$log" | sort -u >> "$out/.ready"
+    awk '/ OULG +: .*event=IX_NAMES/ {line=$0; pid=$3; sub(/.*event=/, "", line); print pid "\t" line}' "$log" >> "$out/.names"
+    pids=$(awk '/ OULG +: .*event=IX_(POSITION|MATERIAL|SEPARATORS|ACTION|FINAL|HOST|ABI|PROBE|GATE)/ {print $3}' "$log" | sort -u | tr '\n' ' ')
+    injected="" earlier=""
+    for pid in $pids; do
+        if grep -qx "$pid" "$out/.ready" 2>/dev/null; then injected="$injected $pid"; fi
+    done
     names=$(last IX_NAMES "$log")
+    if [[ -z $names && -n $injected ]]; then
+        for pid in $injected; do
+            earlier=$(awk -F'\t' -v p="$pid" '$1 == p {print $2}' "$out/.names" 2>/dev/null | tail -1)
+            [[ -n $earlier ]] && { names="$earlier (pid $pid, injetado numa etapa anterior)"; break; }
+        done
+    fi
+    gate=$(last IX_GATE "$log")
     if grep -q 'IX_PROBE ready=0 reason=not-target' "$log"; then verdict="not-target: o processo aberto não é o alvo ($alvo)"
     elif grep -q 'IX_PROBE ready=0 reason=unmapped-build' "$log"; then verdict="unmapped-build: $(last 'IX_PROBE ready=0' "$log")"
     elif grep -q 'IX_PROBE_FAILED' "$log"; then verdict="falha de inicialização: $(last IX_PROBE_FAILED "$log")"
-    elif ! grep -q 'event=IX_PROBE ready=1' "$log"; then
+    elif [[ $gate == *source=settings* && $gate != *master=1\ installerx=1* ]]; then
+        verdict="desligado no app: $gate"
+    elif [[ $gate == *mode=off* ]]; then verdict="forçado nativo por $PROP=off"
+    elif [[ -z $injected ]] && ! grep -q 'event=IX_PROBE ready=1' "$log"; then
         if [[ $route == "nenhum InstallerX" ]]; then verdict='sem InstallerX nesta etapa'
-        else verdict='falha de injeção: nenhuma linha OULG (fora do escopo LSPosed, ou processo já em execução antes da etapa)'; fi
+        elif [[ -n $pids ]]; then verdict="injeção anterior à coleta (pid $pids): linhas OULG presentes, IX_PROBE fora da janela"
+        else verdict='falha de injeção: nenhuma linha OULG do InstallerX (fora do escopo LSPosed, ou processo iniciado antes da coleta sem log)'; fi
     elif grep -qE 'IX_(HOST|POSITION|OUTLINE|ACTION)_ABI .*(error|anchor=none)|IX_ACTION_TONE available=0' "$log"; then
         verdict="falha de resolução de símbolo (ver linhas ABI abaixo)"
     elif grep -q 'IX_FINAL .*failed=true' "$log"; then verdict="falha de aplicação visual: $(last IX_FINAL "$log")"
@@ -270,9 +302,15 @@ conclude() {
         echo "alvo efetivo: $route   (alvo do vidro: $PKG)"
         echo "componentes: ${who:-nenhum}"
         grep -o 'START u0 {[^}]*}[^(]*' "$log" | grep -E "$TEST|$PROD" | sed 's/^/start: /' | sort -u
+        if grep -E "START u0 \{act=android.content.pm.action.CONFIRM_(INSTALL|PERMISSIONS)[^}]*($TEST|$PROD)/" "$log" | grep -q 'LAUNCH_SINGLE_INSTANCE'; then
+            echo 'sessão: confirmação de sessão entregue a uma activity singleInstance do InstallerX; o chamador'
+            echo '        (Files by Google) pode receber RESULT_CANCELED imediato e abandonar a sessão (ver InstallerX PR #1).'
+        fi
         if [[ -n $inx ]]; then sed 's/^/InxLocker: /' <<< "$inx"
         else echo 'InxLocker: sem linha de rota (sem interceptação, versão antiga ou log de depuração desligado)'; fi
         echo "OULG modo: ${names:-sem IX_NAMES}"
+        [[ -n $gate ]] && echo "OULG decisão: $gate"
+        [[ -n $pids ]] && echo "OULG PIDs com linhas nesta etapa: $pids"
         grep -oE 'event=IX_(HOST_ABI|OUTLINE_ABI|POSITION_ABI|ACTION_TONE|DRAW_NODE_HOOK) .*' "$log" | sort -u | sed 's/^event=/  /'
         grep -oE 'event=IX_POSITION .*' "$log" | sort -u | sed 's/^event=/janela: /'
         grep -oE 'event=IX_(ACTION|SEPARATORS|MATERIAL) .*' "$log" | sort | uniq -c | sort -rn | head -6 | sed 's/^/  /'
