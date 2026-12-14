@@ -61,7 +61,7 @@ final class IxDraw {
     /** Fill candidates seen on the window's selected frame, for the experimental stage. */
     static IxRegion.Collector collector;
 
-    static boolean tracking() { return capturing || veilNode != null; }
+    static boolean tracking() { return IxGate.glass || capturing || veilNode != null; }
 
     static void install() {
         int canvas = 0, rn = 0, tx = 0;
@@ -72,13 +72,14 @@ final class IxDraw {
             for (Method m : c.getDeclaredMethods()) {
                 int mod = m.getModifiers();
                 if (Modifier.isStatic(mod) || Modifier.isAbstract(mod) || !Modifier.isPublic(mod)) continue;
+                if (IxGate.glass && !m.getName().equals("drawRoundRect") && !m.getName().equals("drawPath")) continue;
                 boolean draw = DRAW_OPS.contains(m.getName()), clipOp = CLIP_OPS.contains(m.getName());
                 if (!draw && !clipOp) continue;
                 try { XposedBridge.hookMethod(m, OP); canvas++; }
                 catch (Throwable t) { IxLog.line("IX_HOOK", "op=" + m + " error=" + t.getClass().getSimpleName()); }
             }
         }
-        for (Method m : RenderNode.class.getDeclaredMethods()) {
+        if (!IxGate.glass) for (Method m : RenderNode.class.getDeclaredMethods()) {
             int mod = m.getModifiers();
             if (Modifier.isStatic(mod) || !Modifier.isPublic(mod) || !RN_SETTERS.contains(m.getName())) continue;
             try { XposedBridge.hookMethod(m, RN); rn++; }
@@ -87,6 +88,7 @@ final class IxDraw {
         try {
             Class<?> t = Class.forName("android.view.SurfaceControl$Transaction");
             for (Method m : t.getDeclaredMethods()) {
+                if (IxGate.glass && !IxGate.validation) continue;
                 if (!m.getName().equals("setBlurRegions") && !m.getName().equals("setBackgroundBlurRadius")) continue;
                 try { XposedBridge.hookMethod(m, TX); tx++; }
                 catch (Throwable e) { IxLog.line("IX_HOOK", "transaction=" + m.getName() + " error=" + e.getClass().getSimpleName()); }
@@ -155,6 +157,7 @@ final class IxDraw {
     private static final XC_MethodHook OP = new XC_MethodHook() {
         @Override protected void beforeHookedMethod(MethodHookParam p) {
             if (!tracking() || Looper.myLooper() != Looper.getMainLooper()) return;
+            if (IxGate.glass && (drawNodes.isEmpty() || !IxGate.probe())) return;
             depth++;
             p.setObjectExtra("ixDepth", Boolean.TRUE);
             if (depth != 1) return;
@@ -163,6 +166,14 @@ final class IxDraw {
             String op = p.method.getName();
             Object node = drawNodes.peek();
             Paint paint = paint(p.args);
+            if (IxGate.glass && current != null && node != null && paint != null) {
+                try {
+                    if (current.material.draw(node, canvas, p.args, paint)) p.setResult(null);
+                } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+                    current.material.fail(e);
+                }
+                return;
+            }
             if (veilNode != null && node == veilNode && paint != null && paint.getStyle() == Paint.Style.FILL
                     && (op.equals("drawRoundRect") || op.equals("drawRect") || op.equals("drawPath"))) {
                 int a = paint.getAlpha();

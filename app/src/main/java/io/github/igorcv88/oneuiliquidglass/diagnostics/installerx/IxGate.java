@@ -15,6 +15,7 @@ public final class IxGate {
     public static final String PROBE = "debug.oulg.ixprobe";
     public static final String REGION = "debug.oulg.ixregion";
     private static volatile long nextRead;
+    static boolean glass, validation;
     private static volatile boolean probe;
     private static volatile String region = "";
 
@@ -22,7 +23,10 @@ public final class IxGate {
     public static boolean probeAtStart() {
         String value = read(PROBE);
         if (value == null) value = exec(PROBE); // reflection refused: one getprop at start
-        boolean on = "1".equals(value);
+        region = read(REGION);
+        glass = "glass".equals(value) || "validate".equals(value);
+        validation = "validate".equals(value);
+        boolean on = "1".equals(value) || glass;
         probe = on;
         nextRead = SystemClock.elapsedRealtime() + 1000L;
         return on;
@@ -35,7 +39,7 @@ public final class IxGate {
 
     public static boolean regionCycle() {
         refresh();
-        return probe && "cycle".equals(region);
+        return !glass && probe && "cycle".equals(region);
     }
 
     private static void refresh() {
@@ -44,14 +48,14 @@ public final class IxGate {
         synchronized (IxGate.class) {
             if (now < nextRead) return;
             String p = read(PROBE);
-            if (p != null) probe = "1".equals(p); // unreadable: keep the value read at start
+            if (p != null) probe = "1".equals(p) || "glass".equals(p) || "validate".equals(p); // unreadable: keep the value read at start
             String r = read(REGION);
             if (r != null) region = r;
             nextRead = now + 1000L;
         }
     }
 
-    private static String read(String key) {
+    static String read(String key) {
         try {
             Object value = Class.forName("android.os.SystemProperties")
                     .getMethod("get", String.class, String.class).invoke(null, key, "");

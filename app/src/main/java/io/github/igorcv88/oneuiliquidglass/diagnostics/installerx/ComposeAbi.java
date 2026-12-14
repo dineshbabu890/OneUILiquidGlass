@@ -206,8 +206,8 @@ public final class ComposeAbi {
             for (Method m : i.getDeclaredMethods()) {
                 if (!Modifier.isAbstract(m.getModifiers()) || m.getParameterTypes().length != 1) continue;
                 Class<?> scope = m.getParameterTypes()[0];
-                if (scope.isPrimitive() || scope.isInterface() || framework(scope)) continue;
-                if (!declaresFieldOf(scope, i)) continue;
+                if (scope.isPrimitive() || framework(scope) || m.getReturnType() != void.class) continue;
+                if (!drawScope(scope, i)) continue;
                 found = implementation(c, m.getName(), scope);
                 if (found != null) break;
             }
@@ -215,6 +215,17 @@ public final class ComposeAbi {
         }
         DRAW_METHODS.put(c, found == null ? NONE : found);
         return found;
+    }
+
+    private static boolean drawScope(Class<?> scope, Class<?> contract) {
+        if (declaresFieldOf(scope, contract)) return true;
+        if (scope.getSimpleName().endsWith("DrawScope")) return true;
+        // ContentDrawScope extends DrawScope and adds drawContent(). R8 can rename both.
+        if (!scope.isInterface() || scope.getInterfaces().length == 0) return false;
+        for (Method m : scope.getDeclaredMethods())
+            if (m.getParameterCount() == 0 && m.getReturnType() == void.class
+                    && Modifier.isAbstract(m.getModifiers())) return true;
+        return false;
     }
 
     private static final Object NONE = new Object();
@@ -358,12 +369,12 @@ public final class ComposeAbi {
             if (!coordinatorRoles(root)) return "coordinator:wrappedBy-unresolved";
             sizes(root, viewWidth, viewHeight);
             if (!modifierRoles(root)) return "modifier:child-unresolved";
+            int unnamed = 0;
             for (Method m : viewClass.getDeclaredMethods()) {
                 Class<?>[] p = m.getParameterTypes();
-                if (!Modifier.isStatic(m.getModifiers()) || m.getReturnType() != void.class
-                        || p.length != 1 || p[0] != nodeClass) continue;
-                if (invalidateLayers != null) { invalidateLayers = null; break; }
-                invalidateLayers = m;
+                if (m.getReturnType() != void.class || p.length != 1 || p[0] != nodeClass) continue;
+                if (m.getName().startsWith("invalidateLayers")) { invalidateLayers = m; break; }
+                if (Modifier.isStatic(m.getModifiers())) invalidateLayers = ++unnamed == 1 ? m : null;
             }
             if (invalidateLayers != null) invalidateLayers.setAccessible(true);
             return null;
@@ -483,10 +494,21 @@ public final class ComposeAbi {
                 for (Field g : declared(y)) {
                     Class<?> t = g.getType();
                     if (t != coord && coord.isAssignableFrom(t)) inner = g;
-                    if (modifierClass(t, coord)) { mod = t; head = g; }
+                    if (modifierClass(t, coord) && (mod == null || t.isAssignableFrom(mod))) {
+                        mod = t; head = g;
+                    }
                 }
                 if (inner == null || mod == null) continue;
-                for (Field g : declared(y)) if (g.getType() != mod && mod.isAssignableFrom(g.getType())) tail = g;
+                // NodeChain can declare *both* endpoints as Modifier.Node, with an
+                // additional sentinelHead subtype. The mutable end changes as nodes are
+                // inserted. Only the real fixed tail is reachable via reciprocal links.
+                head = null;
+                for (Field g : declared(y)) {
+                    if (!mod.isAssignableFrom(g.getType())) continue;
+                    if (g.getType() == mod && !Modifier.isFinal(g.getModifiers())) head = g;
+                    else if (Modifier.isFinal(g.getModifiers()) && (tail == null || g.getType() == mod)) tail = g;
+                }
+                if (head == null) continue;
                 if (tail == null) continue;
                 if (f.get(root) == null) continue;
                 chainField = f; outerField = outer; innerField = inner; headField = head; tailField = tail;
@@ -556,6 +578,11 @@ public final class ComposeAbi {
                     if (next == null || next == head) continue;
                     for (Field p : own) {
                         if (p == c || p.get(next) != head) continue;
+                        // A reciprocal pair is insufficient. Follow it up to the actual terminal.
+                        Object cursor = next;
+                        for (int i = 0; cursor != null && cursor != tail && i < 256; i++)
+                            cursor = c.get(cursor);
+                        if (cursor != tail || c.get(tail) != null) continue;
                         modChild = c; modParent = p;
                         return true;
                     }

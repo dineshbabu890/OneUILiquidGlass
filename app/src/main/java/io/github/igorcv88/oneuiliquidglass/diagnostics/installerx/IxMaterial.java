@@ -1,0 +1,213 @@
+package io.github.igorcv88.oneuiliquidglass.diagnostics.installerx;
+
+import android.graphics.*;
+import io.github.igorcv88.oneuiliquidglass.glass.BackgroundBlurBridge;
+import io.github.igorcv88.oneuiliquidglass.glass.QuickSettingsGlass;
+import io.github.igorcv88.oneuiliquidglass.glass.Tuning;
+import io.github.igorcv88.oneuiliquidglass.hooks.InstallerDialogGlass;
+import io.github.igorcv88.oneuiliquidglass.hooks.QsCapsuleOptics;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.*;
+
+/** Records the material in the same display list as the fill, before drawContent. */
+final class IxMaterial {
+    private final IxWindows.Win win;
+    private final QsCapsuleOptics optics = new QsCapsuleOptics();
+    private final RectF box = new RectF();
+    private final Rect bounds = new Rect();
+    private final Paint tint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Map<Class<?>, Optional<Field>> colors = new HashMap<>();
+    private final float[] corners = new float[8];
+    private BackgroundBlurBridge body, edge;
+    private Object target, layout;
+    private float sent = -1;
+    private int reports;
+    private boolean started, failed, ready;
+    private String phase = "optic";
+
+    IxMaterial(IxWindows.Win win) { this.win = win; }
+
+    // A packed Compose Color, alpha and a shape interface. Check the actual color at draw time.
+    private Optional<Field> colorField(Class<?> c) {
+        Field color = null;
+        boolean alpha = false, shape = false;
+        for (Field f : c.getDeclaredFields()) {
+            if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
+            if (f.getType() == long.class && (color == null || f.getName().equals("color"))) color = f;
+            if (f.getType() == float.class) alpha = true;
+            if (f.getType().isInterface()) shape = true;
+        }
+        if (color == null || !alpha || !shape) return Optional.empty();
+        color.setAccessible(true);
+        return Optional.of(color);
+    }
+
+    void discover(IxTree tree) {
+        // Once per host. Later lazy-list items use the same class hook and resolve their owner live.
+        ArrayDeque<Object> q = new ArrayDeque<>();
+        Object root = tree.root();
+        if (root == null) return;
+        q.add(root);
+        for (int i = 0; !q.isEmpty() && i < 512; i++) {
+            Object n = q.remove();
+            for (Object m : tree.abi.modifiers(n)) {
+                Class<?> c = m.getClass();
+                if (colors.computeIfAbsent(c, this::colorField).isPresent()) IxDraw.watchDrawClass(c);
+            }
+            q.addAll(tree.abi.children(n));
+        }
+    }
+
+    void start() {
+        if (started) return;
+        started = true;
+        ready = Tuning.quickToolsCompositorReady();
+        if (IxGate.validation) poll.run();
+    }
+
+    // Manual phase changes only. A stationary dialog otherwise has no reason to re-record.
+    private final Runnable poll = new Runnable() {
+        @Override public void run() {
+            if (win.removed || failed) return;
+            String next = IxGate.read(IxGate.REGION);
+            if (next != null && Arrays.asList("native","veil","body","optic").contains(next)
+                    && !next.equals(phase)) {
+                phase = next;
+                reports = 0;
+                drop();
+                if (layout != null) {
+                    boolean invalidated = false;
+                    for (Method m : layout.getClass().getDeclaredMethods()) {
+                        if (!m.getName().split("\\$")[0].equals("invalidateLayer")
+                                || m.getParameterCount() != 0) continue;
+                        try { m.setAccessible(true); m.invoke(layout); invalidated = true; }
+                        catch (ReflectiveOperationException | RuntimeException e) { IxLog.error("IX_INVALIDATE", e); }
+                        break;
+                    }
+                    if (!invalidated) for (IxTree t : win.trees) t.invalidateAll();
+                    win.root.invalidate();
+                }
+                IxLog.line("IX_PHASE", "w=" + win.id + " phase=" + phase);
+            }
+            win.root.postDelayed(this, 250);
+        }
+    };
+
+    boolean draw(Object node, Canvas canvas, Object[] args, Paint paint) throws ReflectiveOperationException {
+        if (!started || failed || win.removed || paint.getStyle() != Paint.Style.FILL || paint.getAlpha() < 224
+                || paint.getShader() != null) return false;
+        Path path = null;
+        float r;
+        if (args[0] instanceof Path) {
+            path = (Path) args[0];
+            if (!path.isConvex()) return false;
+            path.computeBounds(box, true);
+            r = 0;
+        } else if (args[0] instanceof RectF) {
+            box.set((RectF) args[0]);
+            r = (float) args[1];
+        } else if (args.length == 7) {
+            box.set((float) args[0], (float) args[1], (float) args[2], (float) args[3]);
+            r = (float) args[4];
+        } else return false;
+        if (box.left != 0 || box.top != 0 || box.isEmpty()) return false;
+        Field color = colors.computeIfAbsent(node.getClass(), this::colorField).orElse(null);
+        if (color == null || (int)(color.getLong(node) >>> 32) != paint.getColor()) return false;
+        float density = win.root.getResources().getDisplayMetrics().density;
+        float w = box.width(), h = box.height();
+        for (IxTree tree : win.trees) {
+            ComposeAbi a = tree.abi;
+            Object coord = a.modCoordinator(node), ln = a.coordinatorNode(coord);
+            if (ln == null) continue;
+            int[] size = a.size(coord);
+            if (Math.abs(size[0]-w)>1 || Math.abs(size[1]-h)>1) continue;
+            Object root = ln;
+            int depth = 0;
+            while (a.parent(root) != null && depth < 64) { root = a.parent(root); depth++; }
+            if (root != tree.root()) continue;
+            String role = IxSurface.role(win.kind, depth, w, h, tree.view.getWidth(), density, r, path != null);
+            if (role == null) return false;
+            boolean dialog = role.equals("dialog");
+            if (dialog) {
+                if (target != null && target != node && a.modCoordinator(target) != null) return false;
+                target = node;
+                layout = ln;
+            }
+            if (IxGate.validation && reports < 12)
+                IxLog.line("IX_SELECT", "w="+win.id+" role="+role+" dn="+IxFormat.id(node)+" ln="+IxFormat.id(ln)
+                        +" depth="+depth+" size="+w+"x"+h+" r="+r+" phase="+phase);
+            if (phase.equals("native")) { reports++; return false; }
+            box.round(bounds);
+            boolean local = !dialog || !ready || QuickSettingsGlass.edgeTag(r) < 0;
+            if (!local && !phase.equals("veil")) regions(canvas, r);
+            tint.setColor(paint.getColor());
+            tint.setAlpha(local ? 172 : 64);
+            int save = canvas.save();
+            boolean shader = false;
+            try {
+                if (path != null) { canvas.clipPath(path); canvas.drawPath(path, tint); }
+                else canvas.drawRoundRect(box, r, r, tint);
+                if (phase.equals("optic")) {
+                    boolean light = Color.red(tint.getColor()) > 150;
+                    shader = path == null ? optics.draw(node, canvas, 0, 0, w, h, r, density, light)
+                            : asymmetric(node, canvas, path, w, h, density, light);
+                    if (!shader) { drop(); return false; }
+                }
+            } finally { canvas.restoreToCount(save); }
+            if (IxGate.validation && reports++ < 12)
+                IxLog.line("IX_MATERIAL", "w="+win.id+" role="+role+" phase="+phase+" alpha="+tint.getAlpha()
+                        +" local="+local+" body="+(dialog && body!=null)+" edge="+(dialog && edge!=null)+" agsl="+shader);
+            return true;
+        }
+        return false;
+    }
+
+    // Unequal menu corners are emitted as a convex Path. Recover tangent distances at each
+    // horizontal edge and clip each shader pass to its quarter and the original path.
+    private boolean asymmetric(Object node, Canvas c, Path path, float w, float h, float d, boolean light) {
+        float[] p = path.approximate(.25f);
+        float[] radii = {w,w,w,w};
+        for (int i=1; i<p.length; i+=3) {
+            float x=p[i], y=p[i+1];
+            if (Math.min(y,h-y) > .01f) continue;
+            int k=(y>h/2 ? 2 : 0)+(x>w/2 ? 1 : 0);
+            radii[k]=Math.min(radii[k], Math.min(x,w-x));
+        }
+        for (int k=0; k<4; k++) {
+            int save=c.save();
+            try {
+                float x=(k%2)*w/2, y=(k/2)*h/2;
+                c.clipRect(x,y,x+w/2,y+h/2);
+                float radius=Math.max(1,Math.min(radii[k],Math.min(w,h)/2));
+                if (!optics.draw(node,c,0,0,w,h,radius,d,light)) return false;
+            } finally { c.restoreToCount(save); }
+        }
+        return true;
+    }
+
+    private void regions(Canvas c, float radius) throws ReflectiveOperationException {
+        if (body == null) body = BackgroundBlurBridge.create(win.root);
+        if (edge == null && phase.equals("optic")) edge = BackgroundBlurBridge.create(win.root);
+        if (sent != radius) {
+            Arrays.fill(corners, (float)Math.floor(radius));
+            body.update(InstallerDialogGlass.BODY_BLUR_PX, 0, corners);
+            if (edge != null) {
+                Arrays.fill(corners, QuickSettingsGlass.edgeTag(radius));
+                edge.update(InstallerDialogGlass.EDGE_INPUT_PX, 0, corners);
+            }
+            sent = radius;
+        }
+        body.draw(c,bounds);
+        if (edge != null) edge.draw(c,bounds);
+    }
+
+    private void drop() {
+        if (edge != null) { edge.release(); edge = null; }
+        if (body != null) { body.release(); body = null; }
+        sent = -1;
+    }
+
+    void fail(Throwable e) { failed = true; IxLog.error("IX_MATERIAL_FAILED", e); close(); }
+    void close() { win.root.removeCallbacks(poll); drop(); target = layout = null; }
+}

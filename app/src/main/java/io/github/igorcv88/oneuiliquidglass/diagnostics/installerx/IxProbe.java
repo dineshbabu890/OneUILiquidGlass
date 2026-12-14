@@ -21,15 +21,20 @@ public final class IxProbe {
         return (PACKAGE.equals(pkg) || TEST_PACKAGE.equals(pkg)) && pkg.equals(process);
     }
 
-    public static synchronized void install(ClassLoader loader) {
+    public static synchronized void install(ClassLoader loader, String pkg) {
         if (installed) return;
         installed = true;
         if (!IxGate.probeAtStart()) return;
+        if (IxGate.glass && !pkg.equals("release".equals(IxGate.read("debug.oulg.ixtarget")) ? PACKAGE : TEST_PACKAGE)) return;
         try {
             IxLog.line("IX_PROBE", "ready=1 pid=" + Process.myPid() + " sdk=" + Build.VERSION.SDK_INT
                     + " regionCycle=" + IxGate.regionCycle());
             IxWindows.install();
             IxDraw.install();
+            if (IxGate.glass) {
+                try { IxDraw.watchDrawClass(Class.forName("androidx.compose.foundation.BackgroundNode", false, loader)); }
+                catch (ClassNotFoundException ignored) { /* discover structurally on first traversal */ }
+            }
         } catch (RuntimeException | LinkageError e) {
             IxLog.error("IX_PROBE_FAILED", e);
         }

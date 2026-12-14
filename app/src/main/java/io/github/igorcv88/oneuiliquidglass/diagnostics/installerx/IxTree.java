@@ -272,7 +272,7 @@ final class IxTree {
         Method m = abi.invalidateLayers;
         Object root = root();
         if (m == null || root == null) { view.invalidate(); return false; }
-        try { m.invoke(null, root); }
+        try { m.invoke(view, root); }
         catch (ReflectiveOperationException | RuntimeException e) {
             IxLog.error("IX_INVALIDATE_FAILED", e);
             view.invalidate();

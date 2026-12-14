@@ -53,6 +53,7 @@ final class IxWindows {
         boolean captureNext, surfaceLogged;
         String captureReason = "", pendingReason = "";
         IxRegion region;
+        final IxMaterial material = new IxMaterial(this);
 
         Win(View root, int type) {
             this.root = root;
@@ -104,6 +105,11 @@ final class IxWindows {
             long now = SystemClock.uptimeMillis();
             if (now - lastSurface >= 1000) { lastSurface = now; surface(); }
             if (lastScan < 0 || now - lastScan >= (trees.isEmpty() ? 300 : 2000)) { lastScan = now; scan(); }
+            if (IxGate.glass) {
+                IxDraw.beginWindow(this, false);
+                material.start();
+                return;
+            }
             boolean hot = now < hotUntil;
             for (IxTree t : trees) {
                 // Large trees (the main activity) are sampled at most every 50 ms even while moving.
@@ -170,6 +176,7 @@ final class IxWindows {
                 }
                 IxTree t = new IxTree(v, r.abi);
                 trees.add(t);
+                if (IxGate.glass) material.discover(t);
                 logAbi(r.abi);
                 IxLog.line("IX_HOST", "w=" + id + " host=" + t.id + " event=found class=" + v.getClass().getName()
                         + " size=" + v.getWidth() + "x" + v.getHeight() + " path=" + path(v));
@@ -263,6 +270,7 @@ final class IxWindows {
             Win w = WINDOWS.remove(p.args[0]);
             if (w == null) return;
             w.removed = true;
+            w.material.close();
             if (w.region != null) w.region.release("window-removed");
             w.detach();
             w.root.removeOnAttachStateChangeListener(w);

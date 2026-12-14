@@ -45,7 +45,7 @@ public class ComposeAbiTest {
     static final class Ripple extends MNode implements Draw { public void q0(Scope s) { } }
 
     static final class Chain {
-        final Node a; final Object b = new Object(); final InnerCoord c; Coord d; final Tail e; MNode f;
+        final Node a; final Object b = new Object(); final InnerCoord c; Coord d; final MNode e; MNode f; final Tail sentinelHead = new Tail();
         Chain(Node n) { a = n; c = new InnerCoord(n); d = c; e = new Tail(); f = e; }
     }
     static final class Delegate { final Node a; Object c; Delegate(Node n) { a = n; } }
@@ -192,5 +192,26 @@ public class ComposeAbiTest {
         assertEquals("node:no-owner-typed-root", r.failure);
         assertTrue(!ComposeAbi.candidateView(Object.class));
         assertTrue(ComposeAbi.candidateView(ComposeView.class));
+    }
+
+    interface CanvasScope { void line(float x); }
+    interface Content extends CanvasScope { void emit(); }
+    interface Painter { void paint(Content scope); }
+    static final class Fill extends MNode implements Painter { public void paint(Content scope) {} }
+
+    @Test public void acceptsRenamedContentInterface() {
+        assertEquals("paint", ComposeAbi.drawMethod(Fill.class).getName());
+    }
+
+    @Test public void installerSurfaces() {
+        assertEquals("dialog", IxSurface.role("dialog",4,960,727,960,3,84,false));
+        assertEquals("dialog", IxSurface.role("dialog",4,960,1029,960,3,84,false));
+        assertNull(IxSurface.role("dialog",7,864,145,960,3,12,false));
+        assertEquals("card", IxSurface.role("activity",14,654,222,1440,3,36,false));
+        assertEquals("card", IxSurface.role("activity",17,1344,173,1440,3,12,false));
+        assertNull(IxSurface.role("activity",17,156,96,1440,3,48,false));
+        assertNull(IxSurface.role("activity",8,1440,3120,1440,3,0,false));
+        assertEquals("menu", IxSurface.role("sub",3,408,156,408,3,0,true));
+        assertNull(IxSurface.role("sub",5,384,144,408,3,36,false));
     }
 }
