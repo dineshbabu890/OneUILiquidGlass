@@ -207,11 +207,16 @@ public class ComposeAbiTest {
         assertEquals("dialog", IxSurface.role("dialog",4,960,727,960,3,84,false));
         assertEquals("dialog", IxSurface.role("dialog",4,960,1029,960,3,84,false));
         assertNull(IxSurface.role("dialog",7,864,145,960,3,12,false));
-        assertEquals("card", IxSurface.role("activity",14,654,222,1440,3,36,false));
-        assertEquals("card", IxSurface.role("activity",17,1344,173,1440,3,12,false));
+        assertNull(IxSurface.role("activity",14,654,222,1440,3,36,false));
+        assertNull(IxSurface.role("activity",17,1344,173,1440,3,12,false));
         assertNull(IxSurface.role("activity",17,156,96,1440,3,48,false));
         assertNull(IxSurface.role("activity",8,1440,3120,1440,3,0,false));
-        assertEquals("menu", IxSurface.role("sub",3,408,156,408,3,0,true));
+        assertNull(IxSurface.role("sub",3,408,156,408,3,0,true));
         assertNull(IxSurface.role("sub",5,384,144,408,3,36,false));
+        assertTrue(IxSurface.action(864,145,960,3));
+        assertTrue(IxSurface.action(426,145,960,3));
+        assertTrue(!IxSurface.action(150,72,960,3));
+        assertTrue(!IxSurface.action(864,320,960,3));
+        assertNull(IxSurface.role("activity",4,960,1029,960,3,84,false));
     }
 }

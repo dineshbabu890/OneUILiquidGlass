@@ -108,6 +108,7 @@ final class IxWindows {
             if (IxGate.glass) {
                 IxDraw.beginWindow(this, false);
                 material.start();
+                MAIN.postAtFrontOfQueue(() -> { if (IxDraw.current == this) IxDraw.endFrame(); });
                 return;
             }
             boolean hot = now < hotUntil;
@@ -308,6 +309,7 @@ final class IxWindows {
     private static void add(View root, ViewGroup.LayoutParams lp) {
         if (WINDOWS.containsKey(root)) return;
         int type = lp instanceof WindowManager.LayoutParams ? ((WindowManager.LayoutParams) lp).type : -1;
+        if (IxGate.glass && type != WindowManager.LayoutParams.TYPE_APPLICATION) return;
         Win w = new Win(root, type);
         WINDOWS.put(root, w);
         if (!environmentLogged) { environmentLogged = true; environment(root.getContext()); }

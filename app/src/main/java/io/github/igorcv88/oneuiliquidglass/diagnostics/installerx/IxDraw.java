@@ -154,6 +154,7 @@ final class IxDraw {
         @Override protected void beforeHookedMethod(MethodHookParam p) {
             if (!tracking() || Looper.myLooper() != Looper.getMainLooper()) return;
             if (IxGate.glass) {
+                if (current == null || !"dialog".equals(current.kind)) return;
                 try { if (!IxComposeHost.owns(p.args[0],p.thisObject)) return; }
                 catch (IllegalAccessException e) { IxLog.error("IX_OWNER",e); return; }
             }

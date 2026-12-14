@@ -1,15 +1,16 @@
 package io.github.igorcv88.oneuiliquidglass.diagnostics.installerx;
 
-/** Geometry in host pixels. Reject pills, tiny controls and full-screen scaffolds. */
+/** Only application dialogs. Popups, activity content and embedded sheets keep the app theme. */
 final class IxSurface {
     static String role(String kind, int depth, float w, float h, int host, float d, float r, boolean path) {
-        if (host <= 0 || d <= 0 || w > host+1 || w < 104*d || h < 48*d
+        if (!"dialog".equals(kind) || host <= 0 || d <= 0 || w > host+1 || w < 104*d
                 || (!path && (r <= 0 || 2*r >= Math.min(w,h)-1))) return null;
-        if ("sub".equals(kind)) return depth <= 4 && w >= .94f*host ? "menu" : null;
-        if ("dialog".equals(kind) && depth <= 5 && w >= .85f*host && h >= 80*d)
-            return path ? "sheet" : "dialog";
-        if ("activity".equals(kind) && depth >= 8 && w >= .40f*host && h >= 54*d
-                && h <= .6f*host && w > 1.5f*h) return "card";
+        if (depth <= 5 && w >= .85f*host && h >= 80*d) return path ? "sheet" : "dialog";
         return null;
+    }
+
+    static boolean action(float width, float height, float parentWidth, float d) {
+        return d > 0 && height >= 40*d && height <= 64*d && width >= 2*height
+                && width >= .35f*parentWidth && width < parentWidth;
     }
 }
