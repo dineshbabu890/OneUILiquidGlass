@@ -99,24 +99,36 @@ public final class BackgroundBlurBridge implements Backdrop {
     private boolean built;
     private boolean wakeParked;
 
-    /**
-     * PR239 WP3 (sf.clear tm:2): sets the exceptional regional tonal gain for this refracting shade card.
-     * Encoded into the TR corner radius's FP16-safe band [0.25..0.875] when compiled; no-op on optics 29.
-     */
-    public void setRegionalGain(float gain) throws ReflectiveOperationException {
-        // PR239 WP3: only the fine transport (sf.clear tm:2) carries a gain; it is exactly 1 otherwise.
-        float clamped = Float.isFinite(gain) ? Math.max(RegionalTone.FINE_MIN, Math.min(RegionalTone.FINE_MAX, gain)) : 1f;
-        if (clamped == regionalGain || RegionalTone.fineSlot(clamped) == RegionalTone.fineSlot(regionalGain)) {
+    /** Only the two explicit field commands may change a Shade radius. */
+    public boolean setRegionalGain(float gain) throws ReflectiveOperationException {
+        float clamped = Tuning.get().sfShadeField && RegionalTone.field(gain) ? gain : 1f;
+        if (clamped == regionalGain) {
             regionalGain = clamped;
-            return;
+            return false;
         }
         regionalGain = clamped;
-        if (built && shadeRefracting() && Tuning.get().sfShadeTonemapFine) {
+        if (built && shadeRefracting()) {
             update(lastPx, lastTint, lastRadii);
+            return true;
         }
+        return false;
+    }
+
+    public int encodedSlot() {
+        Tuning t = Tuning.get();
+        if (!built || !shadeRefracting()) return -1;
+        if (RegionalTone.field(regionalGain)) return !t.sfShadeField ? -1 : regionalGain == RegionalTone.FIELD_DIM ? 1 : 0;
+        return -1;
     }
 
     public float regionalGain() { return regionalGain; }
+
+    public String encodedName() {
+        int k = encodedSlot();
+        if (k < 0) return "-";
+        return k == 0 ? "fieldLift" : "fieldDim";
+    }
+
     private BackgroundBlurBridge(Drawable d, boolean lensMode) throws ReflectiveOperationException {
         drawable = d;
         this.lensMode = lensMode;
@@ -300,8 +312,8 @@ public final class BackgroundBlurBridge implements Backdrop {
             }
             tl = SemBlurBridge.cornerTag(tl, profile); tr = SemBlurBridge.cornerTag(tr, profile);
             bl = SemBlurBridge.cornerTag(bl, profile); br = SemBlurBridge.cornerTag(br, profile);
-            if (refract && t.sfShadeTonemapFine && !pill && !nowBar) {
-                tr = RegionalTone.encodeGainRadiusFine(tl, regionalGain);
+            if (refract && t.sfShadeField && !pill && !nowBar && RegionalTone.field(regionalGain)) {
+                tr = RegionalTone.encodeField(tl, regionalGain, true);
             }
             boolean profileEncoded = false;
             if (nowBar && profile == 1 && t.sfOptics >= 15

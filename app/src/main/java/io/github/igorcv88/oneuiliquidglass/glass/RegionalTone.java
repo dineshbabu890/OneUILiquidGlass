@@ -226,6 +226,15 @@ public final class RegionalTone {
         return (float) Math.pow(2.0, FINE_LOG2_MIN + FINE_LOG2_SPAN * u);
     }
 
+    // Distinct internal commands outside both gain domains. tm:6 only.
+    public static final float FIELD_LIFT = 101f, FIELD_DIM = 102f;
+    public static boolean field(float g) { return g == FIELD_LIFT || g == FIELD_DIM; }
+
+    public static float encodeField(float tl, float g, boolean supported) {
+        if (!supported || !field(g) || tl <= 42f) return tl;
+        return (float) Math.floor(tl) + (g == FIELD_DIM ? 1.3125f : 1.25f);
+    }
+
     /** Smooth temporal step between frames so quantized gain changes never jump abruptly. */
     public static float stepGain(float current, float target) {
         if (!Float.isFinite(target)) return current;
