@@ -1,13 +1,20 @@
 name: InstallerX official build symbol map
-# Rebuilds an official InstallerX Revived release from its tag and accepts the R8 mapping only
-# when every rebuilt classes*.dex is byte-identical to the dex inside the official APK. Only then
-# is the mapping the one the official build was made with. No secret is used: upstream code is
-# built with read-only permissions and the default debug key (the signature does not touch dex).
+# OULG resolves InstallerX hook targets in an official (R8-obfuscated) release through a symbol
+# table extracted from that release's R8 mapping. Upstream publishes no mapping, so this workflow
+# rebuilds the official tag and accepts the mapping only when the rebuilt dex are byte-identical
+# or declare exactly the same identifiers as the official APK's dex.
+#
+# GitHub cannot deliver another repository's release events, so a schedule polls upstream's
+# latest release. A tag whose table is already committed ends after the resolve job. A new one is
+# reproduced with read-only permissions (upstream code never sees a write token), and a separate
+# publish job, which runs no upstream code, validates the table and commits it to the default branch.
 on:
   pull_request:
     paths:
       - .github/workflows/installerx-official-map.yml
       - tools/installerx/**
+  schedule:
+    - cron: "41 */6 * * *"
   workflow_dispatch:
     inputs:
       tag:
@@ -16,38 +23,66 @@ on:
         default: ""
 permissions:
   contents: read
-  # The upstream settings resolve Miuix from GitHub Packages, which requires a token even for
-  # public packages. The job token carries only contents:read and packages:read.
-  packages: read
 concurrency:
   group: ix-official-map-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
+env:
+  UPSTREAM: wxxsfxyzm/InstallerX-Revived
+  TABLES: app/src/main/resources/oulg/installerx
 jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.rel.outputs.tag }}
+      needed: ${{ steps.rel.outputs.needed }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: app/src/main/resources/oulg/installerx
+      - name: Latest official release and whether its table exists
+        id: rel
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_INPUT: ${{ inputs.tag }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [[ -n "${TAG_INPUT:-}" ]]; then TAG="$TAG_INPUT"; else
+            TAG=$(gh api "repos/$UPSTREAM/releases/latest" --jq .tag_name)
+          fi
+          [[ "$TAG" =~ ^v?[0-9]+(\.[0-9]+){1,3}$ ]] || { echo "::error::unexpected tag"; exit 1; }
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          if grep -qsx "build $TAG .*" "$TABLES"/official-*.txt && [[ "$EVENT" != pull_request ]]; then
+            echo "needed=false" >> "$GITHUB_OUTPUT"
+            echo "Table for $TAG already committed." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+          fi
+
   reproduce:
+    needs: resolve
+    if: needs.resolve.outputs.needed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    env:
-      UPSTREAM: wxxsfxyzm/InstallerX-Revived
+    permissions:
+      contents: read
+      # Upstream resolves Miuix from GitHub Packages, which requires a token even for public
+      # packages. This job's token carries only contents:read and packages:read.
+      packages: read
     steps:
       - uses: actions/checkout@v7
         with:
           path: oulg
           persist-credentials: false
 
-      - name: Resolve the official release
-        id: rel
+      - name: Download the official release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG_INPUT: ${{ inputs.tag }}
+          TAG: ${{ needs.resolve.outputs.tag }}
         run: |
           set -euo pipefail
-          if [[ -n "${TAG_INPUT:-}" ]]; then
-            [[ "$TAG_INPUT" =~ ^v[0-9]+(\.[0-9]+){1,3}$ ]] || { echo "::error::bad tag $TAG_INPUT"; exit 1; }
-            TAG="$TAG_INPUT"
-          else
-            TAG=$(gh api "repos/$UPSTREAM/releases/latest" --jq .tag_name)
-          fi
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           mkdir -p official
           gh api "repos/$UPSTREAM/releases/tags/$TAG" --jq '.assets[]|select(.name|endswith(".apk"))|.name+" "+.browser_download_url' > official/assets.txt
           cat official/assets.txt
@@ -62,7 +97,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: ${{ env.UPSTREAM }}
-          ref: ${{ steps.rel.outputs.tag }}
+          ref: ${{ needs.resolve.outputs.tag }}
           path: upstream
           persist-credentials: false
 
@@ -108,7 +143,7 @@ jobs:
 
       - name: Compare dex and extract the symbol table
         env:
-          TAG: ${{ steps.rel.outputs.tag }}
+          TAG: ${{ needs.resolve.outputs.tag }}
         run: |
           set -euo pipefail
           mkdir -p out
@@ -169,7 +204,15 @@ jobs:
           if-no-files-found: ignore
           retention-days: 1
 
-      - name: Keep the verified tables for one day
+      - name: Hand the tables to the publish job
+        uses: actions/upload-artifact@v7
+        with:
+          name: installerx-symbol-tables
+          path: out/ix-symbols-*.txt
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Keep the report and mapping for one day
         if: always()
         uses: actions/upload-artifact@v7
         with:
@@ -177,3 +220,48 @@ jobs:
           path: out/
           if-no-files-found: ignore
           retention-days: 1
+
+  publish:
+    needs: [resolve, reproduce]
+    # Only from the default branch: pull requests verify, they never write.
+    if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Receive the tables (no upstream code runs in this job)
+        uses: actions/download-artifact@v8
+        with:
+          name: installerx-symbol-tables
+          path: ${{ runner.temp }}/tables
+      - name: Validate, place and commit
+        env:
+          TAG: ${{ needs.resolve.outputs.tag }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          added=()
+          for t in "$RUNNER_TEMP"/tables/ix-symbols-*.txt; do
+            python3 -I tools/installerx/check_table.py "$t"
+            base=$(basename "$t" .txt); base=${base#ix-symbols-}
+            flavor=${base#InstallerX-Revived-}; flavor=${flavor%-"$TAG"}
+            [[ "$flavor" =~ ^[A-Za-z0-9]+$ ]] || flavor=$base
+            name="official-$TAG-$flavor.txt"
+            [[ "$name" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "::error::unsafe table name"; exit 1; }
+            cp "$t" "$TABLES/$name"
+            grep -qxF "$name" "$TABLES/index.txt" || echo "$name" >> "$TABLES/index.txt"
+            added+=("$name")
+          done
+          [[ ${#added[@]} -gt 0 ]] || { echo "::error::no table received"; exit 1; }
+          git add "$TABLES"
+          if git diff --cached --quiet; then echo "Tables already current."; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -m "InstallerX: symbol table for official $TAG" -m "Reproduced and validated by run $GITHUB_RUN_ID: ${added[*]}"
+          for i in 1 2 3; do
+            git push origin "HEAD:$GITHUB_REF_NAME" && exit 0
+            git pull -q --rebase origin "$GITHUB_REF_NAME"
+          done
+          echo "::error::push failed"; exit 1
