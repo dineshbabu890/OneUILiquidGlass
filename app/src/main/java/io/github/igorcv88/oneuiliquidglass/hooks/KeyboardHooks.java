@@ -36,7 +36,6 @@ import de.robv.android.xposed.XposedBridge;
 import de.robv.android.xposed.XposedHelpers;
 import io.github.igorcv88.oneuiliquidglass.Config;
 import io.github.igorcv88.oneuiliquidglass.config.ConfigRepository;
-import io.github.igorcv88.oneuiliquidglass.ui.GboardSheet;
 import io.github.igorcv88.oneuiliquidglass.ui.KeyboardSheet;
 
 /**
@@ -56,7 +55,6 @@ public final class KeyboardHooks {
     private static final float TOP_RADIUS_DP = 24f;
 
     private static volatile boolean installed;
-    private static volatile boolean isGboard;
     private static volatile String lastSummary = "";
     private static final Set<View> trackedDecors = Collections.newSetFromMap(new WeakHashMap<>());
     private static final WeakHashMap<View, Drawable> blurDrawables = new WeakHashMap<>();
@@ -91,10 +89,7 @@ public final class KeyboardHooks {
 
     private KeyboardHooks() {}
 
-    public static void install(ClassLoader cl) { install(cl, PACKAGE); }
-
-    public static void install(ClassLoader cl, String packageName) {
-        isGboard = !PACKAGE.equals(packageName);
+    public static void install(ClassLoader cl) {
         synchronized (KeyboardHooks.class) {
             if (installed) return;
             installed = true;
@@ -152,9 +147,8 @@ public final class KeyboardHooks {
             prefs.reload();
             if (prefs.getFile().canRead()) {
                 boolean master = prefs.getBoolean(Config.KEY_ENABLED, true);
-                boolean gb = isGboard;
-                out.enabled = master && prefs.getBoolean(gb ? GboardSheet.KEY_ENABLED : KeyboardSheet.KEY_ENABLED, true);
-                out.followProfile = prefs.getBoolean(gb ? GboardSheet.KEY_FOLLOW_PROFILE : KeyboardSheet.KEY_FOLLOW_PROFILE, false);
+                out.enabled = master && prefs.getBoolean(KeyboardSheet.KEY_ENABLED, true);
+                out.followProfile = prefs.getBoolean(KeyboardSheet.KEY_FOLLOW_PROFILE, false);
                 if (out.followProfile) {
                     int panelArgb = readDesiredRgba(prefs, "panelcolor", dark ? 0x240A0E14 : 0x38F2F5FA);
                     int keyArgb = readDesiredRgba(prefs, dark ? "qs.tiledarkon" : "qs.tilelighton", dark ? 0x5812151A : 0x58FFFFFF);
@@ -174,12 +168,12 @@ public final class KeyboardHooks {
                     float rim = readDesiredFloat(prefs, dark ? "qs.darkrim" : "qs.lightrim", 0.26f);
                     out.rim = clamp(Math.round(rim * 100f));
                 } else {
-                    out.panelTint = clamp(prefs.getInt(gb ? GboardSheet.KEY_PANEL_TINT : KeyboardSheet.KEY_PANEL_TINT, KeyboardSheet.DEF_PANEL_TINT));
-                    out.keyTint = clamp(prefs.getInt(gb ? GboardSheet.KEY_KEY_TINT : KeyboardSheet.KEY_KEY_TINT, KeyboardSheet.DEF_KEY_TINT));
-                    out.accentTint = clamp(prefs.getInt(gb ? GboardSheet.KEY_ACCENT_TINT : KeyboardSheet.KEY_ACCENT_TINT, KeyboardSheet.DEF_ACCENT_TINT));
-                    out.blur = clamp(prefs.getInt(gb ? GboardSheet.KEY_BLUR : KeyboardSheet.KEY_BLUR, KeyboardSheet.DEF_BLUR));
-                    out.reflection = clamp(prefs.getInt(gb ? GboardSheet.KEY_REFLECTION : KeyboardSheet.KEY_REFLECTION, KeyboardSheet.DEF_REFLECTION));
-                    out.rim = clamp(prefs.getInt(gb ? GboardSheet.KEY_RIM : KeyboardSheet.KEY_RIM, KeyboardSheet.DEF_RIM));
+                    out.panelTint = clamp(prefs.getInt(KeyboardSheet.KEY_PANEL_TINT, KeyboardSheet.DEF_PANEL_TINT));
+                    out.keyTint = clamp(prefs.getInt(KeyboardSheet.KEY_KEY_TINT, KeyboardSheet.DEF_KEY_TINT));
+                    out.accentTint = clamp(prefs.getInt(KeyboardSheet.KEY_ACCENT_TINT, KeyboardSheet.DEF_ACCENT_TINT));
+                    out.blur = clamp(prefs.getInt(KeyboardSheet.KEY_BLUR, KeyboardSheet.DEF_BLUR));
+                    out.reflection = clamp(prefs.getInt(KeyboardSheet.KEY_REFLECTION, KeyboardSheet.DEF_REFLECTION));
+                    out.rim = clamp(prefs.getInt(KeyboardSheet.KEY_RIM, KeyboardSheet.DEF_RIM));
                 }
             }
         } catch (Throwable ignored) {}

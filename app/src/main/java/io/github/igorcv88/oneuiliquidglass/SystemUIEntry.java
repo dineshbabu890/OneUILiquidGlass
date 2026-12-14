@@ -24,7 +24,7 @@ public final class SystemUIEntry implements IXposedHookLoadPackage, IXposedHookZ
     @Override public void handleLoadPackage(XC_LoadPackage.LoadPackageParam p) {
         if (KeyboardHooks.admits(p.packageName)
                 && p.packageName.equals(p.processName)) {
-            KeyboardHooks.install(p.classLoader, p.packageName);
+            KeyboardHooks.install(p.classLoader);
             return;
         }
         if (OhoHooks.PACKAGE.equals(p.packageName)
