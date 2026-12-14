@@ -9,12 +9,16 @@ import android.os.Process;
  * unless debug.oulg.ixprobe=1 when the process starts.
  */
 public final class IxProbe {
+    /** Release build of InstallerX Revived. */
     public static final String PACKAGE = "com.rosan.installer.x.revived";
+    /** Test build (same app, applicationId suffix ".test"). */
+    public static final String TEST_PACKAGE = PACKAGE + ".test";
     private static boolean installed;
     private IxProbe() {}
 
     public static boolean admits(String pkg, String process) {
-        return PACKAGE.equals(pkg) && PACKAGE.equals(process);
+        // Exactly one of the two packages, and only in its own main process.
+        return (PACKAGE.equals(pkg) || TEST_PACKAGE.equals(pkg)) && pkg.equals(process);
     }
 
     public static synchronized void install(ClassLoader loader) {

@@ -20,10 +20,12 @@
 # Output: /sdcard/Download/OULG_IX_PROBE_<ts>.tar.gz (split into .part-aa, .part-ab ... of 28 MB when
 # larger). Screens can show personal content (app names, file names): do not publish the raw archive.
 #
-# Requirements: root (su); LSPosed scope of the module must include InstallerX Revived
-# (com.rosan.installer.x.revived), and the module build from the probe PR installed.
+# Requirements: root (su); LSPosed scope of the module must include the InstallerX Revived package
+# used, and the module build from the probe PR installed. No reboot of the device or system_server is
+# requested or performed.
 #
-# Usage: sh collect-installerx-probe.sh
+# Usage: sh collect-installerx-probe.sh            (test build com.rosan.installer.x.revived.test)
+#        sh collect-installerx-probe.sh --producao  (release build com.rosan.installer.x.revived)
 
 set -u
 
@@ -35,7 +37,19 @@ PART_BYTES=$((28 * 1024 * 1024))
 SHOT_BUDGET_KB=$((30 * 1024))      # PNGs per stage (region steps may use 20 MB more)
 SF_MAX=24                          # compositor snapshots per stage
 HEARTBEAT_S=12
-IX="com.rosan.installer.x.revived"
+# InstallerX package: the test build by default; "--producao" (or IX_PACKAGE=...) selects another.
+IX_TEST="com.rosan.installer.x.revived.test"
+IX_PROD="com.rosan.installer.x.revived"
+IX="${IX_PACKAGE:-$IX_TEST}"
+case "${1:-}" in
+    --producao|--production|--prod) IX="$IX_PROD" ;;
+    --teste|--test|"") ;;
+    *) echo "uso: sh collect-installerx-probe.sh [--teste | --producao]"; exit 64 ;;
+esac
+case "$IX" in
+    "$IX_TEST"|"$IX_PROD") ;;
+    *) echo "pacote nao suportado pela sondagem: $IX (use $IX_TEST ou $IX_PROD)"; exit 64 ;;
+esac
 OULG="io.github.igorcv88.oneuiliquidglass"
 TAGS="OULG:I OULG_MARK:I"
 mkdir -p "$OUT" || { echo "nao consigo escrever em $OUT"; exit 1; }
@@ -79,6 +93,7 @@ identity() {
         echo "oulg_apk=$apk"
         echo "oulg_sha256=$(root "sha256sum '$apk'" 2>/dev/null | cut -d ' ' -f 1)"
         root "dumpsys package $OULG" 2>/dev/null | grep -m 2 -E "versionCode|versionName"
+        echo "installerx_package=$IX"
         ixapk="$(root "pm path $IX" 2>/dev/null | head -n 1 | sed 's/^package://')"
         echo "installerx_apk=$ixapk"
         echo "installerx_sha256=$(root "sha256sum '$ixapk'" 2>/dev/null | cut -d ' ' -f 1)"
@@ -200,6 +215,9 @@ stage() {
 # ---------------------------------------------------------------- preflight
 echo "OneUILiquidGlass / InstallerX probe -> $OUT"
 root "id" 2>/dev/null | grep -q "uid=0" || { echo "root (su) necessario"; exit 1; }
+echo "Pacote InstallerX: $IX"
+root "pm path $IX" 2>/dev/null | grep -q '^package:' || {
+    echo "$IX nao esta instalado. Use --producao para $IX_PROD (ou --teste para $IX_TEST)."; exit 3; }
 identity "$OUT/identity-before.txt"
 cat "$OUT/identity-before.txt"
 root "setprop debug.oulg.ixprobe 1"
@@ -219,7 +237,7 @@ if grep -q "event=IX_PROBE ready=1" "$OUT/preflight/logcat.txt"; then
 else
     cat <<'EOF'
 FALHA: o InstallerX nao carregou a sondagem (sem IX_PROBE ready=1).
- - No LSPosed, ative o escopo do modulo para "InstallerX Revived" (com.rosan.installer.x.revived);
+ - No LSPosed, ative o escopo do modulo para o InstallerX Revived usado (pacote acima);
  - confirme que o APK instalado e o deste PR;
  - depois rode o script de novo (nao e preciso reiniciar o aparelho, so o app).
 EOF
