@@ -87,6 +87,11 @@ public final class LiveSurfaceHooks {
     boolean broken(LiveSurface s) { return broken.contains(s); }
     boolean available(LiveSurface s) { return available.contains(s); }
 
+    /** SystemUI reported a task change (BackdropEvents): backdrop-dependent foregrounds re-read now. */
+    public void backdropChanged() {
+        guard(LiveSurface.CHIP, chips::backdropChanged);
+    }
+
     /** Config changed (master or one of the opt-ins): every surface applies or restores. */
     public void refresh() {
         for (LiveSurface s : LiveSurface.values()) guard(s, () -> glass.refresh(s));
