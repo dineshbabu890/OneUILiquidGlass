@@ -15,6 +15,7 @@ import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.DrawableContainer;
 import android.graphics.drawable.DrawableWrapper;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
@@ -400,21 +401,8 @@ public final class KeyboardHooks {
                 continue;
             }
             boolean namedKey = cls.contains("softkeyview") || cls.contains("keyview") || entry.startsWith("key_pos_");
-            boolean keySized = c.getWidth() >= boardW * 0.055f && c.getWidth() <= boardW * 0.56f
-                    && c.getHeight() >= boardH * 0.055f && c.getHeight() <= boardH * 0.24f;
-            if (namedKey) {
-                keys.add(c);
-                collectKeyBgChildren(c, keys, 0);
-                continue;
-            }
-            if (keySized && !(c instanceof ImageView)) {
-                Drawable bg = c.getBackground();
-                if (bg != null && !(bg instanceof GlassSlabDrawable)
-                        && !(bg instanceof ColorDrawable && ((ColorDrawable) bg).getAlpha() == 0)) {
-                    keys.add(c);
-                }
-            }
-
+            boolean keySized = c.getWidth() >= boardW * 0.035f && c.getWidth() <= boardW * 0.56f
+                    && c.getHeight() >= boardH * 0.035f && c.getHeight() <= boardH * 0.24f;
             boolean fullWide = c.getWidth() >= boardW * 0.72f;
             boolean tallPanel = c.getHeight() >= boardH * 0.14f;
             boolean bgLikeName = entry.contains("background") || entry.contains("keyboard_holder")
@@ -424,8 +412,28 @@ public final class KeyboardHooks {
             if (c instanceof ImageView) {
                 if ((fullWide && c.getHeight() >= boardH * 0.55f) || (fullWide && entry.contains("background"))) {
                     if (c.getAlpha() > 0.01f) c.setAlpha(0f);
+                    continue;
+                }
+                if (keySized) {
+                    Drawable bg = c.getBackground();
+                    if (bg != null && !(bg instanceof GlassSlabDrawable)
+                            && !(bg instanceof ColorDrawable && ((ColorDrawable) bg).getAlpha() == 0)) {
+                        keys.add(c);
+                    }
                 }
                 continue;
+            }
+            if (namedKey) {
+                keys.add(c);
+                collectKeyBgChildren(c, keys, 0);
+                continue;
+            }
+            if (keySized) {
+                Drawable bg = c.getBackground();
+                if (bg != null && !(bg instanceof GlassSlabDrawable)
+                        && !(bg instanceof ColorDrawable && ((ColorDrawable) bg).getAlpha() == 0)) {
+                    keys.add(c);
+                }
             }
 
             if ((fullWide && tallPanel) || (fullWide && bgLikeName)) {
@@ -605,7 +613,7 @@ public final class KeyboardHooks {
         ViewGroup vg = (ViewGroup) v;
         for (int i = 0; i < vg.getChildCount(); i++) {
             View c = vg.getChildAt(i);
-            if (c == null || !c.isShown() || c instanceof ImageView) continue;
+            if (c == null || !c.isShown()) continue;
             Drawable bg = c.getBackground();
             if (bg != null && !(bg instanceof GlassSlabDrawable)
                     && !(bg instanceof ColorDrawable && ((ColorDrawable) bg).getAlpha() == 0)) {
@@ -655,6 +663,18 @@ public final class KeyboardHooks {
             }
         } else if (d instanceof DrawableWrapper) {
             applyDrawableAlpha(((DrawableWrapper) d).getDrawable(), alpha, stripBorder);
+        } else if (d instanceof DrawableContainer) {
+            DrawableContainer dc = (DrawableContainer) d;
+            applyDrawableAlpha(dc.getCurrent(), alpha, stripBorder);
+            Drawable.ConstantState cs = dc.getConstantState();
+            if (cs instanceof DrawableContainer.DrawableContainerState) {
+                Drawable[] children = ((DrawableContainer.DrawableContainerState) cs).getChildren();
+                if (children != null) {
+                    for (Drawable child : children) {
+                        if (child != null) applyDrawableAlpha(child, alpha, stripBorder);
+                    }
+                }
+            }
         }
     }
 
