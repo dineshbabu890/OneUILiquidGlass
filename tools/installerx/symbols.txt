@@ -60,3 +60,18 @@ method com.rosan.installer.ui.util.BlurUtilKt.WindowBlurEffect
 class  kotlin.jvm.functions.Function0
 class  kotlin.jvm.functions.Function2
 class  kotlin.Unit
+# Modifier chain (ComposeAbi). R8 narrows NodeChain#tail to TailModifierNode and keeps the
+# sentinelHead field (another final Modifier.Node subtype), so the shape alone cannot tell them apart.
+class  androidx.compose.ui.node.NodeChain
+field  androidx.compose.ui.node.LayoutNode#nodes
+field  androidx.compose.ui.node.NodeChain#layoutNode
+field  androidx.compose.ui.node.NodeChain#innerCoordinator
+field  androidx.compose.ui.node.NodeChain#outerCoordinator
+field  androidx.compose.ui.node.NodeChain#head
+field  androidx.compose.ui.node.NodeChain#tail
+field  androidx.compose.ui.node.NodeChain#sentinelHead
+class  androidx.compose.ui.Modifier$Node
+field  androidx.compose.ui.Modifier$Node#node
+field  androidx.compose.ui.Modifier$Node#parent
+field  androidx.compose.ui.Modifier$Node#child
+field  androidx.compose.ui.Modifier$Node#coordinator

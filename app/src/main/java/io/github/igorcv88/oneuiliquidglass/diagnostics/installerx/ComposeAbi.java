@@ -27,6 +27,10 @@ import java.util.concurrent.ConcurrentHashMap;
  * ordered by matching the root to the view's size.</li>
  * <li>Modifier.Node M: abstract, three or more fields of its own type (one is {@code this}) and one of
  * type C; head and tail come from the chain; child is the link the head follows.</li>
+ * <li>When the build's symbol table maps the modifier chain (LayoutNode#nodes, NodeChain head, tail
+ * and coordinators, Modifier.Node child, parent and coordinator), those members are used instead of
+ * the shapes above, and the structure only verifies them: a walk head to tail along child, with
+ * parent reciprocal at every step. A mapped build never falls back to shapes.</li>
  * <li>DrawModifierNode: an interface with one abstract method whose single parameter is a class
  * holding a field of that same interface (the shared draw scope).</li>
  * </ul>
@@ -44,6 +48,8 @@ public final class ComposeAbi {
     final Field modChild, modParent, modCoord;
     final Method invalidateLayers;
     public final String sizeOrder;
+    /** "mapped" when the chain members come from the build's symbol table, else "structural". */
+    public final String names;
 
     private ComposeAbi(Builder b) {
         viewClass = b.viewClass; rootField = b.rootField; nodeClass = b.nodeClass;
@@ -54,6 +60,7 @@ public final class ComposeAbi {
         wrappedByField = b.wrappedByField; positionField = b.positionField; widthField = b.widthField;
         heightField = b.heightField; modClass = b.modClass; modChild = b.modChild; modParent = b.modParent;
         modCoord = b.modCoord; invalidateLayers = b.invalidateLayers; sizeOrder = b.sizeOrder;
+        names = b.names;
     }
 
     /** The outcome of one resolution: the ABI, or the step that failed. */
@@ -273,7 +280,8 @@ public final class ComposeAbi {
                 + " width=" + name(widthField) + " height=" + name(heightField) + " sizeOrder=" + sizeOrder
                 + " modifier=" + modClass.getName() + " child=" + modChild.getName() + " parentMod=" + name(modParent)
                 + " modCoordinator=" + modCoord.getName()
-                + " invalidateLayers=" + (invalidateLayers == null ? "missing" : invalidateLayers.getName());
+                + " invalidateLayers=" + (invalidateLayers == null ? "missing" : invalidateLayers.getName())
+                + " names=" + names;
     }
 
     private static String name(Field f) { return f == null ? "missing" : f.getDeclaringClass().getSimpleName() + "." + f.getName(); }
@@ -352,6 +360,11 @@ public final class ComposeAbi {
         Field modChild, modParent, modCoord;
         Method invalidateLayers;
         String sizeOrder = "declared";
+        String names = "structural";
+        /** Final Modifier.Node-typed fields of the chain other than head: the tail is the one a walk ends on. */
+        final List<Field> tailCandidates = new ArrayList<>(2);
+        /** Mapped NodeChain#sentinelHead, when the table has it: never a walk's terminal. */
+        Field sentinelField;
 
         String run(Object view, int viewWidth, int viewHeight) throws ReflectiveOperationException {
             viewClass = view.getClass();
@@ -365,10 +378,19 @@ public final class ComposeAbi {
             }
             if (root == null) return "node:no-owner-typed-root";
             if (!children(root)) return "children:no-vector";
-            if (!chain(root)) return "chain:no-coordinator-chain";
+            String mapped = mappedChain(root, viewClass.getClassLoader());
+            if (mapped == null) {
+                if (!chain(root)) return "chain:no-coordinator-chain";
+            } else if (!mapped.isEmpty()) {
+                return mapped;
+            }
             if (!coordinatorRoles(root)) return "coordinator:wrappedBy-unresolved";
             sizes(root, viewWidth, viewHeight);
-            if (!modifierRoles(root)) return "modifier:child-unresolved";
+            if ("mapped".equals(names)) {
+                if (!verifyMappedModifiers(root)) return "modifier:mapped-unverified";
+            } else if (!modifierRoles(root)) {
+                return "modifier:child-unresolved";
+            }
             int unnamed = 0;
             for (Method m : viewClass.getDeclaredMethods()) {
                 Class<?>[] p = m.getParameterTypes();
@@ -499,18 +521,23 @@ public final class ComposeAbi {
                     }
                 }
                 if (inner == null || mod == null) continue;
-                // NodeChain can declare *both* endpoints as Modifier.Node, with an
-                // additional sentinelHead subtype. The mutable end changes as nodes are
-                // inserted. Only the real fixed tail is reachable via reciprocal links.
+                // NodeChain declares head (mutable, Modifier.Node), tail (final) and, in R8
+                // builds, a final sentinelHead; R8 narrows both final fields to their own
+                // subtypes (TailModifierNode, the sentinel's class), and dex order puts the
+                // sentinel first. Neither type nor order tells them apart: modifierRoles keeps
+                // the candidate a reciprocal walk from head actually ends on.
                 head = null;
+                List<Field> finals = new ArrayList<>(2);
                 for (Field g : declared(y)) {
                     if (!mod.isAssignableFrom(g.getType())) continue;
                     if (g.getType() == mod && !Modifier.isFinal(g.getModifiers())) head = g;
-                    else if (Modifier.isFinal(g.getModifiers()) && (tail == null || g.getType() == mod)) tail = g;
+                    else if (Modifier.isFinal(g.getModifiers())) finals.add(g);
                 }
-                if (head == null) continue;
-                if (tail == null) continue;
+                if (head == null || finals.isEmpty()) continue;
                 if (f.get(root) == null) continue;
+                tailCandidates.clear();
+                tailCandidates.addAll(finals);
+                tail = finals.get(0);
                 chainField = f; outerField = outer; innerField = inner; headField = head; tailField = tail;
                 coordClass = coord; modClass = mod;
                 return true;
@@ -569,26 +596,119 @@ public final class ComposeAbi {
                 else if (coordClass.isAssignableFrom(f.getType())) modCoord = f;
             }
             if (modCoord == null) return false;
+            List<Field> tails = tailCandidates.isEmpty() ? Collections.singletonList(tailField) : tailCandidates;
             for (Object n : sample(root, 512)) {
                 Object chain = get(chainField, n);
-                Object head = get(headField, chain), tail = get(tailField, chain);
-                if (head == null || head == tail) continue;
-                for (Field c : own) {
-                    Object next = c.get(head);
-                    if (next == null || next == head) continue;
-                    for (Field p : own) {
-                        if (p == c || p.get(next) != head) continue;
-                        // A reciprocal pair is insufficient. Follow it up to the actual terminal.
-                        Object cursor = next;
-                        for (int i = 0; cursor != null && cursor != tail && i < 256; i++)
-                            cursor = c.get(cursor);
-                        if (cursor != tail || c.get(tail) != null) continue;
-                        modChild = c; modParent = p;
-                        return true;
+                Object head = get(headField, chain);
+                if (head == null) continue;
+                for (Field tf : tails) {
+                    Object tail = get(tf, chain);
+                    if (tail == null || head == tail) continue;
+                    for (Field c : own) {
+                        Object next = c.get(head);
+                        if (next == null || next == head) continue;
+                        for (Field p : own) {
+                            if (p == c || p.get(next) != head) continue;
+                            // A reciprocal pair is insufficient. Follow it up to the actual terminal.
+                            Object cursor = next;
+                            for (int i = 0; cursor != null && cursor != tail && i < 256; i++)
+                                cursor = c.get(cursor);
+                            if (cursor != tail || c.get(tail) != null) continue;
+                            modChild = c; modParent = p; tailField = tf;
+                            return true;
+                        }
                     }
                 }
             }
             return false;
+        }
+
+        // -------------------------------------------------------------- mapped chain
+
+        static final String LAYOUT_NODE = "androidx.compose.ui.node.LayoutNode";
+        static final String NODE_CHAIN = "androidx.compose.ui.node.NodeChain";
+        static final String MODIFIER_NODE = "androidx.compose.ui.Modifier$Node";
+        static final String[] CHAIN_KEYS = {
+                LAYOUT_NODE + "#nodes",
+                NODE_CHAIN + "#head", NODE_CHAIN + "#tail",
+                NODE_CHAIN + "#outerCoordinator", NODE_CHAIN + "#innerCoordinator",
+                MODIFIER_NODE + "#child", MODIFIER_NODE + "#parent", MODIFIER_NODE + "#coordinator",
+        };
+
+        /**
+         * The chain from the build's symbol table. Null: the table maps none of it (or an
+         * unobfuscated build does not use these names), so the shapes decide. Empty: resolved and
+         * type-checked. Otherwise the failure, with no fallback: a mapped build whose mapped members
+         * do not load or do not fit together is not guessed at.
+         */
+        String mappedChain(Object root, ClassLoader loader) throws IllegalAccessException {
+            IxNames n = IxNames.current;
+            boolean mappedBuild = n.mode == IxNames.Mode.MAPPED;
+            boolean anyKept = false;
+            if (mappedBuild) for (String k : CHAIN_KEYS) if ("kept".equals(n.status(k))) anyKept = true;
+            if (mappedBuild && !anyKept) return null;
+            if (n.mode == IxNames.Mode.UNMAPPED) return null;
+            Field[] f = new Field[CHAIN_KEYS.length];
+            for (int i = 0; i < f.length; i++) {
+                f[i] = n.fieldOf(loader, CHAIN_KEYS[i]);
+                if (f[i] != null) continue;
+                if (!mappedBuild) return null;
+                return "chain:mapped-unresolved:" + shortKey(CHAIN_KEYS[i]) + "(" + n.status(CHAIN_KEYS[i]) + ")";
+            }
+            Field nodes = f[0], head = f[1], tail = f[2], outer = f[3], inner = f[4];
+            Field child = f[5], parent = f[6], coordinator = f[7];
+            Class<?> chain = nodes.getType(), mod = head.getType(), coord = outer.getType();
+            String bad = null;
+            if (!nodes.getDeclaringClass().isAssignableFrom(nodeClass)) bad = "nodes-owner";
+            else if (head.getDeclaringClass() != chain || tail.getDeclaringClass() != chain
+                    || outer.getDeclaringClass() != chain || inner.getDeclaringClass() != chain) bad = "chain-owner";
+            else if (!mod.isAssignableFrom(tail.getType())) bad = "tail-type";
+            else if (child.getDeclaringClass() != mod || parent.getDeclaringClass() != mod
+                    || coordinator.getDeclaringClass() != mod) bad = "modifier-owner";
+            else if (child.getType() != mod || parent.getType() != mod) bad = "link-type";
+            else if (!coord.isAssignableFrom(coordinator.getType())) bad = "modifier-coordinator";
+            else if (!coordinatorClass(coord, nodeClass)) bad = "coordinator-shape";
+            else if (inner.getType() == coord || !coord.isAssignableFrom(inner.getType())) bad = "inner-type";
+            else if (nodes.get(root) == null) bad = "root-chain-null";
+            if (bad != null) return "chain:mapped-mismatch:" + bad;
+            chainField = nodes; headField = head; tailField = tail; outerField = outer; innerField = inner;
+            coordClass = coord; modClass = mod;
+            modChild = child; modParent = parent; modCoord = coordinator;
+            Field sentinel = n.fieldOf(loader, NODE_CHAIN + "#sentinelHead");
+            sentinelField = sentinel != null && sentinel.getDeclaringClass() == chain && sentinel != tail ? sentinel : null;
+            names = "mapped";
+            return "";
+        }
+
+        /**
+         * Every sampled node with modifiers walks head to tail along the mapped child link, parent
+         * reciprocal at each step, ending on tail (whose child is null), never on the sentinel. At
+         * least one such node must exist.
+         */
+        boolean verifyMappedModifiers(Object root) throws IllegalAccessException {
+            int verified = 0;
+            for (Object n : sample(root, 512)) {
+                Object chain = get(chainField, n);
+                Object head = get(headField, chain), tail = get(tailField, chain);
+                if (head == null || tail == null) return false;
+                if (head == tail) continue;
+                Object sentinel = get(sentinelField, chain);
+                Object cursor = head;
+                int i = 0;
+                for (; cursor != tail && i < 256; i++) {
+                    Object next = modChild.get(cursor);
+                    if (next == null || next == cursor || next == sentinel || modParent.get(next) != cursor) return false;
+                    cursor = next;
+                }
+                if (cursor != tail || modChild.get(tail) != null) return false;
+                verified++;
+            }
+            return verified > 0;
+        }
+
+        private static String shortKey(String key) {
+            int dot = key.lastIndexOf('.');
+            return dot < 0 ? key : key.substring(dot + 1);
         }
     }
 }

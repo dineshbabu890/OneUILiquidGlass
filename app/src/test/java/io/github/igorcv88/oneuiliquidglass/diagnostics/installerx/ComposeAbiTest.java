@@ -44,8 +44,15 @@ public class ComposeAbiTest {
     static final class Delegating extends MNode { MNode t; }
     static final class Ripple extends MNode implements Draw { public void q0(Scope s) { } }
 
+    static final class Sentinel extends MNode { }
+
+    /**
+     * NodeChain as the official 26.09 dex declares it (y64): a layoutNode, b sentinelHead (final,
+     * narrowed to its own class), c innerCoordinator, d outerCoordinator, e tail (final, narrowed to
+     * TailModifierNode), f head. The sentinel precedes the tail and neither has the Modifier.Node type.
+     */
     static final class Chain {
-        final Node a; final Object b = new Object(); final InnerCoord c; Coord d; final MNode e; MNode f; final Tail sentinelHead = new Tail();
+        final Node a; final Sentinel b = new Sentinel(); final InnerCoord c; Coord d; final Tail e; MNode f; final Object g = new Object();
         Chain(Node n) { a = n; c = new InnerCoord(n); d = c; e = new Tail(); f = e; }
     }
     static final class Delegate { final Node a; Object c; Delegate(Node n) { a = n; } }
@@ -126,7 +133,9 @@ public class ComposeAbiTest {
         assertEquals("D", abi.wrappedField.getName());
         assertEquals("M", abi.positionField.getName());
         assertEquals("m", abi.modChild.getName());
+        assertEquals("e", abi.tailField.getName()); // the tail a walk ends on, not the sentinel declared before it
         assertEquals("o", abi.modCoord.getName());
+        assertEquals("structural", abi.names);
         assertNotNull(abi.invalidateLayers);
         assertEquals("m", abi.invalidateLayers.getName());
         assertTrue(abi.describe().contains("wrappedBy=C"));
@@ -149,6 +158,77 @@ public class ComposeAbiTest {
         assertEquals(1, mods.size());
         assertTrue(mods.get(0) instanceof Background);
         assertSame(coords.get(0), abi.modCoordinator(mods.get(0)));
+    }
+
+    // ------------------------------------------------------------------ mapped chain
+
+    private static final List<String> BUILD = java.util.Collections.singletonList("classes.dex 0000abcd 10");
+
+    private static IxNames table(String tail) {
+        String n = Node.class.getName(), c = Chain.class.getName(), m = MNode.class.getName();
+        return IxNames.parse(String.join("\n",
+                "format 1",
+                "build fixture",
+                "dex classes.dex 0000abcd 10 aa",
+                "class kept androidx.compose.ui.node.NodeChain " + c,
+                "field kept androidx.compose.ui.node.LayoutNode#nodes " + n + ".L",
+                "field kept androidx.compose.ui.node.NodeChain#layoutNode " + c + ".a",
+                "field kept androidx.compose.ui.node.NodeChain#innerCoordinator " + c + ".c",
+                "field kept androidx.compose.ui.node.NodeChain#outerCoordinator " + c + ".d",
+                "field kept androidx.compose.ui.node.NodeChain#head " + c + ".f",
+                "field kept androidx.compose.ui.node.NodeChain#tail " + c + "." + tail,
+                "field kept androidx.compose.ui.node.NodeChain#sentinelHead " + c + ".b",
+                "class kept androidx.compose.ui.Modifier$Node " + m,
+                "field kept androidx.compose.ui.Modifier$Node#node " + m + ".h",
+                "field kept androidx.compose.ui.Modifier$Node#parent " + m + ".l",
+                "field kept androidx.compose.ui.Modifier$Node#child " + m + ".m",
+                "field kept androidx.compose.ui.Modifier$Node#coordinator " + m + ".o"), BUILD);
+    }
+
+    private static ComposeAbi.Result resolveMapped(IxNames names, Object view) {
+        IxNames before = IxNames.current;
+        IxNames.current = names;
+        try { return ComposeAbi.resolve(view, 1080, 2400); }
+        finally { IxNames.current = before; }
+    }
+
+    static final class MappedView implements Owner { final Node A; MappedView(Node n) { A = n; n.u = this; } }
+    static final class SentinelAsTailView implements Owner { final Node A; SentinelAsTailView(Node n) { A = n; n.u = this; } }
+    static final class MissingMemberView implements Owner { final Node A; MissingMemberView(Node n) { A = n; n.u = this; } }
+
+    @Test public void usesTheMappedChainAndVerifiesItByWalkingToTheTail() {
+        Node[] t = tree();
+        IxNames names = table("e");
+        assertNotNull(names);
+        ComposeAbi.Result r = resolveMapped(names, new MappedView(t[0]));
+        assertNull(r.failure, r.failure);
+        assertEquals("mapped", r.abi.names);
+        assertEquals("L", r.abi.chainField.getName());
+        assertEquals("f", r.abi.headField.getName());
+        assertEquals("e", r.abi.tailField.getName());
+        assertEquals("m", r.abi.modChild.getName());
+        assertEquals("l", r.abi.modParent.getName());
+        assertEquals("o", r.abi.modCoord.getName());
+        assertSame(MNode.class, r.abi.modClass);
+        assertSame(Coord.class, r.abi.coordClass);
+        List<Object> mods = r.abi.modifiers(t[2]);
+        assertEquals(1, mods.size());
+        assertTrue(mods.get(0) instanceof Background);
+        assertTrue(r.abi.describe().endsWith("names=mapped"));
+    }
+
+    @Test public void aMappedChainThatDoesNotWalkToItsTailFailsWithoutFallingBackToShapes() {
+        Node[] t = tree();
+        ComposeAbi.Result r = resolveMapped(table("b"), new SentinelAsTailView(t[0]));
+        assertNull(r.abi);
+        assertEquals("modifier:mapped-unverified", r.failure);
+    }
+
+    @Test public void aMappedMemberTheBuildDoesNotDeclareIsReportedNotGuessed() {
+        Node[] t = tree();
+        ComposeAbi.Result r = resolveMapped(table("zz"), new MissingMemberView(t[0]));
+        assertNull(r.abi);
+        assertEquals("chain:mapped-unresolved:NodeChain#tail(kept)", r.failure);
     }
 
     @Test public void swapsWidthAndHeightWhenTheRootSaysSo() {
