@@ -357,6 +357,26 @@ public final class Applicability {
             case "qs.edgeblur":
                 // The blur of the profile-3 regions: only the dynamic lens draws them. Live.
                 return lens ? ACTIVE : inactive(NEEDS_LENS);
+            // InstallerX operation dialog (diagnostics/installerx/IxLook; refract.h OULG_FS_IX_*).
+            case "ix.dim":
+            case "ix.tint":
+                return ACTIVE;
+            case "ix.blur":
+                // Only the dialog's own compositor lens uses this region radius (sf.clear ix:1).
+                if (compiledIx(v("sf.clear"))) return ACTIVE;
+                return number("sf.ix") == 1 && lens ? new Result(Kind.NEEDS_RESTART, restartReason()) : inactive(NEEDS_IX);
+            case "sf.ix":
+                return lens ? restart() : inactive(NEEDS_LENS);
+            case "sf.ixlens":
+            case "sf.ixamp":
+            case "sf.ixband":
+            case "sf.ixdisp":
+            case "sf.ixlift":
+            case "sf.ixsat":
+            case "sf.ixlight":
+            case "sf.ixlwidth":
+                if (!lens) return inactive(NEEDS_LENS);
+                return number("sf.ix") == 1 ? restart() : inactive(NEEDS_IX);
             default:
                 if (key.startsWith("sf.")) {
                     Result material = materialRule(key);
@@ -453,6 +473,15 @@ public final class Applicability {
                         ? restart() : inactive(NEEDS_MATERIAL_BLOCK);
             default: return restart();
         }
+    }
+
+    static final String NEEDS_IX = "Ligue a Lente do compositor do diálogo";
+
+    /** Whether the running compositor compiled the InstallerX dialog lens (sf.clear ix:1). */
+    static boolean compiledIx(String state) {
+        if (state == null) return false;
+        for (String token : state.split(",")) if (token.trim().equals("ix:1")) return true;
+        return false;
     }
 
     private static Result restart() {

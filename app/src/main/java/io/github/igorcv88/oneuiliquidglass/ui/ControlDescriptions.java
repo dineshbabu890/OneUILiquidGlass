@@ -34,6 +34,9 @@ final class ControlDescriptions {
             case "iconmode": return R.string.control_description_iconmode;
             case "icontone": return R.string.control_description_icontone;
             case "ior": return R.string.control_description_ior;
+            case "ix.blur": return R.string.control_description_ix_blur;
+            case "ix.dim": return R.string.control_description_ix_dim;
+            case "ix.tint": return R.string.control_description_ix_tint;
             case "kgblurpath": return R.string.control_description_kgblurpath;
             case "kgblurradius": return R.string.control_description_kgblurradius;
             case "kgdarkalpha": return R.string.control_description_kgdarkalpha;
@@ -150,6 +153,15 @@ final class ControlDescriptions {
             case "sf.hudiffuse": return R.string.control_description_sf_hudiffuse;
             case "sf.hulight": return R.string.control_description_sf_hulight;
             case "sf.hurefract": return R.string.control_description_sf_hurefract;
+            case "sf.ix": return R.string.control_description_sf_ix;
+            case "sf.ixamp": return R.string.control_description_sf_ixamp;
+            case "sf.ixband": return R.string.control_description_sf_ixband;
+            case "sf.ixdisp": return R.string.control_description_sf_ixdisp;
+            case "sf.ixlens": return R.string.control_description_sf_ixlens;
+            case "sf.ixlift": return R.string.control_description_sf_ixlift;
+            case "sf.ixlight": return R.string.control_description_sf_ixlight;
+            case "sf.ixlwidth": return R.string.control_description_sf_ixlwidth;
+            case "sf.ixsat": return R.string.control_description_sf_ixsat;
             case "sf.kcamp": return R.string.control_description_sf_kcamp;
             case "sf.kcband": return R.string.control_description_sf_kcband;
             case "sf.kcblurexp": return R.string.control_description_sf_kcblurexp;

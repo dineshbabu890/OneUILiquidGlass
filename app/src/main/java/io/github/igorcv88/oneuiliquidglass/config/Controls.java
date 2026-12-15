@@ -39,6 +39,8 @@ public final class Controls {
         QUICK_SETTINGS("Central de controle"),
         /** Settings › Energia only: never listed on Surfaces, in Search or in Technical. */
         ENERGY("Energia"),
+        /** InstallerX › diálogo de operação only (ui/InstallerXSheet): never on Surfaces, Search or Technical. */
+        INSTALLERX("InstallerX"),
         TECHNICAL("Técnico");
 
         public final String label;
@@ -258,6 +260,7 @@ public final class Controls {
             LENS = Section.LENS_TUNING,
             QS = Section.QUICK_SETTINGS,
             ENERGY = Section.ENERGY,
+            IX = Section.INSTALLERX,
             TECH = Section.TECHNICAL;
     private static final Tier STD = Tier.STANDARD, ADV = Tier.ADVANCED, TEC = Tier.TECHNICAL;
     private static final Preview FAITH = Preview.FAITHFUL,
@@ -1254,6 +1257,34 @@ public final class Controls {
                 .help("Quais superfícies voltam ao visual nativo quando a política suspende o vidro."));
         put(c("energysaver", "Seguir a Economia de bateria").fmt(Format.TOGGLE).in(ENERGY, STD).all()
                 .help("Desligado por padrão: o vidro continua igual com a Economia de bateria. Ligue para suspender o vidro enquanto ela estiver ativa."));
+        // InstallerX: só na página do diálogo de operação (ui/InstallerXSheet). Parâmetros próprios;
+        // nenhum é lido por outra superfície.
+        put(c("ix.dim", "Escurecimento atrás do diálogo").fmt(Format.PERCENT_1).in(IX, STD).all().step(.01)
+                .help("Quanto o sistema escurece a tela atrás do diálogo. Só reduz o valor pedido pelo app. Ao vivo, a cada diálogo."));
+        put(c("ix.tint", "Película escura da superfície").fmt(Format.PERCENT_255).in(IX, STD).all().step(1)
+                .help("Opacidade da cor própria do diálogo sobre o vidro. Menos deixa passar mais do fundo; nenhum branco é adicionado. Ao vivo."));
+        put(c("ix.blur", "Blur da região").fmt(Format.PX).in(IX, STD).all().step(1)
+                .help("Desfoque do fundo sob o diálogo com a lente do compositor ligada. Menos mostra mais a refração; abaixo de 10 px o compositor não refrata. Ao vivo."));
+        put(c("sf.ix", "Lente do compositor").fmt(Format.CHOICE).in(IX, STD).all()
+                .choice("0", "Desligada", "Diálogo como antes (borda refrativa)")
+                .choice("1", "Ligada", "Lente na superfície inteira; exige reiniciar o userspace")
+                .help("Compila a lente própria do diálogo: refração em toda a superfície, não só na borda." + restart));
+        put(c("sf.ixlens", "Ampliação da superfície").fmt(Format.PERCENT_1).in(IX, STD).all()
+                .help("Quanto o fundo é ampliado em todo o diálogo, do centro para as bordas." + restart));
+        put(c("sf.ixamp", "Corte na borda").fmt(Format.PERCENT_1).in(IX, STD).all()
+                .help("Deslocamento do fundo no chanfro da borda. Limitado pela ampliação para não dobrar a imagem." + restart));
+        put(c("sf.ixband", "Largura do chanfro").fmt(Format.PERCENT_1).in(IX, ADV).all()
+                .help("Até onde o chanfro refrativo avança, em fração do raio do canto." + restart));
+        put(c("sf.ixdisp", "Dispersão cromática").fmt(Format.PERCENT_1).in(IX, STD).all()
+                .help("Franjas coloridas proporcionais à refração; zero no centro." + restart));
+        put(c("sf.ixlift", "Clareamento").fmt(Format.GAIN).in(IX, STD).all().step(.05)
+                .help("Clareia o fundo refratado sem véu branco: preto e branco ficam fixos." + restart));
+        put(c("sf.ixsat", "Saturação").fmt(Format.GAIN).in(IX, ADV).all().step(.05)
+                .help("Saturação do fundo refratado; 1 mantém as cores." + restart));
+        put(c("sf.ixlight", "Luz de borda").fmt(Format.GAIN).in(IX, STD).all().step(.05)
+                .help("Luz que entra pela borda, tirada da cor do fundo; 0 desliga." + restart));
+        put(c("sf.ixlwidth", "Alcance da luz de borda").fmt(Format.PX).in(IX, ADV).all().step(1)
+                .help("Até onde a luz de borda avança para dentro, em px." + restart));
     }
 
     public static Control get(String key) {

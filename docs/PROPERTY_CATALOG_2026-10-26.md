@@ -339,3 +339,22 @@ Política voluntária de energia lida pelo `EnergyGovernor` no SystemUI. Padrão
 | `energycharging` | 1 | booleano | Mantém o vidro enquanto o aparelho carrega |
 | `energysurfaces` | 127 | inteiro 1–127 | Máscara das superfícies afetadas: 1 pop-up, 2 bloqueio, 4 central, 8 Central de controle, 16 Live Updates, 32 Now Bar, 64 toasts |
 | `energysaver` | 0 | booleano | Também suspende o vidro enquanto a Economia de bateria do sistema estiver ligada (comportamento antigo) |
+
+## InstallerX — diálogo de operação
+
+Parâmetros próprios do diálogo de operação do InstallerX; nenhum é compartilhado com outra superfície. `ix.*` é lido pelo processo do InstallerX a cada diálogo (ao vivo); `sf.ix*` é compilado pelo compositor (exige reiniciar o userspace). A lente do compositor só marca o diálogo quando `debug.oulg.sf.clear` publica `ix:1`.
+
+| Chave | Padrão | Descrição |
+| --- | --- | --- |
+| `ix.dim` | 0.40 | Diálogo do InstallerX: escurecimento do sistema atrás do diálogo (0–1; só reduz o valor pedido pelo app; ao vivo) |
+| `ix.tint` | 32 | Diálogo do InstallerX: alpha da película escura da própria superfície sobre o vidro (0–255; ao vivo) |
+| `ix.blur` | 16 | Diálogo do InstallerX: raio do blur da região em px com a lente do compositor (10–64; abaixo de 10 o RenderEngine mistura a imagem nítida; ao vivo) |
+| `sf.ix` | 0 | Diálogo do InstallerX: compila a lente de superfície inteira do compositor (0–1; exige reiniciar o userspace) |
+| `sf.ixlens` | 0.25 | Diálogo do InstallerX: ampliação do fundo em toda a superfície (domo, 0–0.6; exige reiniciar o userspace) |
+| `sf.ixamp` | 0.30 | Diálogo do InstallerX: deslocamento do corte na borda (0–0.5, limitado a (0.75 − lente) / 1.5; exige reiniciar o userspace) |
+| `sf.ixband` | 0.85 | Diálogo do InstallerX: largura do chanfro refrativo em fração do raio do canto (0.1–1; exige reiniciar o userspace) |
+| `sf.ixdisp` | 0.06 | Diálogo do InstallerX: separação cromática proporcional à refração (0–0.3; exige reiniciar o userspace) |
+| `sf.ixlift` | 0.35 | Diálogo do InstallerX: clareamento tonal do vidro sem véu branco (0–2; exige reiniciar o userspace) |
+| `sf.ixsat` | 1.15 | Diálogo do InstallerX: saturação do fundo refratado (0.5–2; exige reiniciar o userspace) |
+| `sf.ixlight` | 0.50 | Diálogo do InstallerX: luz de borda do compositor (0–2; 0 = nenhuma; exige reiniciar o userspace) |
+| `sf.ixlwidth` | 24 | Diálogo do InstallerX: alcance da luz de borda em px (1.5–64; exige reiniciar o userspace) |

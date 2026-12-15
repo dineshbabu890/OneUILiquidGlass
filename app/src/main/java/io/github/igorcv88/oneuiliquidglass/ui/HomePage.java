@@ -177,7 +177,7 @@ public final class HomePage implements Page {
             host.feedback(a.getString(on ? R.string.home_surface_enabled : R.string.home_surface_disabled, label));
         });
         installerxRow = Ui.listRow(a, t, Icon.STACK, a.getString(R.string.home_installerx), "", installerxToggle);
-        installerxRow.setOnClickListener(v -> installerxToggle.toggleByUser());
+        installerxRow.setOnClickListener(v -> new InstallerXSheet(host).show());
         apps.addView(installerxRow);
         content.addView(apps, Ui.match());
 
@@ -302,7 +302,7 @@ public final class HomePage implements Page {
             Ui.enable(tg, st.enabled);
             int changed = 0;
             for (Controls.Control c : Controls.all())
-                if (c.on(s) && c.section != Controls.Section.ENERGY && Controls.editable(c.key) && c.tier != Controls.Tier.TECHNICAL && GlassMaterial.visible(c.key, s, st::shown) && st.saved.containsKey(c.key) && st.changed(c.key)) changed++;
+                if (c.on(s) && c.section != Controls.Section.ENERGY && c.section != Controls.Section.INSTALLERX && Controls.editable(c.key) && c.tier != Controls.Tier.TECHNICAL && GlassMaterial.visible(c.key, s, st::shown) && st.saved.containsKey(c.key) && st.changed(c.key)) changed++;
             String sub = !st.enabled ? host.activity().getString(R.string.home_glass_off) : !on ? host.activity().getString(R.string.home_off) : changed == 0 ? host.activity().getString(R.string.home_default) : changed == 1 ? host.activity().getString(R.string.home_custom_one) : host.activity().getString(R.string.home_custom_many, changed);
             Ui.setSubtitle(rows.get(s), sub);
         }

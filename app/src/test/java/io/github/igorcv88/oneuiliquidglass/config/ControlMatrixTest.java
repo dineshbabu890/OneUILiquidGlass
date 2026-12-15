@@ -111,6 +111,11 @@ public class ControlMatrixTest {
                     assertTrue(s.key, source.contains("\"" + s.key + "\""));
                     readers = "glass/QsStyle, glass/QuickSettingsGlass, hooks/QuickSettingsHooks, hooks/QsSliderHooks";
                 }
+            } else if (s.key.startsWith("ix.")) {
+                // The InstallerX operation dialog: read in InstallerX's own process, not by Tuning.
+                String source = new String(Files.readAllBytes(SRC.resolve("diagnostics/installerx/IxLook.java")), StandardCharsets.UTF_8);
+                assertTrue(s.key, source.contains("number(\"" + s.key + "\")"));
+                readers = "diagnostics/installerx/IxLook, diagnostics/installerx/IxMaterial";
             } else {
                 Set<String> f = fields.get(s.key);
                 assertNotNull("no Tuning field for " + s.key, f);

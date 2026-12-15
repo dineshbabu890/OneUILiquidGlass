@@ -38,6 +38,7 @@
     <string name="control_option_442c83287c7d">Desligado</string>
     <string name="control_option_799e64d189b1">Disco (A2)</string>
     <string name="control_option_2bfe9e53781b">Discos de referência, aprovados até a versão 0.30</string>
+    <string name="control_option_70a3c96b5ee1">Diálogo como antes (borda refrativa)</string>
     <string name="control_option_ed7c90e94c1f">Duas cores personalizadas</string>
     <string name="control_option_408f8a407d99">Escolhe uma cor para fundo claro e outra para colorido</string>
     <string name="control_option_bc7b88d5097a">Escurecida</string>
@@ -62,7 +63,9 @@
     <string name="control_option_9be0dc635d59">Inclinação limitada, sem dobras</string>
     <string name="control_option_b80239054c48">Intermediário</string>
     <string name="control_option_a7431bcd75a7">Lente durante a maior parte do deslize</string>
+    <string name="control_option_dd7aa68d2f57">Lente na superfície inteira; exige reiniciar o userspace</string>
     <string name="control_option_c908bfdb54ef">Lente suave</string>
+    <string name="control_option_31d43c6f2f1c">Ligada</string>
     <string name="control_option_45a84ec51636">Ligado</string>
     <string name="control_option_18f5e7ca18f6">Luminância da borda</string>
     <string name="control_option_580a7b605fb0">Mais seguro, some com mais frequência</string>

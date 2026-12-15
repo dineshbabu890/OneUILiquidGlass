@@ -71,6 +71,7 @@ public final class IxProbe {
                 + " master=" + (s.master ? 1 : 0) + " installerx=" + (s.flag ? 1 : 0)
                 + " package=" + pkg + " pid=" + Process.myPid());
         if (!s.on()) return;
+        IxLook.settings = s.values;
         IxGate.startFromSetting(s.live);
         start(loader, pkg, app);
     }

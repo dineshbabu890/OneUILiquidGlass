@@ -216,6 +216,8 @@ setprops)
             shaderefract|srband|sramp|srbody|sredge|srcore|srdim|srlight|srfilter|srlong|srrim|srdiag) ;;
             # Shade structure suppression (struct.h, PR 235 R5).
             srstruct|srstructreach|srstructlo|srstructtaps|srstructdiag) ;;
+            # InstallerX operation dialog lens (refract.h OULG_FS_IX_*).
+            ix|ixlens|ixband|ixamp|ixdisp|ixlift|ixsat|ixlight|ixlwidth) ;;
             *) die 2 "key_not_allowed_$name" ;;
         esac
         case "$value" in

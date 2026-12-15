@@ -52,6 +52,60 @@ public class IxLookTest {
         }
     }
 
+    @Test public void blurKeepsTheRefractionAlive() {
+        assertEquals(16, IxLook.blur(null));
+        assertEquals(16, IxLook.blur(""));
+        assertEquals(10, IxLook.blur("4"));
+        assertEquals(24, IxLook.blur("24"));
+        assertEquals(64, IxLook.blur("120"));
+        assertEquals(16, IxLook.blur("x"));
+    }
+
+    @Test public void compiledOnlyWithItsOwnToken() {
+        assertTrue(IxLook.compiled("hu:0,kg:0,hl:0.000,kl:0.000,o:30,t:3,sr:1,rf:0,rm:1,ix:1"));
+        assertFalse(IxLook.compiled("hu:0,kg:0,o:30,t:3,sr:1,rf:0,rm:1"));
+        assertFalse(IxLook.compiled("ix:10"));
+        assertFalse(IxLook.compiled(null));
+    }
+
+    /** The dialog carrier: x.75 on r, x.25 on r + 0.5, exact in fp16, inside the decoders' bands. */
+    @Test public void ixTagSurvivesBothDecoders() {
+        assertEquals(83.75f, IxLook.ixTag(84f), 0f);
+        assertEquals(83.75f, IxLook.ixTag(84.9f), 0f);
+        assertEquals(-1f, IxLook.ixTag(42f), 0f);
+        assertEquals(126.75f, IxLook.ixTag(127.9f), 0f);
+        assertEquals(-1f, IxLook.ixTag(128.5f), 0f);
+        for (float r = 43f; r < 128.5f; r += 0.25f) {
+            float tag = IxLook.ixTag(r);
+            if (tag < 0) continue;
+            assertTrue("r=" + r, tag > 40f);
+            float vertex = tag - (float) Math.floor(tag);
+            assertTrue(vertex > 0.74f && vertex < 0.76f);
+            float stored = halfRound(tag + 0.5f);
+            float clip = stored - (float) Math.floor(stored);
+            assertTrue("r=" + r, clip > 0.24f && clip < 0.26f);
+            // Outside every profile band of both decoders (refract.h OULG_DECODE arguments).
+            assertFalse(vertex > 0.54f && vertex < 0.71f || vertex > 0.29f && vertex < 0.46f
+                    || vertex > 0.04f && vertex < 0.21f || vertex > 0.79f && vertex < 0.96f);
+            assertFalse(clip > 0.04f && clip < 0.21f || clip > 0.79f && clip < 0.96f
+                    || clip > 0.54f && clip < 0.71f || clip > 0.29f && clip < 0.46f);
+        }
+    }
+
+    @Test public void settingsThenPropertyOrder() {
+        java.util.function.Function<String, String> before = IxLook.settings;
+        try {
+            IxLook.settings = k -> k.equals("ix.tint") ? "80" : null;
+            // No debug property in a JVM test: the setting decides.
+            assertEquals("80", IxLook.number("ix.tint"));
+            assertEquals(null, IxLook.number("ix.dim"));
+            IxLook.settings = k -> { throw new IllegalStateException(); };
+            assertEquals(null, IxLook.number("ix.tint"));
+        } finally {
+            IxLook.settings = before;
+        }
+    }
+
     /** Round to the nearest fp16 value (normal range, round-half-even is irrelevant here). */
     private static float halfRound(float v) {
         int e = Math.getExponent(v);

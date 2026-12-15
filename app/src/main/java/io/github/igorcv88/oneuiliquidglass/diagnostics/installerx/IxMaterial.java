@@ -21,6 +21,8 @@ final class IxMaterial {
     private BackgroundBlurBridge body, edge;
     private Object target, layout;
     private float sent = -1;
+    /** The region blur sent with the dialog lens tag; -1 while the edge-region material is used. */
+    private int sentBlur = -1;
     private int reports, owners, fills, buttons, lastWidth, lastHeight, covered;
     private final Set<Object> actionNodes = Collections.newSetFromMap(new WeakHashMap<>());
     private final Paint separator = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -189,7 +191,10 @@ final class IxMaterial {
             box.round(bounds);
             boolean local = !dialog || !ready || QuickSettingsGlass.edgeTag(r) < 0;
             if (look == null) look = IxLook.read();
-            if (!local && !phase.equals("veil")) regions(canvas, r);
+            // The dialog's own compositor lens (sf.clear ix:1): one tagged region over the whole
+            // surface; the compositor then owns the refraction and the edge light.
+            boolean lens = !local && look.ix && IxLook.ixTag(r) > 0;
+            if (!local && !phase.equals("veil")) regions(canvas, r, lens);
             tint.setColor(paint.getColor());
             tint.setAlpha(local ? 172 : look.tint);
             int save = canvas.save();
@@ -197,7 +202,7 @@ final class IxMaterial {
             try {
                 if (path != null) { canvas.clipPath(path); canvas.drawPath(path, tint); }
                 else canvas.drawRoundRect(box, r, r, tint);
-                if (phase.equals("optic")) {
+                if (phase.equals("optic") && !lens) {
                     boolean light = Color.red(tint.getColor()) > 150;
                     shader = path == null ? optics.draw(node, canvas, 0, 0, w, h, r, density, light)
                             : asymmetric(node, canvas, path, w, h, density, light);
@@ -211,7 +216,7 @@ final class IxMaterial {
             }
             if (IxGate.validation && reports++ < 24)
                 IxLog.line("IX_MATERIAL", "w="+win.id+" role="+role+" phase="+phase+" alpha="+tint.getAlpha()
-                        +" local="+local+" look="+look+" edgeK="+(edge==null||sent<0?"-":IxFormat.f(IxLook.strength(corners[0]-(float)Math.floor(corners[0]))))+" body="+(dialog && body!=null)+" edge="+(dialog && edge!=null)+" agsl="+shader);
+                        +" local="+local+" look="+look+" ixTag="+(lens?IxFormat.f(IxLook.ixTag(r)):"-")+" edgeK="+(edge==null||sent<0?"-":IxFormat.f(IxLook.strength(corners[0]-(float)Math.floor(corners[0]))))+" body="+(dialog && body!=null)+" edge="+(dialog && edge!=null)+" agsl="+shader);
             return true;
         }
         return false;
@@ -350,8 +355,20 @@ final class IxMaterial {
         return true;
     }
 
-    private void regions(Canvas c, float radius) throws ReflectiveOperationException {
+    private void regions(Canvas c, float radius, boolean lens) throws ReflectiveOperationException {
         if (body == null) body = BackgroundBlurBridge.create(win.root);
+        if (lens) {
+            if (edge != null) { edge.release(); edge = null; sent = -1; }
+            if (sent != radius || sentBlur != look.blur) {
+                Arrays.fill(corners, IxLook.ixTag(radius));
+                body.update(look.blur, 0, corners);
+                sent = radius;
+                sentBlur = look.blur;
+            }
+            body.draw(c, bounds);
+            return;
+        }
+        if (sentBlur >= 0) { sent = -1; sentBlur = -1; }
         if (edge == null && (phase.equals("edge") || phase.equals("optic"))) edge = BackgroundBlurBridge.create(win.root);
         if (sent != radius) {
             Arrays.fill(corners, (float)Math.floor(radius));
@@ -370,6 +387,7 @@ final class IxMaterial {
         if (edge != null) { edge.release(); edge = null; }
         if (body != null) { body.release(); body = null; }
         sent = -1;
+        sentBlur = -1;
     }
 
     void fail(Throwable e) { failed = true; IxLog.error("IX_MATERIAL_FAILED", e); close(); }

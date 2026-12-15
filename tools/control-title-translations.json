@@ -222,5 +222,15 @@
   "Blur próprio dos cartões": "Cards' own blur",
   "Entrada do escurecimento": "Dim onset",
   "Contraste com vídeo HDR": "Contrast over HDR video",
-  "Alcance do véu comum": "Common veil's reach"
+  "Alcance do véu comum": "Common veil's reach",
+  "Escurecimento atrás do diálogo": "Dim behind the dialog",
+  "Película escura da superfície": "Dark surface film",
+  "Blur da região": "Region blur",
+  "Lente do compositor": "Compositor lens",
+  "Ampliação da superfície": "Surface magnification",
+  "Corte na borda": "Edge cut",
+  "Largura do chanfro": "Bevel width",
+  "Dispersão cromática": "Chromatic dispersion",
+  "Luz de borda": "Edge light",
+  "Alcance da luz de borda": "Edge light reach"
 }

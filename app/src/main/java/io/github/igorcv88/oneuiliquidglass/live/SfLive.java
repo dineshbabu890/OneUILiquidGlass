@@ -154,7 +154,9 @@ public final class SfLive {
             // Unlocked-shade refraction (docs/shade-refraction.md): selector and profile-2 parameters.
             "shaderefract", "srband", "sramp", "srbody", "sredge", "srcore", "srdim", "srlight", "srfilter", "srlong", "srrim", "srdiag",
             // Shade structure suppression (sfhook/struct.h, PR 235 R5).
-            "srstruct", "srstructreach", "srstructlo", "srstructtaps", "srstructdiag"));
+            "srstruct", "srstructreach", "srstructlo", "srstructtaps", "srstructdiag",
+            // InstallerX operation dialog lens (refract.h OULG_FS_IX_*).
+            "ix", "ixlens", "ixband", "ixamp", "ixdisp", "ixlift", "ixsat", "ixlight", "ixlwidth"));
 
     /** key=value lines (the helper's output, a live.prop); comments and other lines are skipped. */
     public static Map<String, String> parse(String text) {

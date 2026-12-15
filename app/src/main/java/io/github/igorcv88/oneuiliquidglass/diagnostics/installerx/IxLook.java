@@ -2,34 +2,72 @@ package io.github.igorcv88.oneuiliquidglass.diagnostics.installerx;
 
 /**
  * Aesthetic levers of the InstallerX operation dialog only (never the shared package-installer,
- * QS or compositor constants). Each lever has a debug property so it can be compared on the device
- * and reverted without a rebuild; the property is read once per dialog window.
+ * QS or compositor constants). Each value is the app's own InstallerX setting (InstallerXSheet),
+ * read per dialog window from what the process was given ({@link #settings}: LSPosed's preferences,
+ * live, or the provider's snapshot at start); a debug property of the same name overrides it on the
+ * device without a rebuild.
  *
  * <ul>
- *   <li>{@code debug.oulg.ix.dim}: the window dim the system draws behind the dialog. Empty: 0.40
- *   (the dialog asks for 0.60); a number 0..1 sets it; {@code native} leaves the app's value.</li>
- *   <li>{@code debug.oulg.ix.tint}: alpha (0..255) of the dialog's own surface colour over the body
- *   blur. Empty: 32 (previously 64). Lower lets more of the lit backdrop through; no white is added.</li>
- *   <li>{@code debug.oulg.ix.lens}: compositor refraction of the edge region. Empty or {@code high}:
- *   k = 1.108 where the tag can carry it (corner radius below 128 px); {@code base}: k = 0.65 (the
- *   shared {@code edgeTag}).</li>
+ *   <li>{@code ix.dim} ({@code debug.oulg.ix.dim}): the window dim the system draws behind the dialog,
+ *   0..1, default 0.40 (the dialog asks for 0.60); only ever lowered. The property also takes
+ *   {@code native}: the app's value.</li>
+ *   <li>{@code ix.tint}: alpha (0..255) of the dialog's own surface colour over the glass, default 32.
+ *   Lower lets more of the backdrop through; no white is added.</li>
+ *   <li>{@code ix.blur}: region blur in px (10..64, default 16) while the compositor compiled the
+ *   dialog lens ({@code debug.oulg.sf.clear} ix:1); below 10 RenderEngine crossfades the sharp
+ *   image and the lens is not drawn.</li>
+ *   <li>{@code debug.oulg.ix.lens} (property only): without the dialog lens, the profile-3 edge
+ *   region's strength: empty or {@code high} k = 1.108 where the tag can carry it, {@code base} 0.65.</li>
  * </ul>
  */
 final class IxLook {
-    static final String DIM = "debug.oulg.ix.dim", TINT = "debug.oulg.ix.tint", LENS = "debug.oulg.ix.lens";
+    static final String DIM = "ix.dim", TINT = "ix.tint", BLUR = "ix.blur";
+    static final String LENS = "debug.oulg.ix.lens", CLEAR = "debug.oulg.sf.clear";
     static final float DEFAULT_DIM = 0.40f;
-    static final int DEFAULT_TINT = 32, BASE_TINT = 64;
+    static final int DEFAULT_TINT = 32, BASE_TINT = 64, DEFAULT_BLUR = 16, MIN_BLUR = 10, MAX_BLUR = 64;
     /** Profile-3 fractions: 0.875 decodes to k = 0.65, 0.9375 to k = 1.108 (refract.h OULG_STRENGTH). */
     static final float BASE_FRACTION = 0.875f, HIGH_FRACTION = 0.9375f;
+    /** The dialog lens carrier (refract.h OULG_FS_IX_*): r fraction 0.75, decoded as profile 4. */
+    static final float IX_FRACTION = 0.75f;
+
+    /** The InstallerX settings as this process sees them (key -> saved value, null when unset). */
+    static volatile java.util.function.Function<String, String> settings = k -> null;
 
     /** NaN: keep the app's dim. */
     final float dim;
-    final int tint;
+    final int tint, blur;
     final boolean highLens;
+    /** The running compositor compiled the dialog lens (sf.clear ix:1). */
+    final boolean ix;
 
-    IxLook(float dim, int tint, boolean highLens) { this.dim = dim; this.tint = tint; this.highLens = highLens; }
+    IxLook(float dim, int tint, int blur, boolean highLens, boolean ix) {
+        this.dim = dim; this.tint = tint; this.blur = blur; this.highLens = highLens; this.ix = ix;
+    }
 
-    static IxLook read() { return new IxLook(dim(IxGate.read(DIM)), tint(IxGate.read(TINT)), highLens(IxGate.read(LENS))); }
+    IxLook(float dim, int tint, boolean highLens) { this(dim, tint, DEFAULT_BLUR, highLens, false); }
+
+    static IxLook read() {
+        return new IxLook(dim(number("ix.dim")), tint(number("ix.tint")), blur(number("ix.blur")), highLens(IxGate.read(LENS)),
+                compiled(IxGate.read(CLEAR)));
+    }
+
+    /** The debug property when set, else the app's setting, else null (the default). */
+    static String number(String key) {
+        String prop = IxGate.read("debug.oulg." + key);
+        if (prop != null && !prop.isEmpty()) return prop;
+        try {
+            java.util.function.Function<String, String> s = settings;
+            return s == null ? null : s.apply(key);
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    static boolean compiled(String clear) {
+        if (clear == null) return false;
+        for (String token : clear.split(",")) if (token.trim().equals("ix:1")) return true;
+        return false;
+    }
 
     static float dim(String v) {
         if (v == null || v.isEmpty()) return DEFAULT_DIM;
@@ -48,8 +86,27 @@ final class IxLook {
         } catch (NumberFormatException e) { return DEFAULT_TINT; }
     }
 
+    /** Region blur: default 16, raised to 10 (no refraction below it), at most 64. */
+    static int blur(String v) {
+        if (v == null || v.isEmpty()) return DEFAULT_BLUR;
+        try {
+            int i = Math.round(Float.parseFloat(v));
+            return Math.max(MIN_BLUR, Math.min(MAX_BLUR, i));
+        } catch (NumberFormatException e) { return DEFAULT_BLUR; }
+    }
+
     static boolean highLens(String v) { return !"base".equals(v); }
 
+    /**
+     * The dialog lens tag: floor(r) - 1 + 0.75. The compositor reads radius + 0.5 in fp16, exact on a
+     * 1/16 grid below 128 (x.25 there), so the radius must stay below 127.25; -1 otherwise (no tag)
+     * and above 40 px (the decoders' size test).
+     */
+    static float ixTag(float radius) {
+        if (!(radius >= 43f)) return -1f;
+        float tag = (float) Math.floor(radius) - 1f + IX_FRACTION;
+        return tag + 0.5f < 128f ? tag : -1f;
+    }
     /**
      * The edge region's corner radius: floor(r) - 1 + fraction. The compositor reads it as fp16
      * (radius + 0.5); 0.9375 (+0.5 = .4375) needs the 1/16 step, i.e. a value below 128, so larger
@@ -73,6 +130,7 @@ final class IxLook {
     }
 
     @Override public String toString() {
-        return "dim=" + (Float.isNaN(dim) ? "native" : IxFormat.f(dim)) + " tint=" + tint + " lens=" + (highLens ? "high" : "base");
+        return "dim=" + (Float.isNaN(dim) ? "native" : IxFormat.f(dim)) + " tint=" + tint + " blur=" + blur
+                + " lens=" + (ix ? "ix" : highLens ? "high" : "base");
     }
 }

@@ -76,6 +76,19 @@ public final class ConfigProvider extends ContentProvider {
                 expectedPackage);
     }
 
+    /** A saved InstallerX dialog value, validated against its registry domain; null when unset or invalid. */
+    private static String look(android.content.SharedPreferences prefs, String key) {
+        String value = prefs.getString(io.github.igorcv88.oneuiliquidglass.config.ConfigRepository.PREFIX + key, null);
+        io.github.igorcv88.oneuiliquidglass.config.SettingSpec spec =
+                io.github.igorcv88.oneuiliquidglass.config.SettingsRegistry.get(key);
+        if (value == null || spec == null) return null;
+        try {
+            return spec.validate(value);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
     private boolean isolatedCaller(String expectedPackage) {
         int uid = Binder.getCallingUid();
         try {
@@ -156,10 +169,13 @@ public final class ConfigProvider extends ContentProvider {
                     || uri.getQuery() != null || uri.getFragment() != null)
                 throw new IllegalArgumentException("Unsupported InstallerX query");
             android.content.SharedPreferences prefs = Config.open(getContext());
-            MatrixCursor cursor = new MatrixCursor(new String[] {Config.KEY_ENABLED, ProductFlags.INSTALLERX});
+            // The two switches, then the dialog's live values (IxSettings.LOOK_KEYS; null when unset).
+            MatrixCursor cursor = new MatrixCursor(new String[] {Config.KEY_ENABLED, ProductFlags.INSTALLERX,
+                    "ix.dim", "ix.tint", "ix.blur"});
             cursor.addRow(new Object[] {
                     prefs.getBoolean(Config.KEY_ENABLED, false) ? 1 : 0,
-                    prefs.getBoolean(ProductFlags.INSTALLERX, ProductFlags.defaultEnabled(ProductFlags.INSTALLERX)) ? 1 : 0
+                    prefs.getBoolean(ProductFlags.INSTALLERX, ProductFlags.defaultEnabled(ProductFlags.INSTALLERX)) ? 1 : 0,
+                    look(prefs, "ix.dim"), look(prefs, "ix.tint"), look(prefs, "ix.blur")
             });
             return cursor;
         }

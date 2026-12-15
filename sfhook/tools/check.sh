@@ -158,4 +158,26 @@ done
 python3 tone_render_check.py "$OUT/tn-tm" "$OUT/tn-tmrim" "$OUT/tn-tmoff" "$OUT/tn-tmoffrim" || fail=1
 # R5c-R5e: a card crossing a large clock under the approved field, radii, scrolling, single objects (host model).
 python3 ../../tools/shade_card_struct_sim.py --check || fail=1
+# InstallerX dialog lens (ixmode 1): alone and with every other opt-in family, both builds, both dumps.
+for build in rc nowbar; do
+  for dump in "$DUMP" testdata/dzif_dump.txt; do
+    for v in "ix:ix=1" "ixall:ix=1,huclear=1,kgclear=1,shaderefract=1,srstruct=0.85,ixlens=0.6,ixamp=0.5,ixdisp=0.3"; do
+      d="$OUT/ix-$build-${v%%:*}-$(basename "$dump" .txt)"
+      mkdir -p "$d"
+      "$OUT/$build" "$dump" "$d" 0 "${v#*:}" >/dev/null
+      for f in "$d"/mod_*.frag; do
+        [ -e "$f" ] || continue
+        glslangValidator -S frag "$f" >"$OUT/log" 2>&1 || { echo "FAIL ix compile $build $(basename "$f")"; cat "$OUT/log"; fail=1; }
+        if grep -q voulg_tag "$f"; then
+          for vx in "$d"/mod_*.vert "$d"/min_*.vert; do
+            [ -e "$vx" ] || continue
+            glslangValidator -l "$vx" "$f" >"$OUT/log" 2>&1 || { echo "FAIL ix link $build $(basename "$vx") + $(basename "$f")"; cat "$OUT/log"; fail=1; }
+          done
+        fi
+      done
+    done
+  done
+done
+python3 ix_check.py "$OUT/rc" "$DUMP" || fail=1
+[ $fail -eq 0 ] && echo "glsl: InstallerX dialog lens compiles and links (both builds, both dumps)"
 exit $fail

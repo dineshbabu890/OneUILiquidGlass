@@ -14,17 +14,20 @@ final class ControlTitles {
             case "Alcance da difusão": return R.string.control_title_8ad6fe1bee91;
             case "Alcance da difusão (lente)": return R.string.control_title_518f3cab69b3;
             case "Alcance da luz": return R.string.control_title_46d2388cabed;
+            case "Alcance da luz de borda": return R.string.control_title_87bb6cf6c279;
             case "Alcance da luz dinâmica": return R.string.control_title_1a9d1f6ff979;
             case "Alcance da supressão": return R.string.control_title_64202c3c0b38;
             case "Alcance do véu comum": return R.string.control_title_f328df3c4a08;
             case "Amostras da supressão": return R.string.control_title_dda782810a2f;
             case "Amostras do bloqueio": return R.string.control_title_9cbee42ce9d4;
             case "Amostras do pop-up": return R.string.control_title_e8d1e327dbeb;
+            case "Ampliação da superfície": return R.string.control_title_41b27ab15767;
             case "Ampliação do corpo": return R.string.control_title_718b171c1c40;
             case "Barra de status sobre fundo claro": return R.string.control_title_2c9365fef254;
             case "Barra de status sobre fundo colorido": return R.string.control_title_de327df14533;
             case "Blur adicional da borda": return R.string.control_title_23295f63368a;
             case "Blur adicional do miolo": return R.string.control_title_ceef7c43b465;
+            case "Blur da região": return R.string.control_title_106846146a6b;
             case "Blur da região refrativa": return R.string.control_title_f7e7d1c5c2d3;
             case "Blur próprio dos cartões": return R.string.control_title_55856966f95d;
             case "Borda aditiva (compatibilidade P3)": return R.string.control_title_fe0c016c9945;
@@ -61,6 +64,7 @@ final class ControlTitles {
             case "Cor fixa da barra de status": return R.string.control_title_2bf54afbab32;
             case "Cor fixa nas notificações": return R.string.control_title_2430177f4c6a;
             case "Corte do desfoque ao sumir": return R.string.control_title_4e96aab8ce76;
+            case "Corte na borda": return R.string.control_title_f5853c8aca8e;
             case "Curva de cor do sistema": return R.string.control_title_4ad715209c69;
             case "Curva de destaque": return R.string.control_title_ee584b937380;
             case "Curva do desfoque na transição": return R.string.control_title_39f02ca4c618;
@@ -99,11 +103,13 @@ final class ControlTitles {
             case "Disco ligado · fundo colorido": return R.string.control_title_aa4d4c8bf71f;
             case "Discos adaptativos no fundo claro": return R.string.control_title_a331f7423850;
             case "Discos desligados sem fundo": return R.string.control_title_a71859c61189;
+            case "Dispersão cromática": return R.string.control_title_e65caff58714;
             case "Dispersão de cor": return R.string.control_title_92ce433b8f48;
             case "Entrada do escurecimento": return R.string.control_title_961bf6780412;
             case "Escurecer o miolo": return R.string.control_title_c738b653c021;
             case "Escurecer o painel": return R.string.control_title_ca965e93745e;
             case "Escurecimento": return R.string.control_title_d16920526011;
+            case "Escurecimento atrás do diálogo": return R.string.control_title_726a6e49d59b;
             case "Escurecimento do vidro": return R.string.control_title_e2d2b186d3f0;
             case "Escurecimento nas áreas claras": return R.string.control_title_395a00f5c519;
             case "Escurecimento nas áreas escuras": return R.string.control_title_34e48035d0b2;
@@ -130,7 +136,9 @@ final class ControlTitles {
             case "Largura da borda curva": return R.string.control_title_b85fac5e135b;
             case "Largura da transição óptica": return R.string.control_title_ebe06a05f094;
             case "Largura do brilho do aro": return R.string.control_title_97edb54dcb0f;
+            case "Largura do chanfro": return R.string.control_title_2f279d1f32c1;
             case "Lente dinâmica": return R.string.control_title_5aaf82f5a308;
+            case "Lente do compositor": return R.string.control_title_345112c705e3;
             case "Lente do pop-up na entrada": return R.string.control_title_b43bb6ef2255;
             case "Limiar da supressão": return R.string.control_title_58ffd72555e5;
             case "Limite da uniformidade": return R.string.control_title_404a512dbeda;
@@ -141,6 +149,7 @@ final class ControlTitles {
             case "Limite para texto escuro (lente)": return R.string.control_title_f54ebdc65a97;
             case "Luz adicional do compositor": return R.string.control_title_e7ba5e1f5de1;
             case "Luz da linha externa": return R.string.control_title_5a234be298cb;
+            case "Luz de borda": return R.string.control_title_2d574bffbbba;
             case "Luz de borda da cor amostrada": return R.string.control_title_8d1b1a1b7d24;
             case "Luz pela borda": return R.string.control_title_e5aac2df4c8e;
             case "Luz pela borda (lente)": return R.string.control_title_256e11955fd8;
@@ -172,6 +181,7 @@ final class ControlTitles {
             case "Origem do fundo": return R.string.control_title_08864d52ba04;
             case "Origem dos ícones de notificações": return R.string.control_title_ba772fd6f59e;
             case "Passar ao vidro claro acima de": return R.string.control_title_abd91248a5f8;
+            case "Película escura da superfície": return R.string.control_title_3490c4ade69a;
             case "Personalizar discos no fundo colorido": return R.string.control_title_78ce3c71cf94;
             case "Política perceptual": return R.string.control_title_64311d29a8ae;
             case "Preenchimento · brilho e volume · claro": return R.string.control_title_826f38ede54d;

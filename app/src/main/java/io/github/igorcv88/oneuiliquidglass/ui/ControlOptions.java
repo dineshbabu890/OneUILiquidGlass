@@ -46,6 +46,7 @@ final class ControlOptions {
             case "Desligado": return R.string.control_option_442c83287c7d;
             case "Disco (A2)": return R.string.control_option_799e64d189b1;
             case "Discos de referência, aprovados até a versão 0.30": return R.string.control_option_2bfe9e53781b;
+            case "Diálogo como antes (borda refrativa)": return R.string.control_option_70a3c96b5ee1;
             case "Duas cores personalizadas": return R.string.control_option_ed7c90e94c1f;
             case "Escolhe uma cor para fundo claro e outra para colorido": return R.string.control_option_408f8a407d99;
             case "Escurecida": return R.string.control_option_bc7b88d5097a;
@@ -70,7 +71,9 @@ final class ControlOptions {
             case "Inclinação limitada, sem dobras": return R.string.control_option_9be0dc635d59;
             case "Intermediário": return R.string.control_option_b80239054c48;
             case "Lente durante a maior parte do deslize": return R.string.control_option_a7431bcd75a7;
+            case "Lente na superfície inteira; exige reiniciar o userspace": return R.string.control_option_dd7aa68d2f57;
             case "Lente suave": return R.string.control_option_c908bfdb54ef;
+            case "Ligada": return R.string.control_option_31d43c6f2f1c;
             case "Ligado": return R.string.control_option_45a84ec51636;
             case "Luminância da borda": return R.string.control_option_18f5e7ca18f6;
             case "Mais seguro, some com mais frequência": return R.string.control_option_580a7b605fb0;
