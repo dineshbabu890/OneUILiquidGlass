@@ -86,6 +86,8 @@ final class IxMaterial {
                 phase = next;
                 reports = 0;
                 drop();
+                // The native reference must not inherit the glass dim; the next glass fill lowers it again.
+                if (dimmed && phase.equals("native")) { dimmed = false; win.restoreDim(); }
                 if (layout != null || !win.trees.isEmpty()) {
                     boolean invalidated = IxComposeHost.invalidate(layout);
                     if (!invalidated) for (IxTree t : win.trees) invalidated |= t.invalidateAll();

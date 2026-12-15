@@ -55,6 +55,8 @@ final class IxWindows {
         IxRegion region;
         /** The Dialog's own Window (set at show); its attributes are the ones the app re-sends. */
         java.lang.ref.WeakReference<Window> window;
+        /** The app's dim before lowerDim changed it; NaN while unchanged. Main thread. */
+        float originalDim = Float.NaN;
         final IxMaterial material = new IxMaterial(this);
 
         /**
@@ -72,7 +74,24 @@ final class IxWindows {
                     float to = IxLook.target(a.dimAmount, (a.flags & WindowManager.LayoutParams.FLAG_DIM_BEHIND) != 0, wanted);
                     IxLog.line("IX_LOOK", "w=" + id + " dim=" + IxFormat.f(a.dimAmount) + "->"
                             + (Float.isNaN(to) ? "kept" : IxFormat.f(to)));
-                    if (!Float.isNaN(to)) wd.setDimAmount(to);
+                    if (!Float.isNaN(to)) {
+                        if (Float.isNaN(originalDim)) originalDim = a.dimAmount;
+                        wd.setDimAmount(to);
+                    }
+                } catch (RuntimeException | LinkageError e) { IxLog.error("IX_LOOK_FAILED", e); }
+            });
+        }
+
+        /** Gives the app's own dim back (validation: switching to the native phase). */
+        void restoreDim() {
+            Window wd = window == null ? null : window.get();
+            if (wd == null) return;
+            MAIN.post(() -> {
+                try {
+                    if (removed || Float.isNaN(originalDim)) return;
+                    IxLog.line("IX_LOOK", "w=" + id + " dim=restore->" + IxFormat.f(originalDim));
+                    wd.setDimAmount(originalDim);
+                    originalDim = Float.NaN;
                 } catch (RuntimeException | LinkageError e) { IxLog.error("IX_LOOK_FAILED", e); }
             });
         }
