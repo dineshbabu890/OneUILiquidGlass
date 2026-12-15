@@ -53,7 +53,29 @@ final class IxWindows {
         boolean captureNext, surfaceLogged;
         String captureReason = "", pendingReason = "";
         IxRegion region;
+        /** The Dialog's own Window (set at show); its attributes are the ones the app re-sends. */
+        java.lang.ref.WeakReference<Window> window;
         final IxMaterial material = new IxMaterial(this);
+
+        /**
+         * Lowers the system dim behind a dialog that received the glass material, through the
+         * Dialog's Window so a later attribute update by the app keeps it. Once per window; never
+         * raises the dim nor adds one where the app has none.
+         */
+        void lowerDim(float wanted) {
+            Window wd = window == null ? null : window.get();
+            if (wd == null || removed) { IxLog.line("IX_LOOK", "w=" + id + " dim=skip reason=no-window"); return; }
+            MAIN.post(() -> {
+                try {
+                    if (removed) return;
+                    WindowManager.LayoutParams a = wd.getAttributes();
+                    float to = IxLook.target(a.dimAmount, (a.flags & WindowManager.LayoutParams.FLAG_DIM_BEHIND) != 0, wanted);
+                    IxLog.line("IX_LOOK", "w=" + id + " dim=" + IxFormat.f(a.dimAmount) + "->"
+                            + (Float.isNaN(to) ? "kept" : IxFormat.f(to)));
+                    if (!Float.isNaN(to)) wd.setDimAmount(to);
+                } catch (RuntimeException | LinkageError e) { IxLog.error("IX_LOOK_FAILED", e); }
+            });
+        }
 
         Win(View root, int type) {
             this.root = root;
@@ -291,6 +313,7 @@ final class IxWindows {
             if (decor == null) return;
             DIALOGS.put(decor, d.getClass().getName());
             Win w = WINDOWS.get(decor);
+            if (w != null) w.window = new java.lang.ref.WeakReference<>(window);
             IxLog.line("IX_DIALOG", "event=show dialog=" + IxFormat.id(d) + " class=" + d.getClass().getName()
                     + " w=" + (w == null ? "?" : w.id));
         }

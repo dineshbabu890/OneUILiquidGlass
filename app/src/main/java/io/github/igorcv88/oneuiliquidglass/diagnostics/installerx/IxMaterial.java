@@ -26,6 +26,8 @@ final class IxMaterial {
     private final Paint separator = new Paint(Paint.ANTI_ALIAS_FLAG);
     private boolean started, failed, ready;
     private String phase = "optic";
+    private IxLook look;
+    private boolean dimmed;
 
     IxMaterial(IxWindows.Win win) { this.win = win; }
 
@@ -184,9 +186,10 @@ final class IxMaterial {
             }
             box.round(bounds);
             boolean local = !dialog || !ready || QuickSettingsGlass.edgeTag(r) < 0;
+            if (look == null) look = IxLook.read();
             if (!local && !phase.equals("veil")) regions(canvas, r);
             tint.setColor(paint.getColor());
-            tint.setAlpha(local ? 172 : 64);
+            tint.setAlpha(local ? 172 : look.tint);
             int save = canvas.save();
             boolean shader = false;
             try {
@@ -201,11 +204,12 @@ final class IxMaterial {
             } finally { canvas.restoreToCount(save); }
             if (dialog) {
                 fills++;
+                if (!dimmed && !local) { dimmed = true; win.lowerDim(look.dim); }
                 separators(canvas, a, ln, coord, w, density, paint.getColor());
             }
             if (IxGate.validation && reports++ < 24)
                 IxLog.line("IX_MATERIAL", "w="+win.id+" role="+role+" phase="+phase+" alpha="+tint.getAlpha()
-                        +" local="+local+" body="+(dialog && body!=null)+" edge="+(dialog && edge!=null)+" agsl="+shader);
+                        +" local="+local+" look="+look+" edgeK="+(edge==null||sent<0?"-":IxFormat.f(IxLook.strength(corners[0]-(float)Math.floor(corners[0]))))+" body="+(dialog && body!=null)+" edge="+(dialog && edge!=null)+" agsl="+shader);
             return true;
         }
         return false;
@@ -351,7 +355,7 @@ final class IxMaterial {
             Arrays.fill(corners, (float)Math.floor(radius));
             body.update(InstallerDialogGlass.BODY_BLUR_PX, 0, corners);
             if (edge != null) {
-                Arrays.fill(corners, QuickSettingsGlass.edgeTag(radius));
+                Arrays.fill(corners, IxLook.edgeTag(radius, look == null || look.highLens));
                 edge.update(InstallerDialogGlass.EDGE_INPUT_PX, 0, corners);
             }
             sent = radius;
