@@ -13,10 +13,15 @@ package io.github.igorcv88.oneuiliquidglass.diagnostics.installerx;
  *   <li>{@code debug.oulg.ix.lens}: compositor refraction of the edge region. Empty or {@code high}:
  *   k = 1.108 where the tag can carry it (corner radius below 128 px); {@code base}: k = 0.65 (the
  *   shared {@code edgeTag}).</li>
+ *   <li>{@code debug.oulg.ix.body}: empty or {@code popup}: the body region takes the pop-ups'
+ *   compositor material (their tag, profile and blur radius: refraction, Clear Glass lift and edge
+ *   light as compiled for the heads-up), with no separate edge region; {@code plain}: the earlier
+ *   52 px untagged body plus the profile-3 edge region ({@code ix.lens} applies only there).</li>
  * </ul>
  */
 final class IxLook {
-    static final String DIM = "debug.oulg.ix.dim", TINT = "debug.oulg.ix.tint", LENS = "debug.oulg.ix.lens";
+    static final String DIM = "debug.oulg.ix.dim", TINT = "debug.oulg.ix.tint", LENS = "debug.oulg.ix.lens",
+            BODY = "debug.oulg.ix.body";
     static final float DEFAULT_DIM = 0.40f;
     static final int DEFAULT_TINT = 32, BASE_TINT = 64;
     /** Profile-3 fractions: 0.875 decodes to k = 0.65, 0.9375 to k = 1.108 (refract.h OULG_STRENGTH). */
@@ -25,11 +30,18 @@ final class IxLook {
     /** NaN: keep the app's dim. */
     final float dim;
     final int tint;
-    final boolean highLens;
+    final boolean highLens, popup;
 
-    IxLook(float dim, int tint, boolean highLens) { this.dim = dim; this.tint = tint; this.highLens = highLens; }
+    IxLook(float dim, int tint, boolean highLens) { this(dim, tint, highLens, false); }
+    IxLook(float dim, int tint, boolean highLens, boolean popup) {
+        this.dim = dim; this.tint = tint; this.highLens = highLens; this.popup = popup;
+    }
 
-    static IxLook read() { return new IxLook(dim(IxGate.read(DIM)), tint(IxGate.read(TINT)), highLens(IxGate.read(LENS))); }
+    static IxLook read() {
+        return new IxLook(dim(IxGate.read(DIM)), tint(IxGate.read(TINT)), highLens(IxGate.read(LENS)), popup(IxGate.read(BODY)));
+    }
+
+    static boolean popup(String v) { return !"plain".equals(v); }
 
     static float dim(String v) {
         if (v == null || v.isEmpty()) return DEFAULT_DIM;
@@ -73,6 +85,7 @@ final class IxLook {
     }
 
     @Override public String toString() {
-        return "dim=" + (Float.isNaN(dim) ? "native" : IxFormat.f(dim)) + " tint=" + tint + " lens=" + (highLens ? "high" : "base");
+        return "dim=" + (Float.isNaN(dim) ? "native" : IxFormat.f(dim)) + " tint=" + tint + " lens=" + (highLens ? "high" : "base")
+                + " body=" + (popup ? "popup" : "plain");
     }
 }

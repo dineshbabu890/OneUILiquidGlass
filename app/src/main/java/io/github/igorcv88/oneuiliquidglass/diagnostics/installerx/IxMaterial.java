@@ -3,6 +3,7 @@ package io.github.igorcv88.oneuiliquidglass.diagnostics.installerx;
 import android.graphics.*;
 import io.github.igorcv88.oneuiliquidglass.glass.BackgroundBlurBridge;
 import io.github.igorcv88.oneuiliquidglass.glass.QuickSettingsGlass;
+import io.github.igorcv88.oneuiliquidglass.glass.SemBlurBridge;
 import io.github.igorcv88.oneuiliquidglass.glass.Tuning;
 import io.github.igorcv88.oneuiliquidglass.hooks.InstallerDialogGlass;
 import io.github.igorcv88.oneuiliquidglass.hooks.QsCapsuleOptics;
@@ -27,7 +28,7 @@ final class IxMaterial {
     private boolean started, failed, ready;
     private String phase = "optic";
     private IxLook look;
-    private boolean dimmed;
+    private boolean dimmed, bodyPopup;
 
     IxMaterial(IxWindows.Win win) { this.win = win; }
 
@@ -352,8 +353,22 @@ final class IxMaterial {
 
     private void regions(Canvas c, float radius) throws ReflectiveOperationException {
         if (body == null) body = BackgroundBlurBridge.create(win.root);
-        if (edge == null && (phase.equals("edge") || phase.equals("optic"))) edge = BackgroundBlurBridge.create(win.root);
-        if (sent != radius) {
+        float popupTag = look != null && look.popup ? SemBlurBridge.popupTag(radius) : -1f;
+        int popupPx = SemBlurBridge.popupBlurPx();
+        boolean popup = popupTag > 0f && popupPx > 0;
+        if (popup && edge != null) { edge.release(); edge = null; }
+        if (!popup && edge == null && (phase.equals("edge") || phase.equals("optic"))) edge = BackgroundBlurBridge.create(win.root);
+        if (sent != radius || popup != bodyPopup) {
+            bodyPopup = popup;
+            if (popup) {
+                // The pop-ups' own region: their tag and blur radius; the compositor draws the lens.
+                Arrays.fill(corners, popupTag);
+                body.update(popupPx, 0, corners);
+                IxLog.line("IX_LOOK", "w=" + win.id + " body=popup tag=" + popupTag + " blurPx=" + popupPx);
+                sent = radius;
+                body.draw(c, bounds);
+                return;
+            }
             Arrays.fill(corners, (float)Math.floor(radius));
             body.update(InstallerDialogGlass.BODY_BLUR_PX, 0, corners);
             if (edge != null) {
