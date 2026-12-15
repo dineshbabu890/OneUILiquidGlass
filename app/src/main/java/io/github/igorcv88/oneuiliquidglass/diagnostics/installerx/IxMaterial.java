@@ -318,7 +318,8 @@ final class IxMaterial {
         int[] xy = new int[2];
         // The host view, not the window: a widened window pads the content away from its origin.
         View hostView = host != null && hostNode == target ? host : null;
-        if (hostView == null) { IxTree t = win.treeOf(target); hostView = t == null ? win.root : t.view; }
+        if (hostView == null) hostView = win.hostOf(target);
+        if (hostView == null) hostView = win.root;
         hostView.getLocationOnScreen(xy);
         long at = offset(a, coord);
         int left = xy[0] + (int) (at >> 32), top = xy[1] + (int) at;
@@ -575,11 +576,14 @@ final class IxMaterial {
         if (outerFailed) return false;
         try {
             if (hostNode != node || host == null) {
-                IxTree t = win.treeOf(node);
-                host = t == null ? null : t.view;
+                host = win.hostOf(node);
                 hostNode = node;
             }
-            if (host == null) return false;
+            if (host == null) {
+                outerFailed = true;
+                IxLog.line("IX_BLUR", "w=" + win.id + " outer=no-host trees=" + win.trees.size());
+                return false;
+            }
             int[] hostAt = new int[2], rootAt = new int[2];
             host.getLocationInWindow(hostAt);
             win.root.getLocationInWindow(rootAt);

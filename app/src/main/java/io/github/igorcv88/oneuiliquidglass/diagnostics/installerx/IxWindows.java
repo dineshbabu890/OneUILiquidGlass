@@ -222,6 +222,23 @@ final class IxWindows {
             return null;
         }
 
+        /**
+         * The Compose host a drawn node belongs to. treeOf knows only sampled nodes (diagnostic
+         * mode); with the glass on nothing is sampled, so the attached host is taken (the largest
+         * when the window holds several).
+         */
+        View hostOf(Object node) {
+            IxTree t = treeOf(node);
+            if (t != null) return t.view;
+            View best = null;
+            for (IxTree x : trees) {
+                View v = x.view;
+                if (!v.isAttachedToWindow()) continue;
+                if (best == null || (long) v.getWidth() * v.getHeight() > (long) best.getWidth() * best.getHeight()) best = v;
+            }
+            return best;
+        }
+
         void attach() {
             ViewTreeObserver vto = root.getViewTreeObserver();
             if (vto == observer || !vto.isAlive()) return;

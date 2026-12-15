@@ -67,6 +67,8 @@ public final class FilesInstallVeil {
             }
             XposedBridge.hookMethod(Activity.class.getDeclaredMethod("onResume"), RESUME);
             hooked++;
+            XposedBridge.hookMethod(Activity.class.getDeclaredMethod("onPause"), PAUSE);
+            hooked++;
         } catch (Throwable t) { Probe.error("FILES_VEIL_HOOK", t); }
         Probe.log("FILES_VEIL", "hooks=" + hooked + " enabled=" + enabled());
     }
@@ -88,6 +90,24 @@ public final class FilesInstallVeil {
             if (!FilesInstallIntent.matches(intent.getAction(), intent.getType(), data == null ? null : data.getPath())) return;
             if (!enabled()) { Probe.log("FILES_VEIL", "trigger=install skipped=off"); return; }
             MAIN.post(() -> on("install"));
+        }
+    };
+
+    /**
+     * The installer's dialog is a translucent activity over Files: Files pauses and stays visible.
+     * Files may hand the APK over without an activity start of its own (a session commit, an
+     * IntentSender), so the pause itself is the trigger, when Files has a window of its own up and
+     * is not sharing the screen. Whatever paused it, the windows come back on its next resume.
+     */
+    private static final XC_MethodHook PAUSE = new XC_MethodHook() {
+        @Override protected void afterHookedMethod(MethodHookParam p) {
+            Activity a = (Activity) p.thisObject;
+            int open = 0;
+            synchronized (WINDOWS) { for (View v : WINDOWS.keySet()) if (v != null && v.isAttachedToWindow()) open++; }
+            boolean multi = a.isInMultiWindowMode();
+            Probe.log("FILES_VEIL", "pause windows=" + open + " multiWindow=" + multi + " veil=" + veil);
+            if (open == 0 || multi || veil || !enabled()) return;
+            MAIN.post(() -> on("pause"));
         }
     };
 
