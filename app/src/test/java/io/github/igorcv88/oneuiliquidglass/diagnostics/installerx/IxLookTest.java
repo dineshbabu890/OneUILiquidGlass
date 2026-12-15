@@ -24,10 +24,13 @@ public class IxLookTest {
         assertFalse(IxLook.highLens("base"));
     }
 
-    @Test public void dimOnlyLowers() {
+    @Test public void dimSetsTheWholeRangeOnDimmingWindowsOnly() {
         assertEquals(0.40f, IxLook.target(0.60f, true, 0.40f), 0f);
+        assertEquals(0f, IxLook.target(0.60f, true, 0f), 0f);
+        assertEquals(1f, IxLook.target(0.60f, true, 1f), 0f);
+        assertEquals(0.40f, IxLook.target(0.30f, true, 0.40f), 0f);
+        assertTrue(Float.isNaN(IxLook.target(0.40f, true, 0.40f)));
         assertTrue(Float.isNaN(IxLook.target(0.60f, false, 0.40f)));
-        assertTrue(Float.isNaN(IxLook.target(0.30f, true, 0.40f)));
         assertTrue(Float.isNaN(IxLook.target(0.60f, true, Float.NaN)));
     }
 

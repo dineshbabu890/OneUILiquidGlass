@@ -1260,7 +1260,7 @@ public final class Controls {
         // InstallerX: só na página do diálogo de operação (ui/InstallerXSheet). Parâmetros próprios;
         // nenhum é lido por outra superfície.
         put(c("ix.dim", "Escurecimento atrás do diálogo").fmt(Format.PERCENT_1).in(IX, STD).all().step(.01)
-                .help("Quanto o sistema escurece a tela atrás do diálogo. Só reduz o valor pedido pelo app. Ao vivo, a cada diálogo."));
+                .help("Quanto o sistema escurece a tela atrás do diálogo: 0 nenhum, máximo preto. Substitui o valor pedido pelo app. Ao vivo, a cada diálogo."));
         put(c("ix.tint", "Película escura da superfície").fmt(Format.PERCENT_255).in(IX, STD).all().step(1)
                 .help("Opacidade da cor própria do diálogo sobre o vidro. Menos deixa passar mais do fundo; nenhum branco é adicionado. Ao vivo."));
         put(c("ix.blur", "Blur da região").fmt(Format.PX).in(IX, STD).all().step(1)

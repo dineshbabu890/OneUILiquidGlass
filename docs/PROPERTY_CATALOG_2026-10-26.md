@@ -346,7 +346,7 @@ Parâmetros próprios do diálogo de operação do InstallerX; nenhum é compart
 
 | Chave | Padrão | Descrição |
 | --- | --- | --- |
-| `ix.dim` | 0.40 | Diálogo do InstallerX: escurecimento do sistema atrás do diálogo (0–1; só reduz o valor pedido pelo app; ao vivo) |
+| `ix.dim` | 0.40 | Diálogo do InstallerX: escurecimento do sistema atrás do diálogo (0–1: 0 nenhum, 1 preto; substitui o valor pedido pelo app; ao vivo) |
 | `ix.tint` | 32 | Diálogo do InstallerX: alpha da película escura da própria superfície sobre o vidro (0–255; ao vivo) |
 | `ix.blur` | 16 | Diálogo do InstallerX: raio do blur da região em px com a lente do compositor (10–64; abaixo de 10 o RenderEngine mistura a imagem nítida; ao vivo) |
 | `sf.ix` | 0 | Diálogo do InstallerX: compila a lente de superfície inteira do compositor (0–1; exige reiniciar o userspace) |

@@ -9,8 +9,8 @@ package io.github.igorcv88.oneuiliquidglass.diagnostics.installerx;
  *
  * <ul>
  *   <li>{@code ix.dim} ({@code debug.oulg.ix.dim}): the window dim the system draws behind the dialog,
- *   0..1, default 0.40 (the dialog asks for 0.60); only ever lowered. The property also takes
- *   {@code native}: the app's value.</li>
+ *   0..1 (0 none, 1 black), default 0.40 (the dialog asks for 0.60); set on windows that already dim,
+ *   never added to one that does not. The property also takes {@code native}: the app's value.</li>
  *   <li>{@code ix.tint}: alpha (0..255) of the dialog's own surface colour over the glass, default 32.
  *   Lower lets more of the backdrop through; no white is added.</li>
  *   <li>{@code ix.blur}: region blur in px (10..64, default 16) while the compositor compiled the
@@ -32,6 +32,10 @@ final class IxLook {
 
     /** The InstallerX settings as this process sees them (key -> saved value, null when unset). */
     static volatile java.util.function.Function<String, String> settings = k -> null;
+    /** Where {@link #settings} comes from (lsposed-prefs, provider, none), for IX_LOOK_SOURCE. */
+    static volatile String source = "none";
+    /** Re-reads the settings before each dialog (the provider snapshot); null when they are live. */
+    static volatile Runnable refresh;
 
     /** NaN: keep the app's dim. */
     final float dim;
@@ -47,8 +51,16 @@ final class IxLook {
     IxLook(float dim, int tint, boolean highLens) { this(dim, tint, DEFAULT_BLUR, highLens, false); }
 
     static IxLook read() {
-        return new IxLook(dim(number("ix.dim")), tint(number("ix.tint")), blur(number("ix.blur")), highLens(IxGate.read(LENS)),
-                compiled(IxGate.read(CLEAR)));
+        Runnable r = refresh;
+        if (r != null) {
+            try { r.run(); } catch (RuntimeException e) { IxLog.line("IX_LOOK_SOURCE", "refresh=failed " + e.getClass().getSimpleName()); }
+        }
+        String d = number("ix.dim"), t = number("ix.tint"), b = number("ix.blur");
+        IxLook look = new IxLook(dim(d), tint(t), blur(b), highLens(IxGate.read(LENS)), compiled(IxGate.read(CLEAR)));
+        // Metadata only: where the values came from, what was read (null = unset) and what is applied.
+        IxLog.line("IX_LOOK_SOURCE", "source=" + source + " refresh=" + (r != null ? 1 : 0)
+                + " raw=" + d + "," + t + "," + b + " look=" + look);
+        return look;
     }
 
     /** The debug property when set, else the app's setting, else null (the default). */
@@ -123,9 +135,9 @@ final class IxLook {
         return 0.1f + 1.1f * Math.max(0f, Math.min(1f, (fraction - 0.80f) / 0.15f));
     }
 
-    /** The dim to apply, or NaN when the window keeps its own (no dim, already lower, or native). */
+    /** The dim to apply (lower or higher, 0..1), or NaN when the window keeps its own (no dim, equal, or native). */
     static float target(float current, boolean dimBehind, float wanted) {
-        if (!dimBehind || Float.isNaN(wanted) || !(current > wanted)) return Float.NaN;
+        if (!dimBehind || Float.isNaN(wanted) || current == wanted) return Float.NaN;
         return wanted;
     }
 

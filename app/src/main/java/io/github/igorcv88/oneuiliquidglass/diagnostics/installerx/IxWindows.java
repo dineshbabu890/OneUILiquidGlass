@@ -60,9 +60,9 @@ final class IxWindows {
         final IxMaterial material = new IxMaterial(this);
 
         /**
-         * Lowers the system dim behind a dialog that received the glass material, through the
-         * Dialog's Window so a later attribute update by the app keeps it. Once per window; never
-         * raises the dim nor adds one where the app has none.
+         * Sets the system dim behind a dialog that received the glass material (ix.dim, 0 none to 1
+         * black), through the Dialog's Window so a later attribute update by the app keeps it. Once
+         * per window; never adds a dim where the app has none.
          */
         void lowerDim(float wanted) {
             Window wd = window == null ? null : window.get();
