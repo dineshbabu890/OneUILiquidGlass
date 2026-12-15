@@ -996,7 +996,8 @@ struct oulg_clear {
     int ixmode;                                     // 0 off, 1 the r x.75 carrier is the dialog lens
     float ixlens, ixband, ixamp;                    // whole-surface dome l0, bevel band / r, slab amplitude cap
     float ixdisp, ixlift, ixsat;                    // chromatic split (share of the shift), tone lift, saturation
-    float ixlight, ixlwidth;                        // edge light gain (0 = none), its reach (px)
+    float ixlight, ixlwidth;                        // edge light gain (0 = none), its veil's reach (px)
+    float ixbody, ixrim, ixline, ixprism, ixspec, ixveil; // body lift, Fresnel, contour, its RGB split (px), specular, veil
 };
 // The approved visual defaults apply ONLY when each Clear selector opts in. Mode selectors
 // remain off by default (Frosted unchanged). Valid debug.oulg.sf.* overrides take precedence.
@@ -1011,7 +1012,8 @@ static const struct oulg_clear OULG_CLEAR_DEFAULT = {
     0, 0.60f, 0.30f, 0.03f, 24.0f, 44.0f, 0.08f, 0.0f, 0, 2.0f, 0.5f, 0, 0,
     0.0f, 96.0f, 0.08f, 12, 0,
     0, 0, 0.0f,
-    0, 0.25f, 0.85f, 0.30f, 0.06f, 0.35f, 1.15f, 0.50f, 24.0f};
+    0, 0.25f, 0.85f, 0.30f, 0.08f, 0.35f, 1.15f, 0.50f, 16.0f,
+    0.20f, 0.60f, 0.62f, 2.0f, 0.20f, 0.25f};
 
 static float oulg_in(float v, float lo, float hi, float fallback) { return v >= lo && v <= hi ? v : fallback; }
 #include "struct.h"
@@ -1039,6 +1041,12 @@ static void oulg_fix_ix(struct oulg_clear *c) {
     c->ixsat = oulg_in(c->ixsat, 0.5f, 2.0f, d->ixsat);
     c->ixlight = oulg_in(c->ixlight, 0.0f, 2.0f, d->ixlight);
     c->ixlwidth = oulg_in(c->ixlwidth, 1.5f, 64.0f, d->ixlwidth);
+    c->ixbody = oulg_in(c->ixbody, 0.0f, 0.6f, d->ixbody);
+    c->ixrim = oulg_in(c->ixrim, 0.0f, 1.0f, d->ixrim);
+    c->ixline = oulg_in(c->ixline, 0.0f, 1.0f, d->ixline);
+    c->ixprism = oulg_in(c->ixprism, 0.0f, 4.0f, d->ixprism);
+    c->ixspec = oulg_in(c->ixspec, 0.0f, 1.0f, d->ixspec);
+    c->ixveil = oulg_in(c->ixveil, 0.0f, 0.6f, d->ixveil);
 }
 
 // Out-of-range values fall back to the starting values; edge > core is lowered to core, and a dome
@@ -1647,7 +1655,14 @@ static int oulg_clear_lens(char *out, size_t cap, size_t *at, char *lens, size_t
 // No disc blur: the region's own blur (set by the app) is all the diffusion, so the refraction
 // stays visible. The material: R and B read at -/+ disp of the texture shift (dispersion grows with
 // the refraction and is 0 at the centre), saturation, the positive tone map 1 - (1 - c)^(1 + lift)
-// (black and white fixed, increasing, no veil), then the shared edge light.
+// (black and white fixed, increasing), then the body lift: luma drawn up toward 0.85 by `body` as
+// the cool light a frosted slab scatters (never darkens; 0 = none). The rim is the lock screen's
+// model with the dialog's own strengths, over the bevel clamp(0.42 r, 16, 56): Schlick reflectance
+// toward a cool environment brighter above (`rim`, tilt 1.42), the thin contour (Gaussian sigma
+// 1.6 px) split by `prism` px into R at the outline, G and B further in (the colours a glass edge
+// throws sideways), and the specular band (`spec`) mid-bevel. Last, the backdrop-reactive light at
+// the outline (lock screen form): a 1.8 px rim 1.1 x light x u plus a veil `veil` x min(light u,
+// 0.55) linear to `lwidth` px, u the edge backdrop's luma above 0.10; black adds none, total <= 0.60.
 #define OULG_IX_LADDER_AT "  oulg_pf = kp >= 6.0 ? 3.0 : kp >= 4.0 ? 2.0 : kp >= 2.0 ? 1.0 : 0.0;\n"
 #define OULG_IX_LADDER_TO "  oulg_pf = kp >= 8.0 ? 4.0 : kp >= 6.0 ? 3.0 : kp >= 4.0 ? 2.0 : kp >= 2.0 ? 1.0 : 0.0;\n" \
                           "  if (oulg_pf > 3.5) return oulg_ix_field(q, hs, r);\n"
@@ -1667,8 +1682,8 @@ static int oulg_clear_lens(char *out, size_t cap, size_t *at, char *lens, size_t
     "  highp float band = clamp(%.3f * r, 8.0, r);\n" \
     "  oulg_bv = band;\n" \
     "  highp vec2 s = -%.4f * q * (min(hs.x, hs.y) / max(hs, vec2(1.0)));\n" \
+    "  if (l > 0.0) oulg_n = (v / l) * sign(q);\n" \
     "  if (l <= 0.0 || depth <= 0.0 || depth >= band) return s;\n" \
-    "  oulg_n = (v / l) * sign(q);\n" \
     "  oulg_t = 1.0 - depth / band;\n" \
     "  return s - oulg_n * (%.4f * band * oulg_t * oulg_t * (3.0 - 2.0 * oulg_t));\n" \
     "}\n"
@@ -1680,11 +1695,38 @@ static int oulg_clear_lens(char *out, size_t cap, size_t *at, char *lens, size_t
     "  c.b = textureLod(s, uv + %.4f * oulg_ixd, 0.0).b;\n" \
     "  mediump float a = max(c.a, 1e-3);\n" \
     "  mediump vec3 rgb = c.rgb / a;\n" \
-    "  mediump float y = dot(rgb, vec3(0.2126, 0.7152, 0.0722));\n" \
+    "  const mediump vec3 w709 = vec3(0.2126, 0.7152, 0.0722);\n" \
+    "  mediump float y = dot(rgb, w709);\n" \
     "  rgb = clamp(mix(vec3(y), rgb, %.3f), 0.0, 1.0);\n" \
     "  rgb = 1.0 - pow(1.0 - rgb, vec3(%.3f));\n" \
-    "  c = vec4(rgb * c.a, c.a);\n" \
-    "  return %.3f > 0.0 ? oulg_over(c, oulg_glow(s, uv, %.3f, %.3f, 0.20, 0.55)) : c;\n" \
+    "  y = dot(rgb, w709);\n" \
+    "  rgb += %.3f * max(0.85 - y, 0.0) * (vec3(0.86, 0.94, 1.06) / 0.92744);\n" \
+    "  highp float dp = max(oulg_dp, 0.0);\n" \
+    "  highp float bevel = clamp(0.42 * oulg_rad, 16.0, 56.0);\n" \
+    "  if (dp < bevel) {\n" \
+    "    highp float tg = 1.0 - dp / bevel;\n" \
+    "    highp float g = tg * tg * (3.0 - 2.0 * tg);\n" \
+    "    mediump float facing = dot(oulg_n, vec2(-0.4512, -0.8924));\n" \
+    "    mediump vec3 env = vec3(0.90, 0.94, 1.0) * mix(0.62, 1.0, 0.5 + 0.5 * facing);\n" \
+    "    rgb = mix(rgb, env, clamp(%.3f * pow(1.0 - cos(1.42 * g), 5.0), 0.0, 1.0));\n" \
+    "    highp vec3 o = dp - vec3(0.0, 0.5, 1.0) * %.3f;\n" \
+    "    mediump vec3 line = %.3f * exp(-o * o / 5.12) * (0.7 + 0.3 * max(facing, 0.0));\n" \
+    "    rgb = mix(rgb, vec3(0.97, 0.985, 1.0), clamp(line, 0.0, 1.0));\n" \
+    "    mediump float band = smoothstep(0.30, 0.62, tg) * (1.0 - smoothstep(0.80, 0.95, tg));\n" \
+    "    mediump float lobe = pow(max(facing, 0.0), 3.0) + 0.45 * pow(max(-facing, 0.0), 3.0);\n" \
+    "    mediump float m = max(max(rgb.r, rgb.g), max(rgb.b, 1e-3));\n" \
+    "    rgb += %.3f * band * lobe * (1.0 - 0.6 * y) * mix(vec3(1.0), rgb / m, 0.3);\n" \
+    "  }\n" \
+    "  c = vec4(clamp(rgb, 0.0, 1.0) * c.a, c.a);\n" \
+    "  if (%.3f <= 0.0) return c;\n" \
+    "  mediump vec4 e = textureLod(s, uv + oulg_eo, 0.0);\n" \
+    "  mediump vec3 er = e.rgb / max(e.a, 1e-3);\n" \
+    "  mediump float u = clamp((dot(er, w709) - 0.10) / 0.90, 0.0, 1.0);\n" \
+    "  highp float reach = min(%.3f, max(1.5, 0.90 * oulg_rad));\n" \
+    "  highp float ed = dp / 1.8;\n" \
+    "  mediump float lit = 1.10 * %.3f * u * exp(-0.5 * ed * ed) + %.3f * min(%.3f * u, 0.55) * max(0.0, 1.0 - dp / reach);\n" \
+    "  mediump float em = max(max(er.r, er.g), max(er.b, 1e-3));\n" \
+    "  return oulg_over(c, vec4(mix(vec3(1.0), clamp(er / em, 0.0, 1.0), 0.35), min(lit, 0.60)));\n" \
     "}\n"
 static int oulg_ix_on(const struct oulg_clear *cl) { return cl && cl->ixmode == 1; }
 
@@ -1816,8 +1858,10 @@ static int oulg_lib_into(char *out, size_t cap, int external, int debug, const s
                           (double) p[3].lcap, p[3].lens > 0.0f ? (double) p[3].body : 0.0);
         if (!edge_ok) return 0;
         if (oulg_ix_on(cl) && !oulg_append(out, cap, &at, OULG_FS_IX_FMT, (double) cl->ixdisp, (double) cl->ixdisp,
-                                           (double) cl->ixsat, 1.0 + (double) cl->ixlift, (double) cl->ixlight,
-                                           (double) cl->ixlight, (double) cl->ixlwidth)) return 0;
+                                           (double) cl->ixsat, 1.0 + (double) cl->ixlift, (double) cl->ixbody,
+                                           (double) cl->ixrim, (double) cl->ixprism, (double) cl->ixline, (double) cl->ixspec,
+                                           (double) cl->ixlight, (double) cl->ixlwidth, (double) cl->ixlight,
+                                           (double) cl->ixveil, (double) cl->ixlight)) return 0;
         if (cl->qsproof == 1) {
             static const char edge_head[] = "mediump vec4 oulg_edge(sampler2D s, highp vec2 uv, mediump vec4 c) {\n";
             static const char proof[] =

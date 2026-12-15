@@ -1285,6 +1285,18 @@ public final class Controls {
                 .help("Luz que entra pela borda, tirada da cor do fundo; 0 desliga." + restart));
         put(c("sf.ixlwidth", "Alcance da luz de borda").fmt(Format.PX).in(IX, ADV).all().step(1)
                 .help("Até onde a luz de borda avança para dentro, em px." + restart));
+        put(c("sf.ixbody", "Luz no corpo").fmt(Format.PERCENT_1).in(IX, STD).all()
+                .help("Clareia o corpo do vidro em direção a um nível claro, como a luz espalhada da lock screen; nunca escurece. 0 desliga." + restart));
+        put(c("sf.ixrim", "Reflexo da borda").fmt(Format.GAIN).in(IX, STD).all().step(.05)
+                .help("Reflexo frio no chanfro, mais claro em cima, como o da lock screen. 0 desliga." + restart));
+        put(c("sf.ixline", "Contorno luminoso").fmt(Format.GAIN).in(IX, STD).all().step(.01)
+                .help("Linha fina e clara no contorno, a aresta do vidro. 0 desliga." + restart));
+        put(c("sf.ixprism", "Prisma do contorno").fmt(Format.PX).in(IX, STD).all().step(.25)
+                .help("Separa o contorno em vermelho por fora e azul por dentro, em px: as cores que a aresta joga para o lado. 0 = contorno branco." + restart));
+        put(c("sf.ixspec", "Brilho especular").fmt(Format.GAIN).in(IX, ADV).all().step(.05)
+                .help("Faixa de brilho no meio do chanfro, voltada para a luz de cima. 0 desliga." + restart));
+        put(c("sf.ixveil", "Luz que penetra").fmt(Format.PERCENT_1).in(IX, STD).all()
+                .help("Parte da luz da borda que avança para dentro do vidro, até o alcance da luz de borda." + restart));
     }
 
     public static Control get(String key) {

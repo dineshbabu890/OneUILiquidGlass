@@ -148,12 +148,18 @@
     <string name="control_description_sf_ix">Compiles the dialog\'s own lens: refraction across the whole surface instead of the edge only. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_ixamp">Shift of the backdrop in the edge bevel. Capped by the magnification so the image never folds. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_ixband">How far the refracting bevel reaches inward, as a share of the corner radius. Changes apply after userspace restarts.</string>
+    <string name="control_description_sf_ixbody">Lifts the glass body toward a light level, like the lock screen\'s scattered light; never darkens. 0 turns it off. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_ixdisp">Colour fringes proportional to the refraction; zero at the centre. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_ixlens">How much the backdrop is magnified across the whole dialog, from the centre outward. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_ixlift">Brightens the refracted backdrop without a white veil: black and white stay fixed. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_ixlight">Light entering through the edge, taken from the backdrop colour; 0 turns it off. Changes apply after userspace restarts.</string>
+    <string name="control_description_sf_ixline">Thin bright line along the outline, the glass edge. 0 turns it off. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_ixlwidth">How far the edge light reaches inward, in px. Changes apply after userspace restarts.</string>
+    <string name="control_description_sf_ixprism">Splits the contour into red outside and blue inside, in px: the colours the edge throws sideways. 0 = white contour. Changes apply after userspace restarts.</string>
+    <string name="control_description_sf_ixrim">Cool reflection on the bevel, brighter at the top, as on the lock screen. 0 turns it off. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_ixsat">Saturation of the refracted backdrop; 1 keeps the colours. Changes apply after userspace restarts.</string>
+    <string name="control_description_sf_ixspec">Highlight band mid-bevel, facing the light from above. 0 turns it off. Changes apply after userspace restarts.</string>
+    <string name="control_description_sf_ixveil">Share of the edge light that travels into the glass, up to the edge light reach. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_kcamp">Edge bending of lock-screen cards when Meniscus is off. Only used when Meniscus is off. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_kcband">How far the curved rim reaches into lock-screen cards, as a share of the corner radius. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_kcblurexp">How quickly lock-screen blur rises from the edge to the center. Changes apply after userspace restarts.</string>

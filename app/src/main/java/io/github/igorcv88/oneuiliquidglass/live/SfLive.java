@@ -156,7 +156,8 @@ public final class SfLive {
             // Shade structure suppression (sfhook/struct.h, PR 235 R5).
             "srstruct", "srstructreach", "srstructlo", "srstructtaps", "srstructdiag",
             // InstallerX operation dialog lens (refract.h OULG_FS_IX_*).
-            "ix", "ixlens", "ixband", "ixamp", "ixdisp", "ixlift", "ixsat", "ixlight", "ixlwidth"));
+            "ix", "ixlens", "ixband", "ixamp", "ixdisp", "ixlift", "ixsat", "ixlight", "ixlwidth",
+            "ixbody", "ixrim", "ixline", "ixprism", "ixspec", "ixveil"));
 
     /** key=value lines (the helper's output, a live.prop); comments and other lines are skipped. */
     public static Map<String, String> parse(String text) {

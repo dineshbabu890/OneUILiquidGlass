@@ -232,5 +232,11 @@
   "Largura do chanfro": "Bevel width",
   "Dispersão cromática": "Chromatic dispersion",
   "Luz de borda": "Edge light",
-  "Alcance da luz de borda": "Edge light reach"
+  "Alcance da luz de borda": "Edge light reach",
+  "Luz no corpo": "Body light",
+  "Reflexo da borda": "Edge reflection",
+  "Contorno luminoso": "Luminous contour",
+  "Prisma do contorno": "Contour prism",
+  "Brilho especular": "Specular highlight",
+  "Luz que penetra": "Penetrating light"
 }

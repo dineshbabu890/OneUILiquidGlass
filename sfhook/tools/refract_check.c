@@ -102,6 +102,9 @@ int main(int argc, char **argv) {
         else if (!strcmp(kv, "ixamp")) clear.ixamp = v; else if (!strcmp(kv, "ixdisp")) clear.ixdisp = v;
         else if (!strcmp(kv, "ixlift")) clear.ixlift = v; else if (!strcmp(kv, "ixsat")) clear.ixsat = v;
         else if (!strcmp(kv, "ixlight")) clear.ixlight = v; else if (!strcmp(kv, "ixlwidth")) clear.ixlwidth = v;
+        else if (!strcmp(kv, "ixbody")) clear.ixbody = v; else if (!strcmp(kv, "ixrim")) clear.ixrim = v;
+        else if (!strcmp(kv, "ixline")) clear.ixline = v; else if (!strcmp(kv, "ixprism")) clear.ixprism = v;
+        else if (!strcmp(kv, "ixspec")) clear.ixspec = v; else if (!strcmp(kv, "ixveil")) clear.ixveil = v;
         else if (kv[0] == 'h' && kv[1] == 'c') clear_key(&clear, 0, kv + 2, v);
         else if (kv[0] == 'k' && kv[1] == 'c') clear_key(&clear, 1, kv + 2, v);
     }

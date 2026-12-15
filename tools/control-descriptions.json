@@ -852,5 +852,11 @@
   "sf.ixlift": ["Brightens the refracted backdrop without a white veil: black and white stay fixed.", "Clareia o fundo refratado sem véu branco: preto e branco ficam fixos."],
   "sf.ixsat": ["Saturation of the refracted backdrop; 1 keeps the colours.", "Saturação do fundo refratado; 1 mantém as cores."],
   "sf.ixlight": ["Light entering through the edge, taken from the backdrop colour; 0 turns it off.", "Luz que entra pela borda, tirada da cor do fundo; 0 desliga."],
-  "sf.ixlwidth": ["How far the edge light reaches inward, in px.", "Até onde a luz de borda avança para dentro, em px."]
+  "sf.ixlwidth": ["How far the edge light reaches inward, in px.", "Até onde a luz de borda avança para dentro, em px."],
+  "sf.ixbody": ["Lifts the glass body toward a light level, like the lock screen's scattered light; never darkens. 0 turns it off.", "Clareia o corpo do vidro em direção a um nível claro, como a luz espalhada da lock screen; nunca escurece. 0 desliga."],
+  "sf.ixrim": ["Cool reflection on the bevel, brighter at the top, as on the lock screen. 0 turns it off.", "Reflexo frio no chanfro, mais claro em cima, como o da lock screen. 0 desliga."],
+  "sf.ixline": ["Thin bright line along the outline, the glass edge. 0 turns it off.", "Linha fina e clara no contorno, a aresta do vidro. 0 desliga."],
+  "sf.ixprism": ["Splits the contour into red outside and blue inside, in px: the colours the edge throws sideways. 0 = white contour.", "Separa o contorno em vermelho por fora e azul por dentro, em px: as cores que a aresta joga para o lado. 0 = contorno branco."],
+  "sf.ixspec": ["Highlight band mid-bevel, facing the light from above. 0 turns it off.", "Faixa de brilho no meio do chanfro, voltada para a luz de cima. 0 desliga."],
+  "sf.ixveil": ["Share of the edge light that travels into the glass, up to the edge light reach.", "Parte da luz da borda que avança para dentro do vidro, até o alcance da luz de borda."]
 }

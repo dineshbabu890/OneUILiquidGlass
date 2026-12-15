@@ -375,6 +375,12 @@ public final class Applicability {
             case "sf.ixsat":
             case "sf.ixlight":
             case "sf.ixlwidth":
+            case "sf.ixbody":
+            case "sf.ixrim":
+            case "sf.ixline":
+            case "sf.ixprism":
+            case "sf.ixspec":
+            case "sf.ixveil":
                 if (!lens) return inactive(NEEDS_LENS);
                 return number("sf.ix") == 1 ? restart() : inactive(NEEDS_IX);
             default:

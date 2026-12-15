@@ -131,7 +131,7 @@
   },
   "icons_page": ["iconmode", "icontone", "iconcardsize", "statusiconsize", "statusmaxicons", "iconinkmode", "iconfixedink", "iconlightink", "icondarkink", "statusinkmode", "statusfixedink", "statuslightink", "statusdarkink"],
   "energy_keys": ["energymode", "energythreshold", "energyhysteresis", "energycharging", "energysurfaces", "energysaver"],
-  "installerx_keys": ["ix.dim", "ix.tint", "ix.blur", "sf.ix", "sf.ixlens", "sf.ixamp", "sf.ixband", "sf.ixdisp", "sf.ixlift", "sf.ixsat", "sf.ixlight", "sf.ixlwidth"],
+  "installerx_keys": ["ix.dim", "ix.tint", "ix.blur", "sf.ix", "sf.ixlens", "sf.ixamp", "sf.ixband", "sf.ixdisp", "sf.ixlift", "sf.ixsat", "sf.ixlight", "sf.ixlwidth", "sf.ixbody", "sf.ixrim", "sf.ixline", "sf.ixprism", "sf.ixspec", "sf.ixveil"],
   "favorites": {
     "allowed_destinations": ["MAIN", "DETAIL", "QS_MAIN", "QS_DETAIL", "BEHAVIOR"],
     "migration": "favorite.<key> for a key whose destination is TECHNICAL, DIAGNOSTIC, LEGACY or MATERIAL is ignored by the surface list (not deleted) and listed once in the migration notice (T13)."

@@ -40,6 +40,7 @@
     <string name="control_title_e84d573deaa6">Continuidade do corpo com o painel</string>
     <string name="control_title_4e1de10ed349">Contorno</string>
     <string name="control_title_34c73e681838">Contorno fixo (comparação)</string>
+    <string name="control_title_dbb84076451b">Contorno luminoso</string>
     <string name="control_title_f6b5fd505d01">Contorno no vidro claro</string>
     <string name="control_title_45d9db06c0ee">Contorno sobre fundo claro</string>
     <string name="control_title_b11c820a9f04">Contorno sobre fundo colorido</string>
@@ -143,8 +144,10 @@
     <string name="control_title_5a234be298cb">Luz da linha externa</string>
     <string name="control_title_2d574bffbbba">Luz de borda</string>
     <string name="control_title_8d1b1a1b7d24">Luz de borda da cor amostrada</string>
+    <string name="control_title_dc1ca1339108">Luz no corpo</string>
     <string name="control_title_e5aac2df4c8e">Luz pela borda</string>
     <string name="control_title_256e11955fd8">Luz pela borda (lente)</string>
+    <string name="control_title_0f5e4344c580">Luz que penetra</string>
     <string name="control_title_55329dc58a03">Manter o vidro carregando</string>
     <string name="control_title_924efb059063">Material da lente no bloqueio</string>
     <string name="control_title_c60839297a14">Material da lente no pop-up</string>
@@ -179,11 +182,13 @@
     <string name="control_title_826f38ede54d">Preenchimento · brilho e volume · claro</string>
     <string name="control_title_599afd53d532">Preenchimento · brilho e volume · colorido</string>
     <string name="control_title_86467415a845">Preferir a tinta mais legível</string>
+    <string name="control_title_67ece31d5b8e">Prisma do contorno</string>
     <string name="control_title_0f2fb98bb549">Proteção de contraste</string>
     <string name="control_title_a8ebe8225ed9">Proteção de legibilidade</string>
     <string name="control_title_026dacd8a19a">Rampa do bloqueio</string>
     <string name="control_title_9d05336f2639">Rampa do pop-up</string>
     <string name="control_title_02158a0292f3">Reflexo</string>
+    <string name="control_title_d8cf30be342a">Reflexo da borda</string>
     <string name="control_title_65567bcd59e7">Reflexo do aro</string>
     <string name="control_title_da7b2a0279cd">Reflexo extra das cápsulas</string>
     <string name="control_title_6bd11abbf6ae">Refração da borda</string>

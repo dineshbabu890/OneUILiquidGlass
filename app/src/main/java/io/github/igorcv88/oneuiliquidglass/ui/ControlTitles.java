@@ -48,6 +48,7 @@ final class ControlTitles {
             case "Continuidade do corpo com o painel": return R.string.control_title_e84d573deaa6;
             case "Contorno": return R.string.control_title_4e1de10ed349;
             case "Contorno fixo (comparação)": return R.string.control_title_34c73e681838;
+            case "Contorno luminoso": return R.string.control_title_dbb84076451b;
             case "Contorno no vidro claro": return R.string.control_title_f6b5fd505d01;
             case "Contorno sobre fundo claro": return R.string.control_title_45d9db06c0ee;
             case "Contorno sobre fundo colorido": return R.string.control_title_b11c820a9f04;
@@ -151,8 +152,10 @@ final class ControlTitles {
             case "Luz da linha externa": return R.string.control_title_5a234be298cb;
             case "Luz de borda": return R.string.control_title_2d574bffbbba;
             case "Luz de borda da cor amostrada": return R.string.control_title_8d1b1a1b7d24;
+            case "Luz no corpo": return R.string.control_title_dc1ca1339108;
             case "Luz pela borda": return R.string.control_title_e5aac2df4c8e;
             case "Luz pela borda (lente)": return R.string.control_title_256e11955fd8;
+            case "Luz que penetra": return R.string.control_title_0f5e4344c580;
             case "Manter o vidro carregando": return R.string.control_title_55329dc58a03;
             case "Material da lente no bloqueio": return R.string.control_title_924efb059063;
             case "Material da lente no pop-up": return R.string.control_title_c60839297a14;
@@ -187,11 +190,13 @@ final class ControlTitles {
             case "Preenchimento · brilho e volume · claro": return R.string.control_title_826f38ede54d;
             case "Preenchimento · brilho e volume · colorido": return R.string.control_title_599afd53d532;
             case "Preferir a tinta mais legível": return R.string.control_title_86467415a845;
+            case "Prisma do contorno": return R.string.control_title_67ece31d5b8e;
             case "Proteção de contraste": return R.string.control_title_0f2fb98bb549;
             case "Proteção de legibilidade": return R.string.control_title_a8ebe8225ed9;
             case "Rampa do bloqueio": return R.string.control_title_026dacd8a19a;
             case "Rampa do pop-up": return R.string.control_title_9d05336f2639;
             case "Reflexo": return R.string.control_title_02158a0292f3;
+            case "Reflexo da borda": return R.string.control_title_d8cf30be342a;
             case "Reflexo do aro": return R.string.control_title_65567bcd59e7;
             case "Reflexo extra das cápsulas": return R.string.control_title_da7b2a0279cd;
             case "Refração da borda": return R.string.control_title_6bd11abbf6ae;

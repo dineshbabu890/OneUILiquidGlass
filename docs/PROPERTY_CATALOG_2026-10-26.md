@@ -353,8 +353,14 @@ Parâmetros próprios do diálogo de operação do InstallerX; nenhum é compart
 | `sf.ixlens` | 0.25 | Diálogo do InstallerX: ampliação do fundo em toda a superfície (domo, 0–0.6; exige reiniciar o userspace) |
 | `sf.ixamp` | 0.30 | Diálogo do InstallerX: deslocamento do corte na borda (0–0.5, limitado a (0.75 − lente) / 1.5; exige reiniciar o userspace) |
 | `sf.ixband` | 0.85 | Diálogo do InstallerX: largura do chanfro refrativo em fração do raio do canto (0.1–1; exige reiniciar o userspace) |
-| `sf.ixdisp` | 0.06 | Diálogo do InstallerX: separação cromática proporcional à refração (0–0.3; exige reiniciar o userspace) |
+| `sf.ixdisp` | 0.08 | Diálogo do InstallerX: separação cromática proporcional à refração (0–0.3; exige reiniciar o userspace) |
 | `sf.ixlift` | 0.35 | Diálogo do InstallerX: clareamento tonal do vidro sem véu branco (0–2; exige reiniciar o userspace) |
 | `sf.ixsat` | 1.15 | Diálogo do InstallerX: saturação do fundo refratado (0.5–2; exige reiniciar o userspace) |
 | `sf.ixlight` | 0.50 | Diálogo do InstallerX: luz de borda do compositor (0–2; 0 = nenhuma; exige reiniciar o userspace) |
-| `sf.ixlwidth` | 24 | Diálogo do InstallerX: alcance da luz de borda em px (1.5–64; exige reiniciar o userspace) |
+| `sf.ixlwidth` | 16 | Diálogo do InstallerX: alcance da luz que penetra em px (1.5–64; exige reiniciar o userspace) |
+| `sf.ixbody` | 0.20 | Diálogo do InstallerX: clareia o corpo do vidro em direção a um nível claro, como a luz espalhada da lock screen; nunca escurece. 0 desliga (0–0.6; exige reiniciar o userspace) |
+| `sf.ixrim` | 0.60 | Diálogo do InstallerX: reflexo frio no chanfro, mais claro em cima, como o da lock screen. 0 desliga (0–1; exige reiniciar o userspace) |
+| `sf.ixline` | 0.62 | Diálogo do InstallerX: linha fina e clara no contorno, a aresta do vidro. 0 desliga (0–1; exige reiniciar o userspace) |
+| `sf.ixprism` | 2.0 | Diálogo do InstallerX: separa o contorno em vermelho por fora e azul por dentro, em px: as cores que a aresta joga para o lado. 0 = contorno branco (0–4; exige reiniciar o userspace) |
+| `sf.ixspec` | 0.20 | Diálogo do InstallerX: faixa de brilho no meio do chanfro, voltada para a luz de cima. 0 desliga (0–1; exige reiniciar o userspace) |
+| `sf.ixveil` | 0.25 | Diálogo do InstallerX: parte da luz da borda que avança para dentro do vidro, até o alcance da luz de borda (0–0.6; exige reiniciar o userspace) |
