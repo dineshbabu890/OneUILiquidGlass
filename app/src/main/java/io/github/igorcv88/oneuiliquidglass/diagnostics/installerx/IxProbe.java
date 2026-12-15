@@ -102,6 +102,7 @@ public final class IxProbe {
             if (IxGate.glass) {
                 IxComposeHost.install(loader);
                 IxActions.install(loader);
+                if (Build.VERSION.SDK_INT >= 36) IxProgress.install();
                 Class<?> background = names.load(loader, BACKGROUND_NODE);
                 if (background != null) IxDraw.watchDrawClass(background);
                 // else: discovered structurally on first traversal
