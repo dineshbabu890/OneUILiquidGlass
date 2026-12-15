@@ -440,6 +440,15 @@ final class IxWindows {
         return b.toString();
     }
 
+    /** Whether the system draws window blur-behind right now (ix.outblur has an effect only then). */
+    static boolean crossWindowBlurOn(Context c) {
+        if (Build.VERSION.SDK_INT < 31) return false;
+        try {
+            WindowManager wm = c.getSystemService(WindowManager.class);
+            return wm != null && wm.isCrossWindowBlurEnabled();
+        } catch (RuntimeException e) { return false; }
+    }
+
     private static String crossWindowBlur(Context c) {
         if (Build.VERSION.SDK_INT < 31) return "n/a";
         try {

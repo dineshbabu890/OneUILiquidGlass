@@ -486,7 +486,13 @@ final class IxMaterial {
         if (body == null) body = BackgroundBlurBridge.create(win.root);
         if (lens) {
             if (edge != null) { edge.release(); edge = null; sent = -1; }
-            int region = IxLook.cardRegion(look.blur, look.outBlur, true);
+            // The card is compensated for the outer blur only when the system really draws it:
+            // with cross-window blur off, ix.outblur renders nothing and must not thin the card's.
+            boolean outer = look.outBlur > 0 && IxWindows.crossWindowBlurOn(win.root.getContext());
+            int region = IxLook.cardRegion(look.blur, outer ? look.outBlur : 0, true);
+            if (sentBlur != region && IxGate.probe())
+                IxLog.line("IX_BLUR", "w=" + win.id + " card=" + look.blur + " outer=" + look.outBlur
+                        + " outerDrawn=" + (outer ? 1 : 0) + " region=" + region);
             if (sent != radius || sentBlur != region) {
                 Arrays.fill(corners, IxLook.ixTag(radius));
                 body.update(region, 0, corners);
