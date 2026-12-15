@@ -289,6 +289,8 @@ conclude() {
     elif [[ $gate == *mode=off* ]]; then verdict="forçado nativo por $PROP=off"
     elif [[ -z $injected ]] && ! grep -q 'event=IX_PROBE ready=1' "$log"; then
         if [[ $route == "nenhum InstallerX" ]]; then verdict='sem InstallerX nesta etapa'
+        elif [[ ($route == .test && $PKG == "$PROD") || ($route == PRODUÇÃO && $PKG == "$TEST") ]]; then
+            verdict="fora do alvo: o InstallerX aberto ($route) não é o alvo do vidro ($PKG); nenhuma injeção esperada (ajuste --alvo ou o instalador selecionado no InxLocker)"
         elif [[ -n $pids ]]; then verdict="injeção anterior à coleta (pid $pids): linhas OULG presentes, IX_PROBE fora da janela"
         else verdict='falha de injeção: nenhuma linha OULG do InstallerX (fora do escopo LSPosed, ou processo iniciado antes da coleta sem log)'; fi
     elif grep -qE 'IX_(HOST|POSITION|OUTLINE|ACTION)_ABI .*(error|anchor=none)|IX_ACTION_TONE available=0' "$log"; then
@@ -302,7 +304,11 @@ conclude() {
         echo "alvo efetivo: $route   (alvo do vidro: $PKG)"
         echo "componentes: ${who:-nenhum}"
         grep -o 'START u0 {[^}]*}[^(]*' "$log" | grep -E "$TEST|$PROD" | sed 's/^/start: /' | sort -u
-        if grep -E "START u0 \{act=android.content.pm.action.CONFIRM_(INSTALL|PERMISSIONS)[^}]*($TEST|$PROD)/" "$log" | grep -q 'LAUNCH_SINGLE_INSTANCE'; then
+        if grep -qE "START u0 \{act=android.content.pm.action.CONFIRM_(INSTALL|PERMISSIONS)[^}]*($TEST|$PROD)/com.rosan.installer.ui.activity.SessionConfirmActivity" "$log"; then
+            echo 'sessão: SessionConfirmActivity no task do chamador (resultado preservado); o repasse interno a'
+            echo '        InstallerActivity (singleInstance) parte do próprio InstallerX e não afeta o chamador.'
+        elif grep -E "START u0 \{act=android.content.pm.action.CONFIRM_(INSTALL|PERMISSIONS)[^}]*($TEST|$PROD)/" "$log" | grep 'LAUNCH_SINGLE_INSTANCE' |
+            grep -qvE "from uid [0-9]+ \(($TEST|$PROD)\)"; then
             echo 'sessão: confirmação de sessão entregue a uma activity singleInstance do InstallerX; o chamador'
             echo '        (Files by Google) pode receber RESULT_CANCELED imediato e abandonar a sessão (ver InstallerX PR #1).'
         fi
