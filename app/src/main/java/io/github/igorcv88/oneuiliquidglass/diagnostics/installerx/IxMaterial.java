@@ -32,8 +32,10 @@ final class IxMaterial {
     private boolean dimmed;
     /** Foreground decision of this dialog (IxInk), from SystemUI's reading of the plate on screen. */
     int ink = IxInk.UNKNOWN;
-    private boolean asked;
+    private boolean asked, glassed;
     private long askNonce;
+    /** Readings asked per dialog: one after the opening settles, one after any entry animation. */
+    static final long[] ASK_AT = {350, 1200};
 
     IxMaterial(IxWindows.Win win) { this.win = win; }
 
@@ -216,7 +218,8 @@ final class IxMaterial {
             if (dialog) {
                 fills++;
                 if (!dimmed && !local) { dimmed = true; win.lowerDim(look.dim, look.outBlur); }
-                if (!asked && !local) { asked = true; askBackdrop(a, coord, w, h); }
+                if (!local) glassed = true;
+                if (!asked && !local) { asked = true; for (long at : ASK_AT) askBackdrop(a, coord, w, h, at); }
                 separators(canvas, a, ln, coord, w, density, paint.getColor());
             }
             if (IxGate.validation && reports++ < 24)
@@ -302,15 +305,18 @@ final class IxMaterial {
      * static while the dialog is up). The reply sets {@link #ink} and redraws the plate if it changed.
      */
     @android.annotation.TargetApi(34)
-    private void askBackdrop(ComposeAbi a, Object coord, float w, float h) {
+    private void askBackdrop(ComposeAbi a, Object coord, float w, float h, long delay) {
         int[] xy = new int[2];
         win.root.getLocationOnScreen(xy);
         long at = offset(a, coord);
         int left = xy[0] + (int) (at >> 32), top = xy[1] + (int) at;
         int[] rect = {left, top, left + Math.round(w), top + Math.round(h)};
-        long nonce = ++askNonce;
         win.root.postDelayed(() -> {
-            if (win.removed || failed || nonce != askNonce) return;
+            if (win.removed || failed) {
+                IxLog.line("IX_BACKDROP", "w=" + win.id + " skipped removed=" + win.removed + " failed=" + failed + " at=" + delay);
+                return;
+            }
+            long nonce = ++askNonce; // the latest reading decides; an earlier late reply is dropped
             // SystemUI identifies the sender by the broadcast's shared identity (API 34).
             if (android.os.Build.VERSION.SDK_INT < 34) { IxLog.line("IX_BACKDROP", "w=" + win.id + " skipped sdk"); return; }
             try {
@@ -324,9 +330,10 @@ final class IxMaterial {
                 android.app.BroadcastOptions o = android.app.BroadcastOptions.makeBasic();
                 o.setShareIdentityEnabled(true);
                 ctx.sendBroadcast(i, null, o.toBundle());
-                IxLog.line("IX_BACKDROP", "w=" + win.id + " asked rect=" + rect[0] + "," + rect[1] + "," + rect[2] + "," + rect[3]);
+                IxLog.line("IX_BACKDROP", "w=" + win.id + " asked rect=" + rect[0] + "," + rect[1] + "," + rect[2] + "," + rect[3]
+                        + " at=" + delay);
             } catch (RuntimeException | LinkageError e) { IxLog.error("IX_BACKDROP_FAILED", e); }
-        }, 350);
+        }, delay);
     }
 
     private void onBackdrop(long nonce, int code, android.os.Bundle data) {
@@ -336,18 +343,34 @@ final class IxMaterial {
         IxLog.line("IX_INK", "w=" + win.id + " code=" + code
                 + (stats == null ? "" : " median=" + IxFormat.f(stats[0]) + " mean=" + IxFormat.f(stats[1])
                 + " p10=" + IxFormat.f(stats[2]) + " p90=" + IxFormat.f(stats[3]))
-                + " ink=" + IxInk.name(next) + (next == ink ? " unchanged" : ""));
-        if (next == ink) return;
+                + " ink=" + IxInk.name(next) + (next == ink ? " unchanged" : "")
+                + (next == IxInk.UNKNOWN && ink != IxInk.UNKNOWN ? " kept=" + IxInk.name(ink) : ""));
+        // A failed later reading never drops a decision already made.
+        if (next == ink || next == IxInk.UNKNOWN) return;
         ink = next;
         redraw();
     }
 
-    /** Re-records the dialog after a decision change (the same route as a phase change). */
+    /**
+     * The ink this window's text is drawn with: the decision, only once the plate is glass here
+     * (never on the local fallback, never on another surface).
+     */
+    int textInk() { return glassed && !failed ? ink : IxInk.UNKNOWN; }
+
+    /**
+     * Re-records the dialog after a decision change. Text sits in every layer of the dialog
+     * (animated content has its own), so the whole tree is invalidated, not only the plate's node.
+     */
     private void redraw() {
         if (layout == null && win.trees.isEmpty()) return;
-        boolean invalidated = IxComposeHost.invalidate(layout);
-        if (!invalidated) for (IxTree t : win.trees) invalidated |= t.invalidateAll();
-        IxLog.line("IX_INVALIDATE", "w=" + win.id + " reason=ink route=" + (invalidated ? "compose" : "view"));
+        boolean plate = IxComposeHost.invalidate(layout), tree = false;
+        for (IxTree t : win.trees) tree |= t.invalidateAll();
+        IxLog.line("IX_INVALIDATE", "w=" + win.id + " reason=ink plate=" + plate + " tree=" + tree
+                + " route=" + (tree ? "compose-tree" : plate ? "compose" : "view"));
+        IxDraw.textRuns = 0; IxDraw.textKept = 0;
+        int decided = ink;
+        win.root.postDelayed(() -> IxLog.line("IX_TEXT", "w=" + win.id + " ink=" + IxInk.name(decided)
+                + " inked=" + IxDraw.textRuns + " kept=" + IxDraw.textKept), 600);
         win.root.invalidate();
     }
 

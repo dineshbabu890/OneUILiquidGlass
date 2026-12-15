@@ -127,6 +127,8 @@ public final class IxBackdropRelay {
             this.anchor = new WeakReference<>(anchor); this.rect = rect; this.reply = reply; this.nonce = nonce;
         }
 
+        private String diagnostic;
+
         @Override public View view() { return done ? null : anchor.get(); }
         @Override public int hz() { return 60; }
         @Override public boolean evenHidden() { return true; }
@@ -140,7 +142,14 @@ public final class IxBackdropRelay {
             frame.retain();
             worker().post(() -> {
                 float[] stats = stats(frame, rect);
-                MAIN.post(() -> { frame.release(); send(stats == null ? IxBackdropContract.UNAVAILABLE : IxBackdropContract.OK, stats); });
+                // Diagnostic only: the same capture just outside the card (a band above it, else below),
+                // to tell the plate's own reading from the backdrop's. Never sent to the app.
+                Rect band = IxBackdropContract.band(rect, frame.crop);
+                float[] outside = band == null ? null : stats(frame, band);
+                String geometry = " frame=" + (frame.bitmap == null ? "-" : frame.bitmap.getWidth() + "x" + frame.bitmap.getHeight())
+                        + " crop=" + frame.crop.toShortString() + " scale=" + frame.scale
+                        + (outside == null ? " outside=-" : String.format(java.util.Locale.ROOT, " outside=%.3f@%s", outside[0], band.toShortString()));
+                MAIN.post(() -> { frame.release(); diagnostic = geometry; send(stats == null ? IxBackdropContract.UNAVAILABLE : IxBackdropContract.OK, stats); });
             });
         }
 
@@ -160,7 +169,8 @@ public final class IxBackdropRelay {
             if (stats != null) b.putFloatArray(IxBackdropContract.KEY_STATS, stats);
             Probe.log("IX_BACKDROP", "code=" + code + " rect=" + rect.width() + "x" + rect.height()
                     + (stats == null ? "" : String.format(java.util.Locale.ROOT, " median=%.3f mean=%.3f p10=%.3f p90=%.3f",
-                    stats[0], stats[1], stats[2], stats[3])) + " ms=" + (SystemClock.uptimeMillis() - registeredAt));
+                    stats[0], stats[1], stats[2], stats[3])) + " ms=" + (SystemClock.uptimeMillis() - registeredAt)
+                    + (diagnostic == null ? "" : diagnostic));
             try { reply.send(code, b); } catch (RuntimeException ignored) { }
         }
     }

@@ -25,5 +25,29 @@ final class IxInk {
         return ((fill >> 16) & 0xff) > 150 ? 0x35000000 : 0x40ffffff;
     }
 
+    /** Ink colours: near-black for light plates, white for dark ones. */
+    static final int DARK_RGB = 0x141414, LIGHT_RGB = 0xffffff;
+    /** Channel spread above which a colour is semantic (accent, error, badge) and keeps its own value. */
+    static final int CHROMA = 48;
+    /** Emphasis (distance of the native colour from its own theme's surface) below which text is secondary. */
+    static final float PRIMARY_FROM = 0.82f;
+    /** Alpha factor of secondary text, so the hierarchy survives the single ink colour. */
+    static final float SECONDARY_ALPHA = 0.70f;
+
+    /**
+     * Render-time colour of one neutral text run of the dialog: the decided ink, with the native
+     * alpha (disabled 38 % stays) and the native hierarchy (onSurfaceVariant-like greys drawn at
+     * {@link #SECONDARY_ALPHA}). Semantic colours, and everything while UNKNOWN, stay native.
+     */
+    static int text(int ink, int argb) {
+        if (ink != DARK_INK && ink != LIGHT_INK) return argb;
+        int a = argb >>> 24, r = (argb >> 16) & 255, g = (argb >> 8) & 255, b = argb & 255;
+        if (a == 0 || Math.max(r, Math.max(g, b)) - Math.min(r, Math.min(g, b)) > CHROMA) return argb;
+        float l = (0.2126f * r + 0.7152f * g + 0.0722f * b) / 255f;
+        float emphasis = l >= 0.5f ? l : 1f - l;
+        if (emphasis < PRIMARY_FROM) a = Math.round(a * SECONDARY_ALPHA);
+        return (a << 24) | (ink == DARK_INK ? DARK_RGB : LIGHT_RGB);
+    }
+
     static String name(int ink) { return ink == DARK_INK ? "dark" : ink == LIGHT_INK ? "light" : "unknown"; }
 }

@@ -52,4 +52,17 @@ public final class IxBackdropContract {
         for (; bin < 255; bin++) { seen += histogram[bin]; if (seen > rank) break; }
         return bin / 255f;
     }
+
+    /**
+     * A band just outside the card, for the relay's diagnostic: a quarter of the card's height above
+     * it (8 px gap), else below it, clipped to the captured area; null when neither fits 16 px.
+     */
+    public static android.graphics.Rect band(android.graphics.Rect card, android.graphics.Rect area) {
+        int h = Math.max(16, card.height() / 4);
+        android.graphics.Rect above = new android.graphics.Rect(card.left, card.top - 8 - h, card.right, card.top - 8);
+        if (above.intersect(area) && above.height() >= 16) return above;
+        android.graphics.Rect below = new android.graphics.Rect(card.left, card.bottom + 8, card.right, card.bottom + 8 + h);
+        if (below.intersect(area) && below.height() >= 16) return below;
+        return null;
+    }
 }
