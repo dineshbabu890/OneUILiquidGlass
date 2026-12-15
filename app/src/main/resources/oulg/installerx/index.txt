@@ -1,0 +1,3 @@
+# Symbol tables of official InstallerX Revived releases, produced by
+# .github/workflows/installerx-official-map.yml (identifier-level reproduction of the release).
+official-26.09-online.txt

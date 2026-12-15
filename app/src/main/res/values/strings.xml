@@ -598,4 +598,12 @@
     <string name="clock_date_desc">Independent of the clock style and off by default: the date above the clock uses a semibold text face, slightly translucent when glass is on. Off: Samsung\'s date</string>
     <string name="clock_date_on">Apple-style date on</string>
     <string name="clock_date_off">Samsung date restored</string>
+    <string name="home_apps">Other apps</string>
+    <string name="home_installerx">InstallerX dialogs</string>
+    <string name="home_installerx_glass">Glass on InstallerX dialogs</string>
+    <string name="installerx_supported">Build %1$s supported</string>
+    <string name="installerx_unsupported">Unrecognized build · dialogs stay native</string>
+    <string name="installerx_not_installed">InstallerX not installed</string>
+    <string name="installerx_test_only">Test build · checked when it opens</string>
+    <string name="installerx_on">On from the next InstallerX launch · %1$s</string>
 </resources>

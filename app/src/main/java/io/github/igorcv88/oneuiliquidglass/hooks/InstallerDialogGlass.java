@@ -26,8 +26,9 @@ import io.github.igorcv88.oneuiliquidglass.glass.Tuning;
 /** A background lease for a factory-owned framework installer dialog. */
 public final class InstallerDialogGlass {
     private static final String FRAGMENTS = "com.android.packageinstaller.v2.ui.fragments.";
-    private static final int EDGE_INPUT_PX = 6;
-    private static final int BODY_BLUR_PX = 52;
+    /** Also read by the InstallerX diagnostic's experimental stage (same compositor stack). */
+    public static final int EDGE_INPUT_PX = 6;
+    public static final int BODY_BLUR_PX = 52;
 
     private InstallerDialogGlass() {}
 

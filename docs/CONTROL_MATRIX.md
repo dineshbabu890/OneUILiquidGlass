@@ -303,6 +303,7 @@ Guardados em `glass` SharedPreferences, entregues ao SystemUI pelo `ConfigProvid
 | `surface.clock.fill.enabled` | clock/ClockHooks | relógio volta ao desenho nativo da etapa | inativo (opt-in) | ativo | ativo |
 | `surface.clock.depth.enabled` | clock/ClockHooks | relógio volta ao desenho nativo da etapa | inativo (opt-in) | ativo | ativo |
 | `surface.clock.date.enabled` | clock/ClockHooks | data volta ao estilo Samsung (fonte e cor originais) | inativo (opt-in) | ativo | ativo |
+| `surface.installerx.enabled` | diagnostics/installerx/IxProbe (`IxSettings`, no início do processo do InstallerX) | diálogos do InstallerX nativos a partir da próxima abertura; build sem tabela verificada fica nativa | inativo (opt-in) | ativo | ativo |
 
 ## Funções sem propriedade
 
