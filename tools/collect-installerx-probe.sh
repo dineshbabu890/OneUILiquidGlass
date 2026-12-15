@@ -3,7 +3,8 @@
 # OULG identified, and whether the glass ran. Termux + root (su). No reboot, no system_server
 # restart, no logcat -c.
 #
-#   collect-installerx-probe.sh [--alvo prod|test] [--modo validate|glass|app]   validação em etapas
+#   collect-installerx-probe.sh [--alvo prod|test] [--modo validate|glass|app] [--etapas]
+#       padrão: uma coleta só (faça tudo e volte ao Termux uma vez); --etapas: roteiro guiado antigo
 #   collect-installerx-probe.sh [--alvo prod|test] --ativar     override de depuração: vidro no alvo
 #   collect-installerx-probe.sh [--alvo prod|test] --desativar  remove o override (vale o switch do app)
 #
@@ -33,11 +34,12 @@ out=/storage/emulated/0/Download/IX_ROUTE_$STAMP
 fail() { echo "ERRO: $*" >&2; exit 1; }
 root() { su -c "$*" </dev/null; }
 
-alvo=prod action=collect modo=validate
+alvo=prod action=collect modo=validate etapas=0
 while (($#)); do
     case "$1" in
         --alvo) [[ ${2:-} == prod || ${2:-} == test ]] || fail '--alvo prod|test'; alvo=$2; shift 2 ;;
         --modo) [[ ${2:-} == validate || ${2:-} == glass || ${2:-} == app ]] || fail '--modo validate|glass|app'; modo=$2; shift 2 ;;
+        --etapas) etapas=1; shift ;;
         --ativar) action=on; shift ;;
         --desativar) action=off; shift ;;
         *) fail "opção desconhecida: $1" ;;
@@ -211,7 +213,7 @@ watch_focus() {
             seen="$seen $id"
             sleep .8
             used=$(du -cb "$out"/*.png 2>/dev/null | awk 'END{print $1+0}')
-            if (( n < 3 && used < BUDGET )); then
+            if (( n < SHOTS && used < BUDGET )); then
                 ((n+=1))
                 if root "screencap -p /data/local/tmp/ix_$STAMP.png" && root "cat /data/local/tmp/ix_$STAMP.png" > "$out/$stage-$n.png"; then
                     echo "shot=$stage-$n.png focus=$id package=$pkg $(date '+%H:%M:%S.%3N')" >> "$out/focus.txt"
@@ -326,7 +328,7 @@ conclude() {
     } >> "$out/summary.txt"
 }
 
-stages=(
+if [[ $etapas == 1 ]]; then SHOTS=3; stages=(
     'APK:abrir um .apk (instalação nova ou atualização)'
     'APKM:abrir um .apkm'
     'VERSAO:atualização, reinstalação ou downgrade (o que tiver disponível)'
@@ -335,6 +337,12 @@ stages=(
     'MIUIX:um diálogo de operação com o tema Miuix; depois abra a tela principal do InstallerX e confira que ela continua nativa'
     'XAPK_APKS:opcional: abrir um .xapk ou .apks'
 )
+else
+    # Padrão: uma etapa só. Faça tudo o que quiser testar (instalar, atualizar, desinstalar, Files,
+    # APKM/XAPK) sem voltar ao Termux entre as operações; o log separa cada diálogo.
+    SHOTS=12
+    stages=('COLETA:faça todas as operações que quiser testar, uma depois da outra')
+fi
 total=${#stages[@]} n=0
 for spec in "${stages[@]}"; do
     stage=${spec%%:*}; what=${spec#*:}; ((n+=1))
