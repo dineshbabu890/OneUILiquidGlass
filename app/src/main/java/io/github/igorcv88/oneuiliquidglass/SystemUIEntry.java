@@ -53,6 +53,8 @@ public final class SystemUIEntry implements IXposedHookLoadPackage, IXposedHookZ
             boolean enabled = prefs.getBoolean(Config.KEY_ENABLED, false);
             Probe.log("CONFIG", "enabled=" + enabled + " readable=" + readable);
             // Unreadable file: the value is fetched from ConfigProvider once SystemUI has a Context.
+            // InstallerX dialog: SystemUI answers its luminance requests (numbers only).
+            io.github.igorcv88.oneuiliquidglass.hooks.IxBackdropRelay.install();
             new HeadsUpHooks(p.classLoader, readable ? Boolean.valueOf(enabled) : null).install();
             ClockHooks.install(p.classLoader);
             // R17b: lock-screen notification stack position (SystemUI's own classes, not the AOD plugin).

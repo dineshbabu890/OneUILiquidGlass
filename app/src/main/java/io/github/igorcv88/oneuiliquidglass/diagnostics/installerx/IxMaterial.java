@@ -30,6 +30,10 @@ final class IxMaterial {
     private String phase = "optic";
     private IxLook look;
     private boolean dimmed;
+    /** Foreground decision of this dialog (IxInk), from SystemUI's reading of the plate on screen. */
+    int ink = IxInk.UNKNOWN;
+    private boolean asked;
+    private long askNonce;
 
     IxMaterial(IxWindows.Win win) { this.win = win; }
 
@@ -212,6 +216,7 @@ final class IxMaterial {
             if (dialog) {
                 fills++;
                 if (!dimmed && !local) { dimmed = true; win.lowerDim(look.dim, look.outBlur); }
+                if (!asked && !local) { asked = true; askBackdrop(a, coord, w, h); }
                 separators(canvas, a, ln, coord, w, density, paint.getColor());
             }
             if (IxGate.validation && reports++ < 24)
@@ -233,7 +238,7 @@ final class IxMaterial {
             IxLog.line("IX_SEPARATORS","w="+win.id+" actions="+group.size()+" lines="+lines.length/4
                     +" first="+(lines.length >= 4 ? (int) lines[1] + "@" + (int) lines[0] + "-" + (int) lines[2] : "-"));
         if (lines.length == 0) return;
-        separator.setColor(Color.red(fill) > 150 ? 0x35000000 : 0x40ffffff);
+        separator.setColor(IxInk.separator(ink, fill));
         separator.setStrokeWidth(Math.max(1f, d*.45f));
         separator.setStrokeCap(Paint.Cap.BUTT);
         canvas.drawLines(lines, separator);
@@ -290,6 +295,60 @@ final class IxMaterial {
             if (inside.size() >= best.size()) best = inside;
         }
         return best;
+    }
+
+    /**
+     * Asks SystemUI for the plate's luminance once the opening has settled (the frame behind is
+     * static while the dialog is up). The reply sets {@link #ink} and redraws the plate if it changed.
+     */
+    @android.annotation.TargetApi(34)
+    private void askBackdrop(ComposeAbi a, Object coord, float w, float h) {
+        int[] xy = new int[2];
+        win.root.getLocationOnScreen(xy);
+        long at = offset(a, coord);
+        int left = xy[0] + (int) (at >> 32), top = xy[1] + (int) at;
+        int[] rect = {left, top, left + Math.round(w), top + Math.round(h)};
+        long nonce = ++askNonce;
+        win.root.postDelayed(() -> {
+            if (win.removed || failed || nonce != askNonce) return;
+            // SystemUI identifies the sender by the broadcast's shared identity (API 34).
+            if (android.os.Build.VERSION.SDK_INT < 34) { IxLog.line("IX_BACKDROP", "w=" + win.id + " skipped sdk"); return; }
+            try {
+                android.content.Context ctx = win.root.getContext();
+                android.os.ResultReceiver reply = new android.os.ResultReceiver(new android.os.Handler(android.os.Looper.getMainLooper())) {
+                    @Override protected void onReceiveResult(int code, android.os.Bundle data) { onBackdrop(nonce, code, data); }
+                };
+                android.content.Intent i = new android.content.Intent(IxBackdropContract.ACTION).setPackage("com.android.systemui")
+                        .putExtra(IxBackdropContract.EXTRA_RECT, rect).putExtra(IxBackdropContract.EXTRA_NONCE, nonce)
+                        .putExtra(IxBackdropContract.EXTRA_REPLY, reply);
+                android.app.BroadcastOptions o = android.app.BroadcastOptions.makeBasic();
+                o.setShareIdentityEnabled(true);
+                ctx.sendBroadcast(i, null, o.toBundle());
+                IxLog.line("IX_BACKDROP", "w=" + win.id + " asked rect=" + rect[0] + "," + rect[1] + "," + rect[2] + "," + rect[3]);
+            } catch (RuntimeException | LinkageError e) { IxLog.error("IX_BACKDROP_FAILED", e); }
+        }, 350);
+    }
+
+    private void onBackdrop(long nonce, int code, android.os.Bundle data) {
+        if (win.removed || nonce != askNonce) { IxLog.line("IX_BACKDROP", "w=" + win.id + " late code=" + code); return; }
+        float[] stats = data == null ? null : data.getFloatArray(IxBackdropContract.KEY_STATS);
+        int next = code == IxBackdropContract.OK ? IxInk.decide(stats) : IxInk.UNKNOWN;
+        IxLog.line("IX_INK", "w=" + win.id + " code=" + code
+                + (stats == null ? "" : " median=" + IxFormat.f(stats[0]) + " mean=" + IxFormat.f(stats[1])
+                + " p10=" + IxFormat.f(stats[2]) + " p90=" + IxFormat.f(stats[3]))
+                + " ink=" + IxInk.name(next) + (next == ink ? " unchanged" : ""));
+        if (next == ink) return;
+        ink = next;
+        redraw();
+    }
+
+    /** Re-records the dialog after a decision change (the same route as a phase change). */
+    private void redraw() {
+        if (layout == null && win.trees.isEmpty()) return;
+        boolean invalidated = IxComposeHost.invalidate(layout);
+        if (!invalidated) for (IxTree t : win.trees) invalidated |= t.invalidateAll();
+        IxLog.line("IX_INVALIDATE", "w=" + win.id + " reason=ink route=" + (invalidated ? "compose" : "view"));
+        win.root.invalidate();
     }
 
     /** Offset of a coordinator from the Compose root, packed x<<32|y, summing every wrapper. */
