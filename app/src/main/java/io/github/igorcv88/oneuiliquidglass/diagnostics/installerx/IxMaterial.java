@@ -225,7 +225,8 @@ final class IxMaterial {
             if (dialog) {
                 fills++;
                 if (!dimmed && !local) { dimmed = true; win.lowerDim(look.dim, look.outBlur); }
-                if (!local) glassed = true;
+                if (!local && !glassed) { glassed = true; startRefresh(); }
+                else if (!local) glassed = true;
                 if (!asked && !local) { asked = true; askBackdrop(a, coord, w, h, COMPOSITE_AT); }
                 separators(canvas, a, ln, coord, w, density, paint.getColor());
             }
@@ -377,7 +378,7 @@ final class IxMaterial {
         float luma = -1f;
         if (code == IxBackdropContract.OK && stats != null && stats.length > 0) {
             if (look == null) look = IxLook.read();
-            luma = predicted ? IxInk.plate(stats[0], look.dim, look.tint, fillLuma) : stats[0];
+            luma = predicted ? IxInk.plate(stats[0], look.dim, undim(), look.tint, fillLuma) : stats[0];
         }
         int prior = ink;
         // A failed reading never drops a decision; near the threshold a later one keeps it.
@@ -389,6 +390,39 @@ final class IxMaterial {
         if (next == prior) return;
         ink = next;
         redraw();
+    }
+
+    /**
+     * The compositor re-blurs what is under the dialog only when the dialog's own layer changes: a
+     * static dialog kept showing the backdrop of the moment it last drew (the installer's progress
+     * sheet that had already left). The dialog is redrawn, its blur region re-sent, every
+     * REFRESH_FAST ms while the screen behind it settles, then every REFRESH_SLOW ms while shown.
+     * debug.oulg.ix.refresh=0 turns it off (comparison).
+     */
+    static final long REFRESH_FAST = 100, REFRESH_SETTLE = 2500, REFRESH_SLOW = 1000;
+    private int refreshes;
+
+    private void startRefresh() {
+        if ("0".equals(IxGate.read("debug.oulg.ix.refresh"))) { IxLog.line("IX_REFRESH", "w=" + win.id + " off"); return; }
+        long start = android.os.SystemClock.uptimeMillis();
+        Runnable tick = new Runnable() {
+            @Override public void run() {
+                if (win.removed || failed) return;
+                refreshes++;
+                sent = -1; // re-send the blur region with the next draw
+                win.root.invalidate();
+                long age = android.os.SystemClock.uptimeMillis() - start;
+                win.root.postDelayed(this, age < REFRESH_SETTLE ? REFRESH_FAST : REFRESH_SLOW);
+            }
+        };
+        win.root.postDelayed(tick, REFRESH_FAST);
+    }
+
+    /** The dim the compositor undoes inside the lens (sf.ixundim as published; 0 when absent or no lens). */
+    private float undim() {
+        if (look == null || !look.ix) return 0f;
+        try { float u = Float.parseFloat(IxGate.read("debug.oulg.sf.ixundim")); return u >= 0f && u <= 0.95f ? u : 0f; }
+        catch (RuntimeException e) { return 0f; }
     }
 
     /**
@@ -528,7 +562,7 @@ final class IxMaterial {
     void close() {
         if (IxGate.glass) IxLog.line("IX_FINAL","w="+win.id+" owners="+owners+" fills="+fills
                 +" last="+lastWidth+"x"+lastHeight+" ln="+IxFormat.id(layout)+" actions="+buttons
-                +" overlays="+covered+" failed="+failed);
+                +" overlays="+covered+" refreshes="+refreshes+" failed="+failed);
         win.root.removeCallbacks(poll);
         drop();
         target = layout = null;

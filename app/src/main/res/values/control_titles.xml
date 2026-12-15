@@ -36,6 +36,7 @@
     <string name="control_title_6953361f458b">Top sheen</string>
     <string name="control_title_0fd6485cb487">Detection cadence</string>
     <string name="control_title_2e1203abba9d">Brightening</string>
+    <string name="control_title_f7324c1f3dc3">Dim compensation</string>
     <string name="control_title_d4ce8bbac89b">Highlight compression</string>
     <string name="control_title_9c77baea15a5">Highlight suppression</string>
     <string name="control_title_e84d573deaa6">Body continuity with the panel</string>

@@ -998,6 +998,7 @@ struct oulg_clear {
     float ixdisp, ixlift, ixsat;                    // chromatic split (share of the shift), tone lift, saturation
     float ixlight, ixlwidth;                        // edge light gain (0 = none), its veil's reach (px)
     float ixbody, ixrim, ixline, ixprism, ixspec, ixveil; // body lift, Fresnel, contour, its RGB split (px), specular, veil
+    float ixundim;                                  // the system dim behind the dialog, undone inside the lens (0 = none)
 };
 // The approved visual defaults apply ONLY when each Clear selector opts in. Mode selectors
 // remain off by default (Frosted unchanged). Valid debug.oulg.sf.* overrides take precedence.
@@ -1013,7 +1014,8 @@ static const struct oulg_clear OULG_CLEAR_DEFAULT = {
     0.0f, 96.0f, 0.08f, 12, 0,
     0, 0, 0.0f,
     0, 0.25f, 0.85f, 0.30f, 0.08f, 0.35f, 1.15f, 0.50f, 16.0f,
-    0.20f, 0.60f, 0.62f, 2.0f, 0.20f, 0.25f};
+    0.20f, 0.60f, 0.62f, 2.0f, 0.20f, 0.25f,
+    0.40f};
 
 static float oulg_in(float v, float lo, float hi, float fallback) { return v >= lo && v <= hi ? v : fallback; }
 #include "struct.h"
@@ -1047,6 +1049,7 @@ static void oulg_fix_ix(struct oulg_clear *c) {
     c->ixprism = oulg_in(c->ixprism, 0.0f, 4.0f, d->ixprism);
     c->ixspec = oulg_in(c->ixspec, 0.0f, 1.0f, d->ixspec);
     c->ixveil = oulg_in(c->ixveil, 0.0f, 0.6f, d->ixveil);
+    c->ixundim = oulg_in(c->ixundim, 0.0f, 0.95f, d->ixundim);
 }
 
 // Out-of-range values fall back to the starting values; edge > core is lowered to core, and a dome
@@ -1695,6 +1698,7 @@ static int oulg_clear_lens(char *out, size_t cap, size_t *at, char *lens, size_t
     "  c.b = textureLod(s, uv + %.4f * oulg_ixd, 0.0).b;\n" \
     "  mediump float a = max(c.a, 1e-3);\n" \
     "  mediump vec3 rgb = c.rgb / a;\n" \
+    "%s" \
     "  const mediump vec3 w709 = vec3(0.2126, 0.7152, 0.0722);\n" \
     "  mediump float y = dot(rgb, w709);\n" \
     "  rgb = clamp(mix(vec3(y), rgb, %.3f), 0.0, 1.0);\n" \
@@ -1720,6 +1724,7 @@ static int oulg_clear_lens(char *out, size_t cap, size_t *at, char *lens, size_t
     "  if (%.3f <= 0.0) return c;\n" \
     "  mediump vec4 e = textureLod(s, uv + oulg_eo, 0.0);\n" \
     "  mediump vec3 er = e.rgb / max(e.a, 1e-3);\n" \
+    "%s" \
     "  mediump float u = clamp((dot(er, w709) - 0.10) / 0.90, 0.0, 1.0);\n" \
     "  highp float reach = min(%.3f, max(1.5, 0.90 * oulg_rad));\n" \
     "  highp float ed = dp / 1.8;\n" \
@@ -1857,10 +1862,18 @@ static int oulg_lib_into(char *out, size_t cap, int external, int debug, const s
             : oulg_append(out, cap, &at, OULG_FS_EDGE_FMT, (double) p[3].light, (double) p[3].lwidth, (double) p[3].lfloor,
                           (double) p[3].lcap, p[3].lens > 0.0f ? (double) p[3].body : 0.0);
         if (!edge_ok) return 0;
+        // The system dim (a black layer at alpha d under the dialog) is undone inside the lens: the
+        // backdrop it covers is c (1 - d), so c is that over (1 - d). Nothing is emitted at d = 0.
+        char undim_rgb[64] = "", undim_er[64] = "";
+        if (oulg_ix_on(cl) && cl->ixundim > 0.0f) {
+            double g = 1.0 / (1.0 - (double) cl->ixundim);
+            snprintf(undim_rgb, sizeof undim_rgb, "  rgb = min(rgb * %.4f, vec3(1.0));\n", g);
+            snprintf(undim_er, sizeof undim_er, "  er = min(er * %.4f, vec3(1.0));\n", g);
+        }
         if (oulg_ix_on(cl) && !oulg_append(out, cap, &at, OULG_FS_IX_FMT, (double) cl->ixdisp, (double) cl->ixdisp,
-                                           (double) cl->ixsat, 1.0 + (double) cl->ixlift, (double) cl->ixbody,
+                                           undim_rgb, (double) cl->ixsat, 1.0 + (double) cl->ixlift, (double) cl->ixbody,
                                            (double) cl->ixrim, (double) cl->ixprism, (double) cl->ixline, (double) cl->ixspec,
-                                           (double) cl->ixlight, (double) cl->ixlwidth, (double) cl->ixlight,
+                                           (double) cl->ixlight, undim_er, (double) cl->ixlwidth, (double) cl->ixlight,
                                            (double) cl->ixveil, (double) cl->ixlight)) return 0;
         if (cl->qsproof == 1) {
             static const char edge_head[] = "mediump vec4 oulg_edge(sampler2D s, highp vec2 uv, mediump vec4 c) {\n";

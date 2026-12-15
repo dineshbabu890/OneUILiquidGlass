@@ -1299,6 +1299,10 @@ public final class Controls {
                 .help("Faixa de brilho no meio do chanfro, voltada para a luz de cima. 0 desliga." + restart));
         put(c("sf.ixveil", "Luz que penetra").fmt(Format.PERCENT_1).in(IX, STD).all()
                 .help("Parte da luz da borda que avança para dentro do vidro, até o alcance da luz de borda." + restart));
+        // Mirrors ix.dim (ConfigRepository): never edited, published with the compositor values.
+        put(c("sf.ixundim", "Compensação do escurecimento").fmt(Format.READONLY).in(IX, Tier.INTERNAL).all()
+                .help("Segue o escurecimento atrás do diálogo e o desfaz dentro do cartão, que fica com a"
+                        + " luz do fundo original." + restart));
     }
 
     public static Control get(String key) {

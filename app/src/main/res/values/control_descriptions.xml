@@ -160,6 +160,7 @@
     <string name="control_description_sf_ixrim">Cool reflection on the bevel, brighter at the top, as on the lock screen. 0 turns it off. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_ixsat">Saturation of the refracted backdrop; 1 keeps the colours. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_ixspec">Mid-bevel highlight facing the light from above, made from the backdrop\'s own colour (no white band). 0 turns it off. Changes apply after userspace restarts.</string>
+    <string name="control_description_sf_ixundim">Follows the dim behind the dialog and undoes it inside the card, which keeps the original light of the backdrop. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_ixveil">Share of the backdrop\'s light that enters the glass from the edge, in that light\'s colour (screen blend), up to the edge light reach. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_kcamp">Edge bending of lock-screen cards when Meniscus is off. Only used when Meniscus is off. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_kcband">How far the curved rim reaches into lock-screen cards, as a share of the corner radius. Changes apply after userspace restarts.</string>

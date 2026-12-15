@@ -56,6 +56,16 @@ public class IxInkTest {
         assertEquals(1f, IxInk.plate(1f, 0f, 255, -1f), 1e-6f);
     }
 
+    @Test public void compositorUndimRestoresThePlateUnderTheDim() {
+        // Full compensation of the dim: the card keeps the bare backdrop's light.
+        assertEquals(0.9f, IxInk.plate(0.9f, 0.6f, 0.6f, 0, -1f), 1e-5f);
+        // Partial compensation, clamped to white.
+        assertEquals(0.5f / 0.6f * 0.9f, IxInk.plate(0.9f, 0.5f, 0.4f, 0, -1f), 1e-5f);
+        assertEquals(1f, IxInk.plate(1f, 0.2f, 0.5f, 0, -1f), 1e-6f);
+        // undim 0 is the old prediction.
+        assertEquals(IxInk.plate(0.9f, 0.6f, 0, 0.1f), IxInk.plate(0.9f, 0.6f, 0f, 0, 0.1f), 1e-6f);
+    }
+
     @Test public void laterReadingsNeedAClearCrossing() {
         assertEquals(IxInk.DARK_INK, IxInk.revise(IxInk.PENDING, 0.96f));
         assertEquals(IxInk.UNKNOWN, IxInk.revise(IxInk.PENDING, -1f));

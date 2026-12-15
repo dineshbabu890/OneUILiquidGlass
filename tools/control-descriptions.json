@@ -859,5 +859,6 @@
   "sf.ixline": ["Thin bright line along the outline, the glass edge. 0 turns it off.", "Linha fina e clara no contorno, a aresta do vidro. 0 desliga."],
   "sf.ixprism": ["Splits the contour into red outside and blue inside, in px: the colours the edge throws sideways. 0 = white contour.", "Separa o contorno em vermelho por fora e azul por dentro, em px: as cores que a aresta joga para o lado. 0 = contorno branco."],
   "sf.ixspec": ["Mid-bevel highlight facing the light from above, made from the backdrop's own colour (no white band). 0 turns it off.", "Brilho no meio do chanfro, voltado para a luz de cima, feito com a própria cor do fundo (sem faixa branca). 0 desliga."],
+  "sf.ixundim": ["Follows the dim behind the dialog and undoes it inside the card, which keeps the original light of the backdrop.", "Segue o escurecimento atrás do diálogo e o desfaz dentro do cartão, que fica com a luz do fundo original."],
   "sf.ixveil": ["Share of the backdrop's light that enters the glass from the edge, in that light's colour (screen blend), up to the edge light reach.", "Parte da luz do fundo que entra no vidro pela borda, na cor dessa luz (mistura screen), até o alcance da luz de borda."]
 }

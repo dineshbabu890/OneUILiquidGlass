@@ -171,6 +171,21 @@ public final class ConfigRepository {
         return true;
     }
 
+    /** A saved ix.dim from before sf.ixundim existed gets its mirror once (no undo step). */
+    public synchronized boolean migrateDimMirror() {
+        String dim = prefs.getString(PREFIX + DIM, null);
+        Map<String, String> m = new LinkedHashMap<>();
+        if (dim != null) m.put(DIM, dim);
+        mirrorDim(m);
+        String want = m.get(UNDIM), have = prefs.getString(PREFIX + UNDIM, null);
+        if (want == null ? have == null : want.equals(have)) return false;
+        SharedPreferences.Editor edit = prefs.edit();
+        if (want == null) edit.remove(PREFIX + UNDIM); else edit.putString(PREFIX + UNDIM, want);
+        edit.putLong("generation", generation() + 1).apply();
+        notifyChanged();
+        return true;
+    }
+
     /** Saves several clock parameters as one undo step (group restore, profile application). */
     public synchronized void clockValues(Map<String, String> values) {
         Map<String, String> valid = new LinkedHashMap<>();
@@ -329,6 +344,21 @@ public final class ConfigRepository {
         replace(result, true, enabled, source);
     }
 
+    /** The compositor's dim compensation (sf.ixundim) is never written on its own: it follows ix.dim. */
+    static final String DIM = "ix.dim", UNDIM = "sf.ixundim";
+    static final double UNDIM_MAX = 0.95;
+
+    static void mirrorDim(Map<String, String> checked) {
+        checked.remove(UNDIM);
+        String dim = checked.get(DIM);
+        if (dim == null) return;
+        SettingSpec undim = SettingsRegistry.get(UNDIM);
+        if (undim == null) return;
+        double v;
+        try { v = Double.parseDouble(dim); } catch (NumberFormatException e) { return; }
+        checked.put(UNDIM, undim.validate(java.math.BigDecimal.valueOf(Math.min(v, UNDIM_MAX)).toPlainString()));
+    }
+
     /** The transaction behind every write: values, master switch, undo snapshot and provenance. */
     public synchronized void replace(
             Map<String, String> values, boolean clear, Boolean enabled, Source source) {
@@ -350,6 +380,7 @@ public final class ConfigRepository {
             if (e.getValue() == null) checked.remove(e.getKey());
             else checked.put(e.getKey(), e.getValue());
         }
+        mirrorDim(checked);
         boolean affectsRunningEngine = clear || enabled != null;
         for (String key : checked.keySet())
             if (!IconSettings.contains(key)) affectsRunningEngine = true;

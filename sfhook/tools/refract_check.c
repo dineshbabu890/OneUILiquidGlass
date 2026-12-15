@@ -105,6 +105,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(kv, "ixbody")) clear.ixbody = v; else if (!strcmp(kv, "ixrim")) clear.ixrim = v;
         else if (!strcmp(kv, "ixline")) clear.ixline = v; else if (!strcmp(kv, "ixprism")) clear.ixprism = v;
         else if (!strcmp(kv, "ixspec")) clear.ixspec = v; else if (!strcmp(kv, "ixveil")) clear.ixveil = v;
+        else if (!strcmp(kv, "ixundim")) clear.ixundim = v;
         else if (kv[0] == 'h' && kv[1] == 'c') clear_key(&clear, 0, kv + 2, v);
         else if (kv[0] == 'k' && kv[1] == 'c') clear_key(&clear, 1, kv + 2, v);
     }

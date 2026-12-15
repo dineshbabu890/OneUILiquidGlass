@@ -160,6 +160,7 @@
     <string name="control_description_sf_ixrim">Reflexo frio no chanfro, mais claro em cima, como o da lock screen. 0 desliga. As mudanças são aplicadas após reiniciar o userspace.</string>
     <string name="control_description_sf_ixsat">Saturação do fundo refratado; 1 mantém as cores. As mudanças são aplicadas após reiniciar o userspace.</string>
     <string name="control_description_sf_ixspec">Brilho no meio do chanfro, voltado para a luz de cima, feito com a própria cor do fundo (sem faixa branca). 0 desliga. As mudanças são aplicadas após reiniciar o userspace.</string>
+    <string name="control_description_sf_ixundim">Segue o escurecimento atrás do diálogo e o desfaz dentro do cartão, que fica com a luz do fundo original. As mudanças são aplicadas após reiniciar o userspace.</string>
     <string name="control_description_sf_ixveil">Parte da luz do fundo que entra no vidro pela borda, na cor dessa luz (mistura screen), até o alcance da luz de borda. As mudanças são aplicadas após reiniciar o userspace.</string>
     <string name="control_description_sf_kcamp">Curvatura da borda dos cartões da tela de bloqueio com o menisco desligado. Só funciona com o menisco desligado. As mudanças são aplicadas após reiniciar o userspace.</string>
     <string name="control_description_sf_kcband">Quanto a borda curva avança para dentro dos cartões da tela de bloqueio, em fração do raio do canto. As mudanças são aplicadas após reiniciar o userspace.</string>

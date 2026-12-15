@@ -30,7 +30,7 @@ def gen(args):
 
 
 base = gen("")
-off = gen("ix=0,ixlens=0.5,ixband=0.5,ixamp=0.1,ixdisp=0.2,ixlift=1,ixsat=1.5,ixlight=1,ixlwidth=12,ixbody=0.5,ixrim=0.9,ixline=0.2,ixprism=3,ixspec=0.5,ixveil=0.4")
+off = gen("ix=0,ixlens=0.5,ixband=0.5,ixamp=0.1,ixdisp=0.2,ixlift=1,ixsat=1.5,ixlight=1,ixlwidth=12,ixbody=0.5,ixrim=0.9,ixline=0.2,ixprism=3,ixspec=0.5,ixveil=0.4,ixundim=0.5")
 if base != off:
     fails.append("identity: ix=0 with parameters differs from ix unset")
 if any("oulg_ix" in t or "9.0 :" in t for t in base.values()):

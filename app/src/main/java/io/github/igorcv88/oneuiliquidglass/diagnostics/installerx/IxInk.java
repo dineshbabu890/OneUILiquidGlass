@@ -41,7 +41,13 @@ final class IxInk {
      * (taken as the backdrop itself).
      */
     static float plate(float backdrop, float dim, int tintAlpha, float fillLuma) {
-        float l = backdrop * (1f - Math.max(0f, Math.min(1f, dim)));
+        return plate(backdrop, dim, 0f, tintAlpha, fillLuma);
+    }
+
+    /** As above, with the compositor undoing {@code undim} of the dim inside the lens. */
+    static float plate(float backdrop, float dim, float undim, int tintAlpha, float fillLuma) {
+        float d = Math.max(0f, Math.min(1f, dim)), u = Math.max(0f, Math.min(0.95f, undim));
+        float l = Math.min(1f, backdrop * (1f - d) / (1f - u));
         float a = Math.max(0, Math.min(255, tintAlpha)) / 255f;
         return fillLuma < 0f ? l : l * (1f - a) + fillLuma * a;
     }

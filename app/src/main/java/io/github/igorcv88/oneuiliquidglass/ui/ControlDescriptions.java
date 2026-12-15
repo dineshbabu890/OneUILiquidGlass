@@ -168,6 +168,7 @@ final class ControlDescriptions {
             case "sf.ixrim": return R.string.control_description_sf_ixrim;
             case "sf.ixsat": return R.string.control_description_sf_ixsat;
             case "sf.ixspec": return R.string.control_description_sf_ixspec;
+            case "sf.ixundim": return R.string.control_description_sf_ixundim;
             case "sf.ixveil": return R.string.control_description_sf_ixveil;
             case "sf.kcamp": return R.string.control_description_sf_kcamp;
             case "sf.kcband": return R.string.control_description_sf_kcband;

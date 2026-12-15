@@ -289,6 +289,7 @@ Gerada por `ControlMatrixTest` a partir de `SettingsRegistry`, `Controls`, `Appl
 | `sf.ixprism` | Prisma do contorno | Pop-up, Bloqueio, Central | InstallerX · standard | float · 0–4 · 2.0 | sfhook/oulg_sf.c | reinício | inativo: Usado com a lente dinâmica | inativo: Ligue a Lente do compositor do diálogo | inativo: Usado com a lente dinâmica |  | none | CM, CV, LH, SC |
 | `sf.ixspec` | Brilho especular | Pop-up, Bloqueio, Central | InstallerX · advanced | float · 0–1 · 0.20 | sfhook/oulg_sf.c | reinício | inativo: Usado com a lente dinâmica | inativo: Ligue a Lente do compositor do diálogo | inativo: Usado com a lente dinâmica |  | none | CM, CV, LH, SC |
 | `sf.ixveil` | Luz que penetra | Pop-up, Bloqueio, Central | InstallerX · standard | float · 0–0.6 · 0.25 | sfhook/oulg_sf.c | reinício | inativo: Usado com a lente dinâmica | inativo: Ligue a Lente do compositor do diálogo | inativo: Usado com a lente dinâmica |  | none | CM, CV, LH, SC |
+| `sf.ixundim` | Compensação do escurecimento | Pop-up, Bloqueio, Central | InstallerX · internal | float · 0–0.95 · 0.40 | sfhook/oulg_sf.c | leitura | inativo: Usado com a lente dinâmica | inativo: Ligue a Lente do compositor do diálogo | inativo: Usado com a lente dinâmica |  | none | CM, CV, LH, SC |
 
 ## Interruptores de produto (fora de `debug.oulg.*`)
 

@@ -283,6 +283,7 @@ public final class SettingsRegistry {
         add(new SettingSpec("sf.ixprism","InstallerX","all","Prisma do contorno","Diálogo do InstallerX: separa o contorno em vermelho por fora e azul por dentro, em px: as cores que a aresta joga para o lado. 0 = contorno branco (0–4; exige reiniciar o userspace)",SettingSpec.Type.FLOAT,"2.0",0,4,.01,"px","","sfrefract=1",true,"DIAGRAM"));
         add(new SettingSpec("sf.ixspec","InstallerX","all","Brilho especular","Diálogo do InstallerX: faixa de brilho no meio do chanfro, voltada para a luz de cima. 0 desliga (0–1; exige reiniciar o userspace)",SettingSpec.Type.FLOAT,"0.20",0,1,.01,"","","sfrefract=1",true,"DIAGRAM"));
         add(new SettingSpec("sf.ixveil","InstallerX","all","Luz que penetra","Diálogo do InstallerX: parte da luz da borda que avança para dentro do vidro, até o alcance da luz de borda (0–0.6; exige reiniciar o userspace)",SettingSpec.Type.FLOAT,"0.25",0,0.6,.01,"","","sfrefract=1",true,"DIAGRAM"));
+        add(new SettingSpec("sf.ixundim","InstallerX","all","Compensação do escurecimento","Diálogo do InstallerX: segue o escurecimento atrás do diálogo (ix.dim) e o desfaz dentro do cartão (0–0.95; exige reiniciar o userspace)",SettingSpec.Type.FLOAT,"0.40",0,0.95,.01,"","","sfrefract=1",true,"DIAGRAM"));
     }
     private static void add(SettingSpec spec) { if (SPECS.put(spec.key, spec) != null) throw new IllegalStateException(spec.key); }
     public static SettingSpec get(String key) { return SPECS.get(key); }

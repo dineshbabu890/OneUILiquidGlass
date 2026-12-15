@@ -382,6 +382,7 @@ public final class Applicability {
             case "sf.ixprism":
             case "sf.ixspec":
             case "sf.ixveil":
+            case "sf.ixundim":
                 if (!lens) return inactive(NEEDS_LENS);
                 return number("sf.ix") == 1 ? restart() : inactive(NEEDS_IX);
             default:

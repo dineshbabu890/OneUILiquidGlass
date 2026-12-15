@@ -666,6 +666,8 @@ static void clear_params(struct oulg_clear *c) {
     c->ixprism = prop_float("debug.oulg.sf.ixprism", c->ixprism);
     c->ixspec = prop_float("debug.oulg.sf.ixspec", c->ixspec);
     c->ixveil = prop_float("debug.oulg.sf.ixveil", c->ixveil);
+    // The InstallerX dim (ix.dim), mirrored by the app: undone inside the dialog's lens.
+    c->ixundim = prop_float("debug.oulg.sf.ixundim", c->ixundim);
     oulg_fix_clear(c);
 }
 
@@ -731,11 +733,11 @@ static void announce_clear(const struct oulg_clear *c, const struct oulg_profile
     if (oulg_ix_on(c))
         __android_log_print(ANDROID_LOG_INFO, TAG,
             "IX_OPTICS version=%s lens=%.3f band=%.3f amp=%.4f disp=%.3f lift=%.3f sat=%.3f light=%.3f lwidth=%.1f"
-            " body=%.3f rim=%.3f line=%.3f prism=%.2f spec=%.3f veil=%.3f published=%d scope=compiled-not-drawn",
+            " body=%.3f rim=%.3f line=%.3f prism=%.2f spec=%.3f veil=%.3f undim=%.3f published=%d scope=compiled-not-drawn",
             OULG_OPTICS_VERSION, (double) c->ixlens, (double) c->ixband, (double) c->ixamp, (double) c->ixdisp,
             (double) c->ixlift, (double) c->ixsat, (double) c->ixlight, (double) c->ixlwidth,
             (double) c->ixbody, (double) c->ixrim, (double) c->ixline, (double) c->ixprism, (double) c->ixspec,
-            (double) c->ixveil, rc == 0);
+            (double) c->ixveil, (double) c->ixundim, rc == 0);
     if (oulg_shade_on(c))
         __android_log_print(ANDROID_LOG_INFO, TAG,
             "SHADE_REFRACT_OPTICS version=%s mode=%d band=%.3f amp=%.4f ampEffective=%.4f body=%.4f edge=%.2f core=%.2f"
