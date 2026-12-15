@@ -149,7 +149,7 @@
     <string name="control_description_sf_ix">Compila a lente própria do diálogo: refração em toda a superfície, não só na borda. As mudanças são aplicadas após reiniciar o userspace.</string>
     <string name="control_description_sf_ixamp">Deslocamento do fundo no chanfro da borda. Limitado pela ampliação para a imagem nunca dobrar. As mudanças são aplicadas após reiniciar o userspace.</string>
     <string name="control_description_sf_ixband">Até onde o chanfro refrativo avança, em fração do raio do canto. As mudanças são aplicadas após reiniciar o userspace.</string>
-    <string name="control_description_sf_ixbody">Clareia o corpo do vidro em direção a um nível claro, como a luz espalhada da lock screen; nunca escurece. 0 desliga. As mudanças são aplicadas após reiniciar o userspace.</string>
+    <string name="control_description_sf_ixbody">Clareia o corpo do vidro na proporção do que está atrás, mantendo a cor; preto continua preto, sem véu leitoso. 0 desliga. As mudanças são aplicadas após reiniciar o userspace.</string>
     <string name="control_description_sf_ixdisp">Franjas coloridas proporcionais à refração; zero no centro. As mudanças são aplicadas após reiniciar o userspace.</string>
     <string name="control_description_sf_ixlens">Quanto o fundo é ampliado em todo o diálogo, do centro para as bordas. As mudanças são aplicadas após reiniciar o userspace.</string>
     <string name="control_description_sf_ixlift">Clareia o fundo refratado sem véu branco: preto e branco ficam fixos. As mudanças são aplicadas após reiniciar o userspace.</string>
@@ -159,8 +159,8 @@
     <string name="control_description_sf_ixprism">Separa o contorno em vermelho por fora e azul por dentro, em px: as cores que a aresta joga para o lado. 0 = contorno branco. As mudanças são aplicadas após reiniciar o userspace.</string>
     <string name="control_description_sf_ixrim">Reflexo frio no chanfro, mais claro em cima, como o da lock screen. 0 desliga. As mudanças são aplicadas após reiniciar o userspace.</string>
     <string name="control_description_sf_ixsat">Saturação do fundo refratado; 1 mantém as cores. As mudanças são aplicadas após reiniciar o userspace.</string>
-    <string name="control_description_sf_ixspec">Faixa de brilho no meio do chanfro, voltada para a luz de cima. 0 desliga. As mudanças são aplicadas após reiniciar o userspace.</string>
-    <string name="control_description_sf_ixveil">Parte da luz da borda que avança para dentro do vidro, até o alcance da luz de borda. As mudanças são aplicadas após reiniciar o userspace.</string>
+    <string name="control_description_sf_ixspec">Brilho no meio do chanfro, voltado para a luz de cima, feito com a própria cor do fundo (sem faixa branca). 0 desliga. As mudanças são aplicadas após reiniciar o userspace.</string>
+    <string name="control_description_sf_ixveil">Parte da luz do fundo que entra no vidro pela borda, na cor dessa luz (mistura screen), até o alcance da luz de borda. As mudanças são aplicadas após reiniciar o userspace.</string>
     <string name="control_description_sf_kcamp">Curvatura da borda dos cartões da tela de bloqueio com o menisco desligado. Só funciona com o menisco desligado. As mudanças são aplicadas após reiniciar o userspace.</string>
     <string name="control_description_sf_kcband">Quanto a borda curva avança para dentro dos cartões da tela de bloqueio, em fração do raio do canto. As mudanças são aplicadas após reiniciar o userspace.</string>
     <string name="control_description_sf_kcblurexp">Com que rapidez o desfoque da tela de bloqueio sobe do contorno ao centro. As mudanças são aplicadas após reiniciar o userspace.</string>

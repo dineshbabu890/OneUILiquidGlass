@@ -1700,7 +1700,7 @@ static int oulg_clear_lens(char *out, size_t cap, size_t *at, char *lens, size_t
     "  rgb = clamp(mix(vec3(y), rgb, %.3f), 0.0, 1.0);\n" \
     "  rgb = 1.0 - pow(1.0 - rgb, vec3(%.3f));\n" \
     "  y = dot(rgb, w709);\n" \
-    "  rgb += %.3f * max(0.85 - y, 0.0) * (vec3(0.86, 0.94, 1.06) / 0.92744);\n" \
+    "  rgb += %.3f * 1.6 * rgb * (1.0 - y);\n" \
     "  highp float dp = max(oulg_dp, 0.0);\n" \
     "  highp float bevel = clamp(0.42 * oulg_rad, 16.0, 56.0);\n" \
     "  if (dp < bevel) {\n" \
@@ -1714,8 +1714,7 @@ static int oulg_clear_lens(char *out, size_t cap, size_t *at, char *lens, size_t
     "    rgb = mix(rgb, vec3(0.97, 0.985, 1.0), clamp(line, 0.0, 1.0));\n" \
     "    mediump float band = smoothstep(0.30, 0.62, tg) * (1.0 - smoothstep(0.80, 0.95, tg));\n" \
     "    mediump float lobe = pow(max(facing, 0.0), 3.0) + 0.45 * pow(max(-facing, 0.0), 3.0);\n" \
-    "    mediump float m = max(max(rgb.r, rgb.g), max(rgb.b, 1e-3));\n" \
-    "    rgb += %.3f * band * lobe * (1.0 - 0.6 * y) * mix(vec3(1.0), rgb / m, 0.3);\n" \
+    "    rgb += %.3f * 2.0 * band * lobe * rgb * (1.0 - rgb);\n" \
     "  }\n" \
     "  c = vec4(clamp(rgb, 0.0, 1.0) * c.a, c.a);\n" \
     "  if (%.3f <= 0.0) return c;\n" \
@@ -1725,8 +1724,9 @@ static int oulg_clear_lens(char *out, size_t cap, size_t *at, char *lens, size_t
     "  highp float reach = min(%.3f, max(1.5, 0.90 * oulg_rad));\n" \
     "  highp float ed = dp / 1.8;\n" \
     "  mediump float lit = 1.10 * %.3f * u * exp(-0.5 * ed * ed) + %.3f * min(%.3f * u, 0.55) * max(0.0, 1.0 - dp / reach);\n" \
-    "  mediump float em = max(max(er.r, er.g), max(er.b, 1e-3));\n" \
-    "  return oulg_over(c, vec4(mix(vec3(1.0), clamp(er / em, 0.0, 1.0), 0.35), min(lit, 0.60)));\n" \
+    "  mediump vec3 cr = c.rgb / max(c.a, 1e-3);\n" \
+    "  cr = 1.0 - (1.0 - cr) * (1.0 - min(lit, 0.60) * clamp(er, 0.0, 1.0));\n" \
+    "  return vec4(cr * c.a, c.a);\n" \
     "}\n"
 static int oulg_ix_on(const struct oulg_clear *cl) { return cl && cl->ixmode == 1; }
 

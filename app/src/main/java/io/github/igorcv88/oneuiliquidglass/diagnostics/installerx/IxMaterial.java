@@ -34,8 +34,14 @@ final class IxMaterial {
     int ink = IxInk.UNKNOWN;
     private boolean asked, glassed;
     private long askNonce;
-    /** Readings asked per dialog: one after the opening settles, one after any entry animation. */
-    static final long[] ASK_AT = {350, 1200};
+    /** The composite reading (plate as shown, after the entry animation). */
+    static final long COMPOSITE_AT = 1200;
+    /** How long text is held while the early reading is on its way; then it shows native. */
+    static final long HOLD_MS = 250;
+    private long holdUntil;
+    private boolean early;
+    /** Luma of the app's own fill (the tint colour), -1 until the plate was drawn. */
+    private float fillLuma = -1f;
 
     IxMaterial(IxWindows.Win win) { this.win = win; }
 
@@ -202,6 +208,7 @@ final class IxMaterial {
             boolean lens = !local && look.ix && IxLook.ixTag(r) > 0;
             if (!local && !phase.equals("veil")) regions(canvas, r, lens);
             tint.setColor(paint.getColor());
+            if (dialog) { int f = paint.getColor(); fillLuma = (0.2126f*Color.red(f) + 0.7152f*Color.green(f) + 0.0722f*Color.blue(f)) / 255f; }
             tint.setAlpha(local ? 172 : look.tint);
             int save = canvas.save();
             boolean shader = false;
@@ -219,7 +226,7 @@ final class IxMaterial {
                 fills++;
                 if (!dimmed && !local) { dimmed = true; win.lowerDim(look.dim, look.outBlur); }
                 if (!local) glassed = true;
-                if (!asked && !local) { asked = true; for (long at : ASK_AT) askBackdrop(a, coord, w, h, at); }
+                if (!asked && !local) { asked = true; askBackdrop(a, coord, w, h, COMPOSITE_AT); }
                 separators(canvas, a, ln, coord, w, density, paint.getColor());
             }
             if (IxGate.validation && reports++ < 24)
@@ -316,37 +323,70 @@ final class IxMaterial {
                 IxLog.line("IX_BACKDROP", "w=" + win.id + " skipped removed=" + win.removed + " failed=" + failed + " at=" + delay);
                 return;
             }
-            long nonce = ++askNonce; // the latest reading decides; an earlier late reply is dropped
-            // SystemUI identifies the sender by the broadcast's shared identity (API 34).
-            if (android.os.Build.VERSION.SDK_INT < 34) { IxLog.line("IX_BACKDROP", "w=" + win.id + " skipped sdk"); return; }
-            try {
-                android.content.Context ctx = win.root.getContext();
-                android.os.ResultReceiver reply = new android.os.ResultReceiver(new android.os.Handler(android.os.Looper.getMainLooper())) {
-                    @Override protected void onReceiveResult(int code, android.os.Bundle data) { onBackdrop(nonce, code, data); }
-                };
-                android.content.Intent i = new android.content.Intent(IxBackdropContract.ACTION).setPackage("com.android.systemui")
-                        .putExtra(IxBackdropContract.EXTRA_RECT, rect).putExtra(IxBackdropContract.EXTRA_NONCE, nonce)
-                        .putExtra(IxBackdropContract.EXTRA_REPLY, reply);
-                android.app.BroadcastOptions o = android.app.BroadcastOptions.makeBasic();
-                o.setShareIdentityEnabled(true);
-                ctx.sendBroadcast(i, null, o.toBundle());
-                IxLog.line("IX_BACKDROP", "w=" + win.id + " asked rect=" + rect[0] + "," + rect[1] + "," + rect[2] + "," + rect[3]
-                        + " at=" + delay);
-            } catch (RuntimeException | LinkageError e) { IxLog.error("IX_BACKDROP_FAILED", e); }
+            send(rect, false, "at=" + delay);
         }, delay);
     }
 
-    private void onBackdrop(long nonce, int code, android.os.Bundle data) {
+    /**
+     * The early reading, at the window's addition: the dialog is not on screen yet, so SystemUI reads
+     * the bare backdrop where the dialog will sit (centred, as its gravity places it), and the plate
+     * is predicted from it with the look's dim and tint. Text is held meanwhile, up to HOLD_MS.
+     */
+    void askEarly() {
+        if (early || android.os.Build.VERSION.SDK_INT < 34) return;
+        early = true;
+        android.graphics.Rect d = win.root.getContext().getSystemService(android.view.WindowManager.class)
+                .getCurrentWindowMetrics().getBounds();
+        int w = d.width() * 2 / 3, h = d.width() / 2;
+        int[] rect = {d.centerX() - w / 2, d.centerY() - h / 2, d.centerX() + w / 2, d.centerY() + h / 2};
+        holdUntil = android.os.SystemClock.uptimeMillis() + HOLD_MS;
+        ink = IxInk.PENDING;
+        send(rect, true, "early");
+        win.root.postDelayed(() -> {
+            if (win.removed || ink != IxInk.PENDING) return;
+            ink = IxInk.UNKNOWN;
+            IxLog.line("IX_INK", "w=" + win.id + " hold=expired ink=unknown");
+            redraw();
+        }, HOLD_MS);
+    }
+
+    @android.annotation.TargetApi(34)
+    private void send(int[] rect, boolean predicted, String label) {
+        long nonce = ++askNonce; // the latest reading decides; an earlier late reply is dropped
+        // SystemUI identifies the sender by the broadcast's shared identity (API 34).
+        if (android.os.Build.VERSION.SDK_INT < 34) { IxLog.line("IX_BACKDROP", "w=" + win.id + " skipped sdk"); return; }
+        try {
+            android.content.Context ctx = win.root.getContext();
+            android.os.ResultReceiver reply = new android.os.ResultReceiver(new android.os.Handler(android.os.Looper.getMainLooper())) {
+                @Override protected void onReceiveResult(int code, android.os.Bundle data) { onBackdrop(nonce, code, data, predicted); }
+            };
+            android.content.Intent i = new android.content.Intent(IxBackdropContract.ACTION).setPackage("com.android.systemui")
+                    .putExtra(IxBackdropContract.EXTRA_RECT, rect).putExtra(IxBackdropContract.EXTRA_NONCE, nonce)
+                    .putExtra(IxBackdropContract.EXTRA_REPLY, reply);
+            android.app.BroadcastOptions o = android.app.BroadcastOptions.makeBasic();
+            o.setShareIdentityEnabled(true);
+            ctx.sendBroadcast(i, null, o.toBundle());
+            IxLog.line("IX_BACKDROP", "w=" + win.id + " asked rect=" + rect[0] + "," + rect[1] + "," + rect[2] + "," + rect[3]
+                    + " " + label);
+        } catch (RuntimeException | LinkageError e) { IxLog.error("IX_BACKDROP_FAILED", e); }
+    }
+
+    private void onBackdrop(long nonce, int code, android.os.Bundle data, boolean predicted) {
         if (win.removed || nonce != askNonce) { IxLog.line("IX_BACKDROP", "w=" + win.id + " late code=" + code); return; }
         float[] stats = data == null ? null : data.getFloatArray(IxBackdropContract.KEY_STATS);
-        int next = code == IxBackdropContract.OK ? IxInk.decide(stats) : IxInk.UNKNOWN;
-        IxLog.line("IX_INK", "w=" + win.id + " code=" + code
-                + (stats == null ? "" : " median=" + IxFormat.f(stats[0]) + " mean=" + IxFormat.f(stats[1])
-                + " p10=" + IxFormat.f(stats[2]) + " p90=" + IxFormat.f(stats[3]))
-                + " ink=" + IxInk.name(next) + (next == ink ? " unchanged" : "")
-                + (next == IxInk.UNKNOWN && ink != IxInk.UNKNOWN ? " kept=" + IxInk.name(ink) : ""));
-        // A failed later reading never drops a decision already made.
-        if (next == ink || next == IxInk.UNKNOWN) return;
+        float luma = -1f;
+        if (code == IxBackdropContract.OK && stats != null && stats.length > 0) {
+            if (look == null) look = IxLook.read();
+            luma = predicted ? IxInk.plate(stats[0], look.dim, look.tint, fillLuma) : stats[0];
+        }
+        int prior = ink;
+        // A failed reading never drops a decision; near the threshold a later one keeps it.
+        int next = IxInk.revise(prior, luma);
+        IxLog.line("IX_INK", "w=" + win.id + " code=" + code + (predicted ? " predicted=1" : " composite=1")
+                + (stats == null ? "" : " median=" + IxFormat.f(stats[0]) + " p10=" + IxFormat.f(stats[2]) + " p90=" + IxFormat.f(stats[3]))
+                + " plate=" + IxFormat.f(luma) + " ink=" + IxInk.name(next) + (next == prior ? " unchanged" : "")
+                + " ms=" + (android.os.SystemClock.uptimeMillis() - win.added));
+        if (next == prior) return;
         ink = next;
         redraw();
     }
@@ -355,7 +395,11 @@ final class IxMaterial {
      * The ink this window's text is drawn with: the decision, only once the plate is glass here
      * (never on the local fallback, never on another surface).
      */
-    int textInk() { return glassed && !failed ? ink : IxInk.UNKNOWN; }
+    int textInk() {
+        if (failed) return IxInk.UNKNOWN;
+        if (ink == IxInk.PENDING) return android.os.SystemClock.uptimeMillis() < holdUntil ? IxInk.PENDING : IxInk.UNKNOWN;
+        return glassed ? ink : IxInk.UNKNOWN;
+    }
 
     /**
      * Re-records the dialog after a decision change. Text sits in every layer of the dialog

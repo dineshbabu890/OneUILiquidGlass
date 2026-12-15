@@ -10,12 +10,40 @@ final class IxInk {
     private IxInk() {}
 
     static final int UNKNOWN = 0, LIGHT_INK = 1, DARK_INK = 2;
+    /** The early reading is on its way: text is held (drawn transparent) instead of flashing native. */
+    static final int PENDING = 3;
+    /** A later reading changes a decision only past this distance from {@link #DARK_FROM}. */
+    static final float HYSTERESIS = 0.08f;
     /** Median plate luma at or above which text turns dark (the shade's style midpoint, 0.48..0.62). */
     static final float DARK_FROM = 0.55f;
 
     static int decide(float[] stats) {
         if (stats == null || stats.length < 1 || !(stats[0] >= 0f) || stats[0] > 1f) return UNKNOWN;
-        return stats[0] >= DARK_FROM ? DARK_INK : LIGHT_INK;
+        return decide(stats[0]);
+    }
+
+    static int decide(float luma) {
+        if (!(luma >= 0f) || luma > 1f) return UNKNOWN;
+        return luma >= DARK_FROM ? DARK_INK : LIGHT_INK;
+    }
+
+    /** A later reading against the decision in force: near the threshold the current one stays. */
+    static int revise(int current, float luma) {
+        int next = decide(luma);
+        if (next == UNKNOWN) return current == PENDING ? UNKNOWN : current;
+        if ((current == DARK_INK || current == LIGHT_INK) && Math.abs(luma - DARK_FROM) < HYSTERESIS) return current;
+        return next;
+    }
+
+    /**
+     * The plate's luminance predicted from the bare backdrop (read before the dialog is on screen):
+     * the dim layer darkens it, then the tint fill covers it by its alpha. fillLuma &lt; 0: fill unknown
+     * (taken as the backdrop itself).
+     */
+    static float plate(float backdrop, float dim, int tintAlpha, float fillLuma) {
+        float l = backdrop * (1f - Math.max(0f, Math.min(1f, dim)));
+        float a = Math.max(0, Math.min(255, tintAlpha)) / 255f;
+        return fillLuma < 0f ? l : l * (1f - a) + fillLuma * a;
     }
 
     /** Separator hairline colour: from the decision, else the old fill-based guess. */
@@ -40,6 +68,7 @@ final class IxInk {
      * {@link #SECONDARY_ALPHA}). Semantic colours, and everything while UNKNOWN, stay native.
      */
     static int text(int ink, int argb) {
+        if (ink == PENDING) return argb & 0x00ffffff;
         if (ink != DARK_INK && ink != LIGHT_INK) return argb;
         int a = argb >>> 24, r = (argb >> 16) & 255, g = (argb >> 8) & 255, b = argb & 255;
         if (a == 0 || Math.max(r, Math.max(g, b)) - Math.min(r, Math.min(g, b)) > CHROMA) return argb;
@@ -49,5 +78,7 @@ final class IxInk {
         return (a << 24) | (ink == DARK_INK ? DARK_RGB : LIGHT_RGB);
     }
 
-    static String name(int ink) { return ink == DARK_INK ? "dark" : ink == LIGHT_INK ? "light" : "unknown"; }
+    static String name(int ink) {
+        return ink == DARK_INK ? "dark" : ink == LIGHT_INK ? "light" : ink == PENDING ? "pending" : "unknown";
+    }
 }

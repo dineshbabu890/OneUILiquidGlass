@@ -42,4 +42,27 @@ public class IxInkTest {
         assertEquals(0x38000000, IxInk.separator(IxInk.DARK_INK, 0xff000000));
         assertEquals(0x48ffffff, IxInk.separator(IxInk.LIGHT_INK, 0xffffffff));
     }
+
+    @Test public void pendingHoldsTextTransparent() {
+        assertEquals(0x00e6e1e5, IxInk.text(IxInk.PENDING, 0xffe6e1e5));
+        assertEquals(0x00b3261e, IxInk.text(IxInk.PENDING, 0xffb3261e));
+    }
+
+    @Test public void plateIsPredictedFromTheBareBackdrop() {
+        assertEquals(0.9f, IxInk.plate(0.9f, 0f, 0, -1f), 1e-6f);
+        assertEquals(0.36f, IxInk.plate(0.9f, 0.6f, 0, 0.1f), 1e-6f);
+        // Opaque dark fill wins over a white backdrop.
+        assertEquals(0.1f, IxInk.plate(1f, 0f, 255, 0.1f), 1e-6f);
+        assertEquals(1f, IxInk.plate(1f, 0f, 255, -1f), 1e-6f);
+    }
+
+    @Test public void laterReadingsNeedAClearCrossing() {
+        assertEquals(IxInk.DARK_INK, IxInk.revise(IxInk.PENDING, 0.96f));
+        assertEquals(IxInk.UNKNOWN, IxInk.revise(IxInk.PENDING, -1f));
+        assertEquals(IxInk.DARK_INK, IxInk.revise(IxInk.DARK_INK, 0.50f));
+        assertEquals(IxInk.LIGHT_INK, IxInk.revise(IxInk.DARK_INK, 0.40f));
+        assertEquals(IxInk.LIGHT_INK, IxInk.revise(IxInk.LIGHT_INK, 0.60f));
+        assertEquals(IxInk.DARK_INK, IxInk.revise(IxInk.LIGHT_INK, 0.70f));
+        assertEquals(IxInk.LIGHT_INK, IxInk.revise(IxInk.LIGHT_INK, -1f));
+    }
 }

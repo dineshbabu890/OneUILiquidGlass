@@ -407,6 +407,9 @@ final class IxWindows {
                 + " dialog=" + DIALOGS.get(root) + " " + w.lastParams + " crossWindowBlur=" + crossWindowBlur(root.getContext()));
         root.addOnAttachStateChangeListener(w);
         if (root.isAttachedToWindow()) w.attach();
+        if (IxGate.glass && "dialog".equals(w.kind)) {
+            try { w.material.askEarly(); } catch (RuntimeException | LinkageError e) { IxLog.error("IX_BACKDROP_FAILED", e); }
+        }
         if ("dialog".equals(w.kind) && IxGate.regionCycle()) {
             w.region = new IxRegion(w);
             IxLog.line("IX_REGION_PHASE", "w=" + w.id + " phase=armed experimental=1");
