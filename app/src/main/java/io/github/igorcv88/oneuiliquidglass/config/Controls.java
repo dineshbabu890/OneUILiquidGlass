@@ -1263,8 +1263,10 @@ public final class Controls {
                 .help("Quanto o sistema escurece a tela atrás do diálogo: 0 nenhum, máximo preto. Substitui o valor pedido pelo app. Ao vivo, a cada diálogo."));
         put(c("ix.tint", "Película escura da superfície").fmt(Format.PERCENT_255).in(IX, STD).all().step(1)
                 .help("Opacidade da cor própria do diálogo sobre o vidro. Menos deixa passar mais do fundo; nenhum branco é adicionado. Ao vivo."));
-        put(c("ix.blur", "Blur da região").fmt(Format.PX).in(IX, STD).all().step(1)
-                .help("Desfoque do fundo sob o diálogo com a lente do compositor ligada. Menos mostra mais a refração; abaixo de 10 px o compositor não refrata. Ao vivo."));
+        put(c("ix.blur", "Blur do cartão").fmt(Format.PX).in(IX, STD).all().step(1)
+                .help("Desfoque dentro do cartão, com a lente do compositor ligada. Independe do blur externo enquanto for maior ou igual a ele; a região nunca fica abaixo de 10 px, onde o compositor deixa de refratar. Ao vivo."));
+        put(c("ix.outblur", "Blur externo").fmt(Format.PX).in(IX, STD).all().step(1)
+                .help("Desfoque do sistema em toda a tela fora do cartão, junto do escurecimento. 0 desliga. Ao vivo, a cada diálogo."));
         put(c("sf.ix", "Lente do compositor").fmt(Format.CHOICE).in(IX, STD).all()
                 .choice("0", "Desligada", "Diálogo como antes (borda refrativa)")
                 .choice("1", "Ligada", "Lente na superfície inteira; exige reiniciar o userspace")

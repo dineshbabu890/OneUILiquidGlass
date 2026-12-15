@@ -171,11 +171,11 @@ public final class ConfigProvider extends ContentProvider {
             android.content.SharedPreferences prefs = Config.open(getContext());
             // The two switches, then the dialog's live values (IxSettings.LOOK_KEYS; null when unset).
             MatrixCursor cursor = new MatrixCursor(new String[] {Config.KEY_ENABLED, ProductFlags.INSTALLERX,
-                    "ix.dim", "ix.tint", "ix.blur"});
+                    "ix.dim", "ix.tint", "ix.blur", "ix.outblur"});
             cursor.addRow(new Object[] {
                     prefs.getBoolean(Config.KEY_ENABLED, false) ? 1 : 0,
                     prefs.getBoolean(ProductFlags.INSTALLERX, ProductFlags.defaultEnabled(ProductFlags.INSTALLERX)) ? 1 : 0,
-                    look(prefs, "ix.dim"), look(prefs, "ix.tint"), look(prefs, "ix.blur")
+                    look(prefs, "ix.dim"), look(prefs, "ix.tint"), look(prefs, "ix.blur"), look(prefs, "ix.outblur")
             });
             return cursor;
         }

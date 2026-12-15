@@ -360,6 +360,7 @@ public final class Applicability {
             // InstallerX operation dialog (diagnostics/installerx/IxLook; refract.h OULG_FS_IX_*).
             case "ix.dim":
             case "ix.tint":
+            case "ix.outblur":
                 return ACTIVE;
             case "ix.blur":
                 // Only the dialog's own compositor lens uses this region radius (sf.clear ix:1).

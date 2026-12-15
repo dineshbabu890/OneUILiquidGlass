@@ -57,6 +57,9 @@ final class IxWindows {
         java.lang.ref.WeakReference<Window> window;
         /** The app's dim before lowerDim changed it; NaN while unchanged. Main thread. */
         float originalDim = Float.NaN;
+        /** The app's blur-behind (flag, radius) before ix.outblur changed it; -1 while unchanged. */
+        int originalBlurRadius = -1;
+        boolean originalBlurFlag;
         final IxMaterial material = new IxMaterial(this);
 
         /**
@@ -64,7 +67,13 @@ final class IxWindows {
          * black), through the Dialog's Window so a later attribute update by the app keeps it. Once
          * per window; never adds a dim where the app has none.
          */
-        void lowerDim(float wanted) {
+        void lowerDim(float wanted) { lowerDim(wanted, 0); }
+
+        /**
+         * The dim and, with outBlur > 0, the system blur behind the dialog (ix.outblur, px): the
+         * whole screen outside the card, on the dim layer. Windows that do not dim are left alone.
+         */
+        void lowerDim(float wanted, int outBlur) {
             Window wd = window == null ? null : window.get();
             if (wd == null || removed) { IxLog.line("IX_LOOK", "w=" + id + " dim=skip reason=no-window"); return; }
             MAIN.post(() -> {
@@ -78,8 +87,27 @@ final class IxWindows {
                         if (Float.isNaN(originalDim)) originalDim = a.dimAmount;
                         wd.setDimAmount(to);
                     }
+                    if (Build.VERSION.SDK_INT >= 31) blurBehind(wd, outBlur);
                 } catch (RuntimeException | LinkageError e) { IxLog.error("IX_LOOK_FAILED", e); }
             });
+        }
+
+        @android.annotation.TargetApi(31)
+        private void blurBehind(Window wd, int outBlur) {
+            WindowManager.LayoutParams a = wd.getAttributes();
+            boolean dims = (a.flags & WindowManager.LayoutParams.FLAG_DIM_BEHIND) != 0;
+            boolean flag = (a.flags & WindowManager.LayoutParams.FLAG_BLUR_BEHIND) != 0;
+            int radius = a.getBlurBehindRadius();
+            boolean cross = wd.getWindowManager() != null && wd.getWindowManager().isCrossWindowBlurEnabled();
+            boolean apply = dims && outBlur > 0 && (!flag || radius != outBlur);
+            IxLog.line("IX_LOOK", "w=" + id + " outblur=" + (flag ? radius : 0) + "->" + (apply ? outBlur : "kept")
+                    + " dims=" + (dims ? 1 : 0) + " crossWindowBlur=" + (cross ? 1 : 0));
+            if (!apply) return;
+            if (originalBlurRadius < 0) { originalBlurRadius = radius; originalBlurFlag = flag; }
+            wd.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+            WindowManager.LayoutParams b = wd.getAttributes();
+            b.setBlurBehindRadius(outBlur);
+            wd.setAttributes(b);
         }
 
         /** Gives the app's own dim back (validation: switching to the native phase). */
@@ -88,7 +116,15 @@ final class IxWindows {
             if (wd == null) return;
             MAIN.post(() -> {
                 try {
-                    if (removed || Float.isNaN(originalDim)) return;
+                    if (removed) return;
+                    if (Build.VERSION.SDK_INT >= 31 && originalBlurRadius >= 0) {
+                        if (!originalBlurFlag) wd.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+                        WindowManager.LayoutParams b = wd.getAttributes();
+                        b.setBlurBehindRadius(originalBlurRadius);
+                        wd.setAttributes(b);
+                        originalBlurRadius = -1;
+                    }
+                    if (Float.isNaN(originalDim)) return;
                     IxLog.line("IX_LOOK", "w=" + id + " dim=restore->" + IxFormat.f(originalDim));
                     wd.setDimAmount(originalDim);
                     originalDim = Float.NaN;

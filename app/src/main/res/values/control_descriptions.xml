@@ -26,8 +26,9 @@
     <string name="control_description_iconmode">Controls which notification app icons are converted to a background-free monochrome glyph. System and service icons are treated by default; user-selected icon packs are preserved.</string>
     <string name="control_description_icontone">Matches monochrome notification icons to the text color.</string>
     <string name="control_description_ior">Sets the refractive index used by the physical model.</string>
-    <string name="control_description_ix_blur">Blur of the backdrop under the dialog while the dialog\'s compositor lens is compiled (sf.clear ix:1). Lower shows more of the refraction; below 10 px the compositor mixes in the sharp image and does not refract. Live.</string>
+    <string name="control_description_ix_blur">Blur inside the card while the dialog\'s compositor lens is on. Independent of the outer blur as long as it is at least that; the region never goes below 10 px, where the compositor stops refracting. Live.</string>
     <string name="control_description_ix_dim">How much the system darkens the screen behind the InstallerX operation dialog. 0 none, maximum black; it replaces what the app asks for. Live, per dialog.</string>
+    <string name="control_description_ix_outblur">System blur over the whole screen outside the card, with the dim. 0 turns it off. Live, per dialog.</string>
     <string name="control_description_ix_tint">Opacity of the dialog\'s own colour over the glass. Lower lets more of the backdrop through; no white is added. Live.</string>
     <string name="control_description_kgblurpath">Selects where lock screen blur is drawn when the dynamic lens is active.</string>
     <string name="control_description_kgblurradius">Controls lock screen card blur. Automatic follows pop-up blur or blur under the dynamic lens.</string>

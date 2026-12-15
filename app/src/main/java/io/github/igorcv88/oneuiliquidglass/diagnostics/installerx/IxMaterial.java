@@ -211,7 +211,7 @@ final class IxMaterial {
             } finally { canvas.restoreToCount(save); }
             if (dialog) {
                 fills++;
-                if (!dimmed && !local) { dimmed = true; win.lowerDim(look.dim); }
+                if (!dimmed && !local) { dimmed = true; win.lowerDim(look.dim, look.outBlur); }
                 separators(canvas, a, ln, coord, w, density, paint.getColor());
             }
             if (IxGate.validation && reports++ < 24)
@@ -228,9 +228,10 @@ final class IxMaterial {
      */
     private void separators(Canvas canvas, ComposeAbi a, Object container, Object coord, float w, float d, int fill) {
         List<int[]> group = actionGroup(a, container, coord, w, d);
-        float[] lines = IxSurface.separators(group.toArray(new int[0][]), d);
+        float[] lines = IxSurface.separators(group.toArray(new int[0][]), d, w);
         if (IxGate.validation && reports < 24)
-            IxLog.line("IX_SEPARATORS","w="+win.id+" actions="+group.size()+" lines="+lines.length/4);
+            IxLog.line("IX_SEPARATORS","w="+win.id+" actions="+group.size()+" lines="+lines.length/4
+                    +" first="+(lines.length >= 4 ? (int) lines[1] + "@" + (int) lines[0] + "-" + (int) lines[2] : "-"));
         if (lines.length == 0) return;
         separator.setColor(Color.red(fill) > 150 ? 0x35000000 : 0x40ffffff);
         separator.setStrokeWidth(Math.max(1f, d*.45f));
@@ -261,7 +262,7 @@ final class IxMaterial {
             }
             q.addAll(a.children(n));
         }
-        if (rects.size() < 2) return Collections.emptyList();
+        if (rects.isEmpty()) return Collections.emptyList();
         int last = 0;
         for (int i = 1; i < rects.size(); i++) if (rects.get(i)[3] > rects.get(last)[3]) last = i;
         float slack = 8 * d;
@@ -359,11 +360,12 @@ final class IxMaterial {
         if (body == null) body = BackgroundBlurBridge.create(win.root);
         if (lens) {
             if (edge != null) { edge.release(); edge = null; sent = -1; }
-            if (sent != radius || sentBlur != look.blur) {
+            int region = IxLook.cardRegion(look.blur, look.outBlur, true);
+            if (sent != radius || sentBlur != region) {
                 Arrays.fill(corners, IxLook.ixTag(radius));
-                body.update(look.blur, 0, corners);
+                body.update(region, 0, corners);
                 sent = radius;
-                sentBlur = look.blur;
+                sentBlur = region;
             }
             body.draw(c, bounds);
             return;

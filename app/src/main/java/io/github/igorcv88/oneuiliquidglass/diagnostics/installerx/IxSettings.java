@@ -22,7 +22,7 @@ final class IxSettings {
     /** Re-reads {@link #values} (provider only; LSPosed's values are live already). */
     final Runnable refresh;
     /** The live dialog settings this process may read, in the provider's column order after the switches. */
-    static final String[] LOOK_KEYS = {IxLook.DIM, IxLook.TINT, IxLook.BLUR};
+    static final String[] LOOK_KEYS = {IxLook.DIM, IxLook.TINT, IxLook.BLUR, IxLook.OUT_BLUR};
 
     private IxSettings(boolean readable, boolean master, boolean flag, java.util.function.BooleanSupplier live,
             java.util.function.Function<String, String> values) {

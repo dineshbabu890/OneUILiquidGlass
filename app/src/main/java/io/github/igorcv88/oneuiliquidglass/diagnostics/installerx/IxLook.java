@@ -13,9 +13,14 @@ package io.github.igorcv88.oneuiliquidglass.diagnostics.installerx;
  *   never added to one that does not. The property also takes {@code native}: the app's value.</li>
  *   <li>{@code ix.tint}: alpha (0..255) of the dialog's own surface colour over the glass, default 32.
  *   Lower lets more of the backdrop through; no white is added.</li>
- *   <li>{@code ix.blur}: region blur in px (10..64, default 16) while the compositor compiled the
- *   dialog lens ({@code debug.oulg.sf.clear} ix:1); below 10 RenderEngine crossfades the sharp
- *   image and the lens is not drawn.</li>
+ *   <li>{@code ix.blur}: the card's own blur in px (0..150, default 16) while the compositor compiled
+ *   the dialog lens ({@code debug.oulg.sf.clear} ix:1). The card's backdrop already carries the blur
+ *   behind ({@code ix.outblur}), and two blurs compose as sqrt(a^2 + b^2), so the region gets
+ *   sqrt(blur^2 - outblur^2): the card shows its own value, not the sum, whenever blur >= outblur.
+ *   The region never goes below 10 px (below it RenderEngine crossfades the sharp image and the lens
+ *   is not drawn), so the card is at least sqrt(outblur^2 + 100).</li>
+ *   <li>{@code ix.outblur}: the system blur behind the dialog in px (0..150, default 0 = none), on
+ *   the dim layer: everything outside the card.</li>
  *   <li>{@code debug.oulg.ix.lens} (property only): without the dialog lens, the profile-3 edge
  *   region's strength: empty or {@code high} k = 1.108 where the tag can carry it, {@code base} 0.65.</li>
  * </ul>
@@ -24,7 +29,8 @@ final class IxLook {
     static final String DIM = "ix.dim", TINT = "ix.tint", BLUR = "ix.blur";
     static final String LENS = "debug.oulg.ix.lens", CLEAR = "debug.oulg.sf.clear";
     static final float DEFAULT_DIM = 0.40f;
-    static final int DEFAULT_TINT = 32, BASE_TINT = 64, DEFAULT_BLUR = 16, MIN_BLUR = 10, MAX_BLUR = 64;
+    static final int DEFAULT_TINT = 32, BASE_TINT = 64, DEFAULT_BLUR = 16, MIN_BLUR = 10, MAX_BLUR = 150;
+    static final String OUT_BLUR = "ix.outblur";
     /** Profile-3 fractions: 0.875 decodes to k = 0.65, 0.9375 to k = 1.108 (refract.h OULG_STRENGTH). */
     static final float BASE_FRACTION = 0.875f, HIGH_FRACTION = 0.9375f;
     /** The dialog lens carrier (refract.h OULG_FS_IX_*): r fraction 0.75, decoded as profile 4. */
@@ -40,13 +46,17 @@ final class IxLook {
     /** NaN: keep the app's dim. */
     final float dim;
     final int tint, blur;
+    /** The system blur behind the dialog (px, 0 = none). */
+    final int outBlur;
     final boolean highLens;
     /** The running compositor compiled the dialog lens (sf.clear ix:1). */
     final boolean ix;
 
-    IxLook(float dim, int tint, int blur, boolean highLens, boolean ix) {
-        this.dim = dim; this.tint = tint; this.blur = blur; this.highLens = highLens; this.ix = ix;
+    IxLook(float dim, int tint, int blur, int outBlur, boolean highLens, boolean ix) {
+        this.dim = dim; this.tint = tint; this.blur = blur; this.outBlur = outBlur; this.highLens = highLens; this.ix = ix;
     }
+
+    IxLook(float dim, int tint, int blur, boolean highLens, boolean ix) { this(dim, tint, blur, 0, highLens, ix); }
 
     IxLook(float dim, int tint, boolean highLens) { this(dim, tint, DEFAULT_BLUR, highLens, false); }
 
@@ -55,11 +65,11 @@ final class IxLook {
         if (r != null) {
             try { r.run(); } catch (RuntimeException e) { IxLog.line("IX_LOOK_SOURCE", "refresh=failed " + e.getClass().getSimpleName()); }
         }
-        String d = number("ix.dim"), t = number("ix.tint"), b = number("ix.blur");
-        IxLook look = new IxLook(dim(d), tint(t), blur(b), highLens(IxGate.read(LENS)), compiled(IxGate.read(CLEAR)));
+        String d = number("ix.dim"), t = number("ix.tint"), b = number("ix.blur"), o = number("ix.outblur");
+        IxLook look = new IxLook(dim(d), tint(t), blur(b), outBlur(o), highLens(IxGate.read(LENS)), compiled(IxGate.read(CLEAR)));
         // Metadata only: where the values came from, what was read (null = unset) and what is applied.
         IxLog.line("IX_LOOK_SOURCE", "source=" + source + " refresh=" + (r != null ? 1 : 0)
-                + " raw=" + d + "," + t + "," + b + " look=" + look);
+                + " raw=" + d + "," + t + "," + b + "," + o + " look=" + look);
         return look;
     }
 
@@ -98,13 +108,32 @@ final class IxLook {
         } catch (NumberFormatException e) { return DEFAULT_TINT; }
     }
 
-    /** Region blur: default 16, raised to 10 (no refraction below it), at most 64. */
+    /** The card's blur: default 16, 0..150. */
     static int blur(String v) {
         if (v == null || v.isEmpty()) return DEFAULT_BLUR;
         try {
             int i = Math.round(Float.parseFloat(v));
-            return Math.max(MIN_BLUR, Math.min(MAX_BLUR, i));
+            return Math.max(0, Math.min(MAX_BLUR, i));
         } catch (NumberFormatException e) { return DEFAULT_BLUR; }
+    }
+
+    /** The blur behind the dialog: default 0 (none), 0..150. */
+    static int outBlur(String v) {
+        if (v == null || v.isEmpty()) return 0;
+        try {
+            return Math.max(0, Math.min(MAX_BLUR, Math.round(Float.parseFloat(v))));
+        } catch (NumberFormatException e) { return 0; }
+    }
+
+    /**
+     * The region radius that gives the card `card` px of blur over a backdrop already blurred by
+     * `out` px: sqrt(card^2 - out^2) (Gaussian blurs compose in quadrature), 0 when out already
+     * exceeds it; with the lens at least {@link #MIN_BLUR}.
+     */
+    static int cardRegion(int card, int out, boolean lens) {
+        double r = Math.sqrt(Math.max(0.0, (double) card * card - (double) out * out));
+        int i = (int) Math.round(r);
+        return lens ? Math.max(MIN_BLUR, i) : i;
     }
 
     static boolean highLens(String v) { return !"base".equals(v); }
@@ -143,6 +172,7 @@ final class IxLook {
 
     @Override public String toString() {
         return "dim=" + (Float.isNaN(dim) ? "native" : IxFormat.f(dim)) + " tint=" + tint + " blur=" + blur
+                + " outblur=" + outBlur + " region=" + cardRegion(blur, outBlur, ix)
                 + " lens=" + (ix ? "ix" : highLens ? "high" : "base");
     }
 }

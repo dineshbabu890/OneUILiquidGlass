@@ -26,8 +26,9 @@
     <string name="control_description_iconmode">Define quais ícones de aplicativos nas notificações serão convertidos em símbolos monocromáticos sem fundo. Ícones do sistema e de serviços são tratados por padrão; os packs escolhidos pelo usuário são preservados.</string>
     <string name="control_description_icontone">Ajusta os ícones monocromáticos das notificações à cor do texto.</string>
     <string name="control_description_ior">Define o índice de refração usado pelo modelo físico.</string>
-    <string name="control_description_ix_blur">Desfoque do fundo sob o diálogo enquanto a lente do compositor do diálogo está compilada (sf.clear ix:1). Menos mostra mais a refração; abaixo de 10 px o compositor mistura a imagem nítida e não refrata. Ao vivo.</string>
+    <string name="control_description_ix_blur">Desfoque dentro do cartão, com a lente do compositor ligada. Independe do blur externo enquanto for maior ou igual a ele; a região nunca fica abaixo de 10 px, onde o compositor deixa de refratar. Ao vivo.</string>
     <string name="control_description_ix_dim">Quanto o sistema escurece a tela atrás do diálogo de operação do InstallerX. 0 nenhum, máximo preto; substitui o valor pedido pelo app. Ao vivo, a cada diálogo.</string>
+    <string name="control_description_ix_outblur">Desfoque do sistema em toda a tela fora do cartão, junto do escurecimento. 0 desliga. Ao vivo, a cada diálogo.</string>
     <string name="control_description_ix_tint">Opacidade da cor própria do diálogo sobre o vidro. Menos deixa passar mais do fundo; nenhum branco é adicionado. Ao vivo.</string>
     <string name="control_description_kgblurpath">Seleciona onde o desfoque da tela de bloqueio é desenhado quando a lente dinâmica está ativa.</string>
     <string name="control_description_kgblurradius">Controla o desfoque dos cartões da tela de bloqueio. Em automático, segue o desfoque do pop-up ou sob a lente dinâmica.</string>

@@ -27,8 +27,9 @@ final class ControlTitles {
             case "Barra de status sobre fundo colorido": return R.string.control_title_de327df14533;
             case "Blur adicional da borda": return R.string.control_title_23295f63368a;
             case "Blur adicional do miolo": return R.string.control_title_ceef7c43b465;
-            case "Blur da região": return R.string.control_title_106846146a6b;
             case "Blur da região refrativa": return R.string.control_title_f7e7d1c5c2d3;
+            case "Blur do cartão": return R.string.control_title_6ce54ffda74e;
+            case "Blur externo": return R.string.control_title_b14a261ce287;
             case "Blur próprio dos cartões": return R.string.control_title_55856966f95d;
             case "Borda aditiva (compatibilidade P3)": return R.string.control_title_fe0c016c9945;
             case "Borda sobre fundo colorido": return R.string.control_title_6e66817a4666;

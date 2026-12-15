@@ -36,6 +36,7 @@ final class ControlDescriptions {
             case "ior": return R.string.control_description_ior;
             case "ix.blur": return R.string.control_description_ix_blur;
             case "ix.dim": return R.string.control_description_ix_dim;
+            case "ix.outblur": return R.string.control_description_ix_outblur;
             case "ix.tint": return R.string.control_description_ix_tint;
             case "kgblurpath": return R.string.control_description_kgblurpath;
             case "kgblurradius": return R.string.control_description_kgblurradius;
