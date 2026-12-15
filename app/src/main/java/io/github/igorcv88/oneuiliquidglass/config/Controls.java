@@ -1266,7 +1266,7 @@ public final class Controls {
         put(c("ix.blur", "Blur do cartão").fmt(Format.PX).in(IX, STD).all().step(1)
                 .help("Desfoque dentro do cartão, com a lente do compositor ligada. Independe do blur externo enquanto for maior ou igual a ele; a região nunca fica abaixo de 10 px, onde o compositor deixa de refratar. Ao vivo."));
         put(c("ix.outblur", "Blur externo").fmt(Format.PX).in(IX, STD).all().step(1)
-                .help("Desfoque do sistema em toda a tela fora do cartão, junto do escurecimento. 0 desliga. Ao vivo, a cada diálogo."));
+                .help("Desfoque em toda a tela fora do cartão, desenhado pelo próprio diálogo (independente do blur do cartão e do blur de janelas do sistema). 0 desliga. Ao vivo, a cada diálogo."));
         put(c("sf.ix", "Lente do compositor").fmt(Format.CHOICE).in(IX, STD).all()
                 .choice("0", "Desligada", "Diálogo como antes (borda refrativa)")
                 .choice("1", "Ligada", "Lente na superfície inteira; exige reiniciar o userspace")

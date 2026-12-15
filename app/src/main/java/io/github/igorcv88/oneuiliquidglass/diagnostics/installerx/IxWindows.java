@@ -87,9 +87,80 @@ final class IxWindows {
                         if (Float.isNaN(originalDim)) originalDim = a.dimAmount;
                         wd.setDimAmount(to);
                     }
-                    if (Build.VERSION.SDK_INT >= 31) blurBehind(wd, outBlur);
+                    if (outBlur > 0 && Build.VERSION.SDK_INT >= 31) widen(wd);
                 } catch (RuntimeException | LinkageError e) { IxLog.error("IX_LOOK_FAILED", e); }
             });
+        }
+
+        /**
+         * ix.outblur: the window grows to the whole display so the outer blur can be a region of the
+         * dialog's own layer, drawn under the card's region and sampling the same backdrop (the
+         * card's blur stays its own; cross-window blur is not involved). The content keeps the exact
+         * box it had: android:id/content is padded by the difference, corrected after each layout
+         * until it matches. frame is the window's old box on screen: a gesture that starts outside
+         * it is what used to land outside the window and is handed to the Dialog as such.
+         */
+        boolean wide;
+        final Rect frame = new Rect();
+        private final Rect contentBox = new Rect();
+        private int corrections;
+        boolean outsideGesture;
+
+        @android.annotation.TargetApi(31)
+        private void widen(Window wd) {
+            if (wide) return;
+            WindowManager.LayoutParams a = wd.getAttributes();
+            View content = root.findViewById(android.R.id.content);
+            String skip = !(wd.getCallback() instanceof Dialog) ? "no-dialog"
+                    : (a.flags & WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL) != 0 ? "not-touch-modal"
+                    : content == null ? "no-content" : root.getWidth() <= 0 ? "not-laid-out" : null;
+            if (skip != null) { IxLog.line("IX_WIDE", "w=" + id + " skip=" + skip); return; }
+            Rect d = wd.getWindowManager().getCurrentWindowMetrics().getBounds();
+            int[] xy = new int[2];
+            root.getLocationOnScreen(xy);
+            frame.set(xy[0], xy[1], xy[0] + root.getWidth(), xy[1] + root.getHeight());
+            content.getLocationOnScreen(xy);
+            contentBox.set(xy[0] + content.getPaddingLeft(), xy[1] + content.getPaddingTop(),
+                    xy[0] + content.getWidth() - content.getPaddingRight(), xy[1] + content.getHeight() - content.getPaddingBottom());
+            wide = true;
+            content.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+                @Override public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                    if (removed || corrections >= 4) { v.removeOnLayoutChangeListener(this); return; }
+                    int[] at = new int[2];
+                    v.getLocationOnScreen(at);
+                    int dl = contentBox.left - (at[0] + v.getPaddingLeft()), dt = contentBox.top - (at[1] + v.getPaddingTop());
+                    int dr = (at[0] + v.getWidth() - v.getPaddingRight()) - contentBox.right;
+                    int db = (at[1] + v.getHeight() - v.getPaddingBottom()) - contentBox.bottom;
+                    if (dl == 0 && dt == 0 && dr == 0 && db == 0) {
+                        IxLog.line("IX_WIDE", "w=" + id + " content=kept box=" + contentBox.toShortString() + " corrections=" + corrections);
+                        v.removeOnLayoutChangeListener(this);
+                        return;
+                    }
+                    corrections++;
+                    v.setPadding(Math.max(0, v.getPaddingLeft() + dl), Math.max(0, v.getPaddingTop() + dt),
+                            Math.max(0, v.getPaddingRight() + dr), Math.max(0, v.getPaddingBottom() + db));
+                }
+            });
+            // First estimate: the content keeps its margins to the old window box.
+            content.setPadding(content.getPaddingLeft() + frame.left - d.left, content.getPaddingTop() + frame.top - d.top,
+                    content.getPaddingRight() + d.right - frame.right, content.getPaddingBottom() + d.bottom - frame.bottom);
+            a.width = WindowManager.LayoutParams.MATCH_PARENT;
+            a.height = WindowManager.LayoutParams.MATCH_PARENT;
+            a.x = 0;
+            a.y = 0;
+            a.gravity = android.view.Gravity.TOP | android.view.Gravity.START;
+            a.setFitInsetsTypes(0);
+            a.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+            wd.setAttributes(a);
+            IxLog.line("IX_WIDE", "w=" + id + " frame=" + frame.toShortString() + " display=" + d.toShortString()
+                    + " content=" + contentBox.toShortString());
+        }
+
+        /** Whether a point of this window (its own coordinates) lies outside the old window box. */
+        boolean outsideFrame(float x, float y) {
+            int[] xy = new int[2];
+            root.getLocationOnScreen(xy);
+            return !frame.contains(Math.round(x) + xy[0], Math.round(y) + xy[1]);
         }
 
         @android.annotation.TargetApi(31)
@@ -320,9 +391,42 @@ final class IxWindows {
         try {
             XposedBridge.hookMethod(Dialog.class.getDeclaredMethod("show"), DIALOG_SHOW); hooked++;
             XposedBridge.hookMethod(Dialog.class.getDeclaredMethod("dismiss"), DIALOG_DISMISS); hooked++;
+            XposedBridge.hookMethod(Dialog.class.getDeclaredMethod("dispatchTouchEvent", android.view.MotionEvent.class), DIALOG_TOUCH); hooked++;
         } catch (Throwable t) { IxLog.error("IX_HOOK_DIALOG", t); }
         IxLog.line("IX_HOOK", "windows=" + hooked);
     }
+
+    /**
+     * A widened dialog (ix.outblur): a gesture that starts outside the old window box used to reach
+     * the Dialog out of its bounds, where no view takes it and Dialog.onTouchEvent decides (cancel on
+     * touch outside, when the app allows it). The same gesture is now inside the window; it is kept
+     * from the views and its release is handed to onTouchEvent as ACTION_OUTSIDE, which the platform
+     * treats exactly like a release out of bounds (Window.shouldCloseOnTouch, the Dialog's
+     * cancelable and close-on-touch-outside flags, the app's own override).
+     */
+    private static final XC_MethodHook DIALOG_TOUCH = new XC_MethodHook() {
+        @Override protected void beforeHookedMethod(MethodHookParam p) {
+            Dialog dialog = (Dialog) p.thisObject;
+            Window w = dialog.getWindow();
+            if (w == null) return;
+            Win win = WINDOWS.get(w.peekDecorView());
+            if (win == null || !win.wide) return;
+            android.view.MotionEvent ev = (android.view.MotionEvent) p.args[0];
+            int action = ev.getActionMasked();
+            if (action == android.view.MotionEvent.ACTION_DOWN) win.outsideGesture = win.outsideFrame(ev.getX(), ev.getY());
+            if (!win.outsideGesture) return;
+            if (action == android.view.MotionEvent.ACTION_UP && win.outsideFrame(ev.getX(), ev.getY())) {
+                android.view.MotionEvent outside = android.view.MotionEvent.obtain(ev);
+                outside.setAction(android.view.MotionEvent.ACTION_OUTSIDE);
+                try {
+                    boolean handled = dialog.onTouchEvent(outside);
+                    IxLog.line("IX_WIDE", "w=" + win.id + " touch=outside handled=" + handled);
+                } finally { outside.recycle(); }
+            }
+            if (action == android.view.MotionEvent.ACTION_UP || action == android.view.MotionEvent.ACTION_CANCEL) win.outsideGesture = false;
+            p.setResult(true);
+        }
+    };
 
     private static final XC_MethodHook ADD = new XC_MethodHook() {
         @Override protected void afterHookedMethod(MethodHookParam p) {

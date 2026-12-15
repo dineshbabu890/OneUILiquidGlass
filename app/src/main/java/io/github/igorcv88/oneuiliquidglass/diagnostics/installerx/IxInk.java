@@ -87,4 +87,15 @@ final class IxInk {
     static String name(int ink) {
         return ink == DARK_INK ? "dark" : ink == LIGHT_INK ? "light" : ink == PENDING ? "pending" : "unknown";
     }
+
+    /** Pixels of the mask (alpha > half) that the glyph also covers, over the mask's pixels. */
+    static float coverage(int[] glyph, int[] mask) {
+        int in = 0, covered = 0;
+        for (int i = 0; i < mask.length; i++) {
+            if ((mask[i] >>> 24) <= 127) continue;
+            in++;
+            if ((glyph[i] >>> 24) > 127) covered++;
+        }
+        return in == 0 ? 1f : covered / (float) in;
+    }
 }
