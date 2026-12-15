@@ -27,7 +27,7 @@ import io.github.igorcv88.oneuiliquidglass.glass.Tuning;
  * a bright bent contour and a stronger thickness shadow. One shader per node (uniforms are
  * snapshotted per draw). A shader that cannot be built leaves the uniform rim (QS_OPTICS_FAILED).
  */
-final class QsCapsuleOptics {
+public final class QsCapsuleOptics {
     private static volatile boolean broken;
     /** Runs once, on the main thread, when the optics stop: the full rim comes back. */
     private volatile Runnable failed = () -> {};
@@ -102,7 +102,7 @@ final class QsCapsuleOptics {
      * {@code w x h}: the inner box (px), {@code radius} its corner radius, {@code light}: the
      * backdrop is a light scene. Main/render thread of the draw; never throws.
      */
-    boolean draw(Object node, Canvas canvas, float x, float y, float w, float h, float radius, float density, boolean light) {
+    public boolean draw(Object node, Canvas canvas, float x, float y, float w, float h, float radius, float density, boolean light) {
         return draw(node, canvas, x, y, w, h, radius, density, light, false);
     }
 

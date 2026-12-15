@@ -1,0 +1,294 @@
+name: InstallerX official build symbol map
+# OULG resolves InstallerX hook targets in an official (R8-obfuscated) release through a symbol
+# table extracted from that release's R8 mapping. Upstream publishes no mapping, so this workflow
+# rebuilds the official tag and accepts the mapping only when the rebuilt dex are byte-identical
+# or declare exactly the same identifiers as the official APK's dex.
+#
+# GitHub cannot deliver another repository's release events, so a schedule polls upstream's
+# latest release. A tag whose table is already committed ends after the resolve job. A new one is
+# reproduced with read-only permissions (upstream code never sees a write token), and a separate
+# publish job, which runs no upstream code, validates the table and commits it to the default branch.
+on:
+  pull_request:
+    paths:
+      - .github/workflows/installerx-official-map.yml
+      - tools/installerx/**
+  schedule:
+    - cron: "41 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Official release tag (empty = latest stable)
+        required: false
+        default: ""
+      force:
+        description: Regenerate even if a table for every variant is committed (e.g. a republished tag)
+        type: boolean
+        required: false
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: ix-official-map-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  UPSTREAM: wxxsfxyzm/InstallerX-Revived
+  TABLES: app/src/main/resources/oulg/installerx
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.rel.outputs.tag }}
+      needed: ${{ steps.rel.outputs.needed }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            app/src/main/resources/oulg/installerx
+            tools/installerx
+      - name: Latest official release and whether every variant has its table
+        id: rel
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_INPUT: ${{ inputs.tag }}
+          FORCE: ${{ inputs.force }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [[ -n "${TAG_INPUT:-}" ]]; then TAG="$TAG_INPUT"; else
+            TAG=$(gh api "repos/$UPSTREAM/releases/latest" --jq .tag_name)
+          fi
+          [[ "$TAG" =~ ^v?[0-9]+(\.[0-9]+){1,3}$ ]] || { echo "::error::unexpected tag"; exit 1; }
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          mapfile -t assets < <(gh api "repos/$UPSTREAM/releases/tags/$TAG" --jq '.assets[]|select(.name|endswith(".apk"))|.name')
+          [[ ${#assets[@]} -gt 0 ]] || { echo "::error::release $TAG has no APK"; exit 1; }
+          missing=0
+          for a in "${assets[@]}"; do
+            n=$(python3 -I tools/installerx/table_name.py "$TAG" "$a")
+            if [[ -f "$TABLES/$n" ]] && grep -qxF "$n" "$TABLES/index.txt"; then echo "present: $n"; else echo "missing: $n"; missing=1; fi
+          done
+          if [[ "$EVENT" == pull_request || "${FORCE:-false}" == true || $missing -eq 1 ]]; then
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "needed=false" >> "$GITHUB_OUTPUT"
+            echo "Every variant of $TAG already has a committed table." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  reproduce:
+    needs: resolve
+    if: needs.resolve.outputs.needed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      # Upstream resolves Miuix from GitHub Packages, which requires a token even for public
+      # packages. This job's token carries only contents:read and packages:read.
+      packages: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: oulg
+          persist-credentials: false
+
+      - name: Download the official release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.resolve.outputs.tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p official
+          gh api "repos/$UPSTREAM/releases/tags/$TAG" --jq '.assets[]|select(.name|endswith(".apk"))|.name+" "+.browser_download_url' > official/assets.txt
+          cat official/assets.txt
+          test -s official/assets.txt
+          while read -r name url; do
+            [[ "$name" =~ ^[A-Za-z0-9._+-]+\.apk$ ]] || { echo "::error::unexpected asset name"; exit 1; }
+            curl -fsSL --retry 3 -o "official/$name" "$url"
+          done < official/assets.txt
+          sha256sum official/*.apk
+
+      - name: Check out the upstream tag
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ env.UPSTREAM }}
+          ref: ${{ needs.resolve.outputs.tag }}
+          path: upstream
+          persist-credentials: false
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: zulu
+          java-version: "25"
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-disabled: true
+
+      - name: Read the official version name
+        id: ver
+        run: |
+          set -euo pipefail
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;35.0.0' >/dev/null
+          AAPT2="$ANDROID_HOME/build-tools/35.0.0/aapt2"
+          : > official/badging.txt
+          for apk in official/*.apk; do
+            line=$("$AAPT2" dump badging "$apk" | head -1)
+            echo "$(basename "$apk") $line" | tee -a official/badging.txt
+          done
+          NAMES=$(grep -o "versionName='[^']*'" official/badging.txt | sort -u)
+          [[ $(wc -l <<< "$NAMES") -eq 1 ]] || { echo "::error::assets disagree on versionName"; exit 1; }
+          echo "name=$(sed "s/versionName='\(.*\)'/\1/" <<< "$NAMES")" >> "$GITHUB_OUTPUT"
+
+      - name: Rebuild with the tag's own stable-release command
+        working-directory: upstream
+        env:
+          VERSION_NAME: ${{ steps.ver.outputs.name }}
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # The task names change between releases (flavours were dropped after 2.3.x), so take
+          # them from the release workflow shipped in the very tag being reproduced.
+          mapfile -t tasks < <(grep -oE '\bassemble[A-Za-z]*Release\b' .github/workflows/manual-stable-release.yml | sort -u)
+          [[ ${#tasks[@]} -gt 0 ]] || { echo "::error::no assemble task in the tag's release workflow"; exit 1; }
+          echo "tasks: ${tasks[*]}"
+          chmod +x gradlew
+          ./gradlew --no-daemon "${tasks[@]}" -PVERSION_NAME="$VERSION_NAME"
+
+      - name: Compare dex and extract the symbol table
+        env:
+          TAG: ${{ needs.resolve.outputs.tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          T=oulg/tools/installerx
+          dexset() { rm -rf "$2" && mkdir -p "$2" && unzip -q -o "$1" 'classes*.dex' -d "$2" && (cd "$2" && sha256sum classes*.dex | sort -k2); }
+          ids() { python3 -I "$T/dex_ids.py" "$1"/classes*.dex; }
+          status=0
+          for official in official/*.apk; do
+            base=$(basename "$official" .apk)
+            dexset "$official" "d/$base-official" > "out/$base-official-dex.txt"
+            ids "d/$base-official" > "out/$base-official-ids.txt"
+            match="" level=""
+            while IFS= read -r rebuilt; do
+              variant=$(basename "$(dirname "$(dirname "$rebuilt")")")
+              dexset "$rebuilt" "d/$base-rebuilt-$variant" > "out/$base-rebuilt-$variant-dex.txt"
+              if cmp -s "out/$base-official-dex.txt" "out/$base-rebuilt-$variant-dex.txt"; then
+                match=$variant level=bytes; break
+              fi
+              ids "d/$base-rebuilt-$variant" > "out/$base-rebuilt-$variant-ids.txt"
+              if cmp -s "out/$base-official-ids.txt" "out/$base-rebuilt-$variant-ids.txt"; then
+                match=$variant level=identifiers; break
+              fi
+              {
+                echo "-- $variant: dex bytes and identifiers differ"
+                echo "   only official: $(comm -23 "out/$base-official-ids.txt" "out/$base-rebuilt-$variant-ids.txt" | wc -l)  only rebuilt: $(comm -13 "out/$base-official-ids.txt" "out/$base-rebuilt-$variant-ids.txt" | wc -l)"
+                comm -3 "out/$base-official-ids.txt" "out/$base-rebuilt-$variant-ids.txt" | head -40
+              } >> "out/$base-diff.txt"
+            done < <(find upstream/app/build/outputs/apk -path '*/release/*.apk' | sort)
+            if [[ -z "$match" ]]; then
+              echo "$base: NOT REPRODUCED" | tee -a out/report.txt
+              cat "out/$base-diff.txt" | tee -a out/report.txt
+              status=1; continue
+            fi
+            mapping="upstream/app/build/outputs/mapping/${match}Release/mapping.txt"
+            [[ -s "$mapping" ]] || { echo "$base: reproduced by $match but $mapping is missing" | tee -a out/report.txt; status=1; continue; }
+            # "bytes": the dex files are identical. "identifiers": code bytes or constants differ but
+            # every type, field and method name and signature is identical, which is what a name
+            # mapping relies on. Each kept symbol is additionally checked against the official dex.
+            echo "$base: REPRODUCED ($level) by variant $match" | tee -a out/report.txt
+            python3 -I "$T/ix_symbols.py" "$mapping" "$T/symbols.txt" --ids "out/$base-official-ids.txt" \
+              --apk "$official" --label "$TAG $base reproduced=$level" > "out/ix-symbols-$base.txt"
+            cat "out/ix-symbols-$base.txt"
+            cp "$mapping" "out/mapping-$base.txt"
+            if grep -q ' missing-in-dex ' "out/ix-symbols-$base.txt"; then
+              echo "$base: a kept symbol is not declared by the official dex" | tee -a out/report.txt; status=1
+            fi
+          done
+          # A committed table must be exactly what this reproduction yields; a pull request fails otherwise.
+          for t in out/ix-symbols-*.txt; do
+            [[ -e "$t" ]] || continue
+            base=$(basename "$t" .txt); base=${base#ix-symbols-}
+            n=$(python3 -I "$T/table_name.py" "$TAG" "$base")
+            c="oulg/$TABLES/$n"
+            if [[ ! -f "$c" ]]; then echo "$n: not committed yet" | tee -a out/report.txt
+            elif cmp -s "$t" "$c"; then echo "$n: committed table matches" | tee -a out/report.txt
+            else
+              echo "$n: committed table DIFFERS from this reproduction" | tee -a out/report.txt
+              diff "$c" "$t" | tee -a out/report.txt || true
+              [[ "$GITHUB_EVENT_NAME" == pull_request ]] && status=1
+            fi
+          done
+          rm -f out/*-ids.txt
+          cat out/report.txt >> "$GITHUB_STEP_SUMMARY"
+          exit $status
+
+      - name: Keep the dex for analysis when reproduction fails
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: installerx-official-dex
+          path: d/
+          if-no-files-found: ignore
+          retention-days: 1
+
+      - name: Hand the tables to the publish job
+        uses: actions/upload-artifact@v7
+        with:
+          name: installerx-symbol-tables
+          path: out/ix-symbols-*.txt
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Keep the report and mapping for one day
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: installerx-official-symbols
+          path: out/
+          if-no-files-found: ignore
+          retention-days: 1
+
+  publish:
+    needs: [resolve, reproduce]
+    # Only from the default branch: pull requests verify, they never write.
+    if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Receive the tables (no upstream code runs in this job)
+        uses: actions/download-artifact@v8
+        with:
+          name: installerx-symbol-tables
+          path: ${{ runner.temp }}/tables
+      - name: Validate, place and commit
+        env:
+          TAG: ${{ needs.resolve.outputs.tag }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          added=()
+          for t in "$RUNNER_TEMP"/tables/ix-symbols-*.txt; do
+            python3 -I tools/installerx/check_table.py "$t"
+            base=$(basename "$t" .txt); base=${base#ix-symbols-}
+            name=$(python3 -I tools/installerx/table_name.py "$TAG" "$base")
+            [[ "$name" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "::error::unsafe table name"; exit 1; }
+            cp "$t" "$TABLES/$name"
+            grep -qxF "$name" "$TABLES/index.txt" || echo "$name" >> "$TABLES/index.txt"
+            added+=("$name")
+          done
+          [[ ${#added[@]} -gt 0 ]] || { echo "::error::no table received"; exit 1; }
+          git add "$TABLES"
+          if git diff --cached --quiet; then echo "Tables already current."; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -m "InstallerX: symbol table for official $TAG" -m "Reproduced and validated by run $GITHUB_RUN_ID: ${added[*]}"
+          for i in 1 2 3; do
+            git push origin "HEAD:$GITHUB_REF_NAME" && exit 0
+            git pull -q --rebase origin "$GITHUB_REF_NAME"
+          done
+          echo "::error::push failed"; exit 1

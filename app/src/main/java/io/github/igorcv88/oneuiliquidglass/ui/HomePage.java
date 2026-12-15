@@ -45,6 +45,9 @@ public final class HomePage implements Page {
     private LinearLayout clockRow;
     private final Map<String, Toggle> liveToggles = new LinkedHashMap<>();
     private final Map<String, LinearLayout> liveRows = new LinkedHashMap<>();
+    /** InstallerX Revived's own dialogs: a separate app, its own opt-in, native on unknown builds. */
+    private final Toggle installerxToggle;
+    private final LinearLayout installerxRow;
     private final MaterialPanel material;
     private final TextView testResult;
     private final Toggle traceToggle;
@@ -238,6 +241,20 @@ public final class HomePage implements Page {
 
         content.addView(surfaces, Ui.match());
 
+        content.addView(Ui.section(a, t, a.getString(R.string.home_apps)));
+        LinearLayout apps = Ui.card(a, t);
+        installerxToggle = new Toggle(a, t);
+        installerxToggle.setContentDescription(a.getString(R.string.home_installerx_glass));
+        installerxToggle.listener((x, on) -> {
+            host.model().flag(ProductFlags.INSTALLERX, on);
+            String label = a.getString(R.string.home_installerx);
+            host.feedback(a.getString(on ? R.string.home_surface_enabled : R.string.home_surface_disabled, label));
+        });
+        installerxRow = Ui.listRow(a, t, Icon.STACK, a.getString(R.string.home_installerx), "", installerxToggle);
+        installerxRow.setOnClickListener(v -> installerxToggle.toggleByUser());
+        apps.addView(installerxRow);
+        content.addView(apps, Ui.match());
+
         content.addView(Ui.section(a, t, host.activity().getString(R.string.home_test)));
         LinearLayout test = Ui.card(a, t);
         test.setPadding(t.dp(16), t.dp(16), t.dp(16), t.dp(8));
@@ -273,6 +290,18 @@ public final class HomePage implements Page {
         presets.setOnClickListener(v -> new PresetsSheet(host).show());
         style.addView(presets);
         content.addView(style, Ui.match());
+    }
+
+    /** Whether the installed InstallerX build has a shipped table; it is verified again when it opens. */
+    static String installerxStatus(android.content.Context c) {
+        io.github.igorcv88.oneuiliquidglass.diagnostics.installerx.IxCompatibility.Status s =
+                io.github.igorcv88.oneuiliquidglass.diagnostics.installerx.IxCompatibility.check(c.getPackageManager());
+        switch (s.kind) {
+            case SUPPORTED: return c.getString(R.string.installerx_supported, s.build);
+            case NOT_INSTALLED: return c.getString(R.string.installerx_not_installed);
+            case TEST_ONLY: return c.getString(R.string.installerx_test_only);
+            default: return c.getString(R.string.installerx_unsupported);
+        }
     }
 
     static String surfaceLabel(android.content.Context c, Controls.Surface surface) {
@@ -363,6 +392,12 @@ public final class HomePage implements Page {
             Ui.setSubtitle(liveRows.get(e.getKey()), !st.enabled ? host.activity().getString(R.string.home_glass_off) : on
                     ? host.activity().getString(R.string.home_verify) : host.activity().getString(R.string.home_experimental));
         }
+        boolean installerxOn = "1".equals(st.shown(ProductFlags.INSTALLERX));
+        installerxToggle.set(installerxOn, true);
+        Ui.enable(installerxToggle, st.enabled);
+        String compat = installerxStatus(host.activity());
+        Ui.setSubtitle(installerxRow, !st.enabled ? host.activity().getString(R.string.home_glass_off)
+                : installerxOn ? host.activity().getString(R.string.installerx_on, compat) : compat);
         if (clockRow != null) {
             boolean glass = "1".equals(st.shown(ProductFlags.CLOCK_GLASS));
             boolean apple = "1".equals(st.shown(ProductFlags.CLOCK_ADAPTIVE));

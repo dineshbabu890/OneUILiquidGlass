@@ -20,9 +20,15 @@ public final class ProductFlags {
     public static final String CLOCK_DEPTH = "surface.clock.depth.enabled";
     /** Independent date-line styling (font and translucency), opt-in: off by default, Samsung's date. */
     public static final String CLOCK_DATE = "surface.clock.date.enabled";
+    /**
+     * Glass on InstallerX Revived's install/uninstall dialogs (its own process, not SystemUI). Off by
+     * default; a build without a verified symbol table stays native whatever this says.
+     */
+    public static final String INSTALLERX = "surface.installerx.enabled";
     public static final List<String> OPT_IN =
             Collections.unmodifiableList(Arrays.asList(QUICK_SETTINGS, LIVE_ACTIVITY, NOW_BAR, TOAST,
-                    CLOCK_GLASS, CLOCK_ADAPTIVE, CLOCK_GEOMETRY, CLOCK_FILL, CLOCK_DEPTH, CLOCK_DATE));
+                    CLOCK_GLASS, CLOCK_ADAPTIVE, CLOCK_GEOMETRY, CLOCK_FILL, CLOCK_DEPTH, CLOCK_DATE,
+                    INSTALLERX));
     public static final List<String> SURFACES =
             Collections.unmodifiableList(Arrays.asList("headsup", "keyguard", "shade"));
     public static final List<String> FEATURES =

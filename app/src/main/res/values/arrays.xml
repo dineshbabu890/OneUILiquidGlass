@@ -7,5 +7,7 @@
         <item>com.samsung.android.sidegesturepad</item>
         <item>com.google.android.packageinstaller</item>
         <item>com.android.settings</item>
+        <item>com.rosan.installer.x.revived</item>
+        <item>com.rosan.installer.x.revived.test</item>
     </string-array>
 </resources>

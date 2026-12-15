@@ -15,6 +15,9 @@ public final class Config {
     public static final String INSTALLER_PACKAGE = "com.google.android.packageinstaller";
     public static final android.net.Uri INSTALLER_CONFIG =
             android.net.Uri.parse("content://" + AUTHORITY + "/v1/installer");
+    /** InstallerX Revived (release and its .test build): master switch and its own opt-in only. */
+    public static final android.net.Uri INSTALLERX_CONFIG =
+            android.net.Uri.parse("content://" + AUTHORITY + "/v1/installerx");
     public static final String SETTINGS_PACKAGE = "com.android.settings";
     public static final android.net.Uri CONNECTIVITY_CONFIG =
             android.net.Uri.parse("content://" + AUTHORITY + "/v1/connectivity");
