@@ -327,21 +327,6 @@ public final class SemBlurBridge implements Backdrop {
      */
     public static boolean reliableTag(float radius) { return radius > 42f && radius < 127.5f; }
     /**
-     * The corner radius the approved pop-ups (heads-up, BackgroundBlurBridge lens route) send for a
-     * card of this radius: the same profile and strength, so another surface tagged with it takes the
-     * heads-up material (and Clear Glass, lift and edge light, when compiled) exactly as a pop-up does.
-     * -1 where the compositor refraction is off or the radius cannot carry a reliable tag.
-     */
-    public static float popupTag(float radius) {
-        if (!Tuning.get().sfRefract || !reliableTag(radius)) return -1f;
-        return cornerTag(radius, profile(false));
-    }
-    /** The blur radius (px) of the pop-ups' compositor region (the heads-up lens route), or -1. */
-    public static int popupBlurPx() {
-        Tuning t = Tuning.get();
-        return BackgroundBlurBridge.lensPx(t.kgBlurRadius, t.semRadiusLens, true);
-    }
-    /**
      * The profile a card's tag carries, or -1 for none: lens cards take their optics profile, other
      * cards the shade legibility profile 2 (debug.oulg.shadetone), all only with the compositor hook.
      */

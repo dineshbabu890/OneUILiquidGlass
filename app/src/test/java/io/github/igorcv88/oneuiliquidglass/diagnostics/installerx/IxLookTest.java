@@ -22,10 +22,6 @@ public class IxLookTest {
         assertTrue(IxLook.highLens(""));
         assertTrue(IxLook.highLens(null));
         assertFalse(IxLook.highLens("base"));
-        assertTrue(IxLook.popup(""));
-        assertTrue(IxLook.popup(null));
-        assertTrue(IxLook.popup("popup"));
-        assertFalse(IxLook.popup("plain"));
     }
 
     @Test public void dimOnlyLowers() {
