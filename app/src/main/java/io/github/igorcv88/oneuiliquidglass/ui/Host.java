@@ -35,6 +35,9 @@ public interface Host {
 
     void openSync();
 
+    /** Opens the Central surface page scrolled to its Central de controle section. */
+    void showQuickSettings();
+
     /** Opens Settings scrolled to the Energia section. */
     void showEnergy();
 
