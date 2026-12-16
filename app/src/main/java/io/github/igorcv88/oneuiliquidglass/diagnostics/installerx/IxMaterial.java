@@ -567,10 +567,11 @@ final class IxMaterial {
 
     /**
      * The compositor draws a layer's blur regions in the order of the window's aggregator (an
-     * ArraySet of the drawables, by identity hash), each sampling what was composed before it. The
-     * first device test showed the lower hash drawn last (the full outer region blurred the card's
-     * lens into a white halo): the outer regions are created until their hash sorts above the card's,
-     * so they are drawn before it and never sample it. debug.oulg.ix.outerorder=1 flips the rule.
+     * ArraySet of the drawables, by identity hash), each sampling what was composed before it. With
+     * the corner squares (IxOuter.cover) the device showed a higher hash drawn after the card: the
+     * squares covered its corners. The outer regions are therefore created until their hash sorts
+     * below the card's, so they are drawn first; the card's lens keeps its corner samples off them
+     * (sf.ixcorner). debug.oulg.ix.outerorder=1 restores the previous rule (hash above the card's).
      */
     private boolean outer(Canvas c, Object node, ComposeAbi a, Object coord, float w, float h, float radius) {
         if (outerFailed) return false;
@@ -621,7 +622,7 @@ final class IxMaterial {
     private boolean ensureOuter(int n) throws ReflectiveOperationException {
         while (outerRegions.size() > n) retire(outerRegions.remove(outerRegions.size() - 1));
         if (outerRegions.size() == n) return true;
-        boolean below = "1".equals(IxGate.read("debug.oulg.ix.outerorder"));
+        boolean below = !"1".equals(IxGate.read("debug.oulg.ix.outerorder"));
         int card = System.identityHashCode(body.drawable);
         Object vri = win.root.getClass().getMethod("getViewRootImpl").invoke(win.root);
         java.lang.reflect.Method make = vri.getClass().getMethod("createBackgroundBlurDrawable");

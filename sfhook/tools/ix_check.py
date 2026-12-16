@@ -81,7 +81,7 @@ def field(q, hs, r, lens, band, amp):
 # sf.ixcorner / sf.ixabsorb: emitted by default, absent at 0.
 if not all("oulg_ix_fold(q, hs, r, oulg_ix_field(q, hs, r))" in t for t in fill + clip):
     fails.append("ixcorner: corner fold not dispatched by default")
-if not any("rgb *= 1.0 - 0.1800 * g" in t for t in frags):
+if not any("rgb *= 1.0 - 0.1800 * exp(-0.08 * (dp - 4.0)" in t for t in frags):
     fails.append("ixabsorb: edge absorption missing at its default")
 bare = gen("ix=1,ixcorner=0,ixabsorb=0")
 if any("oulg_ix_fold" in t or "mediump float yb" in t for t in bare.values()):

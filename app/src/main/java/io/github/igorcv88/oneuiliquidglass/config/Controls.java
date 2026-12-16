@@ -1300,7 +1300,7 @@ public final class Controls {
         put(c("sf.ixveil", "Luz que penetra").fmt(Format.PERCENT_1).in(IX, STD).all()
                 .help("Parte da luz da borda que avança para dentro do vidro, até o alcance da luz de borda." + restart));
         put(c("sf.ixabsorb", "Absorção da borda").fmt(Format.PERCENT_1).in(IX, STD).all()
-                .help("Onde o vidro curva, a borda absorve parte da luz, mais no lado oposto à luz: um contorno"
+                .help("Uma faixa fina logo dentro do contorno absorve parte da luz, mais no lado oposto à luz: um contorno"
                         + " visível sobre fundo claro. Só atua sobre fundo claro; 0 desliga." + restart));
         put(c("sf.ixcorner", "Cantos fora do blur externo").fmt(Format.CHOICE).in(IX, ADV).all()
                 .choice("0", "Desligado", "Cantos amostram o fundo direto, inclusive o blur externo")

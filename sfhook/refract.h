@@ -1905,15 +1905,16 @@ static int oulg_lib_into(char *out, size_t cap, int external, int debug, const s
                      "  c.r = oulg_bspline(s, uv - %.4f * oulg_t * oulg_ixd).r;\n"
                      "  c.b = oulg_bspline(s, uv + %.4f * oulg_t * oulg_ixd).b;\n",
                      (double) cl->ixdisp, (double) cl->ixdisp);
-        // Edge absorption (sf.ixabsorb): light crosses more glass where the surface bends, so the bevel
-        // keeps a little less of it, more on the side turned from the light. Only over a light backdrop
+        // Edge absorption (sf.ixabsorb): at the glass's edge light crosses the most glass, so a thin
+        // band just inside the contour (centre 4 px, sigma 2.5 px; a bevel-wide ramp read as a blurred
+        // edge on the device) keeps a little less of it, more on the side turned from the light. Only over a light backdrop
         // (luma 0.55 -> 0.85), where the added edge light has nothing left to brighten; colour and dark
         // backdrops keep the previous rim. Before the contour line, which stays bright on top of it.
         char absorb[320] = "";
         if (oulg_ix_on(cl) && cl->ixabsorb > 0.0f)
             snprintf(absorb, sizeof absorb,
                      "    mediump float yb = smoothstep(0.55, 0.85, dot(rgb, w709));\n"
-                     "    rgb *= 1.0 - %.4f * g * (1.0 + 0.35 * max(-facing, 0.0)) * yb;\n",
+                     "    rgb *= 1.0 - %.4f * exp(-0.08 * (dp - 4.0) * (dp - 4.0)) * (1.0 + 0.35 * max(-facing, 0.0)) * yb;\n",
                      (double) cl->ixabsorb);
         if (oulg_ix_on(cl) && !oulg_append(out, cap, &at, OULG_FS_IX_FMT, disp,
                                            undim_rgb, (double) cl->ixsat, 1.0 + (double) cl->ixlift, (double) cl->ixbody,
