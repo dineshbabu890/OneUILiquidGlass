@@ -78,7 +78,7 @@ public class SfBuildIdentityContractTest {
         assertTrue(b.contains("SRC_ID=\"$(cat oulg_sf.c refract.h struct.h relocs.h health.h | sha256sum | cut -c 1-12)\""));
         assertTrue(b.contains("echo \"src_id=$SRC_ID\""));
         String v = read("sfhook/live/version.prop");
-        assertTrue(v.contains("version=v0.63.0") && v.contains("versionCode=67"));
+        assertTrue(v.contains("version=v0.64.0") && v.contains("versionCode=68"));
         String h = read("sfhook/live/oulg-live.sh");
         assertTrue(h.contains("out sf_build_current \"$build_current\""));
         assertTrue(h.contains("*\" pid=$p start=$start \"*) build_current=1"));

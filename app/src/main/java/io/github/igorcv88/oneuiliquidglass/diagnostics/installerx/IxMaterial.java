@@ -593,7 +593,7 @@ final class IxMaterial {
             float r = (float) Math.floor(radius);
             float[] key = {x - box.left, y - box.top, w, h, r};
             if (!java.util.Arrays.equals(key, outerKey) || outerRegions.isEmpty()) {
-                List<float[]> rects = IxOuter.cover(win.root.getWidth(), win.root.getHeight(), x, y, w, h, r, IxOuter.SLICES);
+                List<float[]> rects = IxOuter.cover(win.root.getWidth(), win.root.getHeight(), x, y, w, h, r);
                 if (!ensureOuter(rects.size())) return false;
                 for (int i = 0; i < outerRegions.size(); i++) {
                     float[] q = rects.get(i);

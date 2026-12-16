@@ -1694,8 +1694,7 @@ static int oulg_clear_lens(char *out, size_t cap, size_t *at, char *lens, size_t
 #define OULG_FS_IX_FMT \
     "mediump vec4 oulg_ix(sampler2D s, highp vec2 uv) {\n" \
     "  mediump vec4 c = oulg_bspline(s, uv);\n" \
-    "  c.r = textureLod(s, uv - %.4f * oulg_ixd, 0.0).r;\n" \
-    "  c.b = textureLod(s, uv + %.4f * oulg_ixd, 0.0).b;\n" \
+    "%s" \
     "  mediump float a = max(c.a, 1e-3);\n" \
     "  mediump vec3 rgb = c.rgb / a;\n" \
     "%s" \
@@ -1870,7 +1869,18 @@ static int oulg_lib_into(char *out, size_t cap, int external, int debug, const s
             snprintf(undim_rgb, sizeof undim_rgb, "  rgb = min(rgb * %.4f, vec3(1.0));\n", g);
             snprintf(undim_er, sizeof undim_er, "  er = min(er * %.4f, vec3(1.0));\n", g);
         }
-        if (oulg_ix_on(cl) && !oulg_append(out, cap, &at, OULG_FS_IX_FMT, (double) cl->ixdisp, (double) cl->ixdisp,
+        // Dispersion (sf.ixdisp): red and blue are read with the same B-spline filter as the base
+        // sample (a bilinear red/blue over a B-spline green split every soft edge into colour even
+        // at zero offset), and only where the surface bends: the offset follows the bevel weight
+        // oulg_t (0 in the flat body, 1 at the rim), not the body's magnification shift, which spread
+        // pastel fringes over the whole card. Nothing is emitted at ixdisp 0.
+        char disp[192] = "";
+        if (oulg_ix_on(cl) && cl->ixdisp > 0.0f)
+            snprintf(disp, sizeof disp,
+                     "  c.r = oulg_bspline(s, uv - %.4f * oulg_t * oulg_ixd).r;\n"
+                     "  c.b = oulg_bspline(s, uv + %.4f * oulg_t * oulg_ixd).b;\n",
+                     (double) cl->ixdisp, (double) cl->ixdisp);
+        if (oulg_ix_on(cl) && !oulg_append(out, cap, &at, OULG_FS_IX_FMT, disp,
                                            undim_rgb, (double) cl->ixsat, 1.0 + (double) cl->ixlift, (double) cl->ixbody,
                                            (double) cl->ixrim, (double) cl->ixprism, (double) cl->ixline, (double) cl->ixspec,
                                            (double) cl->ixlight, undim_er, (double) cl->ixlwidth, (double) cl->ixlight,

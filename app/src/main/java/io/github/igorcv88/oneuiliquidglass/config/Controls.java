@@ -1278,7 +1278,7 @@ public final class Controls {
         put(c("sf.ixband", "Largura do chanfro").fmt(Format.PERCENT_1).in(IX, ADV).all()
                 .help("Até onde o chanfro refrativo avança, em fração do raio do canto." + restart));
         put(c("sf.ixdisp", "Dispersão cromática").fmt(Format.PERCENT_1).in(IX, STD).all()
-                .help("Franjas coloridas proporcionais à refração; zero no centro." + restart));
+                .help("Franjas coloridas onde o vidro curva, na borda; nenhuma no corpo plano. Reinício." + restart));
         put(c("sf.ixlift", "Clareamento").fmt(Format.GAIN).in(IX, STD).all().step(.05)
                 .help("Clareia o fundo refratado sem véu branco: preto e branco ficam fixos." + restart));
         put(c("sf.ixsat", "Saturação").fmt(Format.GAIN).in(IX, ADV).all().step(.05)

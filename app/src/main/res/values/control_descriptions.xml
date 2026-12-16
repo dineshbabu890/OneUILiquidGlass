@@ -150,7 +150,7 @@
     <string name="control_description_sf_ixamp">Shift of the backdrop in the edge bevel. Capped by the magnification so the image never folds. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_ixband">How far the refracting bevel reaches inward, as a share of the corner radius. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_ixbody">Brightens the glass body in proportion to what is behind it, keeping its colour; black stays black, no milky veil. 0 turns it off. Changes apply after userspace restarts.</string>
-    <string name="control_description_sf_ixdisp">Colour fringes proportional to the refraction; zero at the centre. Changes apply after userspace restarts.</string>
+    <string name="control_description_sf_ixdisp">Colour fringes where the glass bends, at the rim; none in the flat body. Restart. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_ixlens">How much the backdrop is magnified across the whole dialog, from the centre outward. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_ixlift">Brightens the refracted backdrop without a white veil: black and white stay fixed. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_ixlight">Light entering through the edge, taken from the backdrop colour; 0 turns it off. Changes apply after userspace restarts.</string>

@@ -62,6 +62,8 @@ final class IxIcon {
 
     static void install() {
         if (Build.VERSION.SDK_INT < 33) { IxLog.line("IX_ICON", "available=0 sdk=" + Build.VERSION.SDK_INT); return; }
+        // debug.oulg.ix.icon=0: no icon hooks at all (read at InstallerX process start).
+        if ("0".equals(IxGate.read("debug.oulg.ix.icon"))) { IxLog.line("IX_ICON", "available=0 reason=off"); return; }
         int targets = 0, adaptive = 0, draws = 0;
         try {
             for (Constructor<?> c : Canvas.class.getDeclaredConstructors()) {
