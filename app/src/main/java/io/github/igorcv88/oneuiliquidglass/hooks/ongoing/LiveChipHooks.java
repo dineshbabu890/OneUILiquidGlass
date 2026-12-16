@@ -56,15 +56,25 @@ final class LiveChipHooks {
     private static final class ChipIcon {
         final NowBarIconLease lease = new NowBarIconLease();
         final LiveGlass.Options options = new LiveGlass.Options();
+        /** P0A: text and tinted monochrome icon polarity over the composed backdrop. */
+        final LiveChipInk ink;
         WeakReference<ImageView> image = new WeakReference<>(null);
         String packageName;
-        ChipIcon() {
-            options.onShown = this::sync;
+        ChipIcon(LiveGlass glass) {
+            ink = new LiveChipInk(glass, this::iconLeased);
+            options.onShown = this::syncAll;
             options.onSync = options.onShown;
         }
         void bind(Object data) {
             Object pkg = Reflect.read(data, "mPackageName");
             packageName = pkg instanceof String ? (String) pkg : null;
+            ink.owner(data);
+        }
+        /** The icon belongs to the Now Bar icon lease (its own contrast) for this package. */
+        boolean iconLeased() { return shouldTreatChipPackage(packageName, Tuning.get().iconMode); }
+        void syncAll(View host, boolean shown) {
+            sync(host, shown);
+            ink.sync(host, shown);
         }
         void sync(View host, boolean shown) {
             int mode = Tuning.get().iconMode;
@@ -113,6 +123,14 @@ final class LiveChipHooks {
         }
     }
 
+    /** A task change: every shown chip reads its backdrop now (P0A ink). */
+    void backdropChanged() {
+        for (ChipIcon icon : new ArrayList<>(icons.values())) if (icon != null) icon.ink.backdropChanged();
+    }
+
+    /** Test access to the ink lease of a host. */
+    LiveChipInk inkForTest(View host) { ChipIcon icon = icons.get(host); return icon == null ? null : icon.ink; }
+
     /** After onBindViewHolder; {@code threw}: the original failed, nothing is classified. */
     void bindEnd(Object adapter, Object holder, boolean threw) {
         Frame f = null;
@@ -135,10 +153,10 @@ final class LiveChipHooks {
         if (item != null) for (View h : glass.hosts(LiveSurface.CHIP)) if (within(h, item)) hosts.add(h);
         for (View h : hosts) {
             ChipIcon icon = icons.get(h);
-            if (icon == null) { icon = new ChipIcon(); icons.put(h, icon); }
+            if (icon == null) { icon = new ChipIcon(glass); icons.put(h, icon); }
             icon.bind(verdict.ok() ? data : null);
             glass.offer(h, LiveSurface.CHIP, data, verdict, RECHECK, icon.options);
-            if (!glass.applied(h)) icon.sync(h, false);
+            if (!glass.applied(h)) icon.syncAll(h, false);
         }
         if (Probe.trace) {
             String signature = verdict + "/" + (held != null ? "holder" : "index")
