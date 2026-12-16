@@ -129,5 +129,7 @@
   "Vermelho = peso da supressão; azul = painel identificado": "Red = suppression weight; blue = panel recognised",
   "Diálogo como antes (borda refrativa)": "Dialog as before (refracting edge)",
   "Ligada": "On",
-  "Lente na superfície inteira; exige reiniciar o userspace": "Lens over the whole surface; needs a userspace restart"
+  "Lente na superfície inteira; exige reiniciar o userspace": "Lens over the whole surface; needs a userspace restart",
+  "Cantos amostram o fundo direto, inclusive o blur externo": "Corners sample the backdrop directly, outer blur included",
+  "Cantos leem o fundo de dentro do cartão": "Corners read the backdrop from inside the card"
 }

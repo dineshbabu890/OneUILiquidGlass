@@ -9,6 +9,7 @@ final class ControlTitles {
     static int resource(Controls.Control control) {
         switch (control.title) {
             case "Abaulamento do centro": return R.string.control_title_bc1a08456f6f;
+            case "Absorção da borda": return R.string.control_title_e9247a1140ac;
             case "Ajustar relógio e data": return R.string.control_title_4d394670dffa;
             case "Ajustar ícone pequeno": return R.string.control_title_5e2c27528f46;
             case "Alcance da difusão": return R.string.control_title_8ad6fe1bee91;
@@ -43,6 +44,7 @@ final class ControlTitles {
             case "Brilho especular": return R.string.control_title_f40464148fea;
             case "Brilho no topo": return R.string.control_title_6953361f458b;
             case "Cadência de detecção": return R.string.control_title_0fd6485cb487;
+            case "Cantos fora do blur externo": return R.string.control_title_94edbe2a0081;
             case "Clareamento": return R.string.control_title_2e1203abba9d;
             case "Compensação do escurecimento": return R.string.control_title_f7324c1f3dc3;
             case "Compressão de realces": return R.string.control_title_d4ce8bbac89b;

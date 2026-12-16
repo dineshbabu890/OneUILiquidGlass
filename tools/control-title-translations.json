@@ -240,5 +240,7 @@
   "Prisma do contorno": "Contour prism",
   "Brilho especular": "Specular highlight",
   "Luz que penetra": "Penetrating light",
-  "Compensação do escurecimento": "Dim compensation"
+  "Compensação do escurecimento": "Dim compensation",
+  "Absorção da borda": "Edge absorption",
+  "Cantos fora do blur externo": "Corners outside the outer blur"
 }

@@ -161,7 +161,7 @@ python3 ../../tools/shade_card_struct_sim.py --check || fail=1
 # InstallerX dialog lens (ixmode 1): alone and with every other opt-in family, both builds, both dumps.
 for build in rc nowbar; do
   for dump in "$DUMP" testdata/dzif_dump.txt; do
-    for v in "ix:ix=1" "ixall:ix=1,huclear=1,kgclear=1,shaderefract=1,srstruct=0.85,ixlens=0.6,ixamp=0.5,ixdisp=0.3,ixbody=0.6,ixprism=4,ixveil=0.6,ixundim=0.9"; do
+    for v in "ix:ix=1" "ixall:ix=1,huclear=1,kgclear=1,shaderefract=1,srstruct=0.85,ixlens=0.6,ixamp=0.5,ixdisp=0.3,ixbody=0.6,ixprism=4,ixveil=0.6,ixundim=0.9,ixabsorb=0.5,ixcorner=1"; do
       d="$OUT/ix-$build-${v%%:*}-$(basename "$dump" .txt)"
       mkdir -p "$d"
       "$OUT/$build" "$dump" "$d" 0 "${v#*:}" >/dev/null

@@ -198,10 +198,10 @@ public final class ProductLayout {
                 "icontone", "statusdarkink", "statusfixedink", "statusiconsize", "statusinkmode", "statuslightink",
                 "statusmaxicons");
         dest(Destination.INSTALLERX,
-                "ix.blur", "ix.dim", "ix.outblur", "ix.tint", "sf.ix", "sf.ixamp",
-                "sf.ixband", "sf.ixbody", "sf.ixdisp", "sf.ixlens", "sf.ixlift", "sf.ixlight",
-                "sf.ixline", "sf.ixlwidth", "sf.ixprism", "sf.ixrim", "sf.ixsat", "sf.ixspec",
-                "sf.ixundim", "sf.ixveil");
+                "ix.blur", "ix.dim", "ix.outblur", "ix.tint", "sf.ix", "sf.ixabsorb",
+                "sf.ixamp", "sf.ixband", "sf.ixbody", "sf.ixcorner", "sf.ixdisp", "sf.ixlens",
+                "sf.ixlift", "sf.ixlight", "sf.ixline", "sf.ixlwidth", "sf.ixprism", "sf.ixrim",
+                "sf.ixsat", "sf.ixspec", "sf.ixundim", "sf.ixveil");
         dest(Destination.LEGACY,
                 "qs.active", "qs.darkcolor", "qs.darkfill", "qs.idle", "qs.lightstyle", "qs.track");
         dest(Destination.MAIN,
@@ -273,7 +273,7 @@ public final class ProductLayout {
     private static final List<String> MATERIAL_SELECTORS = Collections.unmodifiableList(Arrays.asList("sf.huclear", "sf.kgclear"));
     private static final List<String> ICONS = Collections.unmodifiableList(Arrays.asList("iconmode", "icontone", "iconcardsize", "statusiconsize", "statusmaxicons", "iconinkmode", "iconfixedink", "iconlightink", "icondarkink", "statusinkmode", "statusfixedink", "statuslightink", "statusdarkink"));
     private static final List<String> ENERGY = Collections.unmodifiableList(Arrays.asList("energymode", "energythreshold", "energyhysteresis", "energycharging", "energysurfaces", "energysaver"));
-    private static final List<String> INSTALLERX = Collections.unmodifiableList(Arrays.asList("ix.dim", "ix.tint", "ix.blur", "ix.outblur", "sf.ix", "sf.ixlens", "sf.ixamp", "sf.ixband", "sf.ixdisp", "sf.ixlift", "sf.ixsat", "sf.ixlight", "sf.ixlwidth", "sf.ixbody", "sf.ixrim", "sf.ixline", "sf.ixprism", "sf.ixspec", "sf.ixveil", "sf.ixundim"));
+    private static final List<String> INSTALLERX = Collections.unmodifiableList(Arrays.asList("ix.dim", "ix.tint", "ix.blur", "ix.outblur", "sf.ix", "sf.ixlens", "sf.ixamp", "sf.ixband", "sf.ixdisp", "sf.ixlift", "sf.ixsat", "sf.ixlight", "sf.ixlwidth", "sf.ixbody", "sf.ixrim", "sf.ixline", "sf.ixprism", "sf.ixspec", "sf.ixveil", "sf.ixundim", "sf.ixabsorb", "sf.ixcorner"));
     private static final List<Group> TECHNICAL = Collections.unmodifiableList(Arrays.asList(
             new Group("route", R.string.technical_group_route, "liveblur", "backdrop", "kgblurpath", "hublurpath", "shadeblurpath"),
             new Group("captured-band", R.string.technical_group_captured_band, "livelens", "lens", "profile", "refract", "ior", "disp", "rimblur", "rimhz", "lensmaxage", "lenssettle", "lenstransition", "lensgate"),

@@ -147,9 +147,11 @@
     <string name="control_description_sf_hulight">Adjusts light entering the pop-up edge from the background. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_hurefract">Multiplies refraction across the pop-up center and edges. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_ix">Compiles the dialog\'s own lens: refraction across the whole surface instead of the edge only. Changes apply after userspace restarts.</string>
+    <string name="control_description_sf_ixabsorb">Where the glass bends, the edge keeps a little less light, more on the side turned from the light: a rim visible over light backdrops. Only over light backdrops; 0 turns it off. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_ixamp">Shift of the backdrop in the edge bevel. Capped by the magnification so the image never folds. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_ixband">How far the refracting bevel reaches inward, as a share of the corner radius. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_ixbody">Brightens the glass body in proportion to what is behind it, keeping its colour; black stays black, no milky veil. 0 turns it off. Changes apply after userspace restarts.</string>
+    <string name="control_description_sf_ixcorner">With the outer blur, the card\'s corners read the backdrop from inside the card instead of the blurred corner squares, so the curve stays sharp. 0 turns it off. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_ixdisp">Colour fringes where the glass bends, at the rim; none in the flat body. Restart. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_ixlens">How much the backdrop is magnified across the whole dialog, from the centre outward. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_ixlift">Brightens the refracted backdrop without a white veil: black and white stay fixed. Changes apply after userspace restarts.</string>

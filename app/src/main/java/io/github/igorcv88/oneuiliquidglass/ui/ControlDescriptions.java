@@ -155,9 +155,11 @@ final class ControlDescriptions {
             case "sf.hulight": return R.string.control_description_sf_hulight;
             case "sf.hurefract": return R.string.control_description_sf_hurefract;
             case "sf.ix": return R.string.control_description_sf_ix;
+            case "sf.ixabsorb": return R.string.control_description_sf_ixabsorb;
             case "sf.ixamp": return R.string.control_description_sf_ixamp;
             case "sf.ixband": return R.string.control_description_sf_ixband;
             case "sf.ixbody": return R.string.control_description_sf_ixbody;
+            case "sf.ixcorner": return R.string.control_description_sf_ixcorner;
             case "sf.ixdisp": return R.string.control_description_sf_ixdisp;
             case "sf.ixlens": return R.string.control_description_sf_ixlens;
             case "sf.ixlift": return R.string.control_description_sf_ixlift;

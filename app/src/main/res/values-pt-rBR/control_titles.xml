@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="control_title_bc1a08456f6f">Abaulamento do centro</string>
+    <string name="control_title_e9247a1140ac">Absorção da borda</string>
     <string name="control_title_4d394670dffa">Ajustar relógio e data</string>
     <string name="control_title_5e2c27528f46">Ajustar ícone pequeno</string>
     <string name="control_title_8ad6fe1bee91">Alcance da difusão</string>
@@ -35,6 +36,7 @@
     <string name="control_title_f40464148fea">Brilho especular</string>
     <string name="control_title_6953361f458b">Brilho no topo</string>
     <string name="control_title_0fd6485cb487">Cadência de detecção</string>
+    <string name="control_title_94edbe2a0081">Cantos fora do blur externo</string>
     <string name="control_title_2e1203abba9d">Clareamento</string>
     <string name="control_title_f7324c1f3dc3">Compensação do escurecimento</string>
     <string name="control_title_d4ce8bbac89b">Compressão de realces</string>

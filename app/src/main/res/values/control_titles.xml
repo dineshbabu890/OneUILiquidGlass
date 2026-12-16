@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="control_title_bc1a08456f6f">Center bulge</string>
+    <string name="control_title_e9247a1140ac">Edge absorption</string>
     <string name="control_title_4d394670dffa">Adjust clock and date</string>
     <string name="control_title_5e2c27528f46">Adjust small icon</string>
     <string name="control_title_8ad6fe1bee91">Diffusion reach</string>
@@ -35,6 +36,7 @@
     <string name="control_title_f40464148fea">Specular highlight</string>
     <string name="control_title_6953361f458b">Top sheen</string>
     <string name="control_title_0fd6485cb487">Detection cadence</string>
+    <string name="control_title_94edbe2a0081">Corners outside the outer blur</string>
     <string name="control_title_2e1203abba9d">Brightening</string>
     <string name="control_title_f7324c1f3dc3">Dim compensation</string>
     <string name="control_title_d4ce8bbac89b">Highlight compression</string>

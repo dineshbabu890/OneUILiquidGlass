@@ -366,3 +366,5 @@ Parâmetros próprios do diálogo de operação do InstallerX; nenhum é compart
 | `sf.ixspec` | 0.20 | Diálogo do InstallerX: faixa de brilho no meio do chanfro, voltada para a luz de cima. 0 desliga (0–1; exige reiniciar o userspace) |
 | `sf.ixveil` | 0.25 | Diálogo do InstallerX: parte da luz da borda que avança para dentro do vidro, até o alcance da luz de borda (0–0.6; exige reiniciar o userspace) |
 | `sf.ixundim` | 0.40 | Diálogo do InstallerX: segue o escurecimento atrás do diálogo (ix.dim) e o desfaz dentro do cartão (0–0.95; exige reiniciar o userspace) |
+| `sf.ixabsorb` | 0.18 | Diálogo do InstallerX: a borda absorve parte da luz onde o vidro curva, mais no lado oposto à luz; só sobre fundo claro. 0 desliga (0–0.5; exige reiniciar o userspace) |
+| `sf.ixcorner` | 1 | Diálogo do InstallerX: com o blur externo, os cantos do cartão leem o fundo de dentro, fora dos quadrados de canto. 0 desliga (0–1; exige reiniciar o userspace) |
