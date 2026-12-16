@@ -1302,11 +1302,6 @@ public final class Controls {
         put(c("sf.ixabsorb", "Absorção da borda").fmt(Format.PERCENT_1).in(IX, STD).all()
                 .help("Uma faixa fina logo dentro do contorno absorve parte da luz, mais no lado oposto à luz: um contorno"
                         + " visível sobre fundo claro. Só atua sobre fundo claro; 0 desliga." + restart));
-        put(c("sf.ixcorner", "Cantos fora do blur externo").fmt(Format.CHOICE).in(IX, ADV).all()
-                .choice("0", "Desligado", "Cantos amostram o fundo direto, inclusive o blur externo")
-                .choice("1", "Ligado", "Cantos leem o fundo de dentro do cartão")
-                .help("Com o blur externo, os cantos do cartão leem o fundo de dentro do cartão, e não dos"
-                        + " quadrados de canto já borrados; a curva fica nítida. 0 desliga." + restart));
         // Mirrors ix.dim (ConfigRepository): never edited, published with the compositor values.
         put(c("sf.ixundim", "Compensação do escurecimento").fmt(Format.READONLY).in(IX, Tier.INTERNAL).all()
                 .help("Segue o escurecimento atrás do diálogo e o desfaz dentro do cartão, que fica com a"

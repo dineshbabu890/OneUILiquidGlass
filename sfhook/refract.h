@@ -1000,7 +1000,6 @@ struct oulg_clear {
     float ixbody, ixrim, ixline, ixprism, ixspec, ixveil; // body lift, Fresnel, contour, its RGB split (px), specular, veil
     float ixundim;                                  // the system dim behind the dialog, undone inside the lens (0 = none)
     float ixabsorb;                                 // edge absorption over light backdrops (0 = none)
-    int ixcorner;                                   // 1: corner samples kept off the outer blur's corner squares
 };
 // The approved visual defaults apply ONLY when each Clear selector opts in. Mode selectors
 // remain off by default (Frosted unchanged). Valid debug.oulg.sf.* overrides take precedence.
@@ -1017,7 +1016,7 @@ static const struct oulg_clear OULG_CLEAR_DEFAULT = {
     0, 0, 0.0f,
     0, 0.25f, 0.85f, 0.30f, 0.08f, 0.35f, 1.15f, 0.50f, 16.0f,
     0.20f, 0.60f, 0.62f, 2.0f, 0.20f, 0.25f,
-    0.40f, 0.18f, 1};
+    0.40f, 0.18f};
 
 static float oulg_in(float v, float lo, float hi, float fallback) { return v >= lo && v <= hi ? v : fallback; }
 #include "struct.h"
@@ -1053,7 +1052,6 @@ static void oulg_fix_ix(struct oulg_clear *c) {
     c->ixveil = oulg_in(c->ixveil, 0.0f, 0.6f, d->ixveil);
     c->ixundim = oulg_in(c->ixundim, 0.0f, 0.95f, d->ixundim);
     c->ixabsorb = oulg_in(c->ixabsorb, 0.0f, 0.5f, d->ixabsorb);
-    if (c->ixcorner != 0 && c->ixcorner != 1) c->ixcorner = d->ixcorner;
 }
 
 // Out-of-range values fall back to the starting values; edge > core is lowered to core, and a dome
@@ -1695,22 +1693,6 @@ static int oulg_clear_lens(char *out, size_t cap, size_t *at, char *lens, size_t
     "  return s - oulg_n * (%.4f * band * oulg_t * oulg_t * (3.0 - 2.0 * oulg_t));\n" \
     "}\n"
 #define OULG_FS_IX_GLOBAL "highp vec2 oulg_ixd = vec2(0.0);\n"
-// sf.ixcorner: the outer blur (ix.outblur, app IxOuter.cover) puts a square of side ceil(r) under each
-// corner of the card, and this compositor composes a layer's blur regions in order: the card, drawn
-// after them, would refract their blur. A sample p that lands in a corner square (a = |p| - (hs - r'),
-// both > 0, r' = r + 1.5 for the square's rounding up) is folded out of it: a -> a - 2 min(a) (1, 1),
-// the identity on the square's inner edges, continuous across its diagonal, area-preserving (|det| 1).
-#define OULG_FS_IX_FOLD \
-    "highp vec2 oulg_ix_fold(highp vec2 q, highp vec2 hs, highp float r, highp vec2 s) {\n" \
-    "  highp vec2 p = q + s;\n" \
-    "  highp vec2 c = hs - vec2(r + 1.5);\n" \
-    "  highp vec2 a = abs(p) - c;\n" \
-    "  if (a.x <= 0.0 || a.y <= 0.0) return s;\n" \
-    "  highp vec2 sg = vec2(p.x < 0.0 ? -1.0 : 1.0, p.y < 0.0 ? -1.0 : 1.0);\n" \
-    "  return sg * (c + a - vec2(2.0 * min(a.x, a.y))) - q;\n" \
-    "}\n"
-#define OULG_IX_FOLD_AT "  if (oulg_pf > 3.5) return oulg_ix_field(q, hs, r);\n"
-#define OULG_IX_FOLD_TO "  if (oulg_pf > 3.5) return oulg_ix_fold(q, hs, r, oulg_ix_field(q, hs, r));\n"
 #define OULG_FS_IX_FMT \
     "mediump vec4 oulg_ix(sampler2D s, highp vec2 uv) {\n" \
     "  mediump vec4 c = oulg_bspline(s, uv);\n" \
@@ -1790,10 +1772,6 @@ static int oulg_lib_into(char *out, size_t cap, int external, int debug, const s
         if (n <= 0 || (size_t) n >= sizeof ix
             || !oulg_replace_once(tmp, OULG_TEXT_CAP, OULG_IX_LADDER_AT, OULG_IX_LADDER_TO)
             || !oulg_replace_once(tmp, OULG_TEXT_CAP, "highp vec2 oulg_shift(highp vec2 q", ix)) return 0;
-        if (cl->ixcorner == 1
-            && !(oulg_replace_once(tmp, OULG_TEXT_CAP, OULG_IX_FOLD_AT, OULG_IX_FOLD_TO)
-                 && oulg_replace_once(tmp, OULG_TEXT_CAP, "highp vec2 oulg_shift(highp vec2 q",
-                                      OULG_FS_IX_FOLD "highp vec2 oulg_shift(highp vec2 q"))) return 0;
     }
     if (oulg_shade_on(cl)) {
         // The shade field before oulg_shift, which then returns it for profile 2.

@@ -317,8 +317,7 @@ final class IxMaterial {
     private void askBackdrop(ComposeAbi a, Object coord, float w, float h, long delay) {
         int[] xy = new int[2];
         // The host view, not the window: a widened window pads the content away from its origin.
-        View hostView = host != null && hostNode == target ? host : null;
-        if (hostView == null) hostView = win.hostOf(target);
+        View hostView = win.hostOf(target);
         if (hostView == null) hostView = win.root;
         hostView.getLocationOnScreen(xy);
         long at = offset(a, coord);
@@ -525,10 +524,12 @@ final class IxMaterial {
         if (body == null) body = BackgroundBlurBridge.create(win.root);
         if (lens) {
             if (edge != null) { edge.release(); edge = null; sent = -1; }
-            // The outer blur is a region of this same layer, under the card's: both sample the
-            // backdrop as it was before the dialog, so the card's blur is its own (no compensation).
-            boolean outer = look.outBlur > 0 && win.wide && outer(c, node, a, coord, w, h, radius);
-            int region = IxLook.cardRegion(look.blur, 0, true);
+            // The outer blur is the layer's background blur, drawn before every region; the card's
+            // region samples the same backdrop (one snapshot per layer), so its radius carries
+            // both: the card's blur adds to the outer one in quadrature (IxLook.cardOver).
+            boolean outer = look.outBlur > 0 && win.wide && outer();
+            if (!outer && outerSurface != null) clearOuter();
+            int region = outer ? IxLook.cardOver(look.blur, look.outBlur) : IxLook.cardRegion(look.blur, 0, true);
             if (sentBlur != region && IxGate.probe())
                 IxLog.line("IX_BLUR", "w=" + win.id + " card=" + look.blur + " outer=" + look.outBlur
                         + " outerDrawn=" + (outer ? 1 : 0) + " wide=" + (win.wide ? 1 : 0) + " region=" + region);
@@ -556,60 +557,34 @@ final class IxMaterial {
         if (edge != null) edge.draw(c,bounds);
     }
 
-    /** The outer blur (ix.outblur) of a widened window: regions cut around the card (IxOuter). */
-    private final List<android.graphics.drawable.Drawable> outerRegions = new java.util.ArrayList<>();
-    private int outerSent = -1;
-    private boolean outerFailed;
-    private final float[] outerKey = new float[5];
-    private View host;
-    private Object hostNode;
-    static final int OUTER_ORDER_TRIES = 64;
-
     /**
-     * The compositor draws a layer's blur regions in the order of the window's aggregator (an
-     * ArraySet of the drawables, by identity hash), each sampling what was composed before it. With
-     * the corner squares (IxOuter.cover) the device showed a higher hash drawn after the card: the
-     * squares covered its corners. The outer regions are therefore created until their hash sorts
-     * below the card's, so they are drawn first; the card's lens keeps its corner samples off them
-     * (sf.ixcorner). debug.oulg.ix.outerorder=1 restores the previous rule (hash above the card's).
+     * The outer blur (ix.outblur) of a widened window: the background blur of the window's own layer
+     * (SurfaceControl backgroundBlurRadius), over the whole widened window. SurfaceFlinger's
+     * RenderEngine draws a layer's background blur first and its blur regions after it (AOSP
+     * SkiaRenderEngine::drawLayers), so the card's region always lies on top: no region order, no
+     * identity hashes, no cut-out around the card, nothing concave at its corners.
      */
-    private boolean outer(Canvas c, Object node, ComposeAbi a, Object coord, float w, float h, float radius) {
+    private Object outerSurface;
+    private int outerSent = -1;
+    private int outerW = -1, outerH = -1;
+    private boolean outerFailed;
+
+    private boolean outer() {
         if (outerFailed) return false;
         try {
-            if (hostNode != node || host == null) {
-                host = win.hostOf(node);
-                hostNode = node;
-            }
-            if (host == null) {
-                outerFailed = true;
-                IxLog.line("IX_BLUR", "w=" + win.id + " outer=no-host trees=" + win.trees.size());
-                return false;
-            }
-            int[] hostAt = new int[2], rootAt = new int[2];
-            host.getLocationInWindow(hostAt);
-            win.root.getLocationInWindow(rootAt);
-            long at = offset(a, coord);
-            // The card's box in the window, and the canvas origin (the card's top-left) in it.
-            float x = hostAt[0] - rootAt[0] + (int) (at >> 32), y = hostAt[1] - rootAt[1] + (int) at;
-            float r = (float) Math.floor(radius);
-            float[] key = {x - box.left, y - box.top, w, h, r};
-            if (!java.util.Arrays.equals(key, outerKey) || outerRegions.isEmpty()) {
-                List<float[]> rects = IxOuter.cover(win.root.getWidth(), win.root.getHeight(), x, y, w, h, r);
-                if (!ensureOuter(rects.size())) return false;
-                for (int i = 0; i < outerRegions.size(); i++) {
-                    float[] q = rects.get(i);
-                    outerRegions.get(i).setBounds(Math.round(q[0] - x + box.left), Math.round(q[1] - y + box.top), Math.round(q[2] - x + box.left), Math.round(q[3] - y + box.top));
-                }
-                System.arraycopy(key, 0, outerKey, 0, 5);
-                IxLog.line("IX_BLUR", "w=" + win.id + " outerRegions=" + rects.size() + " card=" + Math.round(x) + "," + Math.round(y)
-                        + " " + Math.round(w) + "x" + Math.round(h) + " r=" + Math.round(r) + " window=" + win.root.getWidth() + "x" + win.root.getHeight());
-            }
-            if (outerSent != look.outBlur) {
-                for (android.graphics.drawable.Drawable d : outerRegions)
-                    d.getClass().getMethod("setBlurRadius", int.class).invoke(d, look.outBlur);
+            Object vri = win.root.getClass().getMethod("getViewRootImpl").invoke(win.root);
+            Object sc = vri == null ? null : vri.getClass().getMethod("getSurfaceControl").invoke(vri);
+            if (sc == null || !(Boolean) sc.getClass().getMethod("isValid").invoke(sc)) return false;
+            int rw = win.root.getWidth(), rh = win.root.getHeight();
+            if (sc != outerSurface || outerSent != look.outBlur || rw != outerW || rh != outerH) {
+                backgroundBlur(sc, look.outBlur);
+                IxLog.line("IX_BLUR", "w=" + win.id + " outer=layer radius=" + look.outBlur + " window=" + rw + "x" + rh
+                        + (sc != outerSurface ? " surface=new" : ""));
+                outerSurface = sc;
                 outerSent = look.outBlur;
+                outerW = rw;
+                outerH = rh;
             }
-            for (android.graphics.drawable.Drawable d : outerRegions) d.draw(c);
             return true;
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             outerFailed = true;
@@ -618,47 +593,28 @@ final class IxMaterial {
         }
     }
 
-    /** Exactly n outer drawables, each ordered against the card's (see outer). */
-    private boolean ensureOuter(int n) throws ReflectiveOperationException {
-        while (outerRegions.size() > n) retire(outerRegions.remove(outerRegions.size() - 1));
-        if (outerRegions.size() == n) return true;
-        boolean below = !"1".equals(IxGate.read("debug.oulg.ix.outerorder"));
-        int card = System.identityHashCode(body.drawable);
-        Object vri = win.root.getClass().getMethod("getViewRootImpl").invoke(win.root);
-        java.lang.reflect.Method make = vri.getClass().getMethod("createBackgroundBlurDrawable");
-        while (outerRegions.size() < n) {
-            android.graphics.drawable.Drawable found = null;
-            for (int i = 0; i < OUTER_ORDER_TRIES && found == null; i++) {
-                Object d = make.invoke(vri);
-                int hash = System.identityHashCode(d);
-                if (d instanceof android.graphics.drawable.Drawable && (below ? hash < card : hash > card))
-                    found = (android.graphics.drawable.Drawable) d;
-            }
-            if (found == null) {
-                outerFailed = true;
-                IxLog.line("IX_BLUR", "w=" + win.id + " outer=unordered tries=" + OUTER_ORDER_TRIES + " below=" + below);
-                return false;
-            }
-            found.getClass().getMethod("setColor", int.class).invoke(found, 0);
-            found.getClass().getMethod("setCornerRadius", float.class).invoke(found, 0f);
-            outerRegions.add(found);
-        }
-        outerSent = -1;
-        return true;
+    private static void backgroundBlur(Object sc, int radius) throws ReflectiveOperationException {
+        Class<?> tc = Class.forName("android.view.SurfaceControl$Transaction");
+        Object t = tc.getConstructor().newInstance();
+        tc.getMethod("setBackgroundBlurRadius", sc.getClass(), int.class).invoke(t, sc, radius);
+        tc.getMethod("apply").invoke(t);
     }
 
-    private static void retire(android.graphics.drawable.Drawable d) {
-        try { d.getClass().getMethod("setBlurRadius", int.class).invoke(d, 0); }
-        catch (ReflectiveOperationException | RuntimeException ignored) { }
-        d.setVisible(false, false);
-        d.setAlpha(0);
+    private void clearOuter() {
+        Object sc = outerSurface;
+        outerSurface = null;
+        outerSent = -1;
+        outerW = outerH = -1;
+        if (sc == null) return;
+        try {
+            if ((Boolean) sc.getClass().getMethod("isValid").invoke(sc)) backgroundBlur(sc, 0);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            IxLog.error("IX_BLUR_OUTER", e);
+        }
     }
 
     private void drop() {
-        for (android.graphics.drawable.Drawable d : outerRegions) retire(d);
-        outerRegions.clear();
-        outerSent = -1;
-        java.util.Arrays.fill(outerKey, 0f);
+        clearOuter();
         if (edge != null) { edge.release(); edge = null; }
         if (body != null) { body.release(); body = null; }
         sent = -1;

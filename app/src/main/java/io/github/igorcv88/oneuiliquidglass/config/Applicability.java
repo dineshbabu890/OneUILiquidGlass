@@ -384,7 +384,6 @@ public final class Applicability {
             case "sf.ixveil":
             case "sf.ixundim":
             case "sf.ixabsorb":
-            case "sf.ixcorner":
                 if (!lens) return inactive(NEEDS_LENS);
                 return number("sf.ix") == 1 ? restart() : inactive(NEEDS_IX);
             default:

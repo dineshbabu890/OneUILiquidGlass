@@ -136,6 +136,16 @@ final class IxLook {
         return lens ? Math.max(MIN_BLUR, i) : i;
     }
 
+    /**
+     * The card region over the outer blur: the region samples the backdrop before the outer blur
+     * (one snapshot per layer), so it carries both, sqrt(card^2 + out^2), within the blur limit;
+     * with the lens at least {@link #MIN_BLUR}.
+     */
+    static int cardOver(int card, int out) {
+        int i = (int) Math.round(Math.hypot(card, out));
+        return Math.max(MIN_BLUR, Math.min(MAX_BLUR, i));
+    }
+
     static boolean highLens(String v) { return !"base".equals(v); }
 
     /**

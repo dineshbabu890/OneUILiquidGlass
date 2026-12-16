@@ -93,9 +93,9 @@ final class IxWindows {
         }
 
         /**
-         * ix.outblur: the window grows to the whole display so the outer blur can be a region of the
-         * dialog's own layer, drawn under the card's region and sampling the same backdrop (the
-         * card's blur stays its own; cross-window blur is not involved). The content keeps the exact
+         * ix.outblur: the window grows to the whole display so the outer blur can be the background
+         * blur of the dialog's own layer, which SurfaceFlinger draws before the card's blur region
+         * (IxMaterial.outer). The content keeps the exact
          * box it had: android:id/content is padded by the difference, corrected after each layout
          * until it matches. frame is the window's old box on screen: a gesture that starts outside
          * it is what used to land outside the window and is handed to the Dialog as such.

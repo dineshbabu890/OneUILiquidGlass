@@ -157,7 +157,7 @@ public final class SfLive {
             "srstruct", "srstructreach", "srstructlo", "srstructtaps", "srstructdiag",
             // InstallerX operation dialog lens (refract.h OULG_FS_IX_*).
             "ix", "ixlens", "ixband", "ixamp", "ixdisp", "ixlift", "ixsat", "ixlight", "ixlwidth",
-            "ixbody", "ixrim", "ixline", "ixprism", "ixspec", "ixveil", "ixundim", "ixabsorb", "ixcorner"));
+            "ixbody", "ixrim", "ixline", "ixprism", "ixspec", "ixveil", "ixundim", "ixabsorb"));
 
     /** key=value lines (the helper's output, a live.prop); comments and other lines are skipped. */
     public static Map<String, String> parse(String text) {

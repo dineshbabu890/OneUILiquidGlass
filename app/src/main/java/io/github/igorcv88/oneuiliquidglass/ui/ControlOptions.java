@@ -29,8 +29,6 @@ final class ControlOptions {
             case "B-spline e disco de 32 amostras": return R.string.control_option_47f510d1aac1;
             case "Caminho antigo; pode atrasar": return R.string.control_option_ea8c83e1957a;
             case "Caminho antigo; pode deixar rastro": return R.string.control_option_9509268a5e8b;
-            case "Cantos amostram o fundo direto, inclusive o blur externo": return R.string.control_option_750d79c251cf;
-            case "Cantos leem o fundo de dentro do cartão": return R.string.control_option_6ea624f6f601;
             case "Capa nativa": return R.string.control_option_d0fa36e64388;
             case "Captura completa": return R.string.control_option_78c9135a6847;
             case "Captura só a faixa da borda": return R.string.control_option_5f086ed5c78c;

@@ -121,6 +121,13 @@ public class IxLookTest {
         return Math.round(v / step) * step;
     }
 
+    @Test public void cardOverCarriesTheOuterBlurInQuadrature() {
+        assertEquals(16, IxLook.cardOver(16, 0));
+        assertEquals(50, IxLook.cardOver(30, 40));
+        assertEquals(10, IxLook.cardOver(0, 4));
+        assertEquals(150, IxLook.cardOver(150, 150));
+    }
+
     @Test public void cardRegionComposesInQuadratureAndKeepsTheLensFloor() {
         // No outer blur: the card's own value, floored at 10 with the lens.
         assertEquals(24, IxLook.cardRegion(24, 0, true));

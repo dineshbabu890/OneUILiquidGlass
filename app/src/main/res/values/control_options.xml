@@ -21,8 +21,6 @@
     <string name="control_option_47f510d1aac1">B-spline and a 32-tap disc</string>
     <string name="control_option_ea8c83e1957a">Legacy path; may lag</string>
     <string name="control_option_9509268a5e8b">Legacy path; may leave a trail</string>
-    <string name="control_option_750d79c251cf">Corners sample the backdrop directly, outer blur included</string>
-    <string name="control_option_6ea624f6f601">Corners read the backdrop from inside the card</string>
     <string name="control_option_d0fa36e64388">Native artwork</string>
     <string name="control_option_78c9135a6847">Full capture</string>
     <string name="control_option_5f086ed5c78c">Capture only the edge strip</string>
