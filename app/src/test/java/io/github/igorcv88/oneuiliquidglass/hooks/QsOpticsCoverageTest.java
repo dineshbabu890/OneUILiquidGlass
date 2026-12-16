@@ -6,6 +6,23 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class QsOpticsCoverageTest {
+    @Test public void popupAndInvalidRadiusReleaseOnlyTheirOwnSuppression() {
+        QsOpticsCoverage.Token t = new QsOpticsCoverage.Token(1, "container");
+        QsOpticsCoverage.Token next = new QsOpticsCoverage.Token(2, "container");
+        for (boolean popupFirst : new boolean[]{true, false}) {
+            assertFalse(t.rimHidden());
+            t.rimSuppressedByPopup = true;
+            t.transientInvalidFrames = 2;
+            if (popupFirst) t.rimSuppressedByPopup = false;
+            else t.transientInvalidFrames = 3;
+            assertTrue(t.rimHidden());
+            assertFalse(next.rimHidden());
+            t.transientInvalidFrames = 3;
+            t.rimSuppressedByPopup = false;
+            assertFalse(t.rimHidden());
+        }
+    }
+
     @Test public void selectionAndBindingNeverCountAsDrawingAndFailureRestoresFallback() {
         QsOpticsCoverage c=new QsOpticsCoverage((e,d)->{}); c.begin();
         QsOpticsCoverage.Token a=c.select("slider"), b=c.select("container");

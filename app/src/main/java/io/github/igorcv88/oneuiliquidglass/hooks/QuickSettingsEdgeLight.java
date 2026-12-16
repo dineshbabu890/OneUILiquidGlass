@@ -222,9 +222,6 @@ final class QuickSettingsEdgeLight {
         String lastGridViewportKey;
         /** Report malformed Compose corner geometry at most once for this bound node. */
         boolean invalidCornerReported;
-        /** WP1: inner outline suppressed while DetailBG owns the popup or during transient 0-radius return. */
-        boolean rimSuppressedByPopup;
-        int transientInvalidFrames;
         Edge(Spec spec) { this.spec = spec; }
         void park() {
             if (bridge != null && bridge.drawable.getAlpha() != 0) bridge.drawable.setAlpha(0);
@@ -632,9 +629,9 @@ final class QuickSettingsEdgeLight {
                         Edge other = en.getValue();
                         if (other.popupDetailOwner != null && other.popupDetailOwner.get() == node) {
                             other.popupDetailOwner = null;
-                            if (other.rimSuppressedByPopup) {
-                                other.rimSuppressedByPopup = false;
-                                notifyRimSuppression(other.spec.token, false, "popup-detach");
+                            if (other.spec.token.rimSuppressedByPopup) {
+                                other.spec.token.rimSuppressedByPopup = false;
+                                notifyRimSuppression(other.spec.token, "popup-detach");
                             }
                             if (en.getKey() != null) {
                                 if (restorePopupTiles == null) restorePopupTiles = new ArrayList<>(2);
@@ -756,17 +753,17 @@ final class QuickSettingsEdgeLight {
                 e.popupDetailOwner = new WeakReference<>(popupDetail);
                 e.park();
                 publishPopupCoverage(e, false);
-                if (!e.rimSuppressedByPopup && QsDetailFillPolicy.popupCoherent()) {
-                    e.rimSuppressedByPopup = true;
-                    notifyRimSuppression(e.spec.token, true, "popup-detail");
+                if (!e.spec.token.rimSuppressedByPopup && QsDetailFillPolicy.popupCoherent()) {
+                    e.spec.token.rimSuppressedByPopup = true;
+                    notifyRimSuppression(e.spec.token, "popup-detail");
                 }
                 DrawFrame frame = drawing.get();
                 if (frame != null && frame.node == node) frame.suppressedByPopupDetail = true;
                 return false;
             }
-            if (e.rimSuppressedByPopup) {
-                e.rimSuppressedByPopup = false;
-                notifyRimSuppression(e.spec.token, false, "popup-detail-end");
+            if (e.spec.token.rimSuppressedByPopup) {
+                e.spec.token.rimSuppressedByPopup = false;
+                notifyRimSuppression(e.spec.token, "popup-detail-end");
             }
             e.popupDetailOwner = null;
             Object outline = popupInset(node, e, w, h, out);
@@ -1071,9 +1068,9 @@ final class QuickSettingsEdgeLight {
                     publishPopupCoverage(e, false);
                     continue;
                 }
-                if (hadPopupOwner && e.rimSuppressedByPopup) {
-                    e.rimSuppressedByPopup = false;
-                    notifyRimSuppression(e.spec.token, false, "popup-alpha-zero");
+                if (hadPopupOwner && e.spec.token.rimSuppressedByPopup) {
+                    e.spec.token.rimSuppressedByPopup = false;
+                    notifyRimSuppression(e.spec.token, "popup-alpha-zero");
                 }
                 int current = edgeAlpha(f * traversal.alpha(entry.getKey()));
                 if (e.bridge.drawable.getAlpha() != current) e.bridge.drawable.setAlpha(current);
@@ -1303,7 +1300,8 @@ final class QuickSettingsEdgeLight {
     private volatile RimSuppression rimSuppression = (t, s, r) -> {};
     void onRimSuppression(RimSuppression r) { rimSuppression = r == null ? (t, s, rsn) -> {} : r; }
 
-    private void notifyRimSuppression(QsOpticsCoverage.Token token, boolean suppressed, String reason) {
+    private void notifyRimSuppression(QsOpticsCoverage.Token token, String reason) {
+        boolean suppressed = token.rimHidden();
         try { rimSuppression.suppressed(token, suppressed, reason); }
         catch (RuntimeException | LinkageError ex) { Probe.error("QS_RIM_SUPPRESS_FAILED", ex); }
     }
@@ -1416,20 +1414,20 @@ final class QuickSettingsEdgeLight {
                             + " hasBox=" + (e.spec.token.box != null && e.spec.token.box.get() != null));
                 }
                 if (container(e) && QsDetailFillPolicy.popupCoherent()) {
-                    if (e.transientInvalidFrames < 2) {
-                        e.transientInvalidFrames++;
-                        notifyRimSuppression(e.spec.token, true, "transient-radius");
-                    } else if (e.transientInvalidFrames == 2) {
-                        e.transientInvalidFrames++;
-                        notifyRimSuppression(e.spec.token, false, "transient-radius-timeout");
+                    if (e.spec.token.transientInvalidFrames < 2) {
+                        e.spec.token.transientInvalidFrames++;
+                        notifyRimSuppression(e.spec.token, "transient-radius");
+                    } else if (e.spec.token.transientInvalidFrames == 2) {
+                        e.spec.token.transientInvalidFrames++;
+                        notifyRimSuppression(e.spec.token, "transient-radius-timeout");
                     }
                 }
                 result(e.spec.token, false, INVALID_CORNER_RADIUS);
                 return;
             }
-            if (e.transientInvalidFrames > 0) {
-                e.transientInvalidFrames = 0;
-                notifyRimSuppression(e.spec.token, false, "radius-resolved");
+            if (e.spec.token.transientInvalidFrames > 0) {
+                e.spec.token.transientInvalidFrames = 0;
+                notifyRimSuppression(e.spec.token, "radius-resolved");
             }
             radius = effective;
             boolean media = !usesCompositor(e.spec.token.role);
