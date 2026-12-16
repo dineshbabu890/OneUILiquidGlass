@@ -16,7 +16,7 @@ import java.util.Map;
 public final class ProductLayout {
     public enum Route { STANDARD, LENS_FROSTED, LENS_CLEAR, LENS_MIXED, CAPTURE, PLAIN_BLUR }
 
-    public enum Destination { MAIN, DETAIL, BEHAVIOR, QS_MAIN, QS_DETAIL, TECHNICAL, DIAGNOSTIC, LEGACY, ICONS, MATERIAL, ENERGY }
+    public enum Destination { MAIN, DETAIL, BEHAVIOR, QS_MAIN, QS_DETAIL, TECHNICAL, DIAGNOSTIC, LEGACY, ICONS, MATERIAL, ENERGY, INSTALLERX }
 
     public enum Display { DEFAULT, MULTIPLIER_PERCENT }
 
@@ -197,6 +197,11 @@ public final class ProductLayout {
                 "iconcardsize", "icondarkink", "iconfixedink", "iconinkmode", "iconlightink", "iconmode",
                 "icontone", "statusdarkink", "statusfixedink", "statusiconsize", "statusinkmode", "statuslightink",
                 "statusmaxicons");
+        dest(Destination.INSTALLERX,
+                "ix.blur", "ix.dim", "ix.outblur", "ix.tint", "sf.ix", "sf.ixabsorb",
+                "sf.ixamp", "sf.ixband", "sf.ixbody", "sf.ixdisp", "sf.ixlens", "sf.ixlift",
+                "sf.ixlight", "sf.ixline", "sf.ixlwidth", "sf.ixprism", "sf.ixrim", "sf.ixsat",
+                "sf.ixspec", "sf.ixundim", "sf.ixveil");
         dest(Destination.LEGACY,
                 "qs.active", "qs.darkcolor", "qs.darkfill", "qs.idle", "qs.lightstyle", "qs.track");
         dest(Destination.MAIN,
@@ -268,6 +273,7 @@ public final class ProductLayout {
     private static final List<String> MATERIAL_SELECTORS = Collections.unmodifiableList(Arrays.asList("sf.huclear", "sf.kgclear"));
     private static final List<String> ICONS = Collections.unmodifiableList(Arrays.asList("iconmode", "icontone", "iconcardsize", "statusiconsize", "statusmaxicons", "iconinkmode", "iconfixedink", "iconlightink", "icondarkink", "statusinkmode", "statusfixedink", "statuslightink", "statusdarkink"));
     private static final List<String> ENERGY = Collections.unmodifiableList(Arrays.asList("energymode", "energythreshold", "energyhysteresis", "energycharging", "energysurfaces", "energysaver"));
+    private static final List<String> INSTALLERX = Collections.unmodifiableList(Arrays.asList("ix.dim", "ix.tint", "ix.blur", "ix.outblur", "sf.ix", "sf.ixlens", "sf.ixamp", "sf.ixband", "sf.ixdisp", "sf.ixlift", "sf.ixsat", "sf.ixlight", "sf.ixlwidth", "sf.ixbody", "sf.ixrim", "sf.ixline", "sf.ixprism", "sf.ixspec", "sf.ixveil", "sf.ixundim", "sf.ixabsorb"));
     private static final List<Group> TECHNICAL = Collections.unmodifiableList(Arrays.asList(
             new Group("route", R.string.technical_group_route, "liveblur", "backdrop", "kgblurpath", "hublurpath", "shadeblurpath"),
             new Group("captured-band", R.string.technical_group_captured_band, "livelens", "lens", "profile", "refract", "ior", "disp", "rimblur", "rimhz", "lensmaxage", "lenssettle", "lenstransition", "lensgate"),
@@ -325,6 +331,11 @@ public final class ProductLayout {
 
     public static List<String> energy() {
         return ENERGY;
+    }
+
+    /** The InstallerX operation dialog page, in display order (InstallerXSheet). */
+    public static List<String> installerx() {
+        return INSTALLERX;
     }
 
     /** Where a key lives; null for a key the layout does not know. */

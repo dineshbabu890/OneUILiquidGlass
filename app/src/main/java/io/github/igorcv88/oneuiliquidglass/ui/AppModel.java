@@ -61,6 +61,7 @@ public final class AppModel {
         this.io = io;
         repo = new ConfigRepository(a);
         repo.migrateClockLegacy();
+        repo.migrateDimMirror();
         lens = new SfLiveController(a, io);
         root = new RootAccess(a, io);
         ui = a.getSharedPreferences("ui", Activity.MODE_PRIVATE);

@@ -110,6 +110,8 @@ for key in mapping['icons_page']:
     place('icons', key)
 for key in mapping['energy_keys']:
     place('energy', key)
+for key in mapping['installerx_keys']:
+    place('installerx', key)
 
 registry_set = set(registry)
 unknown = set(categories) - registry_set - set(mapping['energy_keys'])
@@ -160,6 +162,8 @@ def destination_table():
         dest[key] = 'ICONS'
     for key in mapping['energy_keys']:
         dest[key] = 'ENERGY'
+    for key in mapping['installerx_keys']:
+        dest[key] = 'INSTALLERX'
     return dest
 
 
@@ -195,7 +199,7 @@ w('/** Where each control lives in the product: main, detail group, behavior, te
 w('public final class ProductLayout {')
 w('    public enum Route { ' + ', '.join(ALL_ROUTES) + ' }')
 w('')
-w('    public enum Destination { MAIN, DETAIL, BEHAVIOR, QS_MAIN, QS_DETAIL, TECHNICAL, DIAGNOSTIC, LEGACY, ICONS, MATERIAL, ENERGY }')
+w('    public enum Destination { MAIN, DETAIL, BEHAVIOR, QS_MAIN, QS_DETAIL, TECHNICAL, DIAGNOSTIC, LEGACY, ICONS, MATERIAL, ENERGY, INSTALLERX }')
 w('')
 w('    public enum Display { DEFAULT, MULTIPLIER_PERCENT }')
 w('')
@@ -272,6 +276,7 @@ w(listing('LEGACY', tech['legacy_hidden']))
 w(listing('MATERIAL_SELECTORS', tech['material_selectors']))
 w(listing('ICONS', mapping['icons_page']))
 w(listing('ENERGY', mapping['energy_keys']))
+w(listing('INSTALLERX', mapping['installerx_keys']))
 w('    private static final List<Group> TECHNICAL = Collections.unmodifiableList(Arrays.asList(')
 tg = []
 for gid in tech['order']:
@@ -325,6 +330,11 @@ w('    }')
 w('')
 w('    public static List<String> energy() {')
 w('        return ENERGY;')
+w('    }')
+w('')
+w('    /** The InstallerX operation dialog page, in display order (InstallerXSheet). */')
+w('    public static List<String> installerx() {')
+w('        return INSTALLERX;')
 w('    }')
 w('')
 w('    /** Where a key lives; null for a key the layout does not know. */')

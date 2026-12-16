@@ -53,7 +53,155 @@ final class IxWindows {
         boolean captureNext, surfaceLogged;
         String captureReason = "", pendingReason = "";
         IxRegion region;
+        /** The Dialog's own Window (set at show); its attributes are the ones the app re-sends. */
+        java.lang.ref.WeakReference<Window> window;
+        /** The app's dim before lowerDim changed it; NaN while unchanged. Main thread. */
+        float originalDim = Float.NaN;
+        /** The app's blur-behind (flag, radius) before ix.outblur changed it; -1 while unchanged. */
+        int originalBlurRadius = -1;
+        boolean originalBlurFlag;
         final IxMaterial material = new IxMaterial(this);
+
+        /**
+         * Sets the system dim behind a dialog that received the glass material (ix.dim, 0 none to 1
+         * black), through the Dialog's Window so a later attribute update by the app keeps it. Once
+         * per window; never adds a dim where the app has none.
+         */
+        void lowerDim(float wanted) { lowerDim(wanted, 0); }
+
+        /**
+         * The dim and, with outBlur > 0, the system blur behind the dialog (ix.outblur, px): the
+         * whole screen outside the card, on the dim layer. Windows that do not dim are left alone.
+         */
+        void lowerDim(float wanted, int outBlur) {
+            Window wd = window == null ? null : window.get();
+            if (wd == null || removed) { IxLog.line("IX_LOOK", "w=" + id + " dim=skip reason=no-window"); return; }
+            MAIN.post(() -> {
+                try {
+                    if (removed) return;
+                    WindowManager.LayoutParams a = wd.getAttributes();
+                    float to = IxLook.target(a.dimAmount, (a.flags & WindowManager.LayoutParams.FLAG_DIM_BEHIND) != 0, wanted);
+                    IxLog.line("IX_LOOK", "w=" + id + " dim=" + IxFormat.f(a.dimAmount) + "->"
+                            + (Float.isNaN(to) ? "kept" : IxFormat.f(to)));
+                    if (!Float.isNaN(to)) {
+                        if (Float.isNaN(originalDim)) originalDim = a.dimAmount;
+                        wd.setDimAmount(to);
+                    }
+                    if (outBlur > 0 && Build.VERSION.SDK_INT >= 31) widen(wd);
+                } catch (RuntimeException | LinkageError e) { IxLog.error("IX_LOOK_FAILED", e); }
+            });
+        }
+
+        /**
+         * ix.outblur: the window grows to the whole display so the outer blur can be the background
+         * blur of the dialog's own layer, which SurfaceFlinger draws before the card's blur region
+         * (IxMaterial.outer). The content keeps the exact
+         * box it had: android:id/content is padded by the difference, corrected after each layout
+         * until it matches. frame is the window's old box on screen: a gesture that starts outside
+         * it is what used to land outside the window and is handed to the Dialog as such.
+         */
+        boolean wide;
+        final Rect frame = new Rect();
+        private final Rect contentBox = new Rect();
+        private int corrections;
+        boolean outsideGesture;
+
+        @android.annotation.TargetApi(31)
+        private void widen(Window wd) {
+            if (wide) return;
+            WindowManager.LayoutParams a = wd.getAttributes();
+            View content = root.findViewById(android.R.id.content);
+            String skip = !(wd.getCallback() instanceof Dialog) ? "no-dialog"
+                    : (a.flags & WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL) != 0 ? "not-touch-modal"
+                    : content == null ? "no-content" : root.getWidth() <= 0 ? "not-laid-out" : null;
+            if (skip != null) { IxLog.line("IX_WIDE", "w=" + id + " skip=" + skip); return; }
+            Rect d = wd.getWindowManager().getCurrentWindowMetrics().getBounds();
+            int[] xy = new int[2];
+            root.getLocationOnScreen(xy);
+            frame.set(xy[0], xy[1], xy[0] + root.getWidth(), xy[1] + root.getHeight());
+            content.getLocationOnScreen(xy);
+            contentBox.set(xy[0] + content.getPaddingLeft(), xy[1] + content.getPaddingTop(),
+                    xy[0] + content.getWidth() - content.getPaddingRight(), xy[1] + content.getHeight() - content.getPaddingBottom());
+            wide = true;
+            content.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+                @Override public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                    if (removed || corrections >= 4) { v.removeOnLayoutChangeListener(this); return; }
+                    int[] at = new int[2];
+                    v.getLocationOnScreen(at);
+                    int dl = contentBox.left - (at[0] + v.getPaddingLeft()), dt = contentBox.top - (at[1] + v.getPaddingTop());
+                    int dr = (at[0] + v.getWidth() - v.getPaddingRight()) - contentBox.right;
+                    int db = (at[1] + v.getHeight() - v.getPaddingBottom()) - contentBox.bottom;
+                    if (dl == 0 && dt == 0 && dr == 0 && db == 0) {
+                        IxLog.line("IX_WIDE", "w=" + id + " content=kept box=" + contentBox.toShortString() + " corrections=" + corrections);
+                        v.removeOnLayoutChangeListener(this);
+                        return;
+                    }
+                    corrections++;
+                    v.setPadding(Math.max(0, v.getPaddingLeft() + dl), Math.max(0, v.getPaddingTop() + dt),
+                            Math.max(0, v.getPaddingRight() + dr), Math.max(0, v.getPaddingBottom() + db));
+                }
+            });
+            // First estimate: the content keeps its margins to the old window box.
+            content.setPadding(content.getPaddingLeft() + frame.left - d.left, content.getPaddingTop() + frame.top - d.top,
+                    content.getPaddingRight() + d.right - frame.right, content.getPaddingBottom() + d.bottom - frame.bottom);
+            a.width = WindowManager.LayoutParams.MATCH_PARENT;
+            a.height = WindowManager.LayoutParams.MATCH_PARENT;
+            a.x = 0;
+            a.y = 0;
+            a.gravity = android.view.Gravity.TOP | android.view.Gravity.START;
+            a.setFitInsetsTypes(0);
+            a.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+            wd.setAttributes(a);
+            IxLog.line("IX_WIDE", "w=" + id + " frame=" + frame.toShortString() + " display=" + d.toShortString()
+                    + " content=" + contentBox.toShortString());
+        }
+
+        /** Whether a point of this window (its own coordinates) lies outside the old window box. */
+        boolean outsideFrame(float x, float y) {
+            int[] xy = new int[2];
+            root.getLocationOnScreen(xy);
+            return !frame.contains(Math.round(x) + xy[0], Math.round(y) + xy[1]);
+        }
+
+        @android.annotation.TargetApi(31)
+        private void blurBehind(Window wd, int outBlur) {
+            WindowManager.LayoutParams a = wd.getAttributes();
+            boolean dims = (a.flags & WindowManager.LayoutParams.FLAG_DIM_BEHIND) != 0;
+            boolean flag = (a.flags & WindowManager.LayoutParams.FLAG_BLUR_BEHIND) != 0;
+            int radius = a.getBlurBehindRadius();
+            boolean cross = wd.getWindowManager() != null && wd.getWindowManager().isCrossWindowBlurEnabled();
+            boolean apply = dims && outBlur > 0 && (!flag || radius != outBlur);
+            IxLog.line("IX_LOOK", "w=" + id + " outblur=" + (flag ? radius : 0) + "->" + (apply ? outBlur : "kept")
+                    + " dims=" + (dims ? 1 : 0) + " crossWindowBlur=" + (cross ? 1 : 0));
+            if (!apply) return;
+            if (originalBlurRadius < 0) { originalBlurRadius = radius; originalBlurFlag = flag; }
+            wd.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+            WindowManager.LayoutParams b = wd.getAttributes();
+            b.setBlurBehindRadius(outBlur);
+            wd.setAttributes(b);
+        }
+
+        /** Gives the app's own dim back (validation: switching to the native phase). */
+        void restoreDim() {
+            Window wd = window == null ? null : window.get();
+            if (wd == null) return;
+            MAIN.post(() -> {
+                try {
+                    if (removed) return;
+                    if (Build.VERSION.SDK_INT >= 31 && originalBlurRadius >= 0) {
+                        if (!originalBlurFlag) wd.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+                        WindowManager.LayoutParams b = wd.getAttributes();
+                        b.setBlurBehindRadius(originalBlurRadius);
+                        wd.setAttributes(b);
+                        originalBlurRadius = -1;
+                    }
+                    if (Float.isNaN(originalDim)) return;
+                    IxLog.line("IX_LOOK", "w=" + id + " dim=restore->" + IxFormat.f(originalDim));
+                    wd.setDimAmount(originalDim);
+                    originalDim = Float.NaN;
+                } catch (RuntimeException | LinkageError e) { IxLog.error("IX_LOOK_FAILED", e); }
+            });
+        }
 
         Win(View root, int type) {
             this.root = root;
@@ -72,6 +220,23 @@ final class IxWindows {
             if (node == null) return null;
             for (IxTree t : trees) if (t.bounds(node) != null) return t;
             return null;
+        }
+
+        /**
+         * The Compose host a drawn node belongs to. treeOf knows only sampled nodes (diagnostic
+         * mode); with the glass on nothing is sampled, so the attached host is taken (the largest
+         * when the window holds several).
+         */
+        View hostOf(Object node) {
+            IxTree t = treeOf(node);
+            if (t != null) return t.view;
+            View best = null;
+            for (IxTree x : trees) {
+                View v = x.view;
+                if (!v.isAttachedToWindow()) continue;
+                if (best == null || (long) v.getWidth() * v.getHeight() > (long) best.getWidth() * best.getHeight()) best = v;
+            }
+            return best;
         }
 
         void attach() {
@@ -243,9 +408,42 @@ final class IxWindows {
         try {
             XposedBridge.hookMethod(Dialog.class.getDeclaredMethod("show"), DIALOG_SHOW); hooked++;
             XposedBridge.hookMethod(Dialog.class.getDeclaredMethod("dismiss"), DIALOG_DISMISS); hooked++;
+            XposedBridge.hookMethod(Dialog.class.getDeclaredMethod("dispatchTouchEvent", android.view.MotionEvent.class), DIALOG_TOUCH); hooked++;
         } catch (Throwable t) { IxLog.error("IX_HOOK_DIALOG", t); }
         IxLog.line("IX_HOOK", "windows=" + hooked);
     }
+
+    /**
+     * A widened dialog (ix.outblur): a gesture that starts outside the old window box used to reach
+     * the Dialog out of its bounds, where no view takes it and Dialog.onTouchEvent decides (cancel on
+     * touch outside, when the app allows it). The same gesture is now inside the window; it is kept
+     * from the views and its release is handed to onTouchEvent as ACTION_OUTSIDE, which the platform
+     * treats exactly like a release out of bounds (Window.shouldCloseOnTouch, the Dialog's
+     * cancelable and close-on-touch-outside flags, the app's own override).
+     */
+    private static final XC_MethodHook DIALOG_TOUCH = new XC_MethodHook() {
+        @Override protected void beforeHookedMethod(MethodHookParam p) {
+            Dialog dialog = (Dialog) p.thisObject;
+            Window w = dialog.getWindow();
+            if (w == null) return;
+            Win win = WINDOWS.get(w.peekDecorView());
+            if (win == null || !win.wide) return;
+            android.view.MotionEvent ev = (android.view.MotionEvent) p.args[0];
+            int action = ev.getActionMasked();
+            if (action == android.view.MotionEvent.ACTION_DOWN) win.outsideGesture = win.outsideFrame(ev.getX(), ev.getY());
+            if (!win.outsideGesture) return;
+            if (action == android.view.MotionEvent.ACTION_UP && win.outsideFrame(ev.getX(), ev.getY())) {
+                android.view.MotionEvent outside = android.view.MotionEvent.obtain(ev);
+                outside.setAction(android.view.MotionEvent.ACTION_OUTSIDE);
+                try {
+                    boolean handled = dialog.onTouchEvent(outside);
+                    IxLog.line("IX_WIDE", "w=" + win.id + " touch=outside handled=" + handled);
+                } finally { outside.recycle(); }
+            }
+            if (action == android.view.MotionEvent.ACTION_UP || action == android.view.MotionEvent.ACTION_CANCEL) win.outsideGesture = false;
+            p.setResult(true);
+        }
+    };
 
     private static final XC_MethodHook ADD = new XC_MethodHook() {
         @Override protected void afterHookedMethod(MethodHookParam p) {
@@ -291,6 +489,7 @@ final class IxWindows {
             if (decor == null) return;
             DIALOGS.put(decor, d.getClass().getName());
             Win w = WINDOWS.get(decor);
+            if (w != null) w.window = new java.lang.ref.WeakReference<>(window);
             IxLog.line("IX_DIALOG", "event=show dialog=" + IxFormat.id(d) + " class=" + d.getClass().getName()
                     + " w=" + (w == null ? "?" : w.id));
         }
@@ -329,6 +528,9 @@ final class IxWindows {
                 + " dialog=" + DIALOGS.get(root) + " " + w.lastParams + " crossWindowBlur=" + crossWindowBlur(root.getContext()));
         root.addOnAttachStateChangeListener(w);
         if (root.isAttachedToWindow()) w.attach();
+        if (IxGate.glass && "dialog".equals(w.kind)) {
+            try { w.material.askEarly(); } catch (RuntimeException | LinkageError e) { IxLog.error("IX_BACKDROP_FAILED", e); }
+        }
         if ("dialog".equals(w.kind) && IxGate.regionCycle()) {
             w.region = new IxRegion(w);
             IxLog.line("IX_REGION_PHASE", "w=" + w.id + " phase=armed experimental=1");
@@ -357,6 +559,15 @@ final class IxWindows {
             b.append(" privateFlags=0x").append(Integer.toHexString((Integer) pf));
         } catch (ReflectiveOperationException | RuntimeException e) { b.append(" privateFlags=hidden"); }
         return b.toString();
+    }
+
+    /** Whether the system draws window blur-behind right now (ix.outblur has an effect only then). */
+    static boolean crossWindowBlurOn(Context c) {
+        if (Build.VERSION.SDK_INT < 31) return false;
+        try {
+            WindowManager wm = c.getSystemService(WindowManager.class);
+            return wm != null && wm.isCrossWindowBlurEnabled();
+        } catch (RuntimeException e) { return false; }
     }
 
     private static String crossWindowBlur(Context c) {

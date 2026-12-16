@@ -28,6 +28,8 @@ public class SettingsRegistryTest {
                         root().resolve(
                                         "app/src/main/java/io/github/igorcv88/oneuiliquidglass/glass/Tuning.java"));
         java += read(root().resolve("app/src/main/java/io/github/igorcv88/oneuiliquidglass/glass/QsStyle.java"));
+        // The InstallerX operation dialog reads its own live values in InstallerX's process.
+        java += read(root().resolve("app/src/main/java/io/github/igorcv88/oneuiliquidglass/diagnostics/installerx/IxLook.java"));
         Matcher j = Pattern.compile("(?:number|prop|color|iconColor)\\(\"([a-z0-9.]+)\"").matcher(java);
         while (j.find()) readers.add(j.group(1));
         Matcher c =

@@ -3,6 +3,7 @@ package io.github.igorcv88.oneuiliquidglass.hooks.ongoing;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
+import android.widget.TextView;
 import java.lang.ref.WeakReference;
 import io.github.igorcv88.oneuiliquidglass.config.NotificationIconPolicy;
 import io.github.igorcv88.oneuiliquidglass.glass.Tuning;
@@ -86,7 +87,49 @@ final class LiveChipHooks {
                 image = new WeakReference<>(target);
             }
             lease.sync(target, shown && eligible, eligible ? packageName : null);
+            ink(host, shown);
         }
+    }
+
+    /**
+     * The chip's label keeps the colour Samsung chose for its own opaque fill; on the glass that fill
+     * is gone, so the label follows the status bar's ink instead (the tint the clock of the same
+     * window receives from Samsung's DarkIconDispatcher), and gets its own colour back when the glass
+     * leaves. No ink known yet: the label is left as Samsung set it.
+     */
+    private static final java.util.WeakHashMap<View, Integer> inks = new java.util.WeakHashMap<>();
+    private static final java.util.WeakHashMap<TextView, android.content.res.ColorStateList> labels = new java.util.WeakHashMap<>();
+
+    static void ink(View host, boolean shown) {
+        Integer ink = inks.get(host.getRootView());
+        List<TextView> found = new ArrayList<>();
+        texts(host, found, 0);
+        for (TextView t : found) {
+            if (shown && ink != null) {
+                if (!labels.containsKey(t)) labels.put(t, t.getTextColors());
+                if (t.getCurrentTextColor() != ink) t.setTextColor(ink);
+            } else {
+                android.content.res.ColorStateList own = labels.remove(t);
+                if (own != null) t.setTextColor(own);
+            }
+        }
+    }
+
+    private static void texts(View v, List<TextView> out, int depth) {
+        if (v instanceof TextView) { out.add((TextView) v); return; }
+        if (!(v instanceof ViewGroup) || depth > 6) return;
+        ViewGroup g = (ViewGroup) v;
+        for (int i = 0; i < g.getChildCount(); i++) texts(g.getChildAt(i), out, depth + 1);
+    }
+
+    /** After the status bar clock's onDarkChanged: its tint is this window's ink. */
+    void statusInk(View clock, int tint) {
+        View root = clock.getRootView();
+        Integer was = inks.put(root, tint);
+        if (was != null && was == tint) return;
+        for (View h : glass.hosts(LiveSurface.CHIP))
+            if (h.getRootView() == root && glass.applied(h)) ink(h, true);
+        if (Probe.trace) Probe.log("LIVE_DETAIL_CHIP_INK", "tint=" + Integer.toHexString(tint));
     }
     private final LiveGlass glass;
     private Locator locator;

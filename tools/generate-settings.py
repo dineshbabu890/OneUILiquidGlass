@@ -13,7 +13,7 @@ for line in text.splitlines():
  if key=='sf.clear': default=''; domain='readonly'; desc='Último programa compilado: modos Clear Glass e clareamentos efetivos (hu:<modo>,kg:<modo>,hl:<lift>,kl:<lift>,o:<optics>,t:<trace>; só hu/kg = biblioteca anterior à rodada 8); ausente = desconhecido, não confirma ativação.'
  rows[key]=(default,domain,desc or domain)
 READONLY=('sf.optics','sf.clear','sf.qslight')
-assert len(rows)==260,len(rows)
+assert len(rows)==281,len(rows)
 # Literal bounds follow Tuning; native limits are deliberately conservative UI limits, not C clamps.
 bools=set('lockedshadetone livelens shadeblur sfrefract liveblur kgwinblur kgsharedoptics pillglass textswap headertone icontone popuptone popuplock hupolicy shadelightadapt orphandraw shadelocal panelnativegray perf trace sf.norewrite sf.kgfixedrim qs.tilelight qs.tiledark qs.hideoffdiscs'.split())
 ints=set('qs.edgeblur rimhz hz hzkg tint lensmaxage lenssettle lenstransition liveradius liveshaderadius semradius semradiuslens semalpha kgblurpath shadeblurpath hublurpath kgblurradius pillblur kgoptics huoptics livedarkalpha livedarkfill kgdarkalpha kgdarkfill shadescaleveil panelblurcap sf.taps sf.kgtaps edgepremul'.split())
@@ -92,6 +92,15 @@ titles.update({'iconcardsize':'Tamanho dos ícones das notificações','statusic
                'icondarkink':'Ícones sobre fundo colorido','statusinkmode':'Cor da barra de status',
                'statusfixedink':'Cor fixa da barra de status','statuslightink':'Barra de status sobre fundo claro',
                'statusdarkink':'Barra de status sobre fundo colorido'})
+# InstallerX operation dialog (refract.h oulg_fix_ix; diagnostics/installerx/IxLook).
+ints.update(('sf.ix','ix.tint','ix.blur','ix.outblur'))
+native.update({'ix':(0,1),'ixlens':(0,.6),'ixamp':(0,.5),'ixband':(.1,1),'ixdisp':(0,.3),'ixlift':(0,2),'ixsat':(.5,2),'ixlight':(0,2),'ixlwidth':(2,64),
+               'ixbody':(0,0.6),'ixrim':(0,1),'ixline':(0,1),'ixprism':(0,4),'ixspec':(0,1),'ixveil':(0,0.6),'ixundim':(0,0.95),'ixabsorb':(0,0.5)})
+titles.update({'ix.dim':'Escurecimento atrás do diálogo','ix.tint':'Película escura da superfície','ix.blur':'Blur do cartão','ix.outblur':'Blur externo',
+               'sf.ix':'Lente do compositor','sf.ixlens':'Ampliação da superfície','sf.ixamp':'Corte na borda',
+               'sf.ixband':'Largura do chanfro','sf.ixdisp':'Dispersão cromática','sf.ixlift':'Clareamento',
+               'sf.ixsat':'Saturação','sf.ixlight':'Luz de borda','sf.ixlwidth':'Alcance da luz de borda',
+               'sf.ixbody':'Luz no corpo','sf.ixrim':'Reflexo da borda','sf.ixline':'Contorno luminoso','sf.ixprism':'Prisma do contorno','sf.ixspec':'Brilho especular','sf.ixveil':'Luz que penetra','sf.ixundim':'Compensação do escurecimento','sf.ixabsorb':'Absorção da borda'})
 q=lambda x:json.dumps(str(x),ensure_ascii=False)
 lines=[]
 for key,(default,domain,desc) in rows.items():
@@ -120,6 +129,7 @@ for key,(default,domain,desc) in rows.items():
  if key=='sf.qslight': group='Compositor'
  if key=='iconmode' or key.startswith(('icon','statusicon','statusmax','statusfixed','statuslight','statusdark')): group='Ícones'
  if key.startswith('energy'): group='Energia'; scope='all'
+ if key.startswith(('ix.','sf.ix')): group='InstallerX'; scope='all'
  if key=='mediaart': scope='shade'
  if key=='hufadecut': scope='headsup'
  if key.startswith('sf.hc'): scope='headsup'

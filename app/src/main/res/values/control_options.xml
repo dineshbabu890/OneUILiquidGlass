@@ -38,6 +38,7 @@
     <string name="control_option_442c83287c7d">Off</string>
     <string name="control_option_799e64d189b1">Disc (A2)</string>
     <string name="control_option_2bfe9e53781b">Reference discs, approved up to version 0.30</string>
+    <string name="control_option_70a3c96b5ee1">Dialog as before (refracting edge)</string>
     <string name="control_option_ed7c90e94c1f">Custom two-color palette</string>
     <string name="control_option_408f8a407d99">Choose one color for light backgrounds and another for colored ones</string>
     <string name="control_option_bc7b88d5097a">Darkened</string>
@@ -62,7 +63,9 @@
     <string name="control_option_9be0dc635d59">Limited slope, without folds</string>
     <string name="control_option_b80239054c48">Intermediate</string>
     <string name="control_option_a7431bcd75a7">Lens during most of the slide</string>
+    <string name="control_option_dd7aa68d2f57">Lens over the whole surface; needs a userspace restart</string>
     <string name="control_option_c908bfdb54ef">Smooth lens</string>
+    <string name="control_option_31d43c6f2f1c">On</string>
     <string name="control_option_45a84ec51636">On</string>
     <string name="control_option_18f5e7ca18f6">Edge luminance</string>
     <string name="control_option_580a7b605fb0">Safer, but hides more often</string>

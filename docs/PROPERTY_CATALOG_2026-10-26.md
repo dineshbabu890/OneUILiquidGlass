@@ -339,3 +339,31 @@ Política voluntária de energia lida pelo `EnergyGovernor` no SystemUI. Padrão
 | `energycharging` | 1 | booleano | Mantém o vidro enquanto o aparelho carrega |
 | `energysurfaces` | 127 | inteiro 1–127 | Máscara das superfícies afetadas: 1 pop-up, 2 bloqueio, 4 central, 8 Central de controle, 16 Live Updates, 32 Now Bar, 64 toasts |
 | `energysaver` | 0 | booleano | Também suspende o vidro enquanto a Economia de bateria do sistema estiver ligada (comportamento antigo) |
+
+## InstallerX — diálogo de operação
+
+Parâmetros próprios do diálogo de operação do InstallerX; nenhum é compartilhado com outra superfície. `ix.*` é lido pelo processo do InstallerX a cada diálogo (ao vivo); `sf.ix*` é compilado pelo compositor (exige reiniciar o userspace). A lente do compositor só marca o diálogo quando `debug.oulg.sf.clear` publica `ix:1`.
+
+| Chave | Padrão | Descrição |
+| --- | --- | --- |
+| `ix.dim` | 0.40 | Diálogo do InstallerX: escurecimento do sistema atrás do diálogo (0–1: 0 nenhum, 1 preto; substitui o valor pedido pelo app; ao vivo) |
+| `ix.tint` | 32 | Diálogo do InstallerX: alpha da película escura da própria superfície sobre o vidro (0–255; ao vivo) |
+| `ix.blur` | 16 | Diálogo do InstallerX: blur do cartão em px com a lente do compositor; a região recebe sqrt(blur² − blur externo²), no mínimo 10 (0–150; ao vivo) |
+| `ix.outblur` | 0 | Diálogo do InstallerX: blur do sistema atrás do diálogo, fora do cartão, em px (0–150; 0 = nenhum; ao vivo) |
+| `sf.ix` | 0 | Diálogo do InstallerX: compila a lente de superfície inteira do compositor (0–1; exige reiniciar o userspace) |
+| `sf.ixlens` | 0.25 | Diálogo do InstallerX: ampliação do fundo em toda a superfície (domo, 0–0.6; exige reiniciar o userspace) |
+| `sf.ixamp` | 0.30 | Diálogo do InstallerX: deslocamento do corte na borda (0–0.5, limitado a (0.75 − lente) / 1.5; exige reiniciar o userspace) |
+| `sf.ixband` | 0.85 | Diálogo do InstallerX: largura do chanfro refrativo em fração do raio do canto (0.1–1; exige reiniciar o userspace) |
+| `sf.ixdisp` | 0.08 | Diálogo do InstallerX: separação cromática proporcional à refração (0–0.3; exige reiniciar o userspace) |
+| `sf.ixlift` | 0.35 | Diálogo do InstallerX: clareamento tonal do vidro sem véu branco (0–2; exige reiniciar o userspace) |
+| `sf.ixsat` | 1.15 | Diálogo do InstallerX: saturação do fundo refratado (0.5–2; exige reiniciar o userspace) |
+| `sf.ixlight` | 0.50 | Diálogo do InstallerX: luz de borda do compositor (0–2; 0 = nenhuma; exige reiniciar o userspace) |
+| `sf.ixlwidth` | 16 | Diálogo do InstallerX: alcance da luz que penetra em px (1.5–64; exige reiniciar o userspace) |
+| `sf.ixbody` | 0.20 | Diálogo do InstallerX: clareia o corpo do vidro em direção a um nível claro, como a luz espalhada da lock screen; nunca escurece. 0 desliga (0–0.6; exige reiniciar o userspace) |
+| `sf.ixrim` | 0.60 | Diálogo do InstallerX: reflexo frio no chanfro, mais claro em cima, como o da lock screen. 0 desliga (0–1; exige reiniciar o userspace) |
+| `sf.ixline` | 0.62 | Diálogo do InstallerX: linha fina e clara no contorno, a aresta do vidro. 0 desliga (0–1; exige reiniciar o userspace) |
+| `sf.ixprism` | 2.0 | Diálogo do InstallerX: separa o contorno em vermelho por fora e azul por dentro, em px: as cores que a aresta joga para o lado. 0 = contorno branco (0–4; exige reiniciar o userspace) |
+| `sf.ixspec` | 0.20 | Diálogo do InstallerX: faixa de brilho no meio do chanfro, voltada para a luz de cima. 0 desliga (0–1; exige reiniciar o userspace) |
+| `sf.ixveil` | 0.25 | Diálogo do InstallerX: parte da luz da borda que avança para dentro do vidro, até o alcance da luz de borda (0–0.6; exige reiniciar o userspace) |
+| `sf.ixundim` | 0.40 | Diálogo do InstallerX: segue o escurecimento atrás do diálogo (ix.dim) e o desfaz dentro do cartão (0–0.95; exige reiniciar o userspace) |
+| `sf.ixabsorb` | 0.18 | Diálogo do InstallerX: uma faixa fina logo dentro do contorno absorve parte da luz, mais no lado oposto à luz; só sobre fundo claro. 0 desliga (0–0.5; exige reiniciar o userspace) |

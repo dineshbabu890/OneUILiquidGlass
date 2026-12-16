@@ -600,6 +600,11 @@
     <string name="clock_date_off">Data da Samsung restaurada</string>
     <string name="home_apps">Outros apps</string>
     <string name="home_installerx">Diálogos do InstallerX</string>
+    <string name="installerx_section_surface">Superfície do diálogo</string>
+    <string name="installerx_section_lens">Lente do compositor</string>
+    <string name="installerx_lens_compiled">O compositor em execução tem a lente do diálogo (ix:1).</string>
+    <string name="installerx_lens_absent">O compositor em execução não tem a lente do diálogo. Ligue a lente e aplique: o userspace é reiniciado.</string>
+    <string name="installerx_scope">Só o diálogo de operação do InstallerX lê estes valores; nenhuma outra superfície os usa.</string>
     <string name="home_installerx_glass">Vidro nos diálogos do InstallerX</string>
     <string name="installerx_supported">Build %1$s reconhecida</string>
     <string name="installerx_unsupported">Build não reconhecida · diálogos nativos</string>

@@ -64,7 +64,7 @@ final class IxDraw {
     static boolean tracking() { return IxGate.glass || capturing || veilNode != null; }
 
     static void install() {
-        int canvas = 0, rn = 0, tx = 0;
+        int canvas = 0, rn = 0, tx = 0, text = 0;
         for (String name : new String[]{"android.graphics.Canvas", "android.graphics.BaseRecordingCanvas",
                 "android.graphics.RecordingCanvas"}) {
             Class<?> c;
@@ -72,6 +72,11 @@ final class IxDraw {
             for (Method m : c.getDeclaredMethods()) {
                 int mod = m.getModifiers();
                 if (Modifier.isStatic(mod) || Modifier.isAbstract(mod) || !Modifier.isPublic(mod)) continue;
+                if (IxGate.glass && (m.getName().equals("drawText") || m.getName().equals("drawTextRun"))) {
+                    try { XposedBridge.hookMethod(m, TEXT); text++; }
+                    catch (Throwable t) { IxLog.line("IX_HOOK", "text=" + m + " error=" + t.getClass().getSimpleName()); }
+                    continue;
+                }
                 if (IxGate.glass && !m.getName().equals("drawRoundRect") && !m.getName().equals("drawPath")) continue;
                 boolean draw = DRAW_OPS.contains(m.getName()), clipOp = CLIP_OPS.contains(m.getName());
                 if (!draw && !clipOp) continue;
@@ -94,7 +99,7 @@ final class IxDraw {
                 catch (Throwable e) { IxLog.line("IX_HOOK", "transaction=" + m.getName() + " error=" + e.getClass().getSimpleName()); }
             }
         } catch (ClassNotFoundException | LinkageError e) { IxLog.error("IX_HOOK_TRANSACTION", e); }
-        IxLog.line("IX_HOOK", "canvasOps=" + canvas + " renderNodeSetters=" + rn + " blurTransactions=" + tx
+        IxLog.line("IX_HOOK", "canvasOps=" + canvas + " textOps=" + text + " renderNodeSetters=" + rn + " blurTransactions=" + tx
                 + " (setBlurRegions absent = hidden API not visible to the module)");
     }
 
@@ -222,6 +227,45 @@ final class IxDraw {
             depth--;
             Object a = p.getObjectExtra("ixAlpha");
             if (a != null) { Paint paint = paint(p.args); if (paint != null) paint.setAlpha((Integer) a); }
+        }
+    };
+
+    // ------------------------------------------------------------------ text ink
+
+    private static int textDepth;
+    /** Runs re-inked per window, for one summary line per decision. */
+    static int textRuns, textKept;
+
+    /**
+     * Render-only ink of the dialog's text: the paint's colour is changed for this one draw call
+     * and restored after it, so no TextStyle, ColorScheme or LocalContentColor is ever written.
+     * Only while a glass dialog window records, only with a decision, never on shader text, and
+     * once per call (Canvas overloads that delegate to each other keep the outer colour).
+     */
+    private static final XC_MethodHook TEXT = new XC_MethodHook() {
+        @Override protected void beforeHookedMethod(MethodHookParam p) {
+            if (Looper.myLooper() != Looper.getMainLooper()) return;
+            if (textDepth++ > 0) { p.setObjectExtra("ixTextDepth", Boolean.TRUE); return; }
+            p.setObjectExtra("ixTextDepth", Boolean.TRUE);
+            IxWindows.Win w = current;
+            if (w == null || !"dialog".equals(w.kind) || w.material == null) return;
+            int ink = w.material.textInk();
+            if (ink == IxInk.UNKNOWN) return;
+            Paint paint = paint(p.args);
+            if (paint == null || paint.getShader() != null) return;
+            int native_ = paint.getColor(), inked = IxInk.text(ink, native_);
+            if (inked == native_) { textKept++; return; }
+            p.setObjectExtra("ixTextColor", native_);
+            paint.setColor(inked);
+            textRuns++;
+        }
+        @Override protected void afterHookedMethod(MethodHookParam p) {
+            if (p.getObjectExtra("ixTextDepth") == null) return;
+            textDepth--;
+            Object c = p.getObjectExtra("ixTextColor");
+            if (c == null) return;
+            Paint paint = paint(p.args);
+            if (paint != null) paint.setColor((Integer) c);
         }
     };
 

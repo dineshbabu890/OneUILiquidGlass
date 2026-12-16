@@ -26,6 +26,10 @@
     <string name="control_description_iconmode">Define quais ícones de aplicativos nas notificações serão convertidos em símbolos monocromáticos sem fundo. Ícones do sistema e de serviços são tratados por padrão; os packs escolhidos pelo usuário são preservados.</string>
     <string name="control_description_icontone">Ajusta os ícones monocromáticos das notificações à cor do texto.</string>
     <string name="control_description_ior">Define o índice de refração usado pelo modelo físico.</string>
+    <string name="control_description_ix_blur">Desfoque dentro do cartão, com a lente do compositor ligada. Independe do blur externo enquanto for maior ou igual a ele; a região nunca fica abaixo de 10 px, onde o compositor deixa de refratar. Ao vivo.</string>
+    <string name="control_description_ix_dim">Quanto o sistema escurece a tela atrás do diálogo de operação do InstallerX. 0 nenhum, máximo preto; substitui o valor pedido pelo app. Ao vivo, a cada diálogo.</string>
+    <string name="control_description_ix_outblur">Desfoque em toda a tela fora do cartão, desenhado pelo próprio diálogo (independente do blur do cartão e do blur de janelas do sistema). 0 desliga. Ao vivo, a cada diálogo.</string>
+    <string name="control_description_ix_tint">Opacidade da cor própria do diálogo sobre o vidro. Menos deixa passar mais do fundo; nenhum branco é adicionado. Ao vivo.</string>
     <string name="control_description_kgblurpath">Seleciona onde o desfoque da tela de bloqueio é desenhado quando a lente dinâmica está ativa.</string>
     <string name="control_description_kgblurradius">Controla o desfoque dos cartões da tela de bloqueio. Em automático, segue o desfoque do pop-up ou sob a lente dinâmica.</string>
     <string name="control_description_kgdarkalpha">Ajusta a camada branca translúcida do vidro escuro da tela de bloqueio.</string>
@@ -142,6 +146,23 @@
     <string name="control_description_sf_hudiffuse">Luz da borda do pop-up que se espalha para dentro como um véu suave (0–1), na mesma escala da difusão da central (cerca de 20% equivale ao padrão aprovado nela, de 10%). Acompanha a luminosidade do fundo junto à borda, então o preto continua preto. Vale para o pop-up fora do bloqueio; sobre o bloqueio ele usa a difusão do bloqueio. Padrão aprovado: 35%; 0 volta à aparência sem difusão. Aplicado depois de reiniciar o compositor. As mudanças são aplicadas após reiniciar o userspace.</string>
     <string name="control_description_sf_hulight">Ajusta a luz do fundo que entra pela borda do pop-up. As mudanças são aplicadas após reiniciar o userspace.</string>
     <string name="control_description_sf_hurefract">Multiplica a refração no centro e nas bordas do pop-up. As mudanças são aplicadas após reiniciar o userspace.</string>
+    <string name="control_description_sf_ix">Compila a lente própria do diálogo: refração em toda a superfície, não só na borda. As mudanças são aplicadas após reiniciar o userspace.</string>
+    <string name="control_description_sf_ixabsorb">Uma faixa fina logo dentro do contorno absorve parte da luz, mais no lado oposto à luz: um contorno visível sobre fundo claro. Só atua sobre fundo claro; 0 desliga. As mudanças são aplicadas após reiniciar o userspace.</string>
+    <string name="control_description_sf_ixamp">Deslocamento do fundo no chanfro da borda. Limitado pela ampliação para a imagem nunca dobrar. As mudanças são aplicadas após reiniciar o userspace.</string>
+    <string name="control_description_sf_ixband">Até onde o chanfro refrativo avança, em fração do raio do canto. As mudanças são aplicadas após reiniciar o userspace.</string>
+    <string name="control_description_sf_ixbody">Clareia o corpo do vidro na proporção do que está atrás, mantendo a cor; preto continua preto, sem véu leitoso. 0 desliga. As mudanças são aplicadas após reiniciar o userspace.</string>
+    <string name="control_description_sf_ixdisp">Franjas coloridas onde o vidro curva, na borda; nenhuma no corpo plano. Reinício. As mudanças são aplicadas após reiniciar o userspace.</string>
+    <string name="control_description_sf_ixlens">Quanto o fundo é ampliado em todo o diálogo, do centro para as bordas. As mudanças são aplicadas após reiniciar o userspace.</string>
+    <string name="control_description_sf_ixlift">Clareia o fundo refratado sem véu branco: preto e branco ficam fixos. As mudanças são aplicadas após reiniciar o userspace.</string>
+    <string name="control_description_sf_ixlight">Luz que entra pela borda, tirada da cor do fundo; 0 desliga. As mudanças são aplicadas após reiniciar o userspace.</string>
+    <string name="control_description_sf_ixline">Linha fina e clara no contorno, a aresta do vidro. 0 desliga. As mudanças são aplicadas após reiniciar o userspace.</string>
+    <string name="control_description_sf_ixlwidth">Até onde a luz de borda avança para dentro, em px. As mudanças são aplicadas após reiniciar o userspace.</string>
+    <string name="control_description_sf_ixprism">Separa o contorno em vermelho por fora e azul por dentro, em px: as cores que a aresta joga para o lado. 0 = contorno branco. As mudanças são aplicadas após reiniciar o userspace.</string>
+    <string name="control_description_sf_ixrim">Reflexo frio no chanfro, mais claro em cima, como o da lock screen. 0 desliga. As mudanças são aplicadas após reiniciar o userspace.</string>
+    <string name="control_description_sf_ixsat">Saturação do fundo refratado; 1 mantém as cores. As mudanças são aplicadas após reiniciar o userspace.</string>
+    <string name="control_description_sf_ixspec">Brilho no meio do chanfro, voltado para a luz de cima, feito com a própria cor do fundo (sem faixa branca). 0 desliga. As mudanças são aplicadas após reiniciar o userspace.</string>
+    <string name="control_description_sf_ixundim">Segue o escurecimento atrás do diálogo e o desfaz dentro do cartão, que fica com a luz do fundo original. As mudanças são aplicadas após reiniciar o userspace.</string>
+    <string name="control_description_sf_ixveil">Parte da luz do fundo que entra no vidro pela borda, na cor dessa luz (mistura screen), até o alcance da luz de borda. As mudanças são aplicadas após reiniciar o userspace.</string>
     <string name="control_description_sf_kcamp">Curvatura da borda dos cartões da tela de bloqueio com o menisco desligado. Só funciona com o menisco desligado. As mudanças são aplicadas após reiniciar o userspace.</string>
     <string name="control_description_sf_kcband">Quanto a borda curva avança para dentro dos cartões da tela de bloqueio, em fração do raio do canto. As mudanças são aplicadas após reiniciar o userspace.</string>
     <string name="control_description_sf_kcblurexp">Com que rapidez o desfoque da tela de bloqueio sobe do contorno ao centro. As mudanças são aplicadas após reiniciar o userspace.</string>
