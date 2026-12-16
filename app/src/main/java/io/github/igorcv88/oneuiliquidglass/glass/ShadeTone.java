@@ -181,22 +181,6 @@ public final class ShadeTone implements CaptureHub.Client {
     }
 
     /**
-     * {@link #measureSample}'s reading as a cancellable, fresh one-shot ({@link #measureTransient}).
-     * The capture excludes the window of {@code card}, so the surface's own pixels never enter it.
-     */
-    public static Runnable measureSampleTransient(View card, java.util.function.Consumer<float[]> result) {
-        if (!CaptureHub.available()) return () -> { };
-        ShadeTone measurement = new ShadeTone(card, null);
-        measurement.stats = result;
-        measurement.freshAfter = android.os.SystemClock.uptimeMillis();
-        CaptureHub.register(measurement);
-        return () -> {
-            measurement.cancelled = true;
-            measurement.finish();
-        };
-    }
-
-    /**
      * One capture of the whole backdrop behind {@code panel}'s window, reduced to luminance bands on
      * a worker; {@code result} gets the grid on the main thread, or null when no capture can be taken
      * (secure content, capture unavailable). The panel need not be shown yet: the capture is asked

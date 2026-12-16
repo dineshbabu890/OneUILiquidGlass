@@ -2307,8 +2307,6 @@ public final class HeadsUpHooks {
      * samples. Main thread.
      */
     private void backdropChanged() {
-        // P0A: the unlocked live-update chip re-reads what is behind it (its own failure budget).
-        if (ongoing != null) ongoing.backdropChanged();
         if (lastShadePalette != null
                 && BackdropEvents.foregroundChangedAt() > lastShadePalette.sampledAt)
             lastShadePalette = null;
