@@ -646,7 +646,14 @@ static void clear_params(struct oulg_clear *c) {
     // and WP2 profile-3 crossfade emulation (default 0 until SF_XFADE k= is confirmed).
     c->srtonemap = (int) prop_float("debug.oulg.sf.srtonemap", (c->smode == 1 && c->sfilter == 0) ? 1.0f : 0.0f);
     c->qsst = (int) prop_float("debug.oulg.sf.qsstruct", c->sstruct > 0.0f ? 1.0f : 0.0f);
-    c->qsxfade = prop_float("debug.oulg.sf.qsxfade", 0.0f);
+    char xf_mode[PROP_VALUE_MAX];
+    if (!c->qsproof && __system_property_get("debug.oulg.sf.qsxfade", xf_mode) > 0
+            && !strcmp(xf_mode, "grid6")) {
+        c->qsproof = 2;
+        c->qsxfade = 0.0f; // never enable the all-profile override in this arm
+    } else {
+        c->qsxfade = prop_float("debug.oulg.sf.qsxfade", 0.0f);
+    }
     oulg_fix_clear(c);
 }
 

@@ -95,6 +95,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(kv, "srstructdiag")) clear.stdiag = (int) v;
         else if (!strcmp(kv, "srtonemap")) clear.srtonemap = (int) v;
         else if (!strcmp(kv, "qsstruct")) clear.qsst = (int) v;
+        else if (!strcmp(kv, "grid6") && v == 1) clear.qsproof = 2;
         else if (!strcmp(kv, "qsxfade")) clear.qsxfade = v;
         else if (kv[0] == 'h' && kv[1] == 'c') clear_key(&clear, 0, kv + 2, v);
         else if (kv[0] == 'k' && kv[1] == 'c') clear_key(&clear, 1, kv + 2, v);
