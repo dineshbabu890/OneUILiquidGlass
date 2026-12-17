@@ -632,7 +632,11 @@ struct oulg_profile { float core; int taps; float ramp; float sat; float tone; f
 //     operator oulg_regional_tone in oulg_shade via TR corner FP16 gain channel), and QS structural
 //     suppression equivalence (OULG_STRUCT_QS_R = 46.25). With srtonemap=0, qsst=0, qsxfade=0, the
 //     generated GLSL is byte-for-byte identical to optics 29.
-#define OULG_OPTICS_VERSION "30"
+// 31: extends OULG_NOWBAR_FIXED_MATCH and OULG_NOWBAR_FIELD_RADIUS_FOR across the full locked Now
+//     Bar expand/collapse/expanded geometry envelope (h in [41, 650], aspect in (1.25, 5.5),
+//     r in (39, h)) so RenderThread fractional scaling never falls back to profile-1 integer-pixel
+//     matching and flashes during collapse.
+#define OULG_OPTICS_VERSION "31"
 static const struct oulg_profile OULG_PROFILES_DEFAULT[OULG_PROFILES] = {
     {OULG_CORE_DEFAULT, OULG_HU_TAPS_DEFAULT, OULG_HU_RAMP_DEFAULT, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 400.0f, 1.0f, 0.0f, 1.0f,
      OULG_HU_BLOOM_DEFAULT, 0.0f, 0.0f, OULG_HU_BODYLENS_DEFAULT, 1.0f, OULG_HU_EDGE_DEFAULT,
@@ -697,8 +701,8 @@ static void oulg_kg_fixed_rim(struct oulg_profile *kg, float enabled) {
 // the field. In particular, no width, height or pixel rounding enters the strength.
 #define OULG_NOWBAR_FIXED_CODE(r) "((fract(" r ") - 0.22) * 0.1)"
 #define OULG_NOWBAR_FIXED_MATCH(w, h, r, code) \
-    "(" h " >= 41.0 && " h " <= 185.0 && " w " > 2.7 * " h " && " w " < 5.0 * " h \
-    " && " r " > 39.0 && " r " >= 0.90 * " h " && " r " < " h \
+    "(" h " >= 41.0 && " h " <= 650.0 && " w " > 1.25 * " h " && " w " < 5.5 * " h \
+    " && " r " > 39.0 && " r " < " h \
     " && " code " >= -0.0002 && " code " <= 0.0062)"
 // Quick Tools scales local corners and panel bounds together. The native radius is
 // about 19% of the half-width; the builder applies a 9/8 carrier multiplier.
@@ -710,7 +714,10 @@ static void oulg_kg_fixed_rim(struct oulg_profile *kg, float enabled) {
 #define OULG_NOWBAR_K(code) "(2.1 + 1.1 * clamp(" code " / 0.006, 0.0, 1.0))"
 // Recover the static profile-1 offset for near-capsules. At 848x224 and k=0.40
 // the field radius is 111.3409 rather than the carrier's 109.9145 pixels.
+// For expanded Now Bar cards (r < 0.90 * h), preserve the actual submitted corner radius.
 #define OULG_NOWBAR_FIELD_RADIUS(h, code) "(" h " - (0.70 - 0.15 * clamp(" code " / 0.006, 0.0, 1.0)))"
+#define OULG_NOWBAR_FIELD_RADIUS_FOR(h, r, code) \
+    "((" r " >= 0.90 * " h ") ? " OULG_NOWBAR_FIELD_RADIUS(h, code) " : (" r "))"
 #endif
 
 static int oulg_count(const char *src, const char *needle) {
@@ -791,12 +798,13 @@ static char *oulg_rewrite_vertex_ix(const char *src, int full, int tonemap, int 
             "highp float oulg_fixed = " OULG_NOWBAR_FIXED_CODE("oulg_nb_r") ";\n"
             "bool oulg_fixed_ok = " OULG_NOWBAR_FIXED_MATCH("oulg_nb_w", "oulg_hs.y", "oulg_nb_r", "oulg_fixed") ";\n"
             "if (oulg_fixed_ok) oulg_nb = oulg_fixed;\n"
-            "if (oulg_nb_uniform && oulg_nb_stretch > 0.8 && oulg_nb_stretch < 1.25 && (oulg_fixed_ok || "
-                         OULG_NOWBAR_MATCH("oulg_nb_w", "oulg_hs.y", "oulg_nb_r", "oulg_nb") ")) {\n"
+            "if (oulg_nb_uniform && ((oulg_fixed_ok && oulg_nb_stretch > 0.5 && oulg_nb_stretch < 2.0) || "
+                         "(oulg_nb_stretch > 0.8 && oulg_nb_stretch < 1.25 && "
+                         OULG_NOWBAR_MATCH("oulg_nb_w", "oulg_hs.y", "oulg_nb_r", "oulg_nb") "))) {\n"
             "  voulg_tag.x = " OULG_NOWBAR_K("oulg_nb") ";\n"
-            // Negative radius denotes the Now Bar capsule. The field uses that
-            // same radius and recovers the x stretch from the extra varying.
-            "  voulg_tag.y = -" OULG_NOWBAR_FIELD_RADIUS("oulg_hs.y", "oulg_nb") ";\n"
+            // Negative radius denotes the Now Bar capsule/card. The field uses the capsule
+            // radius when near-pill and the real submitted corner radius when expanded.
+            "  voulg_tag.y = -" OULG_NOWBAR_FIELD_RADIUS_FOR("oulg_hs.y", "oulg_nb_r", "oulg_nb") ";\n"
             "  voulg_nb_stretch = oulg_nb_stretch;\n"
             "} else if (oulg_nb_uniform && oulg_nb_stretch > 0.8 && oulg_nb_stretch < 1.25 && "
                 OULG_QUICK_TOOLS_MATCH("oulg_nb_w", "oulg_hs.y", "oulg_nb_r") ") {\n"
@@ -2239,15 +2247,16 @@ static char *oulg_rewrite_clip_cl(const char *src, int debug, const struct oulg_
         "bool oulg_fixed_ok = " OULG_NOWBAR_FIXED_MATCH("oulg_w", "oulg_hs.y", "oulg_r.y", "oulg_fixed") ";\n"
         "if (oulg_fixed_ok) oulg_nb = oulg_fixed;\n"
         "bool oulg_qt = " OULG_QUICK_TOOLS_MATCH("oulg_w", "oulg_hs.y", "oulg_r.y") ";\n"
-        "if (oulg_xstretch > 0.8 && oulg_xstretch < 1.25 && (oulg_qt || oulg_fixed_ok || "
-            OULG_NOWBAR_MATCH("oulg_w", "oulg_hs.y", "oulg_r.y", "oulg_nb") ")) {\n"
+        "if ((oulg_fixed_ok && oulg_xstretch > 0.5 && oulg_xstretch < 2.0) || "
+            "(oulg_xstretch > 0.8 && oulg_xstretch < 1.25 && (oulg_qt || "
+            OULG_NOWBAR_MATCH("oulg_w", "oulg_hs.y", "oulg_r.y", "oulg_nb") "))) {\n"
         "  oulg_on = 1.0; oulg_dbg = %s;\n"
         "  highp vec2 axes = vec2(oulg_xstretch, 1.0);\n"
         "  highp vec2 c = 0.5 * (%s.xy + %s.zw);\n"
         "  highp vec2 oulg_q = (sk_FragCoord.xy - c) / axes;\n"
         "  highp vec2 oulg_off = (oulg_qt ? "
              "oulg_qt_field(oulg_q, oulg_hs / axes, " OULG_QUICK_TOOLS_RADIUS("oulg_r.y") ") : "
-             "oulg_field(oulg_q, oulg_hs / axes, " OULG_NOWBAR_FIELD_RADIUS("oulg_hs.y", "oulg_nb")
+             "oulg_field(oulg_q, oulg_hs / axes, " OULG_NOWBAR_FIELD_RADIUS_FOR("oulg_hs.y", "oulg_r.y", "oulg_nb")
                 ", " OULG_NOWBAR_K("oulg_nb") ")) * axes;\n"
         "  oulg_e *= axes;\n"
         "%s"
@@ -2302,7 +2311,8 @@ static char *oulg_rewrite_clip_cl(const char *src, int debug, const struct oulg_
         "  oulg_dbg = %s;\n"
         "  highp vec2 oulg_c = 0.5 * (%s.xy + %s.zw);\n"
 #ifdef OULG_NOWBAR_MOTION
-        "  highp float oulg_field_r = oulg_qt ? " OULG_QUICK_TOOLS_RADIUS("oulg_raw_r") " : oulg_nb_ok ? " OULG_NOWBAR_FIELD_RADIUS("oulg_hs.y", "oulg_nb") " : oulg_rph - 0.5;\n"
+        "  highp float oulg_field_r = oulg_qt ? " OULG_QUICK_TOOLS_RADIUS("oulg_raw_r") " : oulg_nb_ok ? "
+             OULG_NOWBAR_FIELD_RADIUS_FOR("oulg_hs.y", "oulg_raw_r", "oulg_nb") " : oulg_rph - 0.5;\n"
         "  highp vec2 oulg_q = sk_FragCoord.xy - oulg_c;\n"
         "  highp vec2 oulg_off = oulg_qt ? oulg_qt_field(oulg_q, oulg_hs, oulg_field_r) : "
              "oulg_field(oulg_q, oulg_hs, oulg_field_r, oulg_kp);\n"

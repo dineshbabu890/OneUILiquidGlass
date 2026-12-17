@@ -235,23 +235,34 @@ public final class BackgroundBlurBridge implements Backdrop {
 
     // Optics 17+: RenderThread can change the rectangle without scaling the corner
     // radius. Use the reserved absolute phase [.22, .28] accepted by OULG_NOWBAR_FIXED_MATCH
-    // (half in [41, 185], aspect in (2.7, 5.0), r in [0.90*half, half)) so expand/collapse
-    // animations never drop out to the integer-pixel profile-1 carrier and flash.
+    // so expand/collapse animations never drop out to the integer-pixel profile-1 carrier and flash.
+    // Optics 31+: OULG_NOWBAR_FIXED_MATCH covers the full Now Bar lifecycle (compact capsule,
+    // mid-collapse, and expanded card: half in [41, 650], aspect in (1.25, 5.5), r in [40, half)).
     static float nowBarFixedProfileRadius(int width, int height, float radius, float strength) {
-        if (height <= 0) return 0f;
+        return nowBarFixedProfileRadius(width, height, radius, strength, true);
+    }
+
+    static float nowBarFixedProfileRadius(int width, int height, float radius, float strength, boolean fullRange) {
+        if (height <= 0 || width <= 0) return 0f;
         float aspect = width / (float) height;
         float half = height * .5f;
-        if (aspect <= 2.7f || aspect >= 5f || half < 41f || half > 185f
-                || radius < .80f * half || radius > half) return 0f;
+        float minAspect = fullRange ? 1.25f : 2.7f;
+        float maxAspect = fullRange ? 5.5f : 5f;
+        float maxHalf = fullRange ? 650f : 185f;
+        float minRadius = fullRange ? 40f : .90f * half;
+        if (aspect <= minAspect || aspect >= maxAspect || half < 41f || half > maxHalf
+                || radius < minRadius || radius > half) return 0f;
         float strengthFraction = Math.max(0f, Math.min(1f, (strength - .1f) / 1.1f));
-        float minBase = Math.max(40f, (float) Math.ceil(.905f * half));
-        float maxBase = (float) Math.floor(half - 2.5f);
+        boolean capsule = radius >= .90f * half;
+        float minBase = capsule ? Math.max(40f, (float) Math.ceil(.905f * half)) : 40f;
+        float maxBase = (float) Math.floor(half - (capsule ? 2.5f : 1.5f));
         if (maxBase < minBase) maxBase = (float) Math.floor(half - 1.5f);
         if (maxBase < minBase) return 0f;
         float desired = (float) Math.floor(radius - .5f);
         float base = Math.max(minBase, Math.min(maxBase, desired));
         float encoded = base + .22f + .06f * strengthFraction;
-        return encoded > 39.5f && encoded >= .90f * half && encoded < half ? encoded : 0f;
+        if (capsule && encoded < .90f * half) return 0f;
+        return encoded > 39.5f && encoded < half ? encoded : 0f;
     }
 
     @Override public void update(int px, int tint, float[] radii) throws ReflectiveOperationException {
@@ -333,7 +344,7 @@ public final class BackgroundBlurBridge implements Backdrop {
                     && radii[0] == radii[2] && radii[0] == radii[4] && radii[0] == radii[6]) {
                 float strength = SemBlurBridge.strength(1);
                 float encoded = t.sfOptics >= 17
-                        ? nowBarFixedProfileRadius(nowBarWidth, nowBarHeight, radii[0], strength)
+                        ? nowBarFixedProfileRadius(nowBarWidth, nowBarHeight, radii[0], strength, t.sfOptics >= 31)
                         : nowBarProfileRadius(nowBarWidth, nowBarHeight, radii[0], strength);
                 if (encoded > 0f) {
                     tl = tr = bl = br = encoded;
