@@ -139,16 +139,6 @@ public final class LiveSurfaceHooks {
             }
         });
         if (ok) available.add(LiveSurface.CHIP);
-        // The label ink: optional, the chip keeps working (with Samsung's label colour) without it.
-        Class<?> clock = HookSite.type("com.android.systemui.statusbar.policy.Clock", loader);
-        Method dark = clock == null ? null : HookSite.exact(clock, "onDarkChanged", void.class, java.util.ArrayList.class, float.class, int.class);
-        if (dark == null) Probe.log("LIVE_CHIP_INK", "unavailable clock=" + (clock != null));
-        else site.hook(dark, new HookSite.Callback() {
-            @Override public void after(HookSite.Param p) {
-                if (p.threw || !(p.thisObject instanceof View) || !(p.args[2] instanceof Integer)) return;
-                guard(LiveSurface.CHIP, () -> chips.statusInk((View) p.thisObject, (Integer) p.args[2]));
-            }
-        });
     }
 
     // ---- L2 --------------------------------------------------------------------------------

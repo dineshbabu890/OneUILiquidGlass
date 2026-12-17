@@ -293,22 +293,4 @@ public class LiveChipHooksTest {
         hooks.bindEnd(adapter, h, true); // the original threw
         assertTrue(h.itemView.getBackground() instanceof GradientDrawable);
     }
-
-    @Test public void labelFollowsTheStatusBarInkAndGetsItsOwnColourBack() {
-        FrameLayout root = new FrameLayout(activity);
-        FrameLayout chip = new FrameLayout(activity);
-        android.widget.TextView label = new android.widget.TextView(activity);
-        label.setTextColor(0xff000000);
-        View clock = new View(activity);
-        chip.addView(label);
-        root.addView(chip);
-        root.addView(clock);
-        LiveChipHooks.ink(chip, true);
-        assertEquals("no ink known: Samsung's colour stays", 0xff000000, label.getCurrentTextColor());
-        hooks.statusInk(clock, 0xffffffff);
-        LiveChipHooks.ink(chip, true);
-        assertEquals(0xffffffff, label.getCurrentTextColor());
-        LiveChipHooks.ink(chip, false);
-        assertEquals(0xff000000, label.getCurrentTextColor());
-    }
 }
