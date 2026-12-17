@@ -498,10 +498,35 @@ final class NotificationCompactIconHooks {
         String lastShelfDecision;
         final ShelfIconTint shelfTint = new ShelfIconTint();
         boolean refreshing;
+        float installedScale;
         long shelfOverwriteWindow, shelfSuspendUntil;
         int shelfOverwrites;
 
-        State(ImageView view) { ref = new WeakReference<>(view); }
+        // The class is fixed for the lifetime of this view. Missing OEM getters are
+        // normal: never construct a NoSuchMethodException per icon and traversal.
+        final java.lang.reflect.Method getter;
+        final java.lang.reflect.Field notificationField, staticColor, currentColor;
+        Class<?>[] ancestry = new Class<?>[8];
+        int depth;
+        boolean shelf, terminal;
+        String path;
+        int probeInk, probeMode, probeFlags, shelfFlags, shelfProbeInk;
+        Object shelfSource;
+
+        State(ImageView view) {
+            ref = new WeakReference<>(view);
+            Class<?> type = view.getClass();
+            getter = Reflect.method(type, "getNotification");
+            notificationField = Reflect.field(type, "mNotification");
+            staticColor = Reflect.field(type, "mStaticDrawableColor");
+            currentColor = Reflect.field(type, "mCurrentSetColor");
+        }
+
+        private Object read(java.lang.reflect.Field field, ImageView view) {
+            if (field == null) return null;
+            try { return field.get(view); }
+            catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) { return null; }
+        }
 
         @Override public void onViewAttachedToWindow(View v) { attach(); refresh(); }
 
@@ -526,9 +551,9 @@ final class NotificationCompactIconHooks {
 
         private StatusBarNotification notification(ImageView v) {
             Object candidate = null;
-            try { candidate = Reflect.call(v, "getNotification"); }
+            try { if (getter != null) candidate = getter.invoke(v); }
             catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) { }
-            if (!(candidate instanceof StatusBarNotification)) candidate = Reflect.read(v, "mNotification");
+            if (!(candidate instanceof StatusBarNotification)) candidate = read(notificationField, v);
             return candidate instanceof StatusBarNotification ? (StatusBarNotification) candidate : null;
         }
 
@@ -563,6 +588,8 @@ final class NotificationCompactIconHooks {
             }
             if (!nextKey.equals(key) || currentMode != mode) {
                 restore();
+                lastInkProbe = lastShelfDecision = null;
+                shelfSource = null;
                 key = nextKey;
                 mode = currentMode;
                 pkg = sbn.getPackageName();
@@ -603,15 +630,31 @@ final class NotificationCompactIconHooks {
             // live frame or from the last cached count label as the shade closes.
             Integer sharedInk = shelfChild ? shadeInk.get() : null;
             boolean tintShelf = sharedInk != null;
+            // Only skip work we can prove intact. An unfiltered glyph still needs
+            // native colour reads, even if Samsung did not call its tint setter.
+            if (!Probe.trace && installed != null && installed == v.getDrawable()
+                    && installedScale == Tuning.get().statusIconScale) {
+                if (tintShelf && shelfTint.current(v, sharedInk)) return;
+                if (!tintShelf && !ShelfIconTint.owns(v) && shelfSuspendUntil == 0
+                        && installed.getColorFilter() == null
+                        && (v.getColorFilter() != null || v.getImageTintList() != null)) return;
+            }
             if (shelfChild && Probe.trace) {
-                String state = "pkg=" + pkg + " tint=" + tintShelf
-                        + " owner=" + (tintShelf ? "shadePalette" : "native")
-                        + " source=" + (ready == null ? "pending" : ready.source)
-                        + " nativeInk=" + Integer.toHexString(currentInk(v))
-                        + " viewFilter=" + (v.getColorFilter() != null);
-                if (!state.equals(lastShelfDecision)) {
-                    lastShelfDecision = state;
-                    Probe.log("ICON_TREAT_SHELF_DECISION", state);
+                int nativeInk = currentInk(v);
+                int flags = (tintShelf ? 1 : 0) | (v.getColorFilter() != null ? 2 : 0);
+                if (lastShelfDecision == null || shelfFlags != flags || shelfProbeInk != nativeInk || shelfSource != ready) {
+                    shelfFlags = flags;
+                    shelfProbeInk = nativeInk;
+                    shelfSource = ready;
+                    String state = "pkg=" + pkg + " tint=" + tintShelf
+                            + " owner=" + (tintShelf ? "shadePalette" : "native")
+                            + " source=" + (ready == null ? "pending" : ready.source)
+                            + " nativeInk=" + Integer.toHexString(nativeInk)
+                            + " viewFilter=" + (v.getColorFilter() != null);
+                    if (!state.equals(lastShelfDecision)) {
+                        lastShelfDecision = state;
+                        Probe.log("ICON_TREAT_SHELF_DECISION", state);
+                    }
                 }
             }
             int shelfInk = sharedInk == null ? 0 : sharedInk;
@@ -645,16 +688,25 @@ final class NotificationCompactIconHooks {
                         + " source=" + ready.source + " parent=" + ancestors(v));
             }
             if (installed instanceof NotificationGlyphDrawable)
-                ((NotificationGlyphDrawable) installed).scale(Tuning.get().statusIconScale);
+                ((NotificationGlyphDrawable) installed).scale(installedScale = Tuning.get().statusIconScale);
             if (Probe.trace) {
-                String current = "pkg=" + pkg + " parent=" + ancestors(v)
-                        + " nativeInk=" + Integer.toHexString(currentInk(v))
-                        + " viewFilter=" + (v.getColorFilter() != null)
-                        + " tintList=" + (v.getImageTintList() != null)
-                        + " statusMode=" + Tuning.get().statusIconInkMode;
-                if (!current.equals(lastInkProbe)) {
-                    lastInkProbe = current;
-                    Probe.log("ICON_TREAT_COMPACT_INK", current);
+                int nativeInk = currentInk(v);
+                int flags = (v.getColorFilter() != null ? 1 : 0) | (v.getImageTintList() != null ? 2 : 0);
+                int policy = Tuning.get().statusIconInkMode;
+                if (path == null || lastInkProbe == null || probeInk != nativeInk || probeFlags != flags || probeMode != policy) {
+                    if (path == null) path = ancestors(v);
+                    probeInk = nativeInk;
+                    probeFlags = flags;
+                    probeMode = policy;
+                    String current = "pkg=" + pkg + " parent=" + path
+                            + " nativeInk=" + Integer.toHexString(nativeInk)
+                            + " viewFilter=" + (v.getColorFilter() != null)
+                            + " tintList=" + (v.getImageTintList() != null)
+                            + " statusMode=" + Tuning.get().statusIconInkMode;
+                    if (!current.equals(lastInkProbe)) {
+                        lastInkProbe = current;
+                        Probe.log("ICON_TREAT_COMPACT_INK", current);
+                    }
                 }
             }
             // The expanded notification shelf is a separate icon container. Samsung keeps
@@ -740,13 +792,28 @@ final class NotificationCompactIconHooks {
 
 
         private boolean inNotificationShelf(View v) {
-            for (ViewParent p = v.getParent(); p instanceof View; p = p.getParent()) {
+            // Classification depends only on the class chain. Check each link so a
+            // reparented container cannot retain shelf ownership. Never retain a View.
+            ViewParent p = v.getParent();
+            int i = 0;
+            while (i < depth && p != null && ancestry[i] == p.getClass()) {
+                p = p.getParent();
+                i++;
+            }
+            if (i == depth && (terminal || !(p instanceof View))) return shelf;
+            path = null;
+            depth = 0;
+            terminal = true;
+            for (p = v.getParent(); p instanceof View; p = p.getParent()) {
+                if (depth == ancestry.length) ancestry = java.util.Arrays.copyOf(ancestry, depth * 2);
+                ancestry[depth++] = p.getClass();
                 String name = p.getClass().getSimpleName();
                 if ("SecShelfNotificationIconContainer".equals(name)
-                        || "NotificationShelf".equals(name)) return true;
-                if ("KeyguardRootView".equals(name) || "PhoneStatusBarView".equals(name)) return false;
+                        || "NotificationShelf".equals(name)) return shelf = true;
+                if ("KeyguardRootView".equals(name) || "PhoneStatusBarView".equals(name)) return shelf = false;
             }
-            return false;
+            terminal = false;
+            return shelf = false;
         }
 
         private int[] pixels(Drawable drawable) {
@@ -764,9 +831,9 @@ final class NotificationCompactIconHooks {
         }
 
         private int currentInk(ImageView v) {
-            Object color = Reflect.read(v, "mStaticDrawableColor");
+            Object color = read(staticColor, v);
             if (!(color instanceof Integer) || ((Integer) color) == 0)
-                color = Reflect.read(v, "mCurrentSetColor");
+                color = read(currentColor, v);
             return color instanceof Integer && ((Integer) color) != 0 ? (Integer) color : Color.WHITE;
         }
 
@@ -786,6 +853,8 @@ final class NotificationCompactIconHooks {
         }
 
         private void clear() {
+            if (mode == -1 && sourceTask == null && installed == null && key == null) return;
+            shelfSource = null;
             ticket++;
             if (sourceTask != null) worker.remove(sourceTask);
             sourceTask = null;
