@@ -70,6 +70,7 @@ final class LiveChipHooks {
         final LiveGlass.Options options = new LiveGlass.Options();
         WeakReference<ImageView> image = new WeakReference<>(null);
         String packageName;
+        String identityKey;
         final Map<TextView, TextLease> texts = new WeakHashMap<>();
         final Map<ImageView, IconTintLease> tintedIcons = new WeakHashMap<>();
 
@@ -80,9 +81,13 @@ final class LiveChipHooks {
         void bind(Object data) {
             Object pkg = Reflect.read(data, "mPackageName");
             packageName = pkg instanceof String ? (String) pkg : null;
+            identityKey = LiveForegroundHandoff.identityKey(data);
         }
         void syncAll(View host, boolean shown) {
             Integer ink = shown ? statusInkFor(host) : null;
+            if (shown && ink != null && handoff != null && identityKey != null) {
+                handoff.recordChip(identityKey, ink);
+            }
             int mode = Tuning.get().iconMode;
             boolean eligible = shouldTreatChipPackage(packageName, mode);
             ImageView target = findIcon(host);
@@ -214,7 +219,7 @@ final class LiveChipHooks {
         return Math.max(r, Math.max(g, b)) - Math.min(r, Math.min(g, b)) <= 28;
     }
 
-    private static void collectTexts(View v, List<TextView> out, int depth) {
+    static void collectTexts(View v, List<TextView> out, int depth) {
         if (v instanceof TextView) { out.add((TextView) v); return; }
         if (!(v instanceof ViewGroup) || depth > 6) return;
         ViewGroup g = (ViewGroup) v;
@@ -243,10 +248,16 @@ final class LiveChipHooks {
     }
 
     private final LiveGlass glass;
+    private final LiveForegroundHandoff handoff;
     private Locator locator;
 
     LiveChipHooks(LiveGlass glass) {
+        this(glass, null);
+    }
+
+    LiveChipHooks(LiveGlass glass, LiveForegroundHandoff handoff) {
         this.glass = glass;
+        this.handoff = handoff;
         DataLocator lists = new DataLocator(LiveEligibility.DATA);
         locator = lists::at;
     }

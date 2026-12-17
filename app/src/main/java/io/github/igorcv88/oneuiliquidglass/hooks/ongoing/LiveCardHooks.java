@@ -1,5 +1,9 @@
 package io.github.igorcv88.oneuiliquidglass.hooks.ongoing;
 
+import android.content.res.ColorStateList;
+import android.graphics.PorterDuff;
+import android.graphics.drawable.AdaptiveIconDrawable;
+import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.ColorDrawable;
@@ -8,6 +12,7 @@ import android.graphics.Rect;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
+import android.widget.TextView;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
@@ -77,7 +82,11 @@ final class LiveCardHooks {
     private final WeakHashMap<View, Classification> roots = new WeakHashMap<>();
     /** One reversible Clock icon lease per L2 card; never retained across recycled roots. */
     private final WeakHashMap<View, CardIcon> cardIcons = new WeakHashMap<>();
+    /** Reversible foreground lease for Samsung's intermediate pip_dummy_chip_layout morph capsule. */
+    private final WeakHashMap<View, DummyCapsule> dummyCapsules = new WeakHashMap<>();
     private static final String CLOCK_PACKAGE = "com.sec.android.app.clockpackage";
+    private static final String DUMMY_CHIP_LAYOUT_ID = "pip_dummy_chip_layout";
+    private static final String DUMMY_CHIP_ICON_ID = "dummy_capsule_item_app_icon";
     /** On DZIF the dummy capsule lives under pip_dummy_chip_layout (alpha=0).
      * The visible L2 Clock glyph and its opaque bitmap disc are in this header. */
     static final String CLOCK_EXPANDED_ICON_ID = "ongoing_activity_expand_left_image";
@@ -108,6 +117,129 @@ final class LiveCardHooks {
                 image = new WeakReference<>(icon);
             }
             lease.syncWithoutSampling(icon, true, packageName);
+        }
+    }
+
+    private static final class DummyTextLease {
+        final ColorStateList nativeColors;
+        int applied;
+        DummyTextLease(ColorStateList nativeColors, int applied) {
+            this.nativeColors = nativeColors;
+            this.applied = applied;
+        }
+    }
+
+    private static final class DummyIconLease {
+        final ColorStateList nativeTint;
+        ColorStateList applied;
+        DummyIconLease(ColorStateList nativeTint) { this.nativeTint = nativeTint; }
+    }
+
+    /**
+     * Keeps Samsung's intermediate {@code pip_dummy_chip_layout} (used during chip <-> card
+     * expand/collapse crossfade) aligned with the active foreground ink instead of flashing
+     * dark native tints. Strictly neutral-only and fully reversible.
+     */
+    private static final class DummyCapsule {
+        WeakReference<View> container = new WeakReference<>(null);
+        WeakReference<ImageView> icon = new WeakReference<>(null);
+        final Map<TextView, DummyTextLease> texts = new WeakHashMap<>();
+        final Map<ImageView, DummyIconLease> icons = new WeakHashMap<>();
+
+        void sync(View root, boolean shown, Integer ink) {
+            if (!shown || root == null || ink == null) {
+                restore();
+                return;
+            }
+            View dummy = container.get();
+            if (dummy == null || !LiveChipHooks.within(dummy, root)) {
+                dummy = NativeIds.find(root, DUMMY_CHIP_LAYOUT_ID);
+                container = new WeakReference<>(dummy);
+            }
+            if (dummy == null) {
+                restore();
+                return;
+            }
+            ImageView img = icon.get();
+            if (img == null || !LiveChipHooks.within(img, dummy)) {
+                View found = NativeIds.find(dummy, DUMMY_CHIP_ICON_ID);
+                img = found instanceof ImageView ? (ImageView) found : null;
+                icon = new WeakReference<>(img);
+            }
+            syncIcon(img, ink);
+            syncTexts(dummy, ink);
+        }
+
+        private void syncIcon(ImageView target, int ink) {
+            if (target == null) return;
+            Drawable d = target.getDrawable();
+            if (d == null || d instanceof AdaptiveIconDrawable || d instanceof BitmapDrawable) {
+                releaseIcon(target);
+                return;
+            }
+            PorterDuff.Mode mode = target.getImageTintMode();
+            if (mode != null && mode != PorterDuff.Mode.SRC_IN && mode != PorterDuff.Mode.SRC_ATOP) {
+                releaseIcon(target);
+                return;
+            }
+            DummyIconLease s = icons.get(target);
+            if (s == null || s.applied == null || target.getImageTintList() != s.applied) {
+                ColorStateList tint = target.getImageTintList();
+                if (tint == null || !LiveChipHooks.isNeutralColor(tint.getDefaultColor())) {
+                    icons.remove(target);
+                    return;
+                }
+                s = new DummyIconLease(tint);
+                icons.put(target, s);
+            }
+            if (s.applied == null || s.applied.getDefaultColor() != ink) {
+                ColorStateList mine = ColorStateList.valueOf(ink);
+                s.applied = mine;
+                target.setImageTintList(mine);
+            }
+        }
+
+        private void syncTexts(View dummy, int ink) {
+            List<TextView> found = new ArrayList<>();
+            LiveChipHooks.collectTexts(dummy, found, 0);
+            for (TextView t : found) {
+                DummyTextLease s = texts.get(t);
+                if (s == null || t.getCurrentTextColor() != s.applied) {
+                    int c = t.getCurrentTextColor();
+                    if (!LiveChipHooks.isNeutralColor(c)) {
+                        texts.remove(t);
+                        continue;
+                    }
+                    s = new DummyTextLease(t.getTextColors(), ink);
+                    texts.put(t, s);
+                }
+                s.applied = ink;
+                if (t.getCurrentTextColor() != ink) t.setTextColor(ink);
+            }
+        }
+
+        private void releaseIcon(ImageView target) {
+            DummyIconLease s = icons.remove(target);
+            if (s != null && s.applied != null && target.getImageTintList() == s.applied) {
+                target.setImageTintList(s.nativeTint);
+            }
+        }
+
+        void restore() {
+            for (Map.Entry<TextView, DummyTextLease> e : texts.entrySet()) {
+                TextView t = e.getKey();
+                DummyTextLease s = e.getValue();
+                if (t != null && t.getCurrentTextColor() == s.applied) t.setTextColor(s.nativeColors);
+            }
+            texts.clear();
+            for (Map.Entry<ImageView, DummyIconLease> e : icons.entrySet()) {
+                ImageView i = e.getKey();
+                DummyIconLease s = e.getValue();
+                if (i != null && s.applied != null && i.getImageTintList() == s.applied) {
+                    i.setImageTintList(s.nativeTint);
+                }
+            }
+            icons.clear();
         }
     }
     /** Fill views changeCardBg wrote, by the root they belong to (found by structure otherwise). */
@@ -147,6 +279,7 @@ final class LiveCardHooks {
     private final WeakHashMap<View, CompanionSignature> companionTrace = new WeakHashMap<>();
     private final WeakHashMap<Drawable, LiveRenderProbe> tintTrace = new WeakHashMap<>();
     private final LiveGlass glass;
+    private final LiveForegroundHandoff handoff;
     /** Independent, opt-in structural telemetry. Does not participate in material ownership. */
     private final LiveStackTimeline timeline = new LiveStackTimeline();
     /**
@@ -161,8 +294,14 @@ final class LiveCardHooks {
     private OngoingDataSource helper;
     void setHelper(OngoingDataSource h) { helper = h; }
 
-    LiveCardHooks(LiveGlass glass) { this(glass, LiveGlass.SAMSUNG); }
-    LiveCardHooks(LiveGlass glass, LiveGlass.NativeBlur nativeBlur) { this.glass = glass; this.nativeBlur = nativeBlur; }
+    LiveCardHooks(LiveGlass glass) { this(glass, LiveGlass.SAMSUNG, null); }
+    LiveCardHooks(LiveGlass glass, LiveForegroundHandoff handoff) { this(glass, LiveGlass.SAMSUNG, handoff); }
+    LiveCardHooks(LiveGlass glass, LiveGlass.NativeBlur nativeBlur) { this(glass, nativeBlur, null); }
+    LiveCardHooks(LiveGlass glass, LiveGlass.NativeBlur nativeBlur, LiveForegroundHandoff handoff) {
+        this.glass = glass;
+        this.nativeBlur = nativeBlur;
+        this.handoff = handoff;
+    }
 
     /** After getView(position, convert, parent) (result) and bindView(view, position). */
     void cardBound(Object adapter, View root, int position) {
@@ -240,7 +379,7 @@ final class LiveCardHooks {
         syncStackFills(stack);
     }
 
-    private LiveSurfaceHooks.CardContrast contrast = (root, host, shown, icon) -> false;
+    private LiveSurfaceHooks.CardContrast contrast = (root, host, shown, icon, identityKey) -> false;
     void setContrast(LiveSurfaceHooks.CardContrast contrast) { this.contrast = contrast; }
 
     /** Offers the card's fill (and a root that has its own background) with the current verdict. */
@@ -265,11 +404,22 @@ final class LiveCardHooks {
         }
         if (previousIcon != null) previousIcon.bind(data);
         final CardIcon cardIcon = previousIcon;
+        final String identityKey = verdict.ok() ? LiveForegroundHandoff.identityKey(data) : null;
+        DummyCapsule dummyCapsule = dummyCapsules.get(root);
+        if (dummyCapsule == null && verdict.ok()) {
+            dummyCapsule = new DummyCapsule();
+            dummyCapsules.put(root, dummyCapsule);
+        }
+        final DummyCapsule dummy = dummyCapsule;
         final WeakReference<View> rootRef = new WeakReference<>(root);
         options.onShown = (host, shown) -> {
             regionTint(host, shown);
             View boundRoot = rootRef.get();
-            if (!shown && boundRoot != null) contrast.update(boundRoot, host, false, null);
+            if (!shown && boundRoot != null) contrast.update(boundRoot, host, false, null, identityKey);
+            if (dummy != null) {
+                Integer dummyInk = shown && handoff != null ? handoff.dummyCapsuleInk(identityKey) : null;
+                dummy.sync(boundRoot, shown, dummyInk);
+            }
             if (cardIcon == null) return;
             if (boundRoot != null) cardIcon.sync(boundRoot, shown);
             else cardIcon.lease.restore();
@@ -279,8 +429,12 @@ final class LiveCardHooks {
             View boundRoot = rootRef.get();
             if (shown && boundRoot != null) {
                 NowBarIconLease icon = cardIcon == null ? null : cardIcon.lease;
-                boolean controlled = contrast.update(boundRoot, host, true, icon);
+                boolean controlled = contrast.update(boundRoot, host, true, icon, identityKey);
                 if (icon != null) icon.cardTone(controlled);
+                if (dummy != null) {
+                    Integer dummyInk = handoff != null ? handoff.dummyCapsuleInk(identityKey) : null;
+                    dummy.sync(boundRoot, true, dummyInk);
+                }
             }
         };
         List<View> targets = fills(root);
@@ -291,12 +445,19 @@ final class LiveCardHooks {
             if (g != null && g.showsGlass()) {
                 regionTint(t, true);
                 if (cardIcon != null) cardIcon.sync(root, true);
+                NowBarIconLease icon = cardIcon == null ? null : cardIcon.lease;
+                boolean controlled = contrast.update(root, t, true, icon, identityKey);
+                if (icon != null) icon.cardTone(controlled);
+                if (dummy != null && handoff != null) {
+                    dummy.sync(root, true, handoff.dummyCapsuleInk(identityKey));
+                }
             }
         }
         // Hosts of this card that are no longer its fill (recycled layout) go back to native.
         for (View h : glass.hosts(LiveSurface.CARD))
             if (h != null && !targets.contains(h) && (h == root || LiveChipHooks.within(h, root))) glass.forget(h, "notFill");
         if (cardIcon != null && (targets.isEmpty() || !verdict.ok())) cardIcon.lease.restore();
+        if (dummy != null && (targets.isEmpty() || !verdict.ok())) dummy.restore();
     }
 
     /**

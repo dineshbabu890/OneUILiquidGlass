@@ -39,6 +39,7 @@ public final class LiveSurfaceHooks {
     private final Set<LiveSurface> broken = EnumSet.noneOf(LiveSurface.class);
     private final Set<LiveSurface> available = EnumSet.noneOf(LiveSurface.class);
     final LiveGlass glass;
+    final LiveForegroundHandoff handoff = new LiveForegroundHandoff();
     final LiveChipHooks chips;
     final LiveCardHooks cards;
     final NowBarHooks nowBar;
@@ -58,8 +59,8 @@ public final class LiveSurfaceHooks {
         this.config = config;
         this.site = site;
         glass = new LiveGlass(blur != null ? blur : new CompositorBlur(), this::allows, policy != null ? policy : LiveSurfaceHooks::glassAllowed);
-        chips = new LiveChipHooks(glass);
-        cards = new LiveCardHooks(glass);
+        chips = new LiveChipHooks(glass, handoff);
+        cards = new LiveCardHooks(glass, handoff);
         nowBar = new NowBarHooks(glass, site);
         toasts = new ToastHooks(glass);
         removals = new LiveRemovalDiagnostics(loader, site, glass, nowBar, main);
@@ -68,8 +69,10 @@ public final class LiveSurfaceHooks {
     }
 
     @FunctionalInterface public interface CardContrast {
-        boolean update(View root, View host, boolean shown, CardInk icon);
+        boolean update(View root, View host, boolean shown, CardInk icon, String identityKey);
     }
+
+    public LiveForegroundHandoff handoff() { return handoff; }
 
     /** The Clock card's existing verified monochrome lease, driven by the card tone. */
     public interface CardInk {
