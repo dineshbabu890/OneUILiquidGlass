@@ -238,6 +238,12 @@ public final class BackgroundBlurBridge implements Backdrop {
     // so expand/collapse animations never drop out to the integer-pixel profile-1 carrier and flash.
     // Optics 31+: OULG_NOWBAR_FIXED_MATCH covers the full Now Bar lifecycle (compact capsule,
     // mid-collapse, and expanded card: half in [41, 650], aspect in (1.25, 5.5), r in [40, half)).
+    /** Same admission as the drawable submission, after Skia's short-side clamp. */
+    public static boolean supportsMediaTransition(int width, int height, float radius) {
+        return Tuning.get().sfOptics >= 31 && nowBarFixedProfileRadius(width, height,
+                Math.min(radius, Math.min(width, height) * .5f), SemBlurBridge.strength(1)) > 0f;
+    }
+
     static float nowBarFixedProfileRadius(int width, int height, float radius, float strength) {
         return nowBarFixedProfileRadius(width, height, radius, strength, true);
     }
@@ -652,7 +658,7 @@ public final class BackgroundBlurBridge implements Backdrop {
         f = Math.max(0f, Math.min(1f, f));
         // The endpoints are always written: a residue under the step (a fade left at .003) must not
         // keep a region whose card is gone, nor a whole card at .997.
-        if (f == regionFade || (Math.abs(f - regionFade) < 0.004f && f > 0f && f < 1f)) return false;
+        if (f == regionFade || (!nowBar && Math.abs(f - regionFade) < 0.004f && f > 0f && f < 1f)) return false;
         regionFade = f;
         drawable.setAlpha(wakeParked ? 0 : Math.round(baseAlpha * regionFade));
         return true;

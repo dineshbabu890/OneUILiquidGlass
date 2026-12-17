@@ -292,7 +292,8 @@ public final class LiveGlassDrawable extends Drawable implements Drawable.Callba
     /** Ancestor alpha, which fades the view but not the compositor region. True if it changed. */
     public boolean setRegionFade(float f) {
         f = Math.max(0f, Math.min(1f, f));
-        if (Math.abs(f - regionFade) < 0.004f) return false;
+        if ("NOWBAR".equals(renderSurface) ? regionAlpha(f) == regionAlpha(regionFade)
+                : Math.abs(f - regionFade) < 0.004f) return false;
         boolean revealingNowBar = "NOWBAR".equals(renderSurface)
                 && regionAlpha(regionFade) == 0 && regionAlpha(f) > 0;
         regionFade = f;
@@ -435,7 +436,18 @@ public final class LiveGlassDrawable extends Drawable implements Drawable.Callba
                 lastNowBarHeight = b.height();
                 lastNowBarSubmission = mode;
                 lastNowBarRegionVisible = regionVisible;
+                View host = materialTraceHost.get();
+                android.graphics.Rect screen = new android.graphics.Rect(b);
+                if (host != null) {
+                    android.graphics.Matrix transform = new android.graphics.Matrix();
+                    host.transformMatrixToGlobal(transform);
+                    android.graphics.RectF mapped = new android.graphics.RectF(b);
+                    transform.mapRect(mapped);
+                    mapped.roundOut(screen);
+                }
                 Probe.log("NOWBAR_DRAW_SUBMISSION", "lens=" + traceId(this)
+                        + " host=" + traceId(host) + " parent=" + traceId(host == null ? null : host.getParent())
+                        + " screen=" + screen.toShortString() + " shown=" + (host != null && host.isShown())
                         + " region=" + traceId(blur == null ? null : blur.drawable)
                         + " mode=" + mode + " bounds=" + b.width() + "x" + b.height()
                         + " fade=" + regionFade + " drawableAlpha=" + alpha

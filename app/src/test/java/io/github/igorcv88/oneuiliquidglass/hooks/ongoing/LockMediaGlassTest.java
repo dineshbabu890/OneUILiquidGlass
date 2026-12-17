@@ -152,7 +152,7 @@ public class LockMediaGlassTest {
         assertEquals("no new layer, no new offer", regions, env.regions.size());
     }
 
-    @Test public void collapseBridgesWithTranslucentNativeShellUntilGlassFits() {
+    @Test public void collapsePreservesNativeAlphaUntilGlassFits() {
         build();
         lens.watch(card);
         show();
@@ -164,7 +164,7 @@ public class LockMediaGlassTest {
         assertEquals("no huge blur region at collapse start", View.INVISIBLE, layer.getVisibility());
         frame();
         assertEquals(View.VISIBLE, fill.getVisibility());
-        assertEquals(.35f, fill.getAlpha(), .001f);
+        assertEquals(1f, fill.getAlpha(), .001f);
         assertEquals(View.VISIBLE, stroke.getVisibility());
         card.layout(0, 0, 848, 520); // transitional width, still much taller than capsule
         frame();
