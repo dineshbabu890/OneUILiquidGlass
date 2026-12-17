@@ -212,6 +212,7 @@ final class QuickSettingsEdgeLight {
         final Rect clipBounds = new Rect();
         final Rect region = new Rect();
         final float[] regionRadii = new float[8];
+        boolean needsContainerDraw;
         boolean drawn, invalidTag, clipRetryPosted, brightnessFillReported, awaitingVisibleDraw;
         WeakReference<Object> popupOutline;
         WeakReference<Object> popupDetailOwner;
@@ -595,7 +596,8 @@ final class QuickSettingsEdgeLight {
         if (e != null && e.spec == s) return;
         if (e != null && e.spec.token.role.equals(s.token.role)) {
             if (!QsDetailOwner.outer(s.token.role)) e.park();
-            e.awaitingVisibleDraw = false;
+            e.needsContainerDraw = container(e);
+            e.awaitingVisibleDraw = e.needsContainerDraw;
             e.spec = s;
             associatePopup(e, null);
             e.clipRetryPosted = false;
@@ -731,7 +733,8 @@ final class QuickSettingsEdgeLight {
         if (nodeAlpha == 0) {
             e.park();
             publishPopupCoverage(e, false);
-            if (!container(e)) e.awaitingVisibleDraw = true;
+            e.needsContainerDraw = container(e);
+            e.awaitingVisibleDraw = true;
             if (outerDetail) logDetailAdmit(e, node, "alpha-zero", -1f, -1f, 0);
             return false;
         }
@@ -881,6 +884,7 @@ final class QuickSettingsEdgeLight {
             // the inner clip, and the light band then sits on Samsung's outline.
             e.region.set(left, top, right, bottom);
             e.bridge.draw((android.graphics.Canvas) raw, e.region);
+            e.needsContainerDraw = false;
             if (gridDiagnostic != 0) logGridDraw(e, node, gridDiagnostic, left, top, right, bottom, tag, nodeAlpha);
             if ((Probe.trace || gridDiagnostic != 0) && container(e) && right - left >= 1000)
                 logGridViewport(e, node, v, left, top, right, bottom, tag, nodeAlpha);
@@ -1049,8 +1053,11 @@ final class QuickSettingsEdgeLight {
                 }
                 continue;
             }
-            if (e.bridge == null) {
-                if (!container(e) && e.awaitingVisibleDraw
+            // A zero-alpha draw skipped drawRenderNode, or bind changed the shape.
+            // Never publish a previous recording's bounds with the new alpha. Request
+            // exactly one recording when visible, even on a first draw without a bridge.
+            if (e.bridge == null || e.needsContainerDraw) {
+                if (e.awaitingVisibleDraw
                         && edgeAlpha(f * traversal.alpha(entry.getKey())) > 0) {
                     e.awaitingVisibleDraw = false;
                     try {
