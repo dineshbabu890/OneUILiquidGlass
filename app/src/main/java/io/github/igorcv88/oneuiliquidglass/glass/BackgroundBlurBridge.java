@@ -233,12 +233,25 @@ public final class BackgroundBlurBridge implements Backdrop {
         return half * (.978f + .004f * (key - (float) Math.floor(key)) + .006f * k);
     }
 
-    // Optics 17: RenderThread can change the rectangle without scaling the corner
-    // radius. Use a reserved absolute phase between the existing profile bands.
+    // Optics 17+: RenderThread can change the rectangle without scaling the corner
+    // radius. Use the reserved absolute phase [.22, .28] accepted by OULG_NOWBAR_FIXED_MATCH
+    // (half in [41, 185], aspect in (2.7, 5.0), r in [0.90*half, half)) so expand/collapse
+    // animations never drop out to the integer-pixel profile-1 carrier and flash.
     static float nowBarFixedProfileRadius(int width, int height, float radius, float strength) {
-        if (nowBarProfileRadius(width, height, radius, strength) <= 0f) return 0f;
+        if (height <= 0) return 0f;
+        float aspect = width / (float) height;
+        float half = height * .5f;
+        if (aspect <= 2.7f || aspect >= 5f || half < 41f || half > 185f
+                || radius < .80f * half || radius > half) return 0f;
         float strengthFraction = Math.max(0f, Math.min(1f, (strength - .1f) / 1.1f));
-        return (float) Math.floor(height * .5f - 2.5f) + .22f + .06f * strengthFraction;
+        float minBase = Math.max(40f, (float) Math.ceil(.905f * half));
+        float maxBase = (float) Math.floor(half - 2.5f);
+        if (maxBase < minBase) maxBase = (float) Math.floor(half - 1.5f);
+        if (maxBase < minBase) return 0f;
+        float desired = (float) Math.floor(radius - .5f);
+        float base = Math.max(minBase, Math.min(maxBase, desired));
+        float encoded = base + .22f + .06f * strengthFraction;
+        return encoded > 39.5f && encoded >= .90f * half && encoded < half ? encoded : 0f;
     }
 
     @Override public void update(int px, int tint, float[] radii) throws ReflectiveOperationException {

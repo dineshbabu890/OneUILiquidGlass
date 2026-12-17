@@ -114,6 +114,18 @@ public final class SfTagTest {
         assertEquals(0f, BackgroundBlurBridge.nowBarFixedProfileRadius(159, 159, 79.5f, .4f), 0f);
         assertEquals(0f, BackgroundBlurBridge.nowBarFixedProfileRadius(1340, 216, 108f, .4f), 0f);
         assertEquals(0f, BackgroundBlurBridge.nowBarFixedProfileRadius(848, 224, 81f, .4f), 0f);
+
+        // Expand/collapse transition (1280x288 r=124 -> 1053x254 r=124 -> 848x224 r=112):
+        // must stay on the fixed carrier continuously so RenderThread fractional frames never flash.
+        int[][] frames = {{1280, 288, 124}, {1193, 275, 124}, {1053, 254, 124}, {848, 224, 112}};
+        for (int[] f : frames) {
+            float half = f[1] * .5f;
+            float tag = BackgroundBlurBridge.nowBarFixedProfileRadius(f[0], f[1], f[2], .4f);
+            assertTrue("stay on fixed carrier for " + f[0] + "x" + f[1] + " r=" + f[2],
+                    tag >= .90f * half && tag < half);
+            float phase = tag - (float) Math.floor(tag);
+            assertEquals(.4f, .1f + (phase - .22f) * 1.1f / .06f, .0003f);
+        }
     }
 
 }
