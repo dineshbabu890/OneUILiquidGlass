@@ -293,4 +293,43 @@ public class LiveChipHooksTest {
         hooks.bindEnd(adapter, h, true); // the original threw
         assertTrue(h.itemView.getBackground() instanceof GradientDrawable);
     }
+
+    @Test public void chipLabelFollowsStatusBarInkPreservesSemanticAndRestores() {
+        OngoingActivityDataHelper.add(new OngoingActivityData("com.example.timer", false));
+        FrameLayout root = new FrameLayout(activity);
+        View clock = new View(activity);
+        View battery = new View(activity);
+        RecyclerView.ViewHolder h = holder();
+        android.widget.TextView label = new android.widget.TextView(activity);
+        label.setTextColor(0xff252525);
+        android.widget.TextView semantic = new android.widget.TextView(activity);
+        semantic.setTextColor(0xffe53935);
+        ((FrameLayout) h.itemView).addView(label);
+        ((FrameLayout) h.itemView).addView(semantic);
+        root.addView(clock);
+        root.addView(battery);
+        root.addView(h.itemView);
+        activity.setContentView(root);
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+
+        // Status bar reports white before bind -> first frame already gets white.
+        hooks.statusInk(clock, 0xffffffff, true);
+        bind(h, 0);
+        assertEquals(0xffffffff, label.getCurrentTextColor());
+        assertEquals("semantic red must stay untouched", 0xffe53935, semantic.getCurrentTextColor());
+
+        // Secondary source must not override primary clock ink.
+        hooks.statusInk(battery, 0xff000000, false);
+        assertEquals(0xffffffff, label.getCurrentTextColor());
+
+        // Primary clock switches to dark ink -> chip follows immediately.
+        hooks.statusInk(clock, 0x99000000, true);
+        assertEquals(0x99000000, label.getCurrentTextColor());
+
+        // Glass disabled -> exact native colour restored.
+        env.on.remove(LiveSurface.CHIP);
+        glass.refresh(LiveSurface.CHIP);
+        assertEquals(0xff252525, label.getCurrentTextColor());
+        assertEquals(0xffe53935, semantic.getCurrentTextColor());
+    }
 }

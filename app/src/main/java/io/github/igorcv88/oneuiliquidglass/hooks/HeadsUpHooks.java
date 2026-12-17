@@ -1692,6 +1692,7 @@ public final class HeadsUpHooks {
             ongoing = new io.github.igorcv88.oneuiliquidglass.hooks.ongoing.LiveSurfaceHooks(loader, () -> enabled, this::resolveConfig);
             ongoing.setCardContrast(this::liveCardContrast);
             ongoing.install();
+            compactIcons.setStatusBarInkListener((view, tint, primary) -> ongoing.statusBarInk(view, tint, primary));
         } catch (RuntimeException | LinkageError e) { ongoing = null; Probe.error("LIVE_INSTALL_FAILED", e); }
         // ConfigClient dispatches immediately, but Tuning publishes its new material on a
         // worker. Invalidating notifications at CONFIG_DISPATCH can therefore repaint with
@@ -2307,8 +2308,6 @@ public final class HeadsUpHooks {
      * samples. Main thread.
      */
     private void backdropChanged() {
-        // P0A: the unlocked live-update chip re-reads what is behind it (its own failure budget).
-        if (ongoing != null) ongoing.backdropChanged();
         if (lastShadePalette != null
                 && BackdropEvents.foregroundChangedAt() > lastShadePalette.sampledAt)
             lastShadePalette = null;

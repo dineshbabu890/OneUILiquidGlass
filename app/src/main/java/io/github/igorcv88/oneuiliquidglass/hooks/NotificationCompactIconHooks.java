@@ -59,6 +59,28 @@ final class NotificationCompactIconHooks {
     private final WeakHashMap<View, Integer> statusNativeLayoutWidths = new WeakHashMap<>();
     private final ClassLoader loader;
     private final BooleanSupplier enabled;
+    /** Receives the effective ink actually applied to the status bar icons of a window. */
+    @FunctionalInterface interface StatusBarInkListener {
+        void onStatusBarInk(View source, int tint, boolean primary);
+    }
+
+    /** Conservative hysteresis on DarkIconDispatcher's darkIntensity: prefer white over light/colored
+     * backdrops and invert to dark only when genuinely needed, while preserving native 1.0f light bars. */
+    static final float STATUS_DARK_ENTER = 0.70f;
+    static final float STATUS_DARK_EXIT = 0.35f;
+
+    static boolean darkStatusBackdrop(float darkIntensity, Boolean wasDark) {
+        if (!Float.isFinite(darkIntensity)) return Boolean.TRUE.equals(wasDark);
+        return darkIntensity >= (Boolean.TRUE.equals(wasDark) ? STATUS_DARK_EXIT : STATUS_DARK_ENTER);
+    }
+
+    private final WeakHashMap<View, Boolean> statusDarkState = new WeakHashMap<>();
+    private StatusBarInkListener statusBarInkListener;
+
+    void setStatusBarInkListener(StatusBarInkListener listener) {
+        this.statusBarInkListener = listener;
+    }
+
     /** Ink owned by the shade palette, or null when the expanded shade owns no palette. */
     private final Supplier<Integer> shadeInk;
 
@@ -116,20 +138,35 @@ final class NotificationCompactIconHooks {
             Class<?> type;
             try { type = Class.forName(name, false, loader); }
             catch (ClassNotFoundException | LinkageError ignored) { continue; }
+            final boolean isClock = name.endsWith(".QSClockIndicatorView") || name.endsWith(".Clock");
             hook(type, "onDarkChanged", new XC_MethodHook() {
                 @Override protected void beforeHookedMethod(MethodHookParam p) {
-                    if (!enabled.getAsBoolean() || !(p.thisObject instanceof View)
-                            || !inStatusBar((View) p.thisObject)) return;
-                    Tuning tuning = Tuning.get();
-                    if (tuning.statusIconInkMode == 0) return;
+                    if (!(p.thisObject instanceof View) || !inStatusBar((View) p.thisObject)) return;
                     if (p.args.length != 3 || !(p.args[1] instanceof Float)
                             || !(p.args[2] instanceof Integer)) return;
-                    boolean lightBackdrop = ((Float) p.args[1]) >= .5f;
-                    int color = tuning.statusIconInkMode == 1 ? tuning.statusIconFixedInk
-                            : lightBackdrop ? tuning.statusIconLightInk : tuning.statusIconDarkInk;
-                    p.args[2] = color;
-                    if (Probe.trace) Probe.log("ICON_TREAT_STATUS_INK", "class=" + type.getSimpleName()
-                            + " mode=" + tuning.statusIconInkMode + " color=" + Integer.toHexString(color));
+                    View view = (View) p.thisObject;
+                    float darkIntensity = (Float) p.args[1];
+                    int tint = (Integer) p.args[2];
+                    if (enabled.getAsBoolean()) {
+                        Tuning tuning = Tuning.get();
+                        if (tuning.statusIconInkMode != 0) {
+                            View root = view.getRootView();
+                            boolean lightBackdrop = darkStatusBackdrop(darkIntensity, statusDarkState.get(root));
+                            statusDarkState.put(root, lightBackdrop);
+                            int color = tuning.statusIconInkMode == 1 ? tuning.statusIconFixedInk
+                                    : lightBackdrop ? tuning.statusIconLightInk : tuning.statusIconDarkInk;
+                            p.args[2] = color;
+                            tint = color;
+                            if (Probe.trace) Probe.log("ICON_TREAT_STATUS_INK", "class=" + type.getSimpleName()
+                                    + " mode=" + tuning.statusIconInkMode + " color=" + Integer.toHexString(color));
+                        }
+                    }
+                    StatusBarInkListener listener = statusBarInkListener;
+                    if (listener != null && (tint >>> 24) != 0) {
+                        boolean wholeBar = !(p.args[0] instanceof java.util.Collection)
+                                || ((java.util.Collection<?>) p.args[0]).isEmpty();
+                        if (isClock || wholeBar) listener.onStatusBarInk(view, tint, isClock);
+                    }
                 }
             });
         }

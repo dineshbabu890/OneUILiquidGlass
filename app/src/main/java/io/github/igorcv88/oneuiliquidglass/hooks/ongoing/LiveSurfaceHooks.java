@@ -87,9 +87,9 @@ public final class LiveSurfaceHooks {
     boolean broken(LiveSurface s) { return broken.contains(s); }
     boolean available(LiveSurface s) { return available.contains(s); }
 
-    /** SystemUI reported a task change (BackdropEvents): backdrop-dependent foregrounds re-read now. */
-    public void backdropChanged() {
-        guard(LiveSurface.CHIP, chips::backdropChanged);
+    /** Effective ink applied to the status bar icons of {@code source}'s window. */
+    public void statusBarInk(View source, int tint, boolean primary) {
+        guard(LiveSurface.CHIP, () -> chips.statusInk(source, tint, primary));
     }
 
     /** Config changed (master or one of the opt-ins): every surface applies or restores. */
