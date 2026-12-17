@@ -341,11 +341,18 @@ public final class QuickSettingsGlass {
 
     static final float NO_DISC_START = 6f, NO_DISC_GAP = 0f, DISC_GAP = 5f;
 
-    /** Blur radius of an edge-light region: only the luma right at the outline matters, kept local. */
-    public static final int EDGE_BLUR_PX = 8;
+    /**
+     * Minimum single-sampler blur radius for QS edge-light regions: strictly above RenderEngine's
+     * kMaxCrossFadeRadius (10 px) so SurfaceFlinger stays on the single-image profile-3 shader at
+     * all grid heights and never switches between the 2-image crossfade and single-image paths.
+     */
+    public static final int EDGE_BLUR_MIN_PX = 12;
+
+    /** Blur radius of an edge-light region: local backdrop luma at the outline, single-sampler. */
+    public static final int EDGE_BLUR_PX = EDGE_BLUR_MIN_PX;
 
     public static int edgeBlurPx(int requested) {
-        return Math.max(1, Math.min(32, requested));
+        return Math.max(EDGE_BLUR_MIN_PX, Math.min(32, requested));
     }
 
     /**

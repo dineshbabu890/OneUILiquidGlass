@@ -320,7 +320,7 @@ Controles `qs.*` são lidos pelo snapshot `QsStyle` em callbacks de configuraç�
 | `qs.active` | .90 | 0–1 | Legado sem efeito visual; os círculos mantêm as cores da Samsung |
 | `qs.darkrim` | 0.28 | 0–1 | Intensidade do contorno sobre fundos escuros ou coloridos |
 | `qs.lightrim` | .18 | 0–1 | Intensidade do contorno de luz sobre apps claros |
-| `qs.edgeblur` | 6 | inteiro 1–32 px | Desfoque do fundo lido pela lente dinâmica no contorno das cápsulas |
+| `qs.edgeblur` | 12 | inteiro 12–32 px | Desfoque do fundo lido pela lente dinâmica no contorno das cápsulas |
 | `qs.outer` | 1 | 0.50–1 | Espessura da pílula inteira dos sliders (o toque continua na área da Samsung) |
 | `qs.track` | .88 | 0.10–1 | Legado sem efeito visual; preservado para importar e exportar perfis |
 | `qs.fill` | .85 | 0.10–1 | Espessura do preenchimento branco dentro da cápsula; a mesma margem vale nas pontas |

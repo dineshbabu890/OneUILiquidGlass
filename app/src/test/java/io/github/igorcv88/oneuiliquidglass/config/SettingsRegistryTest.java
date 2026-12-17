@@ -221,7 +221,7 @@ public class SettingsRegistryTest {
             {"qs.tiledarkonink", "17202ff2"},
             {"qs.tiledarkoffink", "ffffffe6"},
             {"qs.darkrim", "0.28"},
-            {"qs.edgeblur", "6"},
+            {"qs.edgeblur", "12"},
         };
         for (String[] pair : expected)
             assertEquals(pair[0], pair[1], SettingsRegistry.get(pair[0]).defaultValue);

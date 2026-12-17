@@ -564,11 +564,13 @@ public final class QuickSettingsEdgeLightTest {
     @Test public void configureClampsBlurPxAndTransientZeroCornerParksContainerBridge() throws Exception {
         QuickSettingsEdgeLight edge = edge(true, true, true);
         edge.panel(new Controller(host, new Adapter()));
-        assertEquals(8, ((Integer) get(edge, "blurPx")).intValue());
+        assertEquals(12, ((Integer) get(edge, "blurPx")).intValue());
         edge.configure(6);
-        assertEquals(6, ((Integer) get(edge, "blurPx")).intValue());
+        assertEquals(12, ((Integer) get(edge, "blurPx")).intValue());
         edge.configure(0);
-        assertEquals(1, ((Integer) get(edge, "blurPx")).intValue());
+        assertEquals(12, ((Integer) get(edge, "blurPx")).intValue());
+        edge.configure(18);
+        assertEquals(18, ((Integer) get(edge, "blurPx")).intValue());
         edge.configure(64);
         assertEquals(32, ((Integer) get(edge, "blurPx")).intValue());
 

@@ -11,7 +11,7 @@ public class ApprovedQsDefaultsTest {
         assertEquals(0f, s.lightFill, 0f);
         assertEquals(.36f, s.lightOptics, 0f);
         assertEquals(.28f, s.darkRim, 0f);
-        assertEquals(6, s.edgeBlur);
+        assertEquals(12, s.edgeBlur);
         assertTrue(s.tileDark);
         assertEquals(Rgba.argb(SettingsRegistry.get("qs.sliderlightcolor").defaultValue), s.sliderLightColor);
         assertEquals(Rgba.argb(SettingsRegistry.get("qs.sliderdarkcolor").defaultValue), s.sliderDarkColor);

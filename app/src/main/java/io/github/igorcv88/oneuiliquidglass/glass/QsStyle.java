@@ -38,7 +38,7 @@ public final class QsStyle {
         lightGlassColor = color("qs.lightglasscolor", 0xffffffff);
         lightOptics = number("qs.lightoptics", .36f);
         darkRim = number("qs.darkrim", .28f); lightRim = number("qs.lightrim", .18f);
-        edgeBlur = Math.round(number("qs.edgeblur", 6));
+        edgeBlur = Math.round(number("qs.edgeblur", QuickSettingsGlass.EDGE_BLUR_PX));
         outer = number("qs.outer", 1);
         fill = number("qs.fill", QuickSettingsGlass.SLIDER_FILL);
         tileLight = number("qs.tilelight", 1) >= .5f;
