@@ -87,9 +87,21 @@ final class LiveChipHooks {
             boolean eligible = shouldTreatChipPackage(packageName, mode);
             ImageView target = findIcon(host);
             if (shown && eligible) {
-                releaseIconTints();
-                if (ink != null) lease.syncExternalInk(target, true, packageName, ink);
-                else lease.syncExternalInk(target, true, packageName, Color.WHITE);
+                int targetInk = ink != null ? ink : Color.WHITE;
+                if (lease.currentTarget() == target) {
+                    releaseIconTints();
+                    lease.syncExternalInk(target, true, packageName, targetInk);
+                } else if (tintedIcons.containsKey(target) && lease.isRejected(target, packageName)) {
+                    syncTintedIcon(target, true, ink);
+                } else {
+                    releaseIconTint(target);
+                    lease.syncExternalInk(target, true, packageName, targetInk);
+                    if (lease.currentTarget() == target) {
+                        releaseIconTints();
+                    } else {
+                        syncTintedIcon(target, true, ink);
+                    }
+                }
             } else {
                 lease.restore();
                 syncTintedIcon(target, shown, ink);
@@ -255,6 +267,11 @@ final class LiveChipHooks {
         if (f != null && f.adapter == adapter) { if (!f.written.contains(chip)) f.written.add(chip); return; }
         if (glass.tracked(chip)) {
             LiveGlass.Outcome outcome = glass.rewrite(chip);
+            ChipIcon icon = icons.get(chip);
+            if (icon != null) {
+                io.github.igorcv88.oneuiliquidglass.glass.LiveGlassDrawable g = glass.glassOf(chip);
+                icon.syncAll(chip, g != null && g.showsGlass());
+            }
             if (Probe.trace) {
                 android.graphics.drawable.Drawable background = chip.getBackground();
                 Probe.log("LIVE_DETAIL_CHIP_WRITER", "view=" + Integer.toHexString(System.identityHashCode(chip))
@@ -290,7 +307,8 @@ final class LiveChipHooks {
             if (icon == null) { icon = new ChipIcon(); icons.put(h, icon); }
             icon.bind(verdict.ok() ? data : null);
             glass.offer(h, LiveSurface.CHIP, data, verdict, RECHECK, icon.options);
-            if (!glass.applied(h)) icon.syncAll(h, false);
+            io.github.igorcv88.oneuiliquidglass.glass.LiveGlassDrawable g = glass.glassOf(h);
+            icon.syncAll(h, g != null && g.showsGlass());
         }
         if (Probe.trace) {
             String signature = verdict + "/" + (held != null ? "holder" : "index")

@@ -94,6 +94,12 @@ final class NowBarIconLease implements LiveSurfaceHooks.CardInk {
         return target != null && target.getDrawable() == applied.get() ? target : null;
     }
 
+    boolean isRejected(ImageView target, String packageName) {
+        return target != null && rejectedView.get() == target
+                && rejectedDrawable.get() == target.getDrawable()
+                && java.util.Objects.equals(rejectedPackage, packageName);
+    }
+
     void cardTone(boolean controlled) {
         cardTone = controlled;
         ImageView target = currentTarget();

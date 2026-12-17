@@ -332,4 +332,122 @@ public class LiveChipHooksTest {
         assertEquals(0xff252525, label.getCurrentTextColor());
         assertEquals(0xffe53935, semantic.getCurrentTextColor());
     }
+
+    private android.widget.ImageView capsuleIconView(int id) {
+        android.content.res.Resources base = activity.getResources();
+        android.content.res.Resources named = new android.content.res.Resources(
+                base.getAssets(), base.getDisplayMetrics(), base.getConfiguration()) {
+            @Override public String getResourceEntryName(int resid) {
+                if (resid == id) return "capsule_item_app_icon";
+                return super.getResourceEntryName(resid);
+            }
+            @Override public String getResourcePackageName(int resid) {
+                if (resid == id) return "com.android.systemui";
+                return super.getResourcePackageName(resid);
+            }
+        };
+        android.widget.ImageView icon = new android.widget.ImageView(activity) {
+            @Override public android.content.res.Resources getResources() { return named; }
+        };
+        icon.setId(id);
+        return icon;
+    }
+
+    @Test public void eligiblePackageMonochromeVectorIconFallsBackToStatusBarInkAndRestores() {
+        NativeIds.clearForTest();
+        // "android" is eligible under default iconMode=1 (same branch as any app under iconMode=3).
+        OngoingActivityDataHelper.add(new OngoingActivityData("android", false));
+        FrameLayout root = new FrameLayout(activity);
+        View clock = new View(activity);
+        RecyclerView.ViewHolder h = holder();
+        android.widget.ImageView icon = capsuleIconView(0x7f0a1234);
+        icon.setImageDrawable(new android.graphics.drawable.VectorDrawable());
+        ColorStateList nativeDarkTint = ColorStateList.valueOf(0xff252525);
+        icon.setImageTintList(nativeDarkTint);
+        ((FrameLayout) h.itemView).addView(icon);
+        root.addView(clock);
+        root.addView(h.itemView);
+        activity.setContentView(root);
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+
+        // Status bar ink arrives before bind -> first frame already matches status bar ink (with alpha).
+        hooks.statusInk(clock, 0xedffffff, true);
+        bind(h, 0);
+        assertNotNull(icon.getImageTintList());
+        assertEquals(0xedffffff, icon.getImageTintList().getDefaultColor());
+
+        // Samsung rebind resets native dark tint -> next sync reasserts status bar ink.
+        icon.setImageTintList(nativeDarkTint);
+        bind(h, 0);
+        assertEquals(0xedffffff, icon.getImageTintList().getDefaultColor());
+
+        // Status bar switches to dark ink -> icon follows immediately.
+        hooks.statusInk(clock, 0x99000000, true);
+        assertEquals(0x99000000, icon.getImageTintList().getDefaultColor());
+
+        // Glass disabled -> exact native tint restored.
+        env.on.remove(LiveSurface.CHIP);
+        glass.refresh(LiveSurface.CHIP);
+        assertSame(nativeDarkTint, icon.getImageTintList());
+        NativeIds.clearForTest();
+    }
+
+    @Test public void chipSemanticTintedAndBitmapIconsStayUntouched() {
+        NativeIds.clearForTest();
+        OngoingActivityDataHelper.add(new OngoingActivityData("android", false));
+        FrameLayout root = new FrameLayout(activity);
+        View clock = new View(activity);
+        RecyclerView.ViewHolder h = holder();
+        android.widget.ImageView icon = capsuleIconView(0x7f0a1235);
+        icon.setImageDrawable(new android.graphics.drawable.VectorDrawable());
+        ColorStateList semanticRed = ColorStateList.valueOf(0xffe53935);
+        icon.setImageTintList(semanticRed);
+        ((FrameLayout) h.itemView).addView(icon);
+        root.addView(clock);
+        root.addView(h.itemView);
+        activity.setContentView(root);
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+
+        hooks.statusInk(clock, 0xedffffff, true);
+        bind(h, 0);
+        assertSame("semantic colored tint must stay untouched", semanticRed, icon.getImageTintList());
+
+        // BitmapDrawable with neutral tint stays untouched.
+        icon.setImageDrawable(new android.graphics.drawable.BitmapDrawable(
+                activity.getResources(), android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.ARGB_8888)));
+        ColorStateList neutral = ColorStateList.valueOf(0xff252525);
+        icon.setImageTintList(neutral);
+        bind(h, 0);
+        assertSame("bitmap icon must stay untouched", neutral, icon.getImageTintList());
+        NativeIds.clearForTest();
+    }
+
+    @Test public void eligibleAdaptiveIconStillUsesMonochromeLeaseAndRestores() {
+        NativeIds.clearForTest();
+        OngoingActivityDataHelper.add(new OngoingActivityData("android", false));
+        FrameLayout root = new FrameLayout(activity);
+        View clock = new View(activity);
+        RecyclerView.ViewHolder h = holder();
+        android.widget.ImageView icon = capsuleIconView(0x7f0a1236);
+        icon.setImageResource(io.github.igorcv88.oneuiliquidglass.R.drawable.oulg_launcher);
+        Drawable original = icon.getDrawable();
+        ColorStateList nativeTint = ColorStateList.valueOf(0xff252525);
+        icon.setImageTintList(nativeTint);
+        ((FrameLayout) h.itemView).addView(icon);
+        root.addView(clock);
+        root.addView(h.itemView);
+        activity.setContentView(root);
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+
+        hooks.statusInk(clock, 0xedffffff, true);
+        bind(h, 0);
+        assertNotSame("adaptive icon uses NowBarIconLease monochrome glyph", original, icon.getDrawable());
+        assertNull("lease clears view tint while applying monochrome glyph", icon.getImageTintList());
+
+        env.on.remove(LiveSurface.CHIP);
+        glass.refresh(LiveSurface.CHIP);
+        assertSame(original, icon.getDrawable());
+        assertSame(nativeTint, icon.getImageTintList());
+        NativeIds.clearForTest();
+    }
 }
