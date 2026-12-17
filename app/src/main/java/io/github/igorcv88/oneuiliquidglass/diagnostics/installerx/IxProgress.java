@@ -24,15 +24,20 @@ final class IxProgress {
 
     private static final Map<Object, List<Notification.ProgressStyle.Segment>> stages =
             Collections.synchronizedMap(new WeakHashMap<>());
+    private static final ThreadLocal<Boolean> internal = new ThreadLocal<>();
     private static Method set;
-    private static boolean logged;
+    private static String lastSignature;
 
     static void install() {
         try {
             Class<?> style = Notification.ProgressStyle.class;
             set = style.getMethod("setProgressSegments", List.class);
             XposedBridge.hookMethod(set, new XC_MethodHook() {
+                @Override protected void beforeHookedMethod(MethodHookParam p) {
+                    internal.set(Boolean.TRUE);
+                }
                 @Override protected void afterHookedMethod(MethodHookParam p) {
+                    internal.remove();
                     if (p.hasThrowable() || !(p.args[0] instanceof List)) return;
                     List<Notification.ProgressStyle.Segment> copy = new ArrayList<>();
                     for (Object o : (List<?>) p.args[0]) if (o instanceof Notification.ProgressStyle.Segment) copy.add((Notification.ProgressStyle.Segment) o);
@@ -42,6 +47,7 @@ final class IxProgress {
             });
             XposedBridge.hookMethod(style.getMethod("addProgressSegment", Notification.ProgressStyle.Segment.class), new XC_MethodHook() {
                 @Override protected void afterHookedMethod(MethodHookParam p) {
+                    if (Boolean.TRUE.equals(internal.get())) return;
                     if (p.hasThrowable() || p.args[0] == null) return;
                     List<Notification.ProgressStyle.Segment> list = stages.get(p.thisObject);
                     if (list == null) {
@@ -54,6 +60,7 @@ final class IxProgress {
             });
             XposedBridge.hookMethod(style.getMethod("setProgress", int.class), new XC_MethodHook() {
                 @Override protected void afterHookedMethod(MethodHookParam p) {
+                    if (Boolean.TRUE.equals(internal.get())) return;
                     if (!p.hasThrowable() && stages.containsKey(p.thisObject)) merge(p.thisObject);
                 }
             });
@@ -66,16 +73,28 @@ final class IxProgress {
     private static void merge(Object style) {
         List<Notification.ProgressStyle.Segment> list = stages.get(style);
         if (list == null || list.size() < 2) return;
+        if (Boolean.TRUE.equals(internal.get())) return;
+        internal.set(Boolean.TRUE);
         try {
             int[] lengths = new int[list.size()], colors = new int[list.size()];
             for (int i = 0; i < lengths.length; i++) { lengths[i] = list.get(i).getLength(); colors[i] = list.get(i).getColor(); }
-            int[] one = merged(lengths, colors, ((Notification.ProgressStyle) style).getProgress());
+            Notification.ProgressStyle ps = (Notification.ProgressStyle) style;
+            int progress = ps.getProgress();
+            int[] one = merged(lengths, colors, progress);
             Notification.ProgressStyle.Segment s = new Notification.ProgressStyle.Segment(one[0]);
             if (one[1] != Notification.COLOR_DEFAULT) s.setColor(one[1]);
             XposedBridge.invokeOriginalMethod(set, style, new Object[] { Collections.singletonList(s) });
-            if (!logged) { logged = true; IxLog.line("IX_PROGRESS", "stages=" + lengths.length + " merged=1"); }
+            int outMax = ps.getProgressMax();
+            String sig = lengths.length + "/" + one[0] + "/" + progress + "/" + outMax + "/" + Integer.toHexString(one[1]);
+            if (!sig.equals(lastSignature)) {
+                lastSignature = sig;
+                IxLog.line("IX_PROGRESS", "stages=" + lengths.length + " inTotal=" + one[0]
+                        + " progress=" + progress + " outMax=" + outMax + " color=" + Integer.toHexString(one[1]));
+            }
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             IxLog.error("IX_PROGRESS_FAILED", e);
+        } finally {
+            internal.remove();
         }
     }
 
@@ -85,7 +104,7 @@ final class IxProgress {
         boolean found = false;
         for (int i = 0; i < lengths.length; i++) {
             total += Math.max(0, lengths[i]);
-            if (!found && progress < total) { color = colors[i]; found = true; }
+            if (!found && progress <= total) { color = colors[i]; found = true; }
         }
         return new int[] { total, color };
     }
