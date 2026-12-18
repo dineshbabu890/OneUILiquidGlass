@@ -291,6 +291,15 @@ public class NowBarHooksTest {
         android.graphics.Outline newOutline = new android.graphics.Outline();
         g.getOutline(newOutline);
         assertEquals("rebind refreshes the source CardView radius", 24f, newOutline.getRadius(), 0f);
+        for (float radius : new float[]{18f, 14f, 24f}) {
+            container.setRadius(radius);
+            layer.getViewTreeObserver().dispatchOnPreDraw();
+            assertSame(g, layer.getBackground());
+            g.getOutline(newOutline);
+            assertEquals("animated clip without a bind", radius, newOutline.getRadius(), 0f);
+            assertEquals(1, env.regions.size());
+            assertEquals(0x002266ee, g.currentTint() & 0x00ffffff);
+        }
         int layers = 0;
         for (int i = 0; i < container.getChildCount(); i++) if (container.getChildAt(i) instanceof GlassLayer) layers++;
         assertEquals(1, layers);

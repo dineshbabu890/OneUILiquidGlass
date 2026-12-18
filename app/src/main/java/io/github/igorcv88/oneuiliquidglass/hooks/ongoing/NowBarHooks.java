@@ -3,6 +3,7 @@ package io.github.igorcv88.oneuiliquidglass.hooks.ongoing;
 import android.content.ComponentName;
 import android.content.res.ColorStateList;
 import android.graphics.drawable.AdaptiveIconDrawable;
+import io.github.igorcv88.oneuiliquidglass.glass.LiveGlassDrawable;
 import android.graphics.drawable.Drawable;
 import android.view.View;
 import android.view.ViewGroup;
@@ -348,6 +349,15 @@ final class NowBarHooks {
             if (card.getClass() == c.abi.external) c.charging.sync(container, c.host.get(), shown);
             syncGradient(c, shown);
             return;
+        }
+        // Samsung animates CardView's clip independently of binds. Sample the source
+        // in the existing sync callback, before the child records this frame.
+        View lensHost = c.host.get();
+        if (shown && lensHost instanceof GlassLayer && lensHost.getParent() == container
+                && lensHost.getBackground() instanceof LiveGlassDrawable) {
+            Object radius = NativeShape.call(container, "getRadius");
+            if (radius instanceof Float)
+                ((LiveGlassDrawable) lensHost.getBackground()).syncNowBarRadius((Float) radius);
         }
         View expandedRoot = NativeIds.find(card, "expand_content_rootview");
         String packageName = c.iconPackage;
