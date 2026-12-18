@@ -51,4 +51,31 @@ public class IxActionLayoutTest {
         assertEquals(IxActions.ERROR, IxActions.roleOf("uninstall_archive"));
         assertEquals(IxActions.UNMAPPED, IxActions.roleOf("update"));
     }
+
+    @Test public void plateDividerSeparatesContentFromASingleAction() {
+        // One action inset 72 px in a 960 px plate: the divider at its top, plate inner width.
+        assertArrayEquals(new float[]{72, 900, 888, 900},
+                IxSurface.separators(new int[][]{{72, 900, 888, 1050}}, D, 960), 0f);
+    }
+
+    @Test public void plateDividerAndRowLinesShareTheSymmetricInnerWidth() {
+        // Two stacked actions, left margin 72, right margin 80: both lines use the smaller (72).
+        int[][] rects = {{72, 900, 880, 1050}, {72, 1062, 880, 1212}};
+        float[] lines = IxSurface.separators(rects, D, 960);
+        assertArrayEquals(new float[]{72, 900, 888, 900, 72, 1056, 888, 1056}, lines, 0f);
+    }
+
+    @Test public void sideBySideActionsMeetTheDividerInOneJunction() {
+        int[][] rects = {{72, 900, 474, 1050}, {486, 900, 888, 1050}};
+        float[] lines = IxSurface.separators(rects, D, 960);
+        assertArrayEquals(new float[]{72, 900, 888, 900, 480, 900, 480, 1050 - Math.min(12 * D, 150 * .23f)}, lines, 0.001f);
+    }
+
+    @Test public void mixedLayoutKeepsEveryJunction() {
+        int[][] rects = {{72, 900, 888, 1050}, {72, 1062, 474, 1212}, {486, 1062, 888, 1212}};
+        float[] lines = IxSurface.separators(rects, D, 960);
+        assertEquals(12, lines.length);
+        assertArrayEquals(new float[]{72, 900, 888, 900, 72, 1056, 888, 1056}, java.util.Arrays.copyOfRange(lines, 0, 8), 0f);
+        assertEquals(1056f, lines[9], 0f);
+    }
 }

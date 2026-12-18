@@ -102,4 +102,15 @@ public class QsLayerIsolationTest {
         assertTrue(i.firstHit(1));
         assertFalse("one line per layer", i.firstHit(1));
     }
+
+    @Test public void allSelectorIsolatesEveryQsRoleForLayersOneThroughSeven() {
+        QsLayerIsolation i = new QsLayerIsolation();
+        assertNotNull(i.arm("all:1", 500));
+        assertTrue(i.off(1, "container", 1336, 909, QsLayerIsolation.SF_PROFILE3, 600));
+        assertTrue(i.off(2, "slider", 1336, 180, QsLayerIsolation.SF_PROFILE3, 600));
+        assertTrue(i.off(3, "media-active", 652, 282, QsLayerIsolation.SF_PROFILE3, 600));
+        assertFalse(i.off(1, "container", 1336, 909, QsLayerIsolation.AGSL, 600));
+        assertNull(QsLayerIsolation.parse("all:8"));
+        assertNull(QsLayerIsolation.parse("all:0"));
+    }
 }

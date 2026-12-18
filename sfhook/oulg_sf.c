@@ -646,7 +646,37 @@ static void clear_params(struct oulg_clear *c) {
     // and WP2 profile-3 crossfade emulation (default 0 until SF_XFADE k= is confirmed).
     c->srtonemap = (int) prop_float("debug.oulg.sf.srtonemap", (c->smode == 1 && c->sfilter == 0) ? 1.0f : 0.0f);
     c->qsst = (int) prop_float("debug.oulg.sf.qsstruct", c->sstruct > 0.0f ? 1.0f : 0.0f);
-    c->qsxfade = prop_float("debug.oulg.sf.qsxfade", 0.0f);
+    char xf_mode[PROP_VALUE_MAX];
+    if (!c->qsproof && __system_property_get("debug.oulg.sf.qsxfade", xf_mode) > 0
+            && !strcmp(xf_mode, "grid6")) {
+        c->qsproof = 2;
+        c->qsxfade = 0.0f; // never enable the all-profile override in this arm
+    } else {
+        c->qsxfade = prop_float("debug.oulg.sf.qsxfade", 0.0f);
+    }
+    // InstallerX dialog lens (refract.h OULG_FS_IX_*): .ix 1 compiles the r x.75 carrier in (0, default:
+    // nothing emitted); .ixlens (dome), .ixband (band / r), .ixamp (bevel slab), .ixdisp (chromatic
+    // split), .ixlift, .ixsat, .ixlight and .ixlwidth (edge light). Read at compile: restart.
+    c->ixmode = (int) prop_float("debug.oulg.sf.ix", 0.0f);
+    c->ixlens = prop_float("debug.oulg.sf.ixlens", c->ixlens);
+    c->ixband = prop_float("debug.oulg.sf.ixband", c->ixband);
+    c->ixamp = prop_float("debug.oulg.sf.ixamp", c->ixamp);
+    c->ixdisp = prop_float("debug.oulg.sf.ixdisp", c->ixdisp);
+    c->ixlift = prop_float("debug.oulg.sf.ixlift", c->ixlift);
+    c->ixsat = prop_float("debug.oulg.sf.ixsat", c->ixsat);
+    c->ixlight = prop_float("debug.oulg.sf.ixlight", c->ixlight);
+    c->ixlwidth = prop_float("debug.oulg.sf.ixlwidth", c->ixlwidth);
+    // Its rim and body (lock screen model, own strengths): .ixbody, .ixrim, .ixline, .ixprism, .ixspec, .ixveil.
+    c->ixbody = prop_float("debug.oulg.sf.ixbody", c->ixbody);
+    c->ixrim = prop_float("debug.oulg.sf.ixrim", c->ixrim);
+    c->ixline = prop_float("debug.oulg.sf.ixline", c->ixline);
+    c->ixprism = prop_float("debug.oulg.sf.ixprism", c->ixprism);
+    c->ixspec = prop_float("debug.oulg.sf.ixspec", c->ixspec);
+    c->ixveil = prop_float("debug.oulg.sf.ixveil", c->ixveil);
+    // The InstallerX dim (ix.dim), mirrored by the app: undone inside the dialog's lens.
+    c->ixundim = prop_float("debug.oulg.sf.ixundim", c->ixundim);
+    // Edge absorption over light backdrops, and corner samples kept off the outer blur's squares.
+    c->ixabsorb = prop_float("debug.oulg.sf.ixabsorb", c->ixabsorb);
     oulg_fix_clear(c);
 }
 
@@ -688,6 +718,11 @@ static void announce_clear(const struct oulg_clear *c, const struct oulg_profile
         size_t used = strlen(state);
         snprintf(state + used, sizeof state - used, ",tm:%d", OULG_TONEMAP_PROTOCOL);
     }
+    // ix:1 only when the dialog carrier is compiled; the module tags the dialog with it only then.
+    if (oulg_ix_on(c)) {
+        size_t used = strlen(state);
+        snprintf(state + used, sizeof state - used, ",ix:1");
+    }
     int rc = __system_property_set("debug.oulg.sf.clear", state);
     __android_log_print(ANDROID_LOG_INFO, TAG,
         "CLEAR_OPTICS version=%s state=%s hu=%d kg=%d published=%d"
@@ -704,6 +739,14 @@ static void announce_clear(const struct oulg_clear *c, const struct oulg_profile
         (double) c->veil, (double) c->level, (double) c->dim, (double) c->knee, (double) c->sat, (double) c->cool,
         (double) c->fold[0], oulg_meniscus_cap(c, 0, p[0].refract), (double) c->hsat, (double) c->scrim, (double) c->scrimmax, (double) c->adapt,
         (double) c->lift[0], (double) c->neutral, c->kernel, (double) c->hlneutral, (double) c->fold[1], oulg_meniscus_cap(c, 1, p[1].refract), (double) c->lift[1]);
+    if (oulg_ix_on(c))
+        __android_log_print(ANDROID_LOG_INFO, TAG,
+            "IX_OPTICS version=%s lens=%.3f band=%.3f amp=%.4f disp=%.3f lift=%.3f sat=%.3f light=%.3f lwidth=%.1f"
+            " body=%.3f rim=%.3f line=%.3f prism=%.2f spec=%.3f veil=%.3f undim=%.3f absorb=%.3f published=%d scope=compiled-not-drawn",
+            OULG_OPTICS_VERSION, (double) c->ixlens, (double) c->ixband, (double) c->ixamp, (double) c->ixdisp,
+            (double) c->ixlift, (double) c->ixsat, (double) c->ixlight, (double) c->ixlwidth,
+            (double) c->ixbody, (double) c->ixrim, (double) c->ixline, (double) c->ixprism, (double) c->ixspec,
+            (double) c->ixveil, (double) c->ixundim, (double) c->ixabsorb, rc == 0);
     if (oulg_shade_on(c))
         __android_log_print(ANDROID_LOG_INFO, TAG,
             "SHADE_REFRACT_OPTICS version=%s mode=%d band=%.3f amp=%.4f ampEffective=%.4f body=%.4f edge=%.2f core=%.2f"
@@ -793,7 +836,7 @@ void glShaderSource(GLuint shader, GLsizei count, const GLchar *const *strings, 
         struct oulg_clear vclear;
         clear_params(&vclear);
         int tm = oulg_tonemap_on(&vclear);
-        char *full = oulg_rewrite_vertex_ex(joined, 1, tm);
+        char *full = oulg_rewrite_vertex_ix(joined, 1, tm, oulg_ix_on(&vclear));
         if (!full && strstr(joined, "radii_selector") && strstr(joined, "varccoord_S0") && strstr(joined, "vTransformedCoords_")) {
             // A rounded-rect vertex shader this rewrite does not recognise: its fragment shader
             // could expect outputs it lacks.

@@ -291,6 +291,15 @@ public class NowBarHooksTest {
         android.graphics.Outline newOutline = new android.graphics.Outline();
         g.getOutline(newOutline);
         assertEquals("rebind refreshes the source CardView radius", 24f, newOutline.getRadius(), 0f);
+        for (float radius : new float[]{18f, 14f, 24f}) {
+            container.setRadius(radius);
+            layer.getViewTreeObserver().dispatchOnPreDraw();
+            assertSame(g, layer.getBackground());
+            g.getOutline(newOutline);
+            assertEquals("animated clip without a bind", radius, newOutline.getRadius(), 0f);
+            assertEquals(1, env.regions.size());
+            assertEquals(0x002266ee, g.currentTint() & 0x00ffffff);
+        }
         int layers = 0;
         for (int i = 0; i < container.getChildCount(); i++) if (container.getChildAt(i) instanceof GlassLayer) layers++;
         assertEquals(1, layers);
@@ -378,6 +387,23 @@ public class NowBarHooksTest {
         hooks.refreshAll();
         assertNull(layerOf(container));
         assertEquals(nativeColor, container.getCardBackgroundColor().getDefaultColor());
+    }
+
+    @Test public void collapseUpdatesRegionBeforePreDrawWithoutWaitingForDraw() {
+        NowBarOngoingCardView card = layeredCard();
+        FakeCardView container = (FakeCardView) card.getCardViewContainer();
+        hooks.cardBound(abi, card, new NowBarItem("com.example.timer", null));
+        GlassLayer layer = layerOf(container);
+        FakeBlurDrawable region = env.regions.get(0);
+        container.setRadius(132.8775f);
+        container.layout(0, 0, 1208, 277);
+        layer.layout(0, 0, 1208, 277);
+        assertEquals(132.8775f, region.corners[0], .001f);
+        container.setRadius(160f);
+        container.layout(0, 0, 1077, 258);
+        layer.layout(0, 0, 1077, 258);
+        assertEquals(129f, region.corners[0], .001f);
+        assertEquals(1, env.regions.size());
     }
 
     @Test public void layerCoversTheWholeCardViewFrame() {

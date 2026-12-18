@@ -3,6 +3,7 @@ package io.github.igorcv88.oneuiliquidglass.hooks.ongoing;
 import android.content.ComponentName;
 import android.content.res.ColorStateList;
 import android.graphics.drawable.AdaptiveIconDrawable;
+import io.github.igorcv88.oneuiliquidglass.glass.LiveGlassDrawable;
 import android.graphics.drawable.Drawable;
 import android.view.View;
 import android.view.ViewGroup;
@@ -349,6 +350,15 @@ final class NowBarHooks {
             syncGradient(c, shown);
             return;
         }
+        // Samsung animates CardView's clip independently of binds. Sample the source
+        // in the existing sync callback, before the child records this frame.
+        View lensHost = c.host.get();
+        if (shown && lensHost instanceof GlassLayer && lensHost.getParent() == container
+                && lensHost.getBackground() instanceof LiveGlassDrawable) {
+            Object radius = NativeShape.call(container, "getRadius");
+            if (radius instanceof Float)
+                ((LiveGlassDrawable) lensHost.getBackground()).syncNowBarRadius((Float) radius);
+        }
         View expandedRoot = NativeIds.find(card, "expand_content_rootview");
         String packageName = c.iconPackage;
         if (packageName == null && verifiedClockHeader(c.item.get(), expandedRoot)) {
@@ -665,7 +675,19 @@ final class NowBarHooks {
     /** The card's glass layer inside its CardView, added once and re-added if Samsung dropped it. */
     private GlassLayer layer(Card c, ViewGroup container) {
         GlassLayer layer = c.layer.get();
-        if (layer == null) { layer = new GlassLayer(container.getContext()); c.layer = new WeakReference<>(layer); }
+        if (layer == null) {
+            layer = new GlassLayer(container.getContext());
+            // BackgroundBlurDrawable snapshots corners in pre-draw. A draw-only
+            // update pairs the preceding radius with the new RenderNode rectangle.
+            layer.addOnLayoutChangeListener((v, l, top, r, bottom, ol, ot, or, ob) -> {
+                if (!(v.getBackground() instanceof LiveGlassDrawable) || !(v.getParent() instanceof View)) return;
+                LiveGlassDrawable material = (LiveGlassDrawable) v.getBackground();
+                Object radius = NativeShape.call(v.getParent(), "getRadius");
+                if (radius instanceof Float) material.syncNowBarRadius((Float) radius);
+                material.prepareNowBarLayout(r - l, bottom - top);
+            });
+            c.layer = new WeakReference<>(layer);
+        }
         if (layer.getParent() != container) {
             if (layer.getParent() instanceof ViewGroup) ((ViewGroup) layer.getParent()).removeView(layer);
             container.addView(layer, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));

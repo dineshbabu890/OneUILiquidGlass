@@ -113,7 +113,34 @@ public final class SfTagTest {
         }
         assertEquals(0f, BackgroundBlurBridge.nowBarFixedProfileRadius(159, 159, 79.5f, .4f), 0f);
         assertEquals(0f, BackgroundBlurBridge.nowBarFixedProfileRadius(1340, 216, 108f, .4f), 0f);
-        assertEquals(0f, BackgroundBlurBridge.nowBarFixedProfileRadius(848, 224, 81f, .4f), 0f);
+        assertEquals(0f, BackgroundBlurBridge.nowBarFixedProfileRadius(848, 224, 81f, .4f, false), 0f);
+        assertEquals(0f, BackgroundBlurBridge.nowBarFixedProfileRadius(848, 224, 38f, .4f, true), 0f);
+
+        // Optics 31: full locked Now Bar lifecycle (compact -> expand -> expanded card -> collapse):
+        // every frame stays on the reserved [.22, .28] carrier and tracks the real corner radius
+        // without falling back to the integer-pixel profile-1 (.34091) carrier.
+        int[][] frames = {
+                {848, 224, 112},   // compact capsule
+                {1053, 254, 124},  // expanding
+                {1193, 275, 137},  // upper capsule
+                {1280, 288, 124},  // mid transition
+                {1260, 350, 109},  // mid collapse
+                {1340, 450, 109},  // expanded card
+                {1340, 600, 108}   // tall expanded card
+        };
+        for (int[] f : frames) {
+            float half = f[1] * .5f;
+            float tag = BackgroundBlurBridge.nowBarFixedProfileRadius(f[0], f[1], f[2], .4f, true);
+            assertTrue("stay on fixed carrier for " + f[0] + "x" + f[1] + " r=" + f[2],
+                    tag > 39.5f && tag < half);
+            float phase = tag - (float) Math.floor(tag);
+            assertEquals(.4f, .1f + (phase - .22f) * 1.1f / .06f, .0003f);
+            assertEquals("never collides with profile-1 fallback", 0f, decodeProfile(tag), 0f);
+            if (f[2] < .90f * half) {
+                assertEquals("expanded/collapse tracks real corner radius",
+                        Math.floor(f[2] - .5f), Math.floor(tag), 0f);
+            }
+        }
     }
 
 }

@@ -931,29 +931,37 @@ public final class HeadsUpHooks {
     private io.github.igorcv88.oneuiliquidglass.hooks.ongoing.LiveSurfaceHooks ongoing;
     private final WeakHashMap<View, State> liveCardTones = new WeakHashMap<>();
 
-    private boolean liveCardContrast(View root, View host, boolean shown, CardInk icon) {
+    private boolean liveCardContrast(View root, View host, boolean shown, CardInk icon, String identityKey) {
         try {
-            return updateLiveCardContrast(root, host, shown, icon);
+            return updateLiveCardContrast(root, host, shown, icon, identityKey);
         } catch (RuntimeException | LinkageError e) {
             Probe.error("LIVE_CARD_CONTRAST_FAILED", e);
             return false;
         }
     }
 
-    private boolean updateLiveCardContrast(View root, View host, boolean shown, CardInk icon) {
+    private boolean updateLiveCardContrast(View root, View host, boolean shown, CardInk icon, String identityKey) {
         Tuning t = Tuning.get();
         Drawable background = host.getBackground();
         io.github.igorcv88.oneuiliquidglass.glass.LiveGlassDrawable drawable =
                 background instanceof io.github.igorcv88.oneuiliquidglass.glass.LiveGlassDrawable
                 ? (io.github.igorcv88.oneuiliquidglass.glass.LiveGlassDrawable) background : null;
         State state = liveCardTones.get(root);
-        boolean active = shown && drawable != null && host.isAttachedToWindow() && host.isShown()
-                && host.getWidth() > 0 && host.getHeight() > 0
+        boolean glassEnabled = drawable != null
                 && barState != null && barState == Eligibility.BAR_SHADE && t.popupTone
                 && io.github.igorcv88.oneuiliquidglass.config.ConfigClient.flag("surface.headsup.feature.tonemap.enabled");
-        if (state != null && (state.background.get() != host || state.liveCardGlass != drawable || !active)) {
+        boolean attached = host.isAttachedToWindow();
+        boolean active = shown && glassEnabled && attached && host.isShown()
+                && host.getWidth() > 0 && host.getHeight() > 0;
+        boolean identityChanged = state != null && !java.util.Objects.equals(state.liveCardIdentity, identityKey);
+        boolean mustRestore = state != null && (state.background.get() != host || state.liveCardGlass != drawable
+                || !glassEnabled || !attached || identityChanged);
+        if (mustRestore) {
             // A retired fill can deliver its final callback after the replacement took ownership.
             if (!active && state.background.get() != host) return false;
+            if (!identityChanged && state.sampledTone && state.liveCardIdentity != null && ongoing != null) {
+                ongoing.handoff().recordCard(state.liveCardIdentity, state.lightBackdrop);
+            }
             liveCardTones.remove(root);
             View previous = state.background.get();
             if (previous != null) previous.removeCallbacks(state.popupPoke);
@@ -964,17 +972,33 @@ public final class HeadsUpHooks {
             state.setNative();
             state = null;
         }
-        if (!active) return false;
+        if (!active) {
+            // Transient hide/zero-size during expand/collapse while attached and glass-enabled:
+            // keep the last committed foreground intact instead of flashing native colors.
+            if (state != null) {
+                if (state.sampledTone && state.liveCardIdentity != null && ongoing != null) {
+                    ongoing.handoff().recordCard(state.liveCardIdentity, state.lightBackdrop);
+                }
+                return true;
+            }
+            return false;
+        }
         if (state == null) {
-            Foreground.apply(root, false, ShadeTone.lightText(), null);
+            Boolean seedLight = ongoing != null ? ongoing.handoff().seedForCard(identityKey) : null;
+            if (seedLight == null) Foreground.apply(root, false, ShadeTone.lightText(), null);
             state = new State(host, root);
             state.liveCardGlass = drawable;
+            state.liveCardIdentity = identityKey;
             liveCardTones.put(root, state);
+            if (seedLight != null) state.seedPopupPolarity(host, seedLight);
         }
         state.setLiveCardIcon(icon);
         state.nativeTint = drawable.currentTint();
         if (!t.live) drawable.setContrastVeil(0);
         state.popupTone(host);
+        if (state.sampledTone && identityKey != null && ongoing != null) {
+            ongoing.handoff().recordCard(identityKey, state.lightBackdrop);
+        }
         return true;
     }
     private boolean blurEnvironmentReported;
@@ -1692,6 +1716,7 @@ public final class HeadsUpHooks {
             ongoing = new io.github.igorcv88.oneuiliquidglass.hooks.ongoing.LiveSurfaceHooks(loader, () -> enabled, this::resolveConfig);
             ongoing.setCardContrast(this::liveCardContrast);
             ongoing.install();
+            compactIcons.setStatusBarInkListener((view, tint, primary) -> ongoing.statusBarInk(view, tint, primary));
         } catch (RuntimeException | LinkageError e) { ongoing = null; Probe.error("LIVE_INSTALL_FAILED", e); }
         // ConfigClient dispatches immediately, but Tuning publishes its new material on a
         // worker. Invalidating notifications at CONFIG_DISPATCH can therefore repaint with
@@ -3972,6 +3997,7 @@ public final class HeadsUpHooks {
         /** The lens-mode BackgroundBlurDrawable behind glass on the lockscreen (debug.oulg.kgblurpath). */
         BackgroundBlurBridge compBridge;
         io.github.igorcv88.oneuiliquidglass.glass.LiveGlassDrawable liveCardGlass;
+        String liveCardIdentity;
         Backdrop.Kind glassKind;
         String glassSource;
         boolean materialReported;
@@ -4396,6 +4422,29 @@ public final class HeadsUpHooks {
                     + " bodyMeasured=" + bodyMeasured + " bodyWeight=" + fmt3(bodyWeight)
                     + " bodyLight=" + (glass == null ? "nan" : String.format(java.util.Locale.ROOT, "%.4f", glass.bodyLightLuma())));
         }
+        /**
+         * Seeds an expanded Live Update card with the last valid polarity for its identity
+         * (from the collapsed chip or prior card frame before a brief detach) so frame 0 does
+         * not flash native colors while the first local backdrop sample is in flight.
+         */
+        void seedPopupPolarity(View v, boolean seedLightBackdrop) {
+            popupToneArrival = popupArrival;
+            toneSurface = SURFACE_POPUP;
+            popupMeasureAt = 0;
+            popupMeasuredAlpha = 0f;
+            popupScene = seedLightBackdrop;
+            popupGate.reset();
+            popupPolicy.reset();
+            popupMaterial = null;
+            lightBackdrop = seedLightBackdrop;
+            boolean wantSwap = seedLightBackdrop != !ShadeTone.lightText();
+            sampledTone = true;
+            animateSwap = false;
+            toneSource = "handoff";
+            setForeground(wantSwap);
+            logTone("POPUP_CONTRAST", v, toneSource, Float.NaN, -1f, "");
+        }
+
         void popupTone(View v) {
             long now = android.os.SystemClock.uptimeMillis();
             // A new heads-up arrival on this row starts over: its tone is measured afresh.

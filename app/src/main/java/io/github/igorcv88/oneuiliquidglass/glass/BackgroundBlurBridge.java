@@ -233,12 +233,42 @@ public final class BackgroundBlurBridge implements Backdrop {
         return half * (.978f + .004f * (key - (float) Math.floor(key)) + .006f * k);
     }
 
-    // Optics 17: RenderThread can change the rectangle without scaling the corner
-    // radius. Use a reserved absolute phase between the existing profile bands.
+    // Optics 17+: RenderThread can change the rectangle without scaling the corner
+    // radius. Use the reserved absolute phase [.22, .28] accepted by OULG_NOWBAR_FIXED_MATCH
+    // so expand/collapse animations never drop out to the integer-pixel profile-1 carrier and flash.
+    // Optics 31+: OULG_NOWBAR_FIXED_MATCH covers the full Now Bar lifecycle (compact capsule,
+    // mid-collapse, and expanded card: half in [41, 650], aspect in (1.25, 5.5), r in [40, half)).
+    /** Same admission as the drawable submission, after Skia's short-side clamp. */
+    public static boolean supportsMediaTransition(int width, int height, float radius) {
+        return Tuning.get().sfOptics >= 31 && nowBarFixedProfileRadius(width, height,
+                Math.min(radius, Math.min(width, height) * .5f), SemBlurBridge.strength(1)) > 0f;
+    }
+
     static float nowBarFixedProfileRadius(int width, int height, float radius, float strength) {
-        if (nowBarProfileRadius(width, height, radius, strength) <= 0f) return 0f;
+        return nowBarFixedProfileRadius(width, height, radius, strength, true);
+    }
+
+    static float nowBarFixedProfileRadius(int width, int height, float radius, float strength, boolean fullRange) {
+        if (height <= 0 || width <= 0) return 0f;
+        float aspect = width / (float) height;
+        float half = height * .5f;
+        float minAspect = fullRange ? 1.25f : 2.7f;
+        float maxAspect = fullRange ? 5.5f : 5f;
+        float maxHalf = fullRange ? 650f : 185f;
+        float minRadius = fullRange ? 40f : .90f * half;
+        if (aspect <= minAspect || aspect >= maxAspect || half < 41f || half > maxHalf
+                || radius < minRadius || radius > half) return 0f;
         float strengthFraction = Math.max(0f, Math.min(1f, (strength - .1f) / 1.1f));
-        return (float) Math.floor(height * .5f - 2.5f) + .22f + .06f * strengthFraction;
+        boolean capsule = radius >= .90f * half;
+        float minBase = capsule ? Math.max(40f, (float) Math.ceil(.905f * half)) : 40f;
+        float maxBase = (float) Math.floor(half - (capsule ? 2.5f : 1.5f));
+        if (maxBase < minBase) maxBase = (float) Math.floor(half - 1.5f);
+        if (maxBase < minBase) return 0f;
+        float desired = (float) Math.floor(radius - .5f);
+        float base = Math.max(minBase, Math.min(maxBase, desired));
+        float encoded = base + .22f + .06f * strengthFraction;
+        if (capsule && encoded < .90f * half) return 0f;
+        return encoded > 39.5f && encoded < half ? encoded : 0f;
     }
 
     @Override public void update(int px, int tint, float[] radii) throws ReflectiveOperationException {
@@ -320,7 +350,7 @@ public final class BackgroundBlurBridge implements Backdrop {
                     && radii[0] == radii[2] && radii[0] == radii[4] && radii[0] == radii[6]) {
                 float strength = SemBlurBridge.strength(1);
                 float encoded = t.sfOptics >= 17
-                        ? nowBarFixedProfileRadius(nowBarWidth, nowBarHeight, radii[0], strength)
+                        ? nowBarFixedProfileRadius(nowBarWidth, nowBarHeight, radii[0], strength, t.sfOptics >= 31)
                         : nowBarProfileRadius(nowBarWidth, nowBarHeight, radii[0], strength);
                 if (encoded > 0f) {
                     tl = tr = bl = br = encoded;
@@ -628,7 +658,7 @@ public final class BackgroundBlurBridge implements Backdrop {
         f = Math.max(0f, Math.min(1f, f));
         // The endpoints are always written: a residue under the step (a fade left at .003) must not
         // keep a region whose card is gone, nor a whole card at .997.
-        if (f == regionFade || (Math.abs(f - regionFade) < 0.004f && f > 0f && f < 1f)) return false;
+        if (f == regionFade || (!nowBar && Math.abs(f - regionFade) < 0.004f && f > 0f && f < 1f)) return false;
         regionFade = f;
         drawable.setAlpha(wakeParked ? 0 : Math.round(baseAlpha * regionFade));
         return true;

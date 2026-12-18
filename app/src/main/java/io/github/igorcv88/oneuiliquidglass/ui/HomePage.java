@@ -35,6 +35,7 @@ public final class HomePage implements Page {
             R.string.home_toast_desc};
     /** One "Clock" entry; every clock control lives on its own page (ClockSheet). */
     private LinearLayout clockRow;
+    private Toggle clockToggle;
     private final Map<String, Toggle> liveToggles = new LinkedHashMap<>();
     private final Map<String, LinearLayout> liveRows = new LinkedHashMap<>();
     /** InstallerX Revived's own dialogs: a separate app, its own opt-in, native on unknown builds. */
@@ -134,7 +135,7 @@ public final class HomePage implements Page {
             host.feedback(on ? host.activity().getString(R.string.home_qs_on) : host.activity().getString(R.string.home_qs_off));
         });
         quickSettingsRow = Ui.listRow(a, t, Icon.SHADE, host.activity().getString(R.string.home_qs), host.activity().getString(R.string.home_qs_desc), quickSettingsToggle);
-        quickSettingsRow.setOnClickListener(v -> quickSettingsToggle.toggleByUser());
+        quickSettingsRow.setOnClickListener(v -> host.showQuickSettings());
         surfaces.addView(quickSettingsRow);
         for (int i = 0; i < LIVE_KEYS.length; i++) {
             String key = LIVE_KEYS[i], label = a.getString(LIVE_LABELS[i]);
@@ -152,7 +153,14 @@ public final class HomePage implements Page {
             liveRows.put(key, r);
         }
         if (io.github.igorcv88.oneuiliquidglass.clock.ClockContract.supportedDevice()) {
-            clockRow = Ui.listRow(a, t, Icon.CLOCK, a.getString(R.string.clock_title), "", Ui.chevron(a, t));
+            clockToggle = new Toggle(a, t);
+            clockToggle.setContentDescription(a.getString(R.string.home_clock_glass));
+            clockToggle.listener((x, on) -> {
+                host.model().flag(ProductFlags.CLOCK_GLASS, on);
+                host.feedback(a.getString(on ? R.string.clock_glass_on : R.string.clock_glass_off));
+            });
+            // Same as every other row: the switch turns the surface on/off, the row opens its settings.
+            clockRow = Ui.listRow(a, t, Icon.CLOCK, a.getString(R.string.clock_title), "", clockToggle);
             clockRow.setOnClickListener(v -> new ClockSheet(host).show());
             surfaces.addView(Ui.divider(a, t, t.dp(72)));
             surfaces.addView(clockRow);
@@ -169,7 +177,7 @@ public final class HomePage implements Page {
             host.feedback(a.getString(on ? R.string.home_surface_enabled : R.string.home_surface_disabled, label));
         });
         installerxRow = Ui.listRow(a, t, Icon.STACK, a.getString(R.string.home_installerx), "", installerxToggle);
-        installerxRow.setOnClickListener(v -> installerxToggle.toggleByUser());
+        installerxRow.setOnClickListener(v -> new InstallerXSheet(host).show());
         apps.addView(installerxRow);
         content.addView(apps, Ui.match());
 
@@ -294,7 +302,7 @@ public final class HomePage implements Page {
             Ui.enable(tg, st.enabled);
             int changed = 0;
             for (Controls.Control c : Controls.all())
-                if (c.on(s) && c.section != Controls.Section.ENERGY && Controls.editable(c.key) && c.tier != Controls.Tier.TECHNICAL && GlassMaterial.visible(c.key, s, st::shown) && st.saved.containsKey(c.key) && st.changed(c.key)) changed++;
+                if (c.on(s) && c.section != Controls.Section.ENERGY && c.section != Controls.Section.INSTALLERX && Controls.editable(c.key) && c.tier != Controls.Tier.TECHNICAL && GlassMaterial.visible(c.key, s, st::shown) && st.saved.containsKey(c.key) && st.changed(c.key)) changed++;
             String sub = !st.enabled ? host.activity().getString(R.string.home_glass_off) : !on ? host.activity().getString(R.string.home_off) : changed == 0 ? host.activity().getString(R.string.home_default) : changed == 1 ? host.activity().getString(R.string.home_custom_one) : host.activity().getString(R.string.home_custom_many, changed);
             Ui.setSubtitle(rows.get(s), sub);
         }
@@ -318,6 +326,8 @@ public final class HomePage implements Page {
                 : installerxOn ? host.activity().getString(R.string.installerx_on, compat) : compat);
         if (clockRow != null) {
             boolean glass = "1".equals(st.shown(ProductFlags.CLOCK_GLASS));
+            clockToggle.set(glass, true);
+            Ui.enable(clockToggle, st.enabled);
             boolean apple = "1".equals(st.shown(ProductFlags.CLOCK_ADAPTIVE));
             Ui.setSubtitle(clockRow, host.activity().getString(R.string.clock_summary,
                     host.activity().getString(apple ? R.string.clock_style_apple : R.string.clock_style_samsung),

@@ -208,6 +208,16 @@ public final class SurfacesPage implements Page {
         scroll.scrollTo(0, 0);
     }
 
+    /** Scrolls to the Central de controle section (the Home row opens it). */
+    public void revealQuickSettings() {
+        scroll.post(() -> {
+            if (qsRow == null) return;
+            int top = 0;
+            for (View v = qsRow; v != null && v != scroll; v = v.getParent() instanceof View ? (View) v.getParent() : null) top += v.getTop();
+            scroll.smoothScrollTo(0, Math.max(0, top - t.dp(56)));
+        });
+    }
+
     Controls.Surface surface() {
         return surface;
     }

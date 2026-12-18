@@ -95,7 +95,19 @@ int main(int argc, char **argv) {
         else if (!strcmp(kv, "srstructdiag")) clear.stdiag = (int) v;
         else if (!strcmp(kv, "srtonemap")) clear.srtonemap = (int) v;
         else if (!strcmp(kv, "qsstruct")) clear.qsst = (int) v;
+        else if (!strcmp(kv, "grid6") && v == 1) clear.qsproof = 2;
         else if (!strcmp(kv, "qsxfade")) clear.qsxfade = v;
+        // InstallerX dialog lens (debug.oulg.sf.ix and the ix* properties).
+        else if (!strcmp(kv, "ix")) clear.ixmode = (int) v;
+        else if (!strcmp(kv, "ixlens")) clear.ixlens = v; else if (!strcmp(kv, "ixband")) clear.ixband = v;
+        else if (!strcmp(kv, "ixamp")) clear.ixamp = v; else if (!strcmp(kv, "ixdisp")) clear.ixdisp = v;
+        else if (!strcmp(kv, "ixlift")) clear.ixlift = v; else if (!strcmp(kv, "ixsat")) clear.ixsat = v;
+        else if (!strcmp(kv, "ixlight")) clear.ixlight = v; else if (!strcmp(kv, "ixlwidth")) clear.ixlwidth = v;
+        else if (!strcmp(kv, "ixbody")) clear.ixbody = v; else if (!strcmp(kv, "ixrim")) clear.ixrim = v;
+        else if (!strcmp(kv, "ixline")) clear.ixline = v; else if (!strcmp(kv, "ixprism")) clear.ixprism = v;
+        else if (!strcmp(kv, "ixspec")) clear.ixspec = v; else if (!strcmp(kv, "ixveil")) clear.ixveil = v;
+        else if (!strcmp(kv, "ixundim")) clear.ixundim = v;
+        else if (!strcmp(kv, "ixabsorb")) clear.ixabsorb = v;
         else if (kv[0] == 'h' && kv[1] == 'c') clear_key(&clear, 0, kv + 2, v);
         else if (kv[0] == 'k' && kv[1] == 'c') clear_key(&clear, 1, kv + 2, v);
     }
@@ -117,7 +129,9 @@ int main(int argc, char **argv) {
         const char *ext = vertex ? "vert" : "frag";
         put(argv[2], "orig", idx, ext, src);
         int tm = oulg_tonemap_on(&clear);
-        char *out = vertex ? oulg_rewrite_vertex_ex(src, 1, tm) : oulg_rewrite_fragment_cl(src, dbg, prof, &clear);
+        struct oulg_clear vc = clear;
+        oulg_fix_clear(&vc);
+        char *out = vertex ? oulg_rewrite_vertex_ix(src, 1, tm, oulg_ix_on(&vc)) : oulg_rewrite_fragment_cl(src, dbg, prof, &clear);
         if (!out && !vertex) out = oulg_rewrite_clip_cl(src, dbg, prof, &clear);
         if (out) { put(argv[2], "mod", idx, ext, out); free(out); if (vertex) vs++; else fs++; }
         if (vertex && (out = oulg_rewrite_vertex_ex(src, 0, tm))) { put(argv[2], "min", idx, ext, out); free(out); }

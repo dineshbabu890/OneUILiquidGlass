@@ -9,12 +9,20 @@ trap 'rm -rf "$OUT"' EXIT
 
 cc -DOULG_NOWBAR_MOTION=1 -std=c99 -Wall -Wextra -Werror -Wno-unused-parameter -I.. -o "$OUT/rc" refract_check.c
 
-mkdir -p "$OUT/base" "$OUT/off" "$OUT/o30" "$OUT/o30dz"
+mkdir -p "$OUT/grid" "$OUT/base" "$OUT/off" "$OUT/o30" "$OUT/o30dz"
 BASE="shaderefract=1,srfilter=0,srrim=0.5,srstruct=0.6"
 "$OUT/rc" testdata/synthetic_dump.txt "$OUT/base" 0 "$BASE" >/dev/null
 "$OUT/rc" testdata/synthetic_dump.txt "$OUT/off" 0 "$BASE,srtonemap=0,qsstruct=0,qsxfade=0" >/dev/null
 diff -r "$OUT/base" "$OUT/off"
 echo "optics30: inactive byte-identity PASS"
+
+"$OUT/rc" testdata/synthetic_dump.txt "$OUT/grid" 0 "$BASE,srtonemap=6,qsstruct=1,grid6=1" >/dev/null
+grid="$OUT/grid/mod_002.frag"
+test "$(grep -c 'abs(voulg_tag.y - 143.875)' "$grid")" = 2
+grep -Fq 'voulg_tag.w >= 500.0) return vec2(0.0);' "$grid"
+grep -Fq 'voulg_tag.w >= 500.0) return c * 0.6000;' "$grid"
+grep -Fq 'mediump vec4 g = oulg_glow(' "$grid"
+glslangValidator -S frag "$grid"
 
 ALL="$BASE,srtonemap=1,qsstruct=1,qsxfade=0.6"
 "$OUT/rc" testdata/synthetic_dump.txt "$OUT/o30" 0 "$ALL" >/dev/null

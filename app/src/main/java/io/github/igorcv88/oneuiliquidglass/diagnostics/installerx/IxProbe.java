@@ -34,6 +34,8 @@ public final class IxProbe {
                 return;
             }
             IxLog.line("IX_GATE", "source=debug-prop mode=" + override + " package=" + pkg + " pid=" + Process.myPid());
+            // The property decides the gate only: the dialog's values still come from the app's settings.
+            wireLook(loader);
             start(loader, pkg, app);
             return;
         }
@@ -71,8 +73,30 @@ public final class IxProbe {
                 + " master=" + (s.master ? 1 : 0) + " installerx=" + (s.flag ? 1 : 0)
                 + " package=" + pkg + " pid=" + Process.myPid());
         if (!s.on()) return;
+        s.wireLook(via);
         IxGate.startFromSetting(s.live);
         start(loader, pkg, app);
+    }
+
+    /** The settings' values without deciding the gate: LSPosed's preferences, else the provider once a Context exists. */
+    private static void wireLook(ClassLoader loader) {
+        IxSettings s = IxSettings.fromLsposed();
+        if (s.readable) { s.wireLook("lsposed-prefs"); return; }
+        try {
+            de.robv.android.xposed.XposedHelpers.findAndHookMethod(android.app.Application.class, "attach",
+                    android.content.Context.class, new de.robv.android.xposed.XC_MethodHook() {
+                        private boolean asked;
+                        @Override protected void afterHookedMethod(MethodHookParam p) {
+                            synchronized (IxProbe.class) {
+                                if (asked) return;
+                                asked = true;
+                            }
+                            IxSettings.fromProvider((android.content.Context) p.args[0]).wireLook("provider");
+                        }
+                    });
+        } catch (RuntimeException | LinkageError e) {
+            IxLog.line("IX_LOOK_SOURCE", "source=none reason=" + e.getClass().getSimpleName());
+        }
     }
 
     private static void start(ClassLoader loader, String pkg, android.content.pm.ApplicationInfo app) {
@@ -102,6 +126,8 @@ public final class IxProbe {
             if (IxGate.glass) {
                 IxComposeHost.install(loader);
                 IxActions.install(loader);
+                IxIcon.install();
+                if (Build.VERSION.SDK_INT >= 36) IxProgress.install();
                 Class<?> background = names.load(loader, BACKGROUND_NODE);
                 if (background != null) IxDraw.watchDrawClass(background);
                 // else: discovered structurally on first traversal

@@ -850,6 +850,9 @@ public final class QuickSettingsHooks {
         String closed = rimControl.summary(session);
         if (closed != null) Probe.log("QS_RIM_SUMMARY", closed);
         if (!litRims.report(box, drawn, session, transientGeometry)) return;
+        // Keep recording the latest optics result for restoration. Never override an
+        // active popup or transient geometry suppression with a full/attenuated brush.
+        if (token.rimHidden() && rimControl.apply(token, QsRimControl.State.SUPPRESSED)) return;
         boolean direct = rimControl.apply(token, drawn);
         if (Probe.trace) Probe.log("QS_RIM_OWNER", "session=" + session + " id=" + token.id + " role=" + token.role
                 + " rim=" + (drawn ? "attenuated" : "full") + " path=" + (direct ? "draw" : "recompose"));

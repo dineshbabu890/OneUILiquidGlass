@@ -564,11 +564,13 @@ public final class QuickSettingsEdgeLightTest {
     @Test public void configureClampsBlurPxAndTransientZeroCornerParksContainerBridge() throws Exception {
         QuickSettingsEdgeLight edge = edge(true, true, true);
         edge.panel(new Controller(host, new Adapter()));
-        assertEquals(8, ((Integer) get(edge, "blurPx")).intValue());
+        assertEquals(12, ((Integer) get(edge, "blurPx")).intValue());
         edge.configure(6);
-        assertEquals(6, ((Integer) get(edge, "blurPx")).intValue());
+        assertEquals(12, ((Integer) get(edge, "blurPx")).intValue());
         edge.configure(0);
-        assertEquals(1, ((Integer) get(edge, "blurPx")).intValue());
+        assertEquals(12, ((Integer) get(edge, "blurPx")).intValue());
+        edge.configure(18);
+        assertEquals(18, ((Integer) get(edge, "blurPx")).intValue());
         edge.configure(64);
         assertEquals(32, ((Integer) get(edge, "blurPx")).intValue());
 
@@ -598,6 +600,38 @@ public final class QuickSettingsEdgeLightTest {
                 (Boolean) get(nodes(edge).get(node), "invalidTag"));
     }
 
+    @Test public void initiallyTransparentContainerRequestsOneVisibleRecording() throws Exception {
+        String role = "container";
+        QuickSettingsEdgeLight edge = edge(true, true, true);
+        edge.panel(new Controller(host, new Adapter()));
+        set(edge, "visible", true);
+        DrawInvalidation.count = 0;
+        set(edge, "invalidateDraw", DrawInvalidation.class.getMethod("invalidate", Object.class));
+        Object detailEl = new Object();
+        PopupNode detailNode = new PopupNode(1320, 1380, 0f, 0f);
+        detailNode.coordinator.layer.graphicsLayer.impl.alpha = 0f;
+        edge.element(detailEl, new Shape(), 1f, 1f, edge.selected(role));
+        call(edge, "bind", new Class<?>[]{Object.class, Object.class}, detailEl, detailNode);
+        // First draw while alpha == 0: bridge remains null, awaitingVisibleDraw MUST be armed.
+        call(edge, "draw", new Class<?>[]{Object.class, Object.class},
+                detailNode, new PopupScope(1320, 1380, 3.2f, true));
+        assertNull(get(nodes(edge).get(detailNode), "bridge"));
+        assertTrue(role + " must arm awaitingVisibleDraw even when bridge is null",
+                (Boolean) get(nodes(edge).get(detailNode), "awaitingVisibleDraw"));
+        // Refresh while still alpha == 0: must not invalidate yet.
+        call(edge, "refresh", new Class<?>[0]);
+        assertEquals(0, DrawInvalidation.count);
+        // Opening animation brings GraphicsLayer alpha > 0 without Compose redrawing:
+        // refresh() must invalidate the retained display list once so drawBound runs again.
+        detailNode.coordinator.layer.graphicsLayer.impl.alpha = 1f;
+        call(edge, "refresh", new Class<?>[0]);
+        assertEquals(role + " must invalidate retained display list when alpha turns positive",
+                1, DrawInvalidation.count);
+        // Second refresh without another draw must not loop per-frame invalidation.
+        call(edge, "refresh", new Class<?>[0]);
+        assertEquals(1, DrawInvalidation.count);
+    }
+
     @Test public void compatibleContainerRebindParksAndBridgePoolReusesAcrossUnbindAndClearsOnClose() throws Exception {
         QuickSettingsEdgeLight edge = edge(true, true, true);
         MutableAdapter adapter = new MutableAdapter();
@@ -617,6 +651,14 @@ public final class QuickSettingsEdgeLightTest {
         assertNotNull("compatible container rebind must keep bridge", retained);
         assertSame(blur1, retained.drawable);
         assertEquals("rebound bridge is parked until next draw", 0, blur1.getAlpha());
+
+        set(edge, "visible", true);
+        DrawInvalidation.count = 0;
+        set(edge, "invalidateDraw", DrawInvalidation.class.getMethod("invalidate", Object.class));
+        call(edge, "refresh", new Class<?>[0]);
+        call(edge, "refresh", new Class<?>[0]);
+        assertEquals("no old geometry before recording", 0, blur1.getAlpha());
+        assertEquals("request the new recording once", 1, DrawInvalidation.count);
 
         // Unbind while panel is open recycles bridge into bounded pool for the same ViewRootImpl.
         set(edge, "visible", true);

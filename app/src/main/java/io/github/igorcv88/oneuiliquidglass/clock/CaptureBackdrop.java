@@ -143,12 +143,26 @@ final class CaptureBackdrop implements LockBackdropSource.Engine {
                 if (soft == null) return "!capture:" + lastError;
                 float[] probe = probe(soft);
                 String sceneNow = scene.get();
-                if (expectedScene != null && (!expectedScene.equals(sceneNow) || !ready.getAsBoolean())) {
+                // A generic capture can also finish after the lock screen has gone away.
+                // Never let that result become the settled pair or the final static fallback.
+                if (!ready.getAsBoolean()) {
+                    soft.recycle();
+                    ClockHooks.trace("CLOCK_CAPTURE", "reject=lostReadiness", "try=" + (i + 1)
+                            + " bound=" + (expectedScene != null) + " ms=" + (SystemClock.uptimeMillis() - t0));
+                    return expectedScene == null ? "!capture:notOnLockScreen" : "!capture:sceneChanged";
+                }
+                if (expectedScene != null && !expectedScene.equals(sceneNow)) {
                     soft.recycle();
                     return "!capture:sceneChanged";
                 }
                 if (!sceneNow.equals(sceneBefore) || !sceneNow.equals(beforeShot)) {
-                    // The scene changed during acquisition: start over from this capture.
+                    // The shot spans two identities. It cannot serve as the final static fallback.
+                    if (i == SETTLE_TRIES - 1) {
+                        soft.recycle();
+                        ClockHooks.trace("CLOCK_CAPTURE", "reject=sceneChanged", "try=" + (i + 1));
+                        return "!capture:sceneChanged";
+                    }
+                    // Require another matching capture for the new identity.
                     sceneBefore = sceneNow;
                     if (previous != null) previous.recycle();
                     previous = soft;
@@ -171,6 +185,7 @@ final class CaptureBackdrop implements LockBackdropSource.Engine {
                 ClockHooks.trace("CLOCK_CAPTURE", "unsettled tries=" + SETTLE_TRIES, "scene=" + sceneBefore + " refused");
                 return "!capture:unsettled";
             }
+            ClockHooks.trace("CLOCK_CAPTURE", "staticFallback tries=" + SETTLE_TRIES, "ms=" + lastMs);
             draw(previous, target);
             return "capture:belowSystemUi";
         } finally {

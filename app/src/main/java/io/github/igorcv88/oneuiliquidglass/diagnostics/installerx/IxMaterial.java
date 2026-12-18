@@ -1,6 +1,7 @@
 package io.github.igorcv88.oneuiliquidglass.diagnostics.installerx;
 
 import android.graphics.*;
+import android.view.View;
 import io.github.igorcv88.oneuiliquidglass.glass.BackgroundBlurBridge;
 import io.github.igorcv88.oneuiliquidglass.glass.QuickSettingsGlass;
 import io.github.igorcv88.oneuiliquidglass.glass.Tuning;
@@ -21,11 +22,27 @@ final class IxMaterial {
     private BackgroundBlurBridge body, edge;
     private Object target, layout;
     private float sent = -1;
+    /** The region blur sent with the dialog lens tag; -1 while the edge-region material is used. */
+    private int sentBlur = -1;
     private int reports, owners, fills, buttons, lastWidth, lastHeight, covered;
     private final Set<Object> actionNodes = Collections.newSetFromMap(new WeakHashMap<>());
     private final Paint separator = new Paint(Paint.ANTI_ALIAS_FLAG);
     private boolean started, failed, ready;
     private String phase = "optic";
+    private IxLook look;
+    private boolean dimmed;
+    /** Foreground decision of this dialog (IxInk), from SystemUI's reading of the plate on screen. */
+    int ink = IxInk.UNKNOWN;
+    private boolean asked, glassed;
+    private long askNonce;
+    /** The composite reading (plate as shown, after the entry animation). */
+    static final long COMPOSITE_AT = 1200;
+    /** How long text is held while the early reading is on its way; then it shows native. */
+    static final long HOLD_MS = 250;
+    private long holdUntil;
+    private boolean early;
+    /** Luma of the app's own fill (the tint colour), -1 until the plate was drawn. */
+    private float fillLuma = -1f;
 
     IxMaterial(IxWindows.Win win) { this.win = win; }
 
@@ -84,6 +101,8 @@ final class IxMaterial {
                 phase = next;
                 reports = 0;
                 drop();
+                // The native reference must not inherit the glass dim; the next glass fill lowers it again.
+                if (dimmed && phase.equals("native")) { dimmed = false; win.restoreDim(); }
                 if (layout != null || !win.trees.isEmpty()) {
                     boolean invalidated = IxComposeHost.invalidate(layout);
                     if (!invalidated) for (IxTree t : win.trees) invalidated |= t.invalidateAll();
@@ -184,15 +203,20 @@ final class IxMaterial {
             }
             box.round(bounds);
             boolean local = !dialog || !ready || QuickSettingsGlass.edgeTag(r) < 0;
-            if (!local && !phase.equals("veil")) regions(canvas, r);
+            if (look == null) look = IxLook.read();
+            // The dialog's own compositor lens (sf.clear ix:1): one tagged region over the whole
+            // surface; the compositor then owns the refraction and the edge light.
+            boolean lens = !local && look.ix && IxLook.ixTag(r) > 0;
+            if (!local && !phase.equals("veil")) regions(canvas, r, lens, node, a, coord, w, h);
             tint.setColor(paint.getColor());
-            tint.setAlpha(local ? 172 : 64);
+            if (dialog) { int f = paint.getColor(); fillLuma = (0.2126f*Color.red(f) + 0.7152f*Color.green(f) + 0.0722f*Color.blue(f)) / 255f; }
+            tint.setAlpha(local ? 172 : look.tint);
             int save = canvas.save();
             boolean shader = false;
             try {
                 if (path != null) { canvas.clipPath(path); canvas.drawPath(path, tint); }
                 else canvas.drawRoundRect(box, r, r, tint);
-                if (phase.equals("optic")) {
+                if (phase.equals("optic") && !lens) {
                     boolean light = Color.red(tint.getColor()) > 150;
                     shader = path == null ? optics.draw(node, canvas, 0, 0, w, h, r, density, light)
                             : asymmetric(node, canvas, path, w, h, density, light);
@@ -201,11 +225,15 @@ final class IxMaterial {
             } finally { canvas.restoreToCount(save); }
             if (dialog) {
                 fills++;
+                if (!dimmed && !local) { dimmed = true; win.lowerDim(look.dim, look.outBlur); }
+                if (!local && !glassed) { glassed = true; startRefresh(); }
+                else if (!local) glassed = true;
+                if (!asked && !local) { asked = true; askBackdrop(a, coord, w, h, COMPOSITE_AT); }
                 separators(canvas, a, ln, coord, w, density, paint.getColor());
             }
             if (IxGate.validation && reports++ < 24)
                 IxLog.line("IX_MATERIAL", "w="+win.id+" role="+role+" phase="+phase+" alpha="+tint.getAlpha()
-                        +" local="+local+" body="+(dialog && body!=null)+" edge="+(dialog && edge!=null)+" agsl="+shader);
+                        +" local="+local+" look="+look+" ixTag="+(lens?IxFormat.f(IxLook.ixTag(r)):"-")+" edgeK="+(edge==null||sent<0?"-":IxFormat.f(IxLook.strength(corners[0]-(float)Math.floor(corners[0]))))+" body="+(dialog && body!=null)+" edge="+(dialog && edge!=null)+" agsl="+shader);
             return true;
         }
         return false;
@@ -217,11 +245,12 @@ final class IxMaterial {
      */
     private void separators(Canvas canvas, ComposeAbi a, Object container, Object coord, float w, float d, int fill) {
         List<int[]> group = actionGroup(a, container, coord, w, d);
-        float[] lines = IxSurface.separators(group.toArray(new int[0][]), d);
+        float[] lines = IxSurface.separators(group.toArray(new int[0][]), d, w);
         if (IxGate.validation && reports < 24)
-            IxLog.line("IX_SEPARATORS","w="+win.id+" actions="+group.size()+" lines="+lines.length/4);
+            IxLog.line("IX_SEPARATORS","w="+win.id+" actions="+group.size()+" lines="+lines.length/4
+                    +" first="+(lines.length >= 4 ? (int) lines[1] + "@" + (int) lines[0] + "-" + (int) lines[2] : "-"));
         if (lines.length == 0) return;
-        separator.setColor(Color.red(fill) > 150 ? 0x35000000 : 0x40ffffff);
+        separator.setColor(IxInk.separator(ink, fill));
         separator.setStrokeWidth(Math.max(1f, d*.45f));
         separator.setStrokeCap(Paint.Cap.BUTT);
         canvas.drawLines(lines, separator);
@@ -250,7 +279,7 @@ final class IxMaterial {
             }
             q.addAll(a.children(n));
         }
-        if (rects.size() < 2) return Collections.emptyList();
+        if (rects.isEmpty()) return Collections.emptyList();
         int last = 0;
         for (int i = 1; i < rects.size(); i++) if (rects.get(i)[3] > rects.get(last)[3]) last = i;
         float slack = 8 * d;
@@ -278,6 +307,153 @@ final class IxMaterial {
             if (inside.size() >= best.size()) best = inside;
         }
         return best;
+    }
+
+    /**
+     * Asks SystemUI for the plate's luminance once the opening has settled (the frame behind is
+     * static while the dialog is up). The reply sets {@link #ink} and redraws the plate if it changed.
+     */
+    @android.annotation.TargetApi(34)
+    private void askBackdrop(ComposeAbi a, Object coord, float w, float h, long delay) {
+        int[] xy = new int[2];
+        // The host view, not the window: a widened window pads the content away from its origin.
+        View hostView = win.hostOf(target);
+        if (hostView == null) hostView = win.root;
+        hostView.getLocationOnScreen(xy);
+        long at = offset(a, coord);
+        int left = xy[0] + (int) (at >> 32), top = xy[1] + (int) at;
+        int[] rect = {left, top, left + Math.round(w), top + Math.round(h)};
+        win.root.postDelayed(() -> {
+            if (win.removed || failed) {
+                IxLog.line("IX_BACKDROP", "w=" + win.id + " skipped removed=" + win.removed + " failed=" + failed + " at=" + delay);
+                return;
+            }
+            send(rect, false, "at=" + delay);
+        }, delay);
+    }
+
+    /**
+     * The early reading, at the window's addition: the dialog is not on screen yet, so SystemUI reads
+     * the bare backdrop where the dialog will sit (centred, as its gravity places it), and the plate
+     * is predicted from it with the look's dim and tint. Text is held meanwhile, up to HOLD_MS.
+     */
+    void askEarly() {
+        if (early || android.os.Build.VERSION.SDK_INT < 34) return;
+        early = true;
+        android.graphics.Rect d = win.root.getContext().getSystemService(android.view.WindowManager.class)
+                .getCurrentWindowMetrics().getBounds();
+        int w = d.width() * 2 / 3, h = d.width() / 2;
+        int[] rect = {d.centerX() - w / 2, d.centerY() - h / 2, d.centerX() + w / 2, d.centerY() + h / 2};
+        holdUntil = android.os.SystemClock.uptimeMillis() + HOLD_MS;
+        ink = IxInk.PENDING;
+        send(rect, true, "early");
+        win.root.postDelayed(() -> {
+            if (win.removed || ink != IxInk.PENDING) return;
+            ink = IxInk.UNKNOWN;
+            IxLog.line("IX_INK", "w=" + win.id + " hold=expired ink=unknown");
+            redraw();
+        }, HOLD_MS);
+    }
+
+    @android.annotation.TargetApi(34)
+    private void send(int[] rect, boolean predicted, String label) {
+        long nonce = ++askNonce; // the latest reading decides; an earlier late reply is dropped
+        // SystemUI identifies the sender by the broadcast's shared identity (API 34).
+        if (android.os.Build.VERSION.SDK_INT < 34) { IxLog.line("IX_BACKDROP", "w=" + win.id + " skipped sdk"); return; }
+        try {
+            android.content.Context ctx = win.root.getContext();
+            android.os.ResultReceiver reply = new android.os.ResultReceiver(new android.os.Handler(android.os.Looper.getMainLooper())) {
+                @Override protected void onReceiveResult(int code, android.os.Bundle data) { onBackdrop(nonce, code, data, predicted); }
+            };
+            android.content.Intent i = new android.content.Intent(IxBackdropContract.ACTION).setPackage("com.android.systemui")
+                    .putExtra(IxBackdropContract.EXTRA_RECT, rect).putExtra(IxBackdropContract.EXTRA_NONCE, nonce)
+                    .putExtra(IxBackdropContract.EXTRA_REPLY, reply);
+            android.app.BroadcastOptions o = android.app.BroadcastOptions.makeBasic();
+            o.setShareIdentityEnabled(true);
+            ctx.sendBroadcast(i, null, o.toBundle());
+            IxLog.line("IX_BACKDROP", "w=" + win.id + " asked rect=" + rect[0] + "," + rect[1] + "," + rect[2] + "," + rect[3]
+                    + " " + label);
+        } catch (RuntimeException | LinkageError e) { IxLog.error("IX_BACKDROP_FAILED", e); }
+    }
+
+    private void onBackdrop(long nonce, int code, android.os.Bundle data, boolean predicted) {
+        if (win.removed || nonce != askNonce) { IxLog.line("IX_BACKDROP", "w=" + win.id + " late code=" + code); return; }
+        float[] stats = data == null ? null : data.getFloatArray(IxBackdropContract.KEY_STATS);
+        float luma = -1f;
+        if (code == IxBackdropContract.OK && stats != null && stats.length > 0) {
+            if (look == null) look = IxLook.read();
+            luma = predicted ? IxInk.plate(stats[0], look.dim, undim(), look.tint, fillLuma) : stats[0];
+        }
+        int prior = ink;
+        // A failed reading never drops a decision; near the threshold a later one keeps it.
+        int next = IxInk.revise(prior, luma);
+        IxLog.line("IX_INK", "w=" + win.id + " code=" + code + (predicted ? " predicted=1" : " composite=1")
+                + (stats == null ? "" : " median=" + IxFormat.f(stats[0]) + " p10=" + IxFormat.f(stats[2]) + " p90=" + IxFormat.f(stats[3]))
+                + " plate=" + IxFormat.f(luma) + " ink=" + IxInk.name(next) + (next == prior ? " unchanged" : "")
+                + " ms=" + (android.os.SystemClock.uptimeMillis() - win.added));
+        if (next == prior) return;
+        ink = next;
+        redraw();
+    }
+
+    /**
+     * The compositor re-blurs what is under the dialog only when the dialog's own layer changes: a
+     * static dialog kept showing the backdrop of the moment it last drew (the installer's progress
+     * sheet that had already left). The dialog is redrawn, its blur region re-sent, every
+     * REFRESH_FAST ms while the screen behind it settles, then every REFRESH_SLOW ms while shown.
+     * debug.oulg.ix.refresh=0 turns it off (comparison).
+     */
+    static final long REFRESH_FAST = 100, REFRESH_SETTLE = 2500, REFRESH_SLOW = 1000;
+    private int refreshes;
+
+    private void startRefresh() {
+        if ("0".equals(IxGate.read("debug.oulg.ix.refresh"))) { IxLog.line("IX_REFRESH", "w=" + win.id + " off"); return; }
+        long start = android.os.SystemClock.uptimeMillis();
+        Runnable tick = new Runnable() {
+            @Override public void run() {
+                if (win.removed || failed) return;
+                refreshes++;
+                sent = -1; // re-send the blur region with the next draw
+                win.root.invalidate();
+                long age = android.os.SystemClock.uptimeMillis() - start;
+                win.root.postDelayed(this, age < REFRESH_SETTLE ? REFRESH_FAST : REFRESH_SLOW);
+            }
+        };
+        win.root.postDelayed(tick, REFRESH_FAST);
+    }
+
+    /** The dim the compositor undoes inside the lens (sf.ixundim as published; 0 when absent or no lens). */
+    private float undim() {
+        if (look == null || !look.ix) return 0f;
+        try { float u = Float.parseFloat(IxGate.read("debug.oulg.sf.ixundim")); return u >= 0f && u <= 0.95f ? u : 0f; }
+        catch (RuntimeException e) { return 0f; }
+    }
+
+    /**
+     * The ink this window's text is drawn with: the decision, only once the plate is glass here
+     * (never on the local fallback, never on another surface).
+     */
+    int textInk() {
+        if (failed) return IxInk.UNKNOWN;
+        if (ink == IxInk.PENDING) return android.os.SystemClock.uptimeMillis() < holdUntil ? IxInk.PENDING : IxInk.UNKNOWN;
+        return glassed ? ink : IxInk.UNKNOWN;
+    }
+
+    /**
+     * Re-records the dialog after a decision change. Text sits in every layer of the dialog
+     * (animated content has its own), so the whole tree is invalidated, not only the plate's node.
+     */
+    private void redraw() {
+        if (layout == null && win.trees.isEmpty()) return;
+        boolean plate = IxComposeHost.invalidate(layout), tree = false;
+        for (IxTree t : win.trees) tree |= t.invalidateAll();
+        IxLog.line("IX_INVALIDATE", "w=" + win.id + " reason=ink plate=" + plate + " tree=" + tree
+                + " route=" + (tree ? "compose-tree" : plate ? "compose" : "view"));
+        IxDraw.textRuns = 0; IxDraw.textKept = 0;
+        int decided = ink;
+        win.root.postDelayed(() -> IxLog.line("IX_TEXT", "w=" + win.id + " ink=" + IxInk.name(decided)
+                + " inked=" + IxDraw.textRuns + " kept=" + IxDraw.textKept), 600);
+        win.root.invalidate();
     }
 
     /** Offset of a coordinator from the Compose root, packed x<<32|y, summing every wrapper. */
@@ -344,14 +520,35 @@ final class IxMaterial {
         return true;
     }
 
-    private void regions(Canvas c, float radius) throws ReflectiveOperationException {
+    private void regions(Canvas c, float radius, boolean lens, Object node, ComposeAbi a, Object coord, float w, float h) throws ReflectiveOperationException {
         if (body == null) body = BackgroundBlurBridge.create(win.root);
+        if (lens) {
+            if (edge != null) { edge.release(); edge = null; sent = -1; }
+            // The outer blur is the layer's background blur, drawn before every region; the card's
+            // region samples the same backdrop (one snapshot per layer), so its radius carries
+            // both: the card's blur adds to the outer one in quadrature (IxLook.cardOver).
+            boolean outer = look.outBlur > 0 && win.wide && outer();
+            if (!outer && outerSurface != null) clearOuter();
+            int region = outer ? IxLook.cardOver(look.blur, look.outBlur) : IxLook.cardRegion(look.blur, 0, true);
+            if (sentBlur != region && IxGate.probe())
+                IxLog.line("IX_BLUR", "w=" + win.id + " card=" + look.blur + " outer=" + look.outBlur
+                        + " outerDrawn=" + (outer ? 1 : 0) + " wide=" + (win.wide ? 1 : 0) + " region=" + region);
+            if (sent != radius || sentBlur != region) {
+                Arrays.fill(corners, IxLook.ixTag(radius));
+                body.update(region, 0, corners);
+                sent = radius;
+                sentBlur = region;
+            }
+            body.draw(c, bounds);
+            return;
+        }
+        if (sentBlur >= 0) { sent = -1; sentBlur = -1; }
         if (edge == null && (phase.equals("edge") || phase.equals("optic"))) edge = BackgroundBlurBridge.create(win.root);
         if (sent != radius) {
             Arrays.fill(corners, (float)Math.floor(radius));
             body.update(InstallerDialogGlass.BODY_BLUR_PX, 0, corners);
             if (edge != null) {
-                Arrays.fill(corners, QuickSettingsGlass.edgeTag(radius));
+                Arrays.fill(corners, IxLook.edgeTag(radius, look == null || look.highLens));
                 edge.update(InstallerDialogGlass.EDGE_INPUT_PX, 0, corners);
             }
             sent = radius;
@@ -360,17 +557,75 @@ final class IxMaterial {
         if (edge != null) edge.draw(c,bounds);
     }
 
+    /**
+     * The outer blur (ix.outblur) of a widened window: the background blur of the window's own layer
+     * (SurfaceControl backgroundBlurRadius), over the whole widened window. SurfaceFlinger's
+     * RenderEngine draws a layer's background blur first and its blur regions after it (AOSP
+     * SkiaRenderEngine::drawLayers), so the card's region always lies on top: no region order, no
+     * identity hashes, no cut-out around the card, nothing concave at its corners.
+     */
+    private Object outerSurface;
+    private int outerSent = -1;
+    private int outerW = -1, outerH = -1;
+    private boolean outerFailed;
+
+    private boolean outer() {
+        if (outerFailed) return false;
+        try {
+            Object vri = win.root.getClass().getMethod("getViewRootImpl").invoke(win.root);
+            Object sc = vri == null ? null : vri.getClass().getMethod("getSurfaceControl").invoke(vri);
+            if (sc == null || !(Boolean) sc.getClass().getMethod("isValid").invoke(sc)) return false;
+            int rw = win.root.getWidth(), rh = win.root.getHeight();
+            if (sc != outerSurface || outerSent != look.outBlur || rw != outerW || rh != outerH) {
+                backgroundBlur(sc, look.outBlur);
+                IxLog.line("IX_BLUR", "w=" + win.id + " outer=layer radius=" + look.outBlur + " window=" + rw + "x" + rh
+                        + (sc != outerSurface ? " surface=new" : ""));
+                outerSurface = sc;
+                outerSent = look.outBlur;
+                outerW = rw;
+                outerH = rh;
+            }
+            return true;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            outerFailed = true;
+            IxLog.error("IX_BLUR_OUTER", e);
+            return false;
+        }
+    }
+
+    private static void backgroundBlur(Object sc, int radius) throws ReflectiveOperationException {
+        Class<?> tc = Class.forName("android.view.SurfaceControl$Transaction");
+        Object t = tc.getConstructor().newInstance();
+        tc.getMethod("setBackgroundBlurRadius", sc.getClass(), int.class).invoke(t, sc, radius);
+        tc.getMethod("apply").invoke(t);
+    }
+
+    private void clearOuter() {
+        Object sc = outerSurface;
+        outerSurface = null;
+        outerSent = -1;
+        outerW = outerH = -1;
+        if (sc == null) return;
+        try {
+            if ((Boolean) sc.getClass().getMethod("isValid").invoke(sc)) backgroundBlur(sc, 0);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            IxLog.error("IX_BLUR_OUTER", e);
+        }
+    }
+
     private void drop() {
+        clearOuter();
         if (edge != null) { edge.release(); edge = null; }
         if (body != null) { body.release(); body = null; }
         sent = -1;
+        sentBlur = -1;
     }
 
     void fail(Throwable e) { failed = true; IxLog.error("IX_MATERIAL_FAILED", e); close(); }
     void close() {
         if (IxGate.glass) IxLog.line("IX_FINAL","w="+win.id+" owners="+owners+" fills="+fills
                 +" last="+lastWidth+"x"+lastHeight+" ln="+IxFormat.id(layout)+" actions="+buttons
-                +" overlays="+covered+" failed="+failed);
+                +" overlays="+covered+" refreshes="+refreshes+" failed="+failed);
         win.root.removeCallbacks(poll);
         drop();
         target = layout = null;
