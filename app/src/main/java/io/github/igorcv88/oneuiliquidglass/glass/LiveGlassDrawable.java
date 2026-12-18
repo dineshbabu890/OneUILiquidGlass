@@ -355,6 +355,32 @@ public final class LiveGlassDrawable extends Drawable implements Drawable.Callba
         rim.apply(ancestor, host, art, getBounds(), radii, neutralSigma);
     }
 
+    /** Publish resized ongoing-card corners before ViewRoot collects the frame.
+     * draw() remains authoritative for late attachment, tint or shape changes. */
+    public void prepareNowBarLayout(int width, int height) {
+        if (!"NOWBAR".equals(renderSurface) || !showsGlass() || regionless || blur == null
+                || width <= 0 || height <= 0) return;
+        clampRadii(radii, width, height, clamped);
+        try {
+            updateRegion(width, height, contrastVeil != 0 ? contrastVeil : currentTint(), null);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            // Retry in draw, where the existing failure path can restore native rendering.
+            lastPx = -1;
+        }
+    }
+
+    private void updateRegion(int width, int height, int tint, Canvas canvas) throws ReflectiveOperationException {
+        boolean newTagGeometry = "NOWBAR".equals(renderSurface)
+                && blur.setNowBarProfileBounds(width, height);
+        if (newTagGeometry || tint != lastTint || spec.blurPx != lastPx || !java.util.Arrays.equals(clamped, lastRadii)) {
+            blur.update(spec.blurPx, tint, clamped);
+            lastTint = tint;
+            lastPx = spec.blurPx;
+            System.arraycopy(clamped, 0, lastRadii, 0, 8);
+            traceMaterial("BLUR_UPDATED", canvas);
+        }
+    }
+
     @Override public void draw(Canvas canvas) {
         long token = Perf.start(Perf.LIVE_DRAW);
         try {
@@ -382,22 +408,16 @@ public final class LiveGlassDrawable extends Drawable implements Drawable.Callba
             return;
         }
         int tint = contrastVeil != 0 ? contrastVeil : currentTint();
-        boolean newTagGeometry = "NOWBAR".equals(renderSurface)
-                && blur.setNowBarProfileBounds(b.width(), b.height());
-        if (newTagGeometry || tint != lastTint || spec.blurPx != lastPx || !java.util.Arrays.equals(clamped, lastRadii)) {
-            try {
-                blur.update(spec.blurPx, tint, clamped);
-                lastTint = tint; lastPx = spec.blurPx; System.arraycopy(clamped, 0, lastRadii, 0, 8);
-                traceMaterial("BLUR_UPDATED", canvas);
-            } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-                // The region cannot be built on this firmware: native from now on, never a bare pane.
-                setBlur(null);
-                Runnable r = onRegionFailed;
-                if (r != null) r.run();
-                drawReport("REGION_UPDATE_FAILED", canvas, b, e.getClass().getSimpleName());
-                if (nativeDrawable != null) { nativeDrawable.setBounds(b); nativeDrawable.draw(canvas); }
-                return;
-            }
+        try {
+            updateRegion(b.width(), b.height(), tint, canvas);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            // The region cannot be built on this firmware: native from now on, never a bare pane.
+            setBlur(null);
+            Runnable r = onRegionFailed;
+            if (r != null) r.run();
+            drawReport("REGION_UPDATE_FAILED", canvas, b, e.getClass().getSimpleName());
+            if (nativeDrawable != null) { nativeDrawable.setBounds(b); nativeDrawable.draw(canvas); }
+            return;
         }
         drawnHidden = regionAlpha(regionFade) == 0;
         try { blur.draw(canvas, b); }
