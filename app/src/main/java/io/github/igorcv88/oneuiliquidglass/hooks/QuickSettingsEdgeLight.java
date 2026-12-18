@@ -667,15 +667,8 @@ final class QuickSettingsEdgeLight {
         return bridgePool.isEmpty() ? null : bridgePool.remove(bridgePool.size() - 1);
     }
 
-    // Same wide container tracked by QS_GRID_VIEWPORT on DZIF. Exclude aligned
-    // Wi-Fi/BT tiles, detail panels, small cards and sliders from the trial.
-    static boolean gridCurve(String role, boolean alignedPopup, int width) {
-        return "container".equals(role) && !alignedPopup && width >= 1000;
-    }
-
     private void recycleNode(Edge e) {
-        // A Samsung drawable retains its curve. Never lend a treated region to a popup.
-        if (e.bridge != null && !e.bridge.neutralCurve() && visible && !suppressed && active() && e.root != null
+        if (e.bridge != null && visible && !suppressed && active() && e.root != null
                 && (pooledRoot == null || pooledRoot == e.root)
                 && bridgePool.size() < MAX_POOLED_BRIDGES) {
             e.park();
@@ -806,7 +799,7 @@ final class QuickSettingsEdgeLight {
             }
             float tag = QuickSettingsGlass.edgeTag(radius);
             long isoNow = android.os.SystemClock.uptimeMillis();
-            int gridDiagnostic = isolation.gridDiagnostic(e.spec.token.role, alignPopup, isoNow);
+            int gridDiagnostic = isolation.gridDiagnostic(e.spec.token.role, alignPopup, right - left, isoNow);
             if ((gridDiagnostic & QsLayerIsolation.GRID_NO_REGION) != 0) {
                 logGridDraw(e, node, gridDiagnostic, left, top, right, bottom, -1f, 0);
                 e.release();
@@ -853,8 +846,7 @@ final class QuickSettingsEdgeLight {
                     diagnostic.event(QuickSettingsEdgeDiagnostics.Event.MISSING_VIEWROOT, "");
                 e.release(); return false;
             }
-            boolean neutralGrid = gridCurve(e.spec.token.role, alignPopup, right - left);
-            if (e.bridge == null || e.root != root || (e.bridge.neutralCurve() && !neutralGrid)) {
+            if (e.bridge == null || e.root != root) {
                 e.release();
                 BackgroundBlurBridge pooled = acquirePooledBridge(root);
                 if (pooled != null) {
@@ -875,15 +867,10 @@ final class QuickSettingsEdgeLight {
                 e.root = root;
                 e.tag = -1f;
             }
-            // Apply once, including compatible rebinds with an unchanged corner tag.
-            boolean firstCurve = neutralGrid && !e.bridge.neutralCurve();
-            if (firstCurve) e.bridge.setNeutralCurve(true);
-            if (tag != e.tag || firstCurve) {
+            if (tag != e.tag) {
                 java.util.Arrays.fill(e.regionRadii, tag);
                 // No region colour: the shader draws the light and the refracted bevel; past it, nothing.
                 e.bridge.update(blurPx, 0, e.regionRadii);
-                if (firstCurve) Probe.log("QS_GRID_CURVE", "applied=" + e.bridge.curveApplied()
-                        + " size=" + (right - left) + "x" + (bottom - top) + " tag=" + tag + " blurPx=" + blurPx);
                 e.tag = tag;
                 if (diagnostic.count(QuickSettingsEdgeDiagnostics.Event.REGION_UPDATED))
                     diagnostic.event(QuickSettingsEdgeDiagnostics.Event.REGION_UPDATED,
