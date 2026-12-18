@@ -283,6 +283,12 @@ conclude() {
         done
     fi
     gate=$(last IX_GATE "$log")
+    # IX_GATE is logged once per process. With the switch off nothing else is logged, so a process
+    # kept from an earlier stage would look like an injection failure: reuse its decision.
+    if [[ -n $gate ]]; then echo "$gate" >> "$out/.gate"
+    elif [[ $route != "nenhum InstallerX" && -s "$out/.gate" ]] && ! grep -qE "am_proc_start: \[[0-9]+,[0-9]+,[0-9]+,$PKG," "$log"; then
+        gate="$(tail -1 "$out/.gate") (processo de etapa anterior)"
+    fi
     if grep -q 'IX_PROBE ready=0 reason=not-target' "$log"; then verdict="not-target: o processo aberto não é o alvo ($alvo)"
     elif grep -q 'IX_PROBE ready=0 reason=unmapped-build' "$log"; then verdict="unmapped-build: $(last 'IX_PROBE ready=0' "$log")"
     elif grep -q 'IX_PROBE_FAILED' "$log"; then verdict="falha de inicialização: $(last IX_PROBE_FAILED "$log")"
@@ -297,8 +303,19 @@ conclude() {
         else verdict='falha de injeção: nenhuma linha OULG do InstallerX (fora do escopo LSPosed, ou processo iniciado antes da coleta sem log)'; fi
     elif grep -qE 'IX_(HOST|POSITION|OUTLINE|ACTION)_ABI .*(error|anchor=none)|IX_ACTION_TONE available=0' "$log"; then
         verdict="falha de resolução de símbolo (ver linhas ABI abaixo)"
-    elif grep -q 'IX_FINAL .*failed=true' "$log"; then verdict="falha de aplicação visual: $(last IX_FINAL "$log")"
-    elif grep -q 'event=IX_FINAL' "$log"; then verdict="aplicado: $(last IX_FINAL "$log")"
+    elif grep -q 'IX_FINAL .*failed=true' "$log"; then verdict="falha de aplicação visual: $(grep -o 'event=IX_FINAL.*failed=true.*' "$log" | tail -1)"
+    elif grep -q 'event=IX_FINAL' "$log"; then
+        # failed=false sozinho não prova material: owners=0 ou fills=0 é janela sem superfície reconhecida.
+        read -r applied empty < <(grep -o 'event=IX_FINAL .*' "$log" | awk '
+            { o=f=0; for (i=1;i<=NF;i++) { if ($i ~ /^owners=/) o=substr($i,8)+0; if ($i ~ /^fills=/) f=substr($i,7)+0 }
+              if (o>0 && f>0) a++; else e++ }
+            END { print a+0, e+0 }')
+        if (( applied > 0 )); then
+            verdict="aplicado em $applied janela(s)"
+            (( empty > 0 )) && verdict+="; $empty janela(s) sem material (fora do escopo: Miuix ou auxiliar)"
+        else
+            verdict="sem material: $empty janela(s) sem superfície reconhecida (fora do escopo: Miuix ou auxiliar), nenhuma falha"
+        fi
     else verdict='resolvido e pronto, nenhum diálogo concluído'; fi
     inx=$(grep -o 'route decision=.*\|routed from=.*' "$log" | sort -u)
     {
