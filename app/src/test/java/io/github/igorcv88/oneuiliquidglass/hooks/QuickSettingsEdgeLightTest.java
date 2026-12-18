@@ -935,7 +935,36 @@ public final class QuickSettingsEdgeLightTest {
     public static final class Flow { public Float getValue() { return 1f; } }
     public static final class CountingAdapter { public final CountingFlow expansionFraction = new CountingFlow(); }
     public static final class CountingFlow { int reads; public Float getValue() { reads++; return 1f; } }
+    @Test public void wideGridOwnsOneNeutralCurveAndNeverPoolsItForDetails() throws Exception {
+        assertTrue(QuickSettingsEdgeLight.gridCurve("container", false, 1344));
+        assertFalse(QuickSettingsEdgeLight.gridCurve("container", true, 1344));
+        assertFalse(QuickSettingsEdgeLight.gridCurve("container", false, 660));
+        assertFalse(QuickSettingsEdgeLight.gridCurve("slider", false, 1344));
+        assertFalse(QuickSettingsEdgeLight.gridCurve(QsDetailOwner.POPUP_ROLE, false, 1344));
+        QuickSettingsEdgeLight edge = edge(true, true, true);
+        edge.panel(new Controller(host, new Adapter()));
+        Object node = bind(edge);
+        BlurDrawable d = seed(edge, node);
+        Object bound = nodes(edge).get(node);
+        set(bound, "root", new Object());
+        set(edge, "visible", true);
+        BackgroundBlurBridge b = (BackgroundBlurBridge) get(bound, "bridge");
+        b.setNeutralCurve(true);
+        float[] corners = {143.875f,143.875f,143.875f,143.875f,143.875f,143.875f,143.875f,143.875f};
+        b.update(12, 0, corners);
+        b.update(12, 0, corners);
+        assertTrue(b.curveApplied());
+        assertEquals(1, d.curveWrites);
+        assertArrayEquals(new float[]{0,0,0,255,0,255}, d.curve, 0f);
+        call(edge, "unbind", new Class<?>[]{Object.class}, node);
+        assertTrue(((List<?>) get(edge, "bridgePool")).isEmpty());
+        assertReleased(d);
+    }
+
     public static final class BlurDrawable extends Drawable {
+        int curveWrites;
+        float[] curve;
+        public void setBlurColorCurve(float[] value) { curveWrites++; curve = value; }
         int radius, alpha = 255;
         @Override public void draw(Canvas canvas) { }
         @Override public void setAlpha(int alpha) { this.alpha = alpha; }
