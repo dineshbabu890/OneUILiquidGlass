@@ -799,9 +799,14 @@ final class QuickSettingsEdgeLight {
             }
             float tag = QuickSettingsGlass.edgeTag(radius);
             long isoNow = android.os.SystemClock.uptimeMillis();
-            int gridDiagnostic = isolation.gridDiagnostic(e.spec.token.role, alignPopup, isoNow);
-            if ((gridDiagnostic & QsLayerIsolation.GRID_NO_REGION) != 0) {
-                logGridDraw(e, node, gridDiagnostic, left, top, right, bottom, -1f, 0);
+            int gridDiagnostic = isolation.gridDiagnostic(e.spec.token.role, alignPopup, right - left, isoNow);
+            // Temporary DZIF workaround (#252, 2026-12-18). Only grid-center:96 stopped
+            // the expansion flash. Keeping just this region or removing its tag still flashed.
+            // Preserve explicit A/B controls for investigating the 50 px panel + 12 px region.
+            boolean skipCenter = gridDiagnostic == 0 && container(e) && !alignPopup
+                    && Math.abs((right - left) - 1344) <= QsLayerIsolation.SIZE_TOLERANCE;
+            if (skipCenter || (gridDiagnostic & QsLayerIsolation.GRID_NO_REGION) != 0) {
+                if (!skipCenter) logGridDraw(e, node, gridDiagnostic, left, top, right, bottom, -1f, 0);
                 e.release();
                 return false;
             }
