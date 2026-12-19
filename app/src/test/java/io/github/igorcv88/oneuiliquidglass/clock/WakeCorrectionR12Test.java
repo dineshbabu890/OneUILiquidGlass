@@ -19,6 +19,18 @@ public class WakeCorrectionR12Test {
     private static final List<Float> SAMSUNG = List.of(2.3754048f, 2.3754048f, 2.3754048f, 2.3754048f, 2.3754048f);
     private static final WakeGeometry.Key KEY = new WakeGeometry.Key("scd08b64e", "layout", "1440x3120/0/560", "font");
 
+    @Test public void narrowClockHeightIsNotReplayedAfterWidening() {
+        String scene = "scd08b64e";
+        var narrow = new WakeGeometry.Key(scene, "layout", "1440x3120/0/560/width=725", "font");
+        var wide = new WakeGeometry.Key(scene, "layout", "1440x3120/0/560/width=1249", "font");
+        List<Float> tall = java.util.Collections.nCopies(5, 3.7579908f);
+        WakeGeometry.rememberSaved(scene, "layout", tall);
+        WakeGeometry.choose(narrow, scene, false, tall, false);
+        assertEquals(tall, WakeGeometry.awakeCorrection(narrow, scene, SAMSUNG));
+        assertNull(WakeGeometry.awakeCorrection(wide, scene, SAMSUNG));
+        assertNull(WakeGeometry.choose(wide, scene, false, SAMSUNG, true));
+    }
+
     @Before @After public void clear() { WakeGeometry.clear(); }
 
     @Test public void aCorroboratedSceneGetsItsHeightsBeforeTheFirstDraw() {

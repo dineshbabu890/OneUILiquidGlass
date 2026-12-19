@@ -252,4 +252,21 @@ public class StretchAreaTest {
         assertEquals(823, StretchArea.usableLimit(movable, raw, new Rect(96,144,1344,1164), 823));
         assertEquals(Integer.MAX_VALUE, StretchArea.usableLimit(movable, raw, null, 823));
     }
+
+    @Test public void dzifResizeCountsLiftOnceAndKeepsBottomExclusion() {
+        Rect movable = new Rect(96, 146, 1344, 1164);
+        Region layout = new Region(96, 343, 1344, 1144);
+        Rect[] min = {new Rect(96, 343, 1341, 741)};
+        Rect[] max = {new Rect(96, 343, 1341, 1164)};
+        int limit = StretchArea.initialLimit(movable, layout, max, 160);
+        assertEquals(801, limit);
+        assertEquals(961, StretchArea.expand(layout, min, max, 1f, 160).target());
+        StretchArea.Expansion full = StretchArea.expand(layout, min, max, 1f, 160, limit);
+        assertFalse(full.beyond());
+        assertEquals(801, full.target());
+        assertEquals(600, StretchArea.expand(layout, min, max, .5f, 160, limit).target());
+        assertEquals(Integer.MAX_VALUE, StretchArea.initialLimit(movable, layout, max, 0));
+        max[0].bottom = 1154;
+        assertEquals(Integer.MAX_VALUE, StretchArea.initialLimit(movable, layout, max, 160));
+    }
 }

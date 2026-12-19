@@ -97,6 +97,15 @@ public final class ClockHooks {
     private static volatile ClockBackdrop backdrop;
     private static volatile Binding binding;
     private static volatile boolean unlockedShade;
+    private static volatile boolean deferredLayerCapture;
+
+    // A show-when-locked activity can wake the display with keyguard still locked.
+    // In BAR_SHADE the layer below SystemUI can be the activity itself.
+    static boolean layerCaptureAllowed() {
+        if (!unlockedShade) return true;
+        deferredLayerCapture = true;
+        return false;
+    }
 
     /** Round 12: see {@link ShadeOverLock}. Released: measured again at rest. */
     public static void onShadeOverLock(boolean on) {
@@ -109,7 +118,18 @@ public final class ClockHooks {
     public static void onStatusBarStateChanged(boolean unlocked) {
         if (editorProcess) return;
         unlockedShade = unlocked;
-        if (!unlocked) return;
+        if (!unlocked) {
+            if (deferredLayerCapture) MAIN.post(() -> {
+                if (unlockedShade || !deferredLayerCapture) return;
+                deferredLayerCapture = false;
+                ClockBackdrop source = backdrop;
+                if (source != null && enabled(ProductFlags.CLOCK_GLASS)) {
+                    source.verify("keyguardReturn");
+                    invalidateGlyphs();
+                }
+            });
+            return;
+        }
         Runnable release = () -> {
             Binding current = binding;
             if (current != null && unlockedShade) current.pathBlur.clear();

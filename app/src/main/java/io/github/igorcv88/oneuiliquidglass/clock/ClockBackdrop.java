@@ -250,7 +250,7 @@ final class ClockBackdrop {
         // Route D only on the shown lock screen (interactive, locked): the layers below SystemUI are
         // then the wallpaper, not an app.
         CaptureBackdrop capture = CaptureBackdrop.of(context, () -> keyguard != null && keyguard.isKeyguardLocked()
-                && power != null && power.isInteractive());
+                && power != null && power.isInteractive() && ClockHooks.layerCaptureAllowed());
         capture.rotating = () -> {
             int type = manager.type(manager.which());
             WallpaperScene.lockType(type);

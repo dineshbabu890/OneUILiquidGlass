@@ -1952,7 +1952,17 @@ public final class HeadsUpHooks {
                             // up to 4 are dropped: a pull-down or the bouncer passes that within a few frames.
                             p.args[0] = null;
                         }
-                        if (p.args[0] != null && v.getRootView() == v && v.getClass().getName().endsWith("NotificationShadeWindowView")) panelBlur(v, p.args[0]);
+                        if (v.getRootView() == v && v.getClass().getName().endsWith("NotificationShadeWindowView")) {
+                            if (p.args[0] != null) panelBlur(v, p.args[0]);
+                            else if (panelEngaged && panelHost != null && panelHost.get() == v
+                                    && Eligibility.locked(barState)) {
+                                // A cancelled pull may end in null (including the idle-radius filter
+                                // above), with no final zero-radius callback or bar transition.
+                                panelInfo = null;
+                                panelOwnRadius = 0;
+                                setPanelEngaged(false);
+                            }
+                        }
                         if (Probe.trace && v.getRootView() == v) {
                             // The shade window's own blur, to match a card region to it before removal.
                             String panel = p.args[0] == null ? "null" : Probe.blurFields(p.args[0]);
@@ -2485,13 +2495,7 @@ public final class HeadsUpHooks {
             if (gray != null && (fresh || nativeAdjustment != panelAppliedAdjustment)) panelOwnAdjustment = nativeAdjustment;
             panelHost = new WeakReference<>(v); panelInfo = info;
             if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) exitListen(v);
-            boolean engaged = LockedShadeTone.engagedRadius(panelOwnRadius);
-            if (engaged != panelEngaged) {
-                panelEngaged = engaged;
-                // Synchronous: the clock moves in the pull's first frame (round 12).
-                io.github.igorcv88.oneuiliquidglass.clock.ClockHooks.onShadeOverLock(LockedShadeTone.clockFrozen(barState, panelEngaged));
-                main.post(this::panelEngagedChanged);
-            }
+            setPanelEngaged(LockedShadeTone.engagedRadius(panelOwnRadius));
             Tuning tuning = Tuning.get();
             boolean shade = barState == Eligibility.BAR_SHADE || Boolean.TRUE.equals(shadeExpanded);
             float dim = tuning.panelDim;
@@ -3185,6 +3189,14 @@ public final class HeadsUpHooks {
     boolean shadeOverLock() { return Eligibility.locked(barState) && lockedShadeOpening(); }
     /** The panel's blur is engaged (a pull of the shade, see LockedShadeTone.PULL_RADIUS). */
     private boolean panelEngaged;
+    private void setPanelEngaged(boolean engaged) {
+        if (engaged != panelEngaged) {
+            panelEngaged = engaged;
+            // Synchronous: the clock moves in the pull's first frame (round 12).
+            io.github.igorcv88.oneuiliquidglass.clock.ClockHooks.onShadeOverLock(LockedShadeTone.clockFrozen(barState, panelEngaged));
+            main.post(this::panelEngagedChanged);
+        }
+    }
     /**
      * Round 11: the pull over the lock screen starts the locked opening at once (the unlocked
      * shade's tone from its first frame) and every card takes the shade's surface; a pull let go

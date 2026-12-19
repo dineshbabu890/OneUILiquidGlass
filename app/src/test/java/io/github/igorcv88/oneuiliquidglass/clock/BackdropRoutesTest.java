@@ -61,6 +61,16 @@ public class BackdropRoutesTest {
         return e;
     }
 
+    @Test public void timerWakeCannotSupplyLayersUntilKeyguardReturns() {
+        ClockHooks.onStatusBarStateChanged(true);
+        try {
+            assertFalse(ClockHooks.layerCaptureAllowed());
+        } finally {
+            ClockHooks.onStatusBarStateChanged(false);
+        }
+        assertTrue(ClockHooks.layerCaptureAllowed());
+    }
+
     @Test public void captureServesOnlyWhenEveryDirectSourceFails() {
         Capturer capturer = new Capturer();
         boolean[] ready = {true};
