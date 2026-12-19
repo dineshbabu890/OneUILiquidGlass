@@ -61,5 +61,12 @@ final class ClockGate {
         };
     }
 
+    // Only for a LOCK_SCREEN owner on STATE_ON. The widget's doze flags can lag
+    // the interactive display. Keep material and font-height admission separate.
+    static boolean alignDuringWake(String phase, boolean wakeWindow, boolean interactive) {
+        return (TRANSITION.equals(phase) && wakeWindow)
+                || (interactive && (AOD.equals(phase) || TRANSITION.equals(phase)));
+    }
+
     private ClockGate() {}
 }

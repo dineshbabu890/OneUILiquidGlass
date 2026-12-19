@@ -1355,8 +1355,13 @@ public final class ClockHooks {
                     if (ClockGate.AWAKE.equals(phase)) {
                         if (WakeGeometry.correct(owner)) corrected = true;
                         else WakeGeometry.observe(owner);
+                    } else if (align) {
+                        boolean window = WallpaperScene.wakeGeometryWindow();
+                        if (!ClockGate.alignDuringWake(phase, window, false)) {
+                            android.os.PowerManager power = owner.getContext().getSystemService(android.os.PowerManager.class);
+                            if (!ClockGate.alignDuringWake(phase, window, power != null && power.isInteractive())) continue;
+                        }
                     }
-                    else if (!ClockGate.TRANSITION.equals(phase) || !WallpaperScene.wakeGeometryWindow()) continue;
                     if (!align) continue;
                     kept.add(owner);
                     android.graphics.RectF bounds = new android.graphics.RectF();

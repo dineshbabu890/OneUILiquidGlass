@@ -17,6 +17,19 @@ import org.robolectric.annotation.Config;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 35)
 public class ClockGateTest {
+    @Test public void lockClockAlignsBeforeDozeFlagsCatchUpWithoutChangingMaterial() {
+        String stale = ClockGate.phase(true, 1f, android.view.Display.STATE_ON);
+        assertEquals(ClockGate.AOD, stale);
+        assertTrue(ClockGate.alignDuringWake(stale, false, true));
+        assertTrue(ClockGate.alignDuringWake(stale, true, true));
+        assertFalse(ClockGate.alignDuringWake(stale, true, false));
+        assertFalse(ClockGate.alignDuringWake(stale, false, false));
+        assertTrue(ClockGate.alignDuringWake(ClockGate.TRANSITION, true, false));
+        assertTrue(ClockGate.alignDuringWake(ClockGate.TRANSITION, false, true));
+        assertFalse(ClockGate.alignDuringWake(ClockGate.TRANSITION, false, false));
+        assertEquals(152f, 245.5f + LockLayout.visualShift(245.5f, 152f, 160f, 1f), .01f);
+    }
+
     private TextView attached(FrameLayout[] parentOut) {
         Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
         FrameLayout parent = new FrameLayout(activity);
