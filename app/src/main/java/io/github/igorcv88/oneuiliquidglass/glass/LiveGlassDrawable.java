@@ -232,6 +232,18 @@ public final class LiveGlassDrawable extends Drawable implements Drawable.Callba
         // A fully transparent value is what the glass itself left on a CardView, not a native colour.
         if (c != null && (c >>> 24) != 0 && !c.equals(nativeColor)) { nativeColor = c; invalidateSelf(); }
     }
+    /** The ongoing CardView clips all corners equally. Keep raw radii until draw-time clamping. */
+    public void syncNowBarRadius(float radius) {
+        if (!Float.isFinite(radius) || radius < 0f) return;
+        for (float current : radii) {
+            if (current == radius) continue;
+            java.util.Arrays.fill(radii, radius);
+            lastRimBounds.setEmpty();
+            invalidateSelf();
+            return;
+        }
+    }
+
     public void setRadii(float[] r) {
         if (java.util.Arrays.equals(r, radii)) return;
         System.arraycopy(r, 0, radii, 0, 8);
@@ -292,7 +304,8 @@ public final class LiveGlassDrawable extends Drawable implements Drawable.Callba
     /** Ancestor alpha, which fades the view but not the compositor region. True if it changed. */
     public boolean setRegionFade(float f) {
         f = Math.max(0f, Math.min(1f, f));
-        if (Math.abs(f - regionFade) < 0.004f) return false;
+        if ("NOWBAR".equals(renderSurface) ? regionAlpha(f) == regionAlpha(regionFade)
+                : Math.abs(f - regionFade) < 0.004f) return false;
         boolean revealingNowBar = "NOWBAR".equals(renderSurface)
                 && regionAlpha(regionFade) == 0 && regionAlpha(f) > 0;
         regionFade = f;
@@ -342,6 +355,32 @@ public final class LiveGlassDrawable extends Drawable implements Drawable.Callba
         rim.apply(ancestor, host, art, getBounds(), radii, neutralSigma);
     }
 
+    /** Publish resized ongoing-card corners before ViewRoot collects the frame.
+     * draw() remains authoritative for late attachment, tint or shape changes. */
+    public void prepareNowBarLayout(int width, int height) {
+        if (!"NOWBAR".equals(renderSurface) || !showsGlass() || regionless || blur == null
+                || width <= 0 || height <= 0) return;
+        clampRadii(radii, width, height, clamped);
+        try {
+            updateRegion(width, height, contrastVeil != 0 ? contrastVeil : currentTint(), null);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            // Retry in draw, where the existing failure path can restore native rendering.
+            lastPx = -1;
+        }
+    }
+
+    private void updateRegion(int width, int height, int tint, Canvas canvas) throws ReflectiveOperationException {
+        boolean newTagGeometry = "NOWBAR".equals(renderSurface)
+                && blur.setNowBarProfileBounds(width, height);
+        if (newTagGeometry || tint != lastTint || spec.blurPx != lastPx || !java.util.Arrays.equals(clamped, lastRadii)) {
+            blur.update(spec.blurPx, tint, clamped);
+            lastTint = tint;
+            lastPx = spec.blurPx;
+            System.arraycopy(clamped, 0, lastRadii, 0, 8);
+            traceMaterial("BLUR_UPDATED", canvas);
+        }
+    }
+
     @Override public void draw(Canvas canvas) {
         long token = Perf.start(Perf.LIVE_DRAW);
         try {
@@ -369,22 +408,16 @@ public final class LiveGlassDrawable extends Drawable implements Drawable.Callba
             return;
         }
         int tint = contrastVeil != 0 ? contrastVeil : currentTint();
-        boolean newTagGeometry = "NOWBAR".equals(renderSurface)
-                && blur.setNowBarProfileBounds(b.width(), b.height());
-        if (newTagGeometry || tint != lastTint || spec.blurPx != lastPx || !java.util.Arrays.equals(clamped, lastRadii)) {
-            try {
-                blur.update(spec.blurPx, tint, clamped);
-                lastTint = tint; lastPx = spec.blurPx; System.arraycopy(clamped, 0, lastRadii, 0, 8);
-                traceMaterial("BLUR_UPDATED", canvas);
-            } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-                // The region cannot be built on this firmware: native from now on, never a bare pane.
-                setBlur(null);
-                Runnable r = onRegionFailed;
-                if (r != null) r.run();
-                drawReport("REGION_UPDATE_FAILED", canvas, b, e.getClass().getSimpleName());
-                if (nativeDrawable != null) { nativeDrawable.setBounds(b); nativeDrawable.draw(canvas); }
-                return;
-            }
+        try {
+            updateRegion(b.width(), b.height(), tint, canvas);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            // The region cannot be built on this firmware: native from now on, never a bare pane.
+            setBlur(null);
+            Runnable r = onRegionFailed;
+            if (r != null) r.run();
+            drawReport("REGION_UPDATE_FAILED", canvas, b, e.getClass().getSimpleName());
+            if (nativeDrawable != null) { nativeDrawable.setBounds(b); nativeDrawable.draw(canvas); }
+            return;
         }
         drawnHidden = regionAlpha(regionFade) == 0;
         try { blur.draw(canvas, b); }
@@ -424,18 +457,26 @@ public final class LiveGlassDrawable extends Drawable implements Drawable.Callba
         if ("NOWBAR".equals(renderSurface) && Probe.trace) {
             boolean regionVisible = blur != null && regionAlpha(regionFade) > 0;
             int region = blur == null ? 0 : System.identityHashCode(blur.drawable);
-            // Always capture a newly published region. Dimension changes are logged only
-            // on a transition into/out of compact media by its separately bounded trace.
-            boolean becameSized = (lastNowBarWidth <= 0 || lastNowBarHeight <= 0)
-                    && b.width() > 0 && b.height() > 0;
+            boolean geometryChanged = lastNowBarWidth != b.width() || lastNowBarHeight != b.height();
             if (!mode.equals(lastNowBarSubmission) || regionVisible != lastNowBarRegionVisible
-                    || region != lastNowBarRegion || becameSized) {
+                    || region != lastNowBarRegion || geometryChanged) {
                 lastNowBarRegion = region;
                 lastNowBarWidth = b.width();
                 lastNowBarHeight = b.height();
                 lastNowBarSubmission = mode;
                 lastNowBarRegionVisible = regionVisible;
+                View host = materialTraceHost.get();
+                android.graphics.Rect screen = new android.graphics.Rect(b);
+                if (host != null) {
+                    android.graphics.Matrix transform = new android.graphics.Matrix();
+                    host.transformMatrixToGlobal(transform);
+                    android.graphics.RectF mapped = new android.graphics.RectF(b);
+                    transform.mapRect(mapped);
+                    mapped.roundOut(screen);
+                }
                 Probe.log("NOWBAR_DRAW_SUBMISSION", "lens=" + traceId(this)
+                        + " host=" + traceId(host) + " parent=" + traceId(host == null ? null : host.getParent())
+                        + " screen=" + screen.toShortString() + " shown=" + (host != null && host.isShown())
                         + " region=" + traceId(blur == null ? null : blur.drawable)
                         + " mode=" + mode + " bounds=" + b.width() + "x" + b.height()
                         + " fade=" + regionFade + " drawableAlpha=" + alpha

@@ -40,6 +40,8 @@ public class LockStabilityR12Test {
         assertTrue(block.contains("measureBody(grid, luma, 0, 0);"));
         assertFalse(block.contains("stackRows("));
         assertTrue("the pull reaches the clock synchronously",
-                src.contains("ClockHooks.onShadeOverLock(LockedShadeTone.clockFrozen(barState, panelEngaged));\n                main.post(this::panelEngagedChanged);"));
+                src.replaceAll("\\s+", " ").contains("ClockHooks.onShadeOverLock(LockedShadeTone.clockFrozen(barState, panelEngaged)); main.post(this::panelEngagedChanged);"));
+        assertTrue(src.contains("setPanelEngaged(false);"));
+        assertTrue(src.contains("setPanelEngaged(LockedShadeTone.engagedRadius(panelOwnRadius));"));
     }
 }

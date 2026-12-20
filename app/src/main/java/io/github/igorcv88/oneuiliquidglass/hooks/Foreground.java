@@ -988,7 +988,7 @@ final class Foreground {
                 // Defer the decision until the registered root confirms this exact fill.
                 if (liveFill != null) return false;
                 liveFill = p;
-            } else {
+            } else if (liveFill == null) {
                 if (!clear(background)) return false;
                 ColorStateList tint = p.getBackgroundTintList();
                 if (background != null && tint != null

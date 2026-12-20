@@ -69,17 +69,17 @@ final class StretchExclusion {
                         List<Rect> min = rectList(p.args[3], "getMinRects"), max = rectList(p.args[3], "getMaxRects");
                         if (min != null && max != null) {
                             Rect movable = p.args[4] instanceof Rect r ? r : null;
-                            // The movable area starts at the freed top (LockLayout.area). The min
-                            // and max rects are still measured at Samsung's top, so the free run is
-                            // computed in that frame; the result is placed at the area's top after.
+                            // Some editor layouts already use the freed top.
                             int lift = movable == null ? 0 : LockLayout.freed(movable.top);
                             if (lift > 0) p.setObjectExtra("oulg.freed", lift);
-                            StretchArea.Expansion e = StretchArea.expand(layout, min.toArray(new Rect[0]),
-                                    max.toArray(new Rect[0]), expansion(), lift);
+                            Rect[] lows = min.toArray(new Rect[0]), highs = max.toArray(new Rect[0]);
+                            int limit = StretchArea.initialLimit(movable, layout, highs, lift);
+                            float fraction = expansion();
+                            StretchArea.Expansion e = StretchArea.expand(layout, lows, highs, fraction, lift, limit);
+                            if (limit != Integer.MAX_VALUE) source += " initialLimit=" + limit;
                             uniform = e.layout();
                             if (lift > 0 && e.target() > 0 && movable != null) {
-                                p.setObjectExtra("oulg.budget", new Budget(layout, min.toArray(new Rect[0]),
-                                        max.toArray(new Rect[0]), expansion(), lift, e.target()));
+                                p.setObjectExtra("oulg.budget", new Budget(layout, lows, highs, fraction, lift, e.target()));
                             }
                             source += " target=" + e.target() + " lift=" + lift;
                             // Beyond Samsung's max rects: the solver caps at them, so it is given taller

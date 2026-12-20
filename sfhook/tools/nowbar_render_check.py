@@ -253,6 +253,15 @@ for family, vertex, directory, frag_name in families:
                      for x, y in samples]
         error = max(abs(data[p + c] - expected[p + c]) for p in positions for c in range(3))
         assert error <= 10, (family, width, height, "recorded fixed radius", error)
+    # Optics 31: expanded and mid-collapse Now Bar geometries (r < 0.90*h, fractional RT bounds)
+    # stay on the Now Bar fixed carrier instead of dropping to profile-1 integer-pixel matching.
+    expanded_carrier = 108 + .22 + .06 * (.4 - .1) / 1.1
+    for w, h in [(670.4, 225.3), (620.6, 175.4), (560.3, 145.7)]:
+        data = render(normal, family, w, h, expanded_carrier)
+        baseline = render(original, family, w, h, expanded_carrier)
+        point = (HEIGHT // 2 * WIDTH + WIDTH // 2) * 4
+        delta = max(abs(data[point + c] - baseline[point + c]) for c in range(3))
+        assert delta >= 8, (family, w, h, "expanded/collapse Now Bar dropped optical material", delta)
     # Even a native affordance with an accidental matching radius must stay
     # outside the capsule route. Exercise a real profile-1 notification too.
     for w, h, r in [(79.5, 79.5, 79.5), (79.5, 79.5, 79.23636),

@@ -343,6 +343,12 @@ public final class MainActivity extends Activity implements Host {
     }
 
     @Override
+    public void showQuickSettings() {
+        showSurface(Controls.Surface.SHADE);
+        surfaces.revealQuickSettings();
+    }
+
+    @Override
     public void showEnergy() {
         nav.select(3, true);
         go(3);

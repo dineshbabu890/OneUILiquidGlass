@@ -134,6 +134,24 @@ final class StretchArea {
     }
 
     /**
+     * After editor resize DZIF can supply columns already spanning the lifted frame.
+     * Their top reserves the date and their bottom already reaches the movable limit.
+     * Adding lift again here can poison both native solves with the same oversized rect.
+     * Preserve the native bottom exclusion before interpolating the expansion slider.
+     */
+    static int initialLimit(Rect movable, Region layout, Rect[] max, int lift) {
+        if (lift <= 0 || movable == null || layout == null || layout.isEmpty()
+                || max == null || max.length == 0) return Integer.MAX_VALUE;
+        Rect bounds = layout.getBounds();
+        if (bounds.top < movable.top || bounds.bottom > movable.bottom) return Integer.MAX_VALUE;
+        for (Rect slot : max) {
+            if (slot == null || slot.top != bounds.top || slot.bottom != movable.bottom)
+                return Integer.MAX_VALUE;
+        }
+        return bounds.height();
+    }
+
+    /**
      * R25: Samsung may already measure its digit rects at the freed top. The first native solve
      * supplies the actual non-digit overhead in that coordinate frame, including the date and
      * inter-slot padding. Budget that overhead and the native bottom exclusion once, against the

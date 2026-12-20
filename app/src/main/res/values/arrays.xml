@@ -9,5 +9,6 @@
         <item>com.android.settings</item>
         <item>com.rosan.installer.x.revived</item>
         <item>com.rosan.installer.x.revived.test</item>
+        <item>com.google.android.apps.nbu.files</item>
     </string-array>
 </resources>

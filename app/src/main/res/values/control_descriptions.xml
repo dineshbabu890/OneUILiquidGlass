@@ -26,6 +26,10 @@
     <string name="control_description_iconmode">Controls which notification app icons are converted to a background-free monochrome glyph. System and service icons are treated by default; user-selected icon packs are preserved.</string>
     <string name="control_description_icontone">Matches monochrome notification icons to the text color.</string>
     <string name="control_description_ior">Sets the refractive index used by the physical model.</string>
+    <string name="control_description_ix_blur">Blur inside the card while the dialog\'s compositor lens is on. Independent of the outer blur as long as it is at least that; the region never goes below 10 px, where the compositor stops refracting. Live.</string>
+    <string name="control_description_ix_dim">How much the system darkens the screen behind the InstallerX operation dialog. 0 none, maximum black; it replaces what the app asks for. Live, per dialog.</string>
+    <string name="control_description_ix_outblur">Blur over the whole screen outside the card, drawn by the dialog itself (independent of the card blur and of system window blur). 0 turns it off. Live, per dialog.</string>
+    <string name="control_description_ix_tint">Opacity of the dialog\'s own colour over the glass. Lower lets more of the backdrop through; no white is added. Live.</string>
     <string name="control_description_kgblurpath">Selects where lock screen blur is drawn when the dynamic lens is active.</string>
     <string name="control_description_kgblurradius">Controls lock screen card blur. Automatic follows pop-up blur or blur under the dynamic lens.</string>
     <string name="control_description_kgdarkalpha">Adjusts the translucent white layer in dark lock screen glass.</string>
@@ -142,6 +146,23 @@
     <string name="control_description_sf_hudiffuse">Edge light of the pop-up spreading inward as a soft veil (0-1), on the same scale as the shade diffusion (about 20% matches its approved 10%). It follows the backdrop\'s brightness at the edge, so black stays black. Applies to pop-ups outside the lock screen; over the lock screen they use the lock screen diffusion. Approved default: 35%; 0 restores the look without diffusion. Applied after a compositor restart. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_hulight">Adjusts light entering the pop-up edge from the background. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_hurefract">Multiplies refraction across the pop-up center and edges. Changes apply after userspace restarts.</string>
+    <string name="control_description_sf_ix">Compiles the dialog\'s own lens: refraction across the whole surface instead of the edge only. Changes apply after userspace restarts.</string>
+    <string name="control_description_sf_ixabsorb">A thin band just inside the contour keeps a little less light, more on the side turned from the light: a rim visible over light backdrops. Only over light backdrops; 0 turns it off. Changes apply after userspace restarts.</string>
+    <string name="control_description_sf_ixamp">Shift of the backdrop in the edge bevel. Capped by the magnification so the image never folds. Changes apply after userspace restarts.</string>
+    <string name="control_description_sf_ixband">How far the refracting bevel reaches inward, as a share of the corner radius. Changes apply after userspace restarts.</string>
+    <string name="control_description_sf_ixbody">Brightens the glass body in proportion to what is behind it, keeping its colour; black stays black, no milky veil. 0 turns it off. Changes apply after userspace restarts.</string>
+    <string name="control_description_sf_ixdisp">Colour fringes where the glass bends, at the rim; none in the flat body. Restart. Changes apply after userspace restarts.</string>
+    <string name="control_description_sf_ixlens">How much the backdrop is magnified across the whole dialog, from the centre outward. Changes apply after userspace restarts.</string>
+    <string name="control_description_sf_ixlift">Brightens the refracted backdrop without a white veil: black and white stay fixed. Changes apply after userspace restarts.</string>
+    <string name="control_description_sf_ixlight">Light entering through the edge, taken from the backdrop colour; 0 turns it off. Changes apply after userspace restarts.</string>
+    <string name="control_description_sf_ixline">Thin bright line along the outline, the glass edge. 0 turns it off. Changes apply after userspace restarts.</string>
+    <string name="control_description_sf_ixlwidth">How far the edge light reaches inward, in px. Changes apply after userspace restarts.</string>
+    <string name="control_description_sf_ixprism">Splits the contour into red outside and blue inside, in px: the colours the edge throws sideways. 0 = white contour. Changes apply after userspace restarts.</string>
+    <string name="control_description_sf_ixrim">Cool reflection on the bevel, brighter at the top, as on the lock screen. 0 turns it off. Changes apply after userspace restarts.</string>
+    <string name="control_description_sf_ixsat">Saturation of the refracted backdrop; 1 keeps the colours. Changes apply after userspace restarts.</string>
+    <string name="control_description_sf_ixspec">Mid-bevel highlight facing the light from above, made from the backdrop\'s own colour (no white band). 0 turns it off. Changes apply after userspace restarts.</string>
+    <string name="control_description_sf_ixundim">Follows the dim behind the dialog and undoes it inside the card, which keeps the original light of the backdrop. Changes apply after userspace restarts.</string>
+    <string name="control_description_sf_ixveil">Share of the backdrop\'s light that enters the glass from the edge, in that light\'s colour (screen blend), up to the edge light reach. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_kcamp">Edge bending of lock-screen cards when Meniscus is off. Only used when Meniscus is off. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_kcband">How far the curved rim reaches into lock-screen cards, as a share of the corner radius. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_kcblurexp">How quickly lock-screen blur rises from the edge to the center. Changes apply after userspace restarts.</string>

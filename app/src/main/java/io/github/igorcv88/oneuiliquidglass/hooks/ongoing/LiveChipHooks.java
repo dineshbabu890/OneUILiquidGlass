@@ -1,9 +1,18 @@
 package io.github.igorcv88.oneuiliquidglass.hooks.ongoing;
 
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.PorterDuff;
+import android.graphics.drawable.AdaptiveIconDrawable;
+import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.Drawable;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
+import android.widget.TextView;
 import java.lang.ref.WeakReference;
+import java.util.Map;
+import java.util.WeakHashMap;
 import io.github.igorcv88.oneuiliquidglass.config.NotificationIconPolicy;
 import io.github.igorcv88.oneuiliquidglass.glass.Tuning;
 import java.util.ArrayDeque;
@@ -52,37 +61,203 @@ final class LiveChipHooks {
     private final java.util.WeakHashMap<Object, String> lastBindTrace = new java.util.WeakHashMap<>();
     private final java.util.WeakHashMap<View, ChipIcon> icons = new java.util.WeakHashMap<>();
 
+    private final WeakHashMap<View, Integer> statusInks = new WeakHashMap<>();
+    private final WeakHashMap<View, Boolean> primaryInkSeen = new WeakHashMap<>();
+
     /** The actual capsule app icon is outside the notification row's icon hook. */
-    private static final class ChipIcon {
+    private final class ChipIcon {
         final NowBarIconLease lease = new NowBarIconLease();
         final LiveGlass.Options options = new LiveGlass.Options();
         WeakReference<ImageView> image = new WeakReference<>(null);
         String packageName;
+        String identityKey;
+        final Map<TextView, TextLease> texts = new WeakHashMap<>();
+        final Map<ImageView, IconTintLease> tintedIcons = new WeakHashMap<>();
+
         ChipIcon() {
-            options.onShown = this::sync;
+            options.onShown = this::syncAll;
             options.onSync = options.onShown;
         }
         void bind(Object data) {
             Object pkg = Reflect.read(data, "mPackageName");
             packageName = pkg instanceof String ? (String) pkg : null;
+            identityKey = LiveForegroundHandoff.identityKey(data);
         }
-        void sync(View host, boolean shown) {
+        void syncAll(View host, boolean shown) {
+            Integer ink = shown ? statusInkFor(host) : null;
+            if (shown && ink != null && handoff != null && identityKey != null) {
+                handoff.recordChip(identityKey, ink);
+            }
             int mode = Tuning.get().iconMode;
             boolean eligible = shouldTreatChipPackage(packageName, mode);
+            ImageView target = findIcon(host);
+            if (shown && eligible) {
+                int targetInk = ink != null ? ink : Color.WHITE;
+                if (lease.currentTarget() == target) {
+                    releaseIconTints();
+                    lease.syncExternalInk(target, true, packageName, targetInk);
+                } else if (tintedIcons.containsKey(target) && lease.isRejected(target, packageName)) {
+                    syncTintedIcon(target, true, ink);
+                } else {
+                    releaseIconTint(target);
+                    lease.syncExternalInk(target, true, packageName, targetInk);
+                    if (lease.currentTarget() == target) {
+                        releaseIconTints();
+                    } else {
+                        syncTintedIcon(target, true, ink);
+                    }
+                }
+            } else {
+                lease.restore();
+                syncTintedIcon(target, shown, ink);
+            }
+            syncTexts(host, shown, ink);
+        }
+        private ImageView findIcon(View host) {
             ImageView target = image.get();
-            if (eligible && (target == null || !within(target, host))) {
+            if (target == null || !within(target, host)) {
                 View found = NativeIds.find(host, "capsule_item_app_icon");
                 target = found instanceof ImageView ? (ImageView) found : null;
                 image = new WeakReference<>(target);
             }
-            lease.sync(target, shown && eligible, eligible ? packageName : null);
+            return target;
+        }
+        private void syncTexts(View host, boolean shown, Integer ink) {
+            if (!shown || ink == null) {
+                releaseTexts();
+                return;
+            }
+            List<TextView> found = new ArrayList<>();
+            collectTexts(host, found, 0);
+            for (TextView t : found) {
+                TextLease s = texts.get(t);
+                if (s == null || t.getCurrentTextColor() != s.applied) {
+                    int c = t.getCurrentTextColor();
+                    if (!isNeutralColor(c)) {
+                        texts.remove(t);
+                        continue;
+                    }
+                    s = new TextLease(t.getTextColors(), ink);
+                    texts.put(t, s);
+                }
+                s.applied = ink;
+                if (t.getCurrentTextColor() != ink) t.setTextColor(ink);
+            }
+        }
+        private void syncTintedIcon(ImageView target, boolean shown, Integer ink) {
+            if (!shown || ink == null || target == null) {
+                releaseIconTints();
+                return;
+            }
+            Drawable d = target.getDrawable();
+            if (d == null || d instanceof AdaptiveIconDrawable || d instanceof BitmapDrawable) {
+                releaseIconTint(target);
+                return;
+            }
+            PorterDuff.Mode mode = target.getImageTintMode();
+            if (mode != null && mode != PorterDuff.Mode.SRC_IN && mode != PorterDuff.Mode.SRC_ATOP) {
+                releaseIconTint(target);
+                return;
+            }
+            IconTintLease s = tintedIcons.get(target);
+            if (s == null || s.applied == null || target.getImageTintList() != s.applied) {
+                ColorStateList tint = target.getImageTintList();
+                if (tint == null || !isNeutralColor(tint.getDefaultColor())) {
+                    tintedIcons.remove(target);
+                    return;
+                }
+                s = new IconTintLease(tint);
+                tintedIcons.put(target, s);
+            }
+            if (s.applied == null || s.applied.getDefaultColor() != ink) {
+                ColorStateList mine = ColorStateList.valueOf(ink);
+                s.applied = mine;
+                target.setImageTintList(mine);
+            }
+        }
+        private void releaseTexts() {
+            for (Map.Entry<TextView, TextLease> e : texts.entrySet()) {
+                TextView t = e.getKey();
+                TextLease s = e.getValue();
+                if (t != null && t.getCurrentTextColor() == s.applied) t.setTextColor(s.nativeColors);
+            }
+            texts.clear();
+        }
+        private void releaseIconTints() {
+            for (Map.Entry<ImageView, IconTintLease> e : tintedIcons.entrySet()) {
+                ImageView i = e.getKey();
+                IconTintLease s = e.getValue();
+                if (i != null && s.applied != null && i.getImageTintList() == s.applied) i.setImageTintList(s.nativeTint);
+            }
+            tintedIcons.clear();
+        }
+        private void releaseIconTint(ImageView target) {
+            IconTintLease s = tintedIcons.remove(target);
+            if (s != null && s.applied != null && target.getImageTintList() == s.applied)
+                target.setImageTintList(s.nativeTint);
         }
     }
+
+    private static final class TextLease {
+        final ColorStateList nativeColors;
+        int applied;
+        TextLease(ColorStateList nativeColors, int applied) {
+            this.nativeColors = nativeColors;
+            this.applied = applied;
+        }
+    }
+
+    private static final class IconTintLease {
+        final ColorStateList nativeTint;
+        ColorStateList applied;
+        IconTintLease(ColorStateList nativeTint) { this.nativeTint = nativeTint; }
+    }
+
+    /** Neutral (achromatic) colours follow status bar ink; semantic/branded colours are preserved. */
+    static boolean isNeutralColor(int color) {
+        int r = Color.red(color), g = Color.green(color), b = Color.blue(color);
+        return Math.max(r, Math.max(g, b)) - Math.min(r, Math.min(g, b)) <= 28;
+    }
+
+    static void collectTexts(View v, List<TextView> out, int depth) {
+        if (v instanceof TextView) { out.add((TextView) v); return; }
+        if (!(v instanceof ViewGroup) || depth > 6) return;
+        ViewGroup g = (ViewGroup) v;
+        for (int i = 0; i < g.getChildCount(); i++) collectTexts(g.getChildAt(i), out, depth + 1);
+    }
+
+    Integer statusInkFor(View host) {
+        return host == null ? null : statusInks.get(host.getRootView());
+    }
+
+    /** Effective status bar ink received from DarkIconDispatcher (QSClockIndicatorView, Clock, etc.). */
+    void statusInk(View source, int tint, boolean primary) {
+        if (source == null || (tint >>> 24) == 0) return;
+        View root = source.getRootView();
+        if (primary) primaryInkSeen.put(root, Boolean.TRUE);
+        else if (Boolean.TRUE.equals(primaryInkSeen.get(root))) return;
+        Integer was = statusInks.put(root, tint);
+        if (was != null && was == tint) return;
+        for (View h : glass.hosts(LiveSurface.CHIP)) {
+            if (h.getRootView() == root && glass.applied(h)) {
+                ChipIcon icon = icons.get(h);
+                if (icon != null) icon.syncAll(h, true);
+            }
+        }
+        if (Probe.trace) Probe.log("LIVE_DETAIL_CHIP_INK", "tint=" + Integer.toHexString(tint) + " primary=" + primary);
+    }
+
     private final LiveGlass glass;
+    private final LiveForegroundHandoff handoff;
     private Locator locator;
 
     LiveChipHooks(LiveGlass glass) {
+        this(glass, null);
+    }
+
+    LiveChipHooks(LiveGlass glass, LiveForegroundHandoff handoff) {
         this.glass = glass;
+        this.handoff = handoff;
         DataLocator lists = new DataLocator(LiveEligibility.DATA);
         locator = lists::at;
     }
@@ -103,6 +278,11 @@ final class LiveChipHooks {
         if (f != null && f.adapter == adapter) { if (!f.written.contains(chip)) f.written.add(chip); return; }
         if (glass.tracked(chip)) {
             LiveGlass.Outcome outcome = glass.rewrite(chip);
+            ChipIcon icon = icons.get(chip);
+            if (icon != null) {
+                io.github.igorcv88.oneuiliquidglass.glass.LiveGlassDrawable g = glass.glassOf(chip);
+                icon.syncAll(chip, g != null && g.showsGlass());
+            }
             if (Probe.trace) {
                 android.graphics.drawable.Drawable background = chip.getBackground();
                 Probe.log("LIVE_DETAIL_CHIP_WRITER", "view=" + Integer.toHexString(System.identityHashCode(chip))
@@ -138,7 +318,8 @@ final class LiveChipHooks {
             if (icon == null) { icon = new ChipIcon(); icons.put(h, icon); }
             icon.bind(verdict.ok() ? data : null);
             glass.offer(h, LiveSurface.CHIP, data, verdict, RECHECK, icon.options);
-            if (!glass.applied(h)) icon.sync(h, false);
+            io.github.igorcv88.oneuiliquidglass.glass.LiveGlassDrawable g = glass.glassOf(h);
+            icon.syncAll(h, g != null && g.showsGlass());
         }
         if (Probe.trace) {
             String signature = verdict + "/" + (held != null ? "holder" : "index")

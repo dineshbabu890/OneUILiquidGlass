@@ -196,8 +196,8 @@ int main(void) {
     assert(strstr(last_source, "oulg_sample") != NULL);
     assert(strstr(last_source, "oulg_regional_expo") != NULL);
     assert(health_rewrite == 1);
-    assert(strcmp(prop_optics, "30") == 0);
-    assert(strstr(prop_clear, "o:30") != NULL);
+    assert(strcmp(prop_optics, OULG_OPTICS_VERSION) == 0);
+    assert(strstr(prop_clear, "o:" OULG_OPTICS_VERSION) != NULL);
     assert(strstr(prop_clear, "tm:6") != NULL);
     assert(strstr(prop_clear, "tm:2") == NULL && strstr(prop_clear, "tm:3") == NULL && strstr(prop_clear, "tm:4") == NULL);
     assert(strstr(prop_clear, "qsst:1") != NULL);

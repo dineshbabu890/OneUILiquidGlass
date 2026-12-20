@@ -10,6 +10,25 @@ import org.junit.Test;
  * an earlier session) and matched nothing: a size or role selector survives sessions.
  */
 public class QsLayerIsolationTest {
+    @Test public void centerAndRestAreComplementaryOnlyForEligibleGridRoles() {
+        QsLayerIsolation q = new QsLayerIsolation();
+        for (String group : new String[]{"grid-center", "grid-rest"}) {
+            boolean center = group.equals("grid-center");
+            assertNotNull(q.arm(group + ":96", 200));
+            assertEquals(center ? 96 : 32, q.gridDiagnostic("container", false, 1344, 201));
+            assertEquals(center ? 32 : 96, q.gridDiagnostic("container", false, 660, 201));
+            assertEquals(center ? 32 : 96, q.gridDiagnostic("slider", false, 276, 201));
+            assertEquals(0, q.gridDiagnostic("container", true, 1344, 201));
+            assertEquals(0, q.gridDiagnostic("brightness-detail", false, 1344, 201));
+            assertEquals(0, q.gridDiagnostic("container", false, 1344, 200 + QsLayerIsolation.WINDOW_MS));
+        }
+        assertNotNull(q.arm("grid-center:33", 200));
+        assertEquals(33, q.gridDiagnostic("container", false, 1344, 201));
+        assertEquals(32, q.gridDiagnostic("container", false, 660, 201));
+        assertNull(q.arm("", 202));
+        assertEquals(0, q.gridDiagnostic("container", false, 1344, 203));
+    }
+
     @Test public void gridIsolationDoesNotAffectPopupOrProtectedSurfaces() {
         QsLayerIsolation isolation = new QsLayerIsolation();
         assertNull(isolation.arm("container@1312x1372:96", 200));
@@ -101,5 +120,16 @@ public class QsLayerIsolationTest {
         assertFalse("disarm forgets learned boxes", i.rimOff(box, 6000));
         assertTrue(i.firstHit(1));
         assertFalse("one line per layer", i.firstHit(1));
+    }
+
+    @Test public void allSelectorIsolatesEveryQsRoleForLayersOneThroughSeven() {
+        QsLayerIsolation i = new QsLayerIsolation();
+        assertNotNull(i.arm("all:1", 500));
+        assertTrue(i.off(1, "container", 1336, 909, QsLayerIsolation.SF_PROFILE3, 600));
+        assertTrue(i.off(2, "slider", 1336, 180, QsLayerIsolation.SF_PROFILE3, 600));
+        assertTrue(i.off(3, "media-active", 652, 282, QsLayerIsolation.SF_PROFILE3, 600));
+        assertFalse(i.off(1, "container", 1336, 909, QsLayerIsolation.AGSL, 600));
+        assertNull(QsLayerIsolation.parse("all:8"));
+        assertNull(QsLayerIsolation.parse("all:0"));
     }
 }

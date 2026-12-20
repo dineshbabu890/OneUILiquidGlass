@@ -22,8 +22,17 @@ final class IxSurface {
      * actions of a row, starting on that horizontal line so the two meet in a single junction.
      * Nothing is drawn around the outside of the group, and no action gets its own box.
      */
-    static float[] separators(int[][] rects, float d) {
-        if (rects == null || rects.length < 2 || !(d > 0)) return new float[0];
+    static float[] separators(int[][] rects, float d) { return separators(rects, d, Float.NaN); }
+
+    /**
+     * As {@link #separators(int[][], float)}, and with a plate width: one more horizontal line at the
+     * top of the first row, dividing content from actions (also over a single action); every
+     * horizontal line then spans the plate's inner width, symmetric about its centre with the group's
+     * smaller side margin; the first row's vertical lines start on that divider (single junctions).
+     */
+    static float[] separators(int[][] rects, float d, float plateWidth) {
+        boolean divider = plateWidth > 0;
+        if (rects == null || rects.length < (divider ? 1 : 2) || !(d > 0)) return new float[0];
         int[][] r = rects.clone();
         java.util.Arrays.sort(r, (p, q) -> p[1] != q[1] ? Integer.compare(p[1], q[1]) : Integer.compare(p[0], q[0]));
         java.util.List<java.util.List<int[]>> rows = new java.util.ArrayList<>();
@@ -32,19 +41,25 @@ final class IxSurface {
             if (last != null && Math.abs(last.get(0)[1] - x[1]) <= 1) last.add(x);
             else { java.util.List<int[]> row = new java.util.ArrayList<>(); row.add(x); rows.add(row); }
         }
-        int left = Integer.MAX_VALUE, right = Integer.MIN_VALUE;
+        float left = Integer.MAX_VALUE, right = Integer.MIN_VALUE;
         for (int[] x : r) { left = Math.min(left, x[0]); right = Math.max(right, x[2]); }
+        if (divider) {
+            float margin = Math.max(0f, Math.min(left, plateWidth - right));
+            left = margin;
+            right = plateWidth - margin;
+        }
         java.util.List<Float> out = new java.util.ArrayList<>();
         float prevBottom = Float.NaN;
+        boolean first = true;
         for (java.util.List<int[]> row : rows) {
             row.sort((p, q) -> Integer.compare(p[0], q[0]));
             float top = Integer.MAX_VALUE, bottom = Integer.MIN_VALUE;
             for (int[] x : row) { top = Math.min(top, x[1]); bottom = Math.max(bottom, x[3]); }
             float lineY = Float.NaN;
-            if (!Float.isNaN(prevBottom)) {
-                lineY = (prevBottom + top) / 2f;
-                java.util.Collections.addAll(out, (float) left, lineY, (float) right, lineY);
-            }
+            if (!Float.isNaN(prevBottom)) lineY = (prevBottom + top) / 2f;
+            else if (divider && first) lineY = top;
+            first = false;
+            if (!Float.isNaN(lineY)) java.util.Collections.addAll(out, left, lineY, right, lineY);
             float inset = Math.min(12 * d, (bottom - top) * .23f);
             for (int i = 1; i < row.size(); i++) {
                 float x = (row.get(i - 1)[2] + row.get(i)[0]) / 2f;

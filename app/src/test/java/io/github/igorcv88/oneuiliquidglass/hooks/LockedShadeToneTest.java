@@ -94,7 +94,7 @@ public class LockedShadeToneTest {
         assertTrue(src.contains("MaterialResolver.backdropSurface(surfaceBar(), pill, shadeExpanded,"));
         assertTrue(src.contains("Eligibility.keyguardOptics(sb,"));
         assertTrue(src.contains("Eligibility.lens(sb, shadeExpanded, keyguard)"));
-        assertTrue(src.contains("boolean engaged = LockedShadeTone.engagedRadius(panelOwnRadius);"));
+        assertTrue(src.contains("setPanelEngaged(LockedShadeTone.engagedRadius(panelOwnRadius));"));
         assertTrue(src.contains("if (t.shadeAdaptive && lockedShadeOpening()) { shadeTone(v); return; }"));
         // The panel's blur info itself is never withheld from SystemUI (R10 broke the clock that way).
         assertFalse(src.contains("p.args[0] = routePanelBlur("));

@@ -45,7 +45,7 @@ final class QsLayerIsolation {
         }
         boolean matches(long tokenId, String tokenRole, float bw, float bh) {
             if (id > 0 && tokenId != id) return false;
-            if (role != null && !role.equals(tokenRole)) return false;
+            if (role != null && !"all".equals(role) && !role.equals(tokenRole)) return false;
             if (w > 0 && (!(Math.abs(bw - w) <= SIZE_TOLERANCE) || !(Math.abs(bh - h) <= SIZE_TOLERANCE))) return false;
             return true;
         }
@@ -68,7 +68,10 @@ final class QsLayerIsolation {
         try { mask = Integer.parseInt(v.substring(colon + 1).trim()); }
         catch (NumberFormatException e) { return null; }
         String sel = v.substring(0, colon).trim().toLowerCase(Locale.ROOT);
-        if ("grid".equals(sel)) {
+        if ("all".equals(sel)) {
+            return mask >= 1 && mask <= 7 ? new Selector(-1, sel, -1, -1, mask) : null;
+        }
+        if ("grid".equals(sel) || "grid-center".equals(sel) || "grid-rest".equals(sel)) {
             return mask == OBSERVE || mask == (OBSERVE | SF_PROFILE3) || mask == (OBSERVE | GRID_NO_REGION)
                     ? new Selector(-1, sel, -1, -1, mask) : null;
         }
@@ -142,9 +145,21 @@ final class QsLayerIsolation {
     }
 
     int gridDiagnostic(String role, boolean popup, long now) {
+        return gridDiagnostic(role, popup, 0, now);
+    }
+
+    // DZIF portrait: the measured outer width stays at 1344 while the height changes.
+    // Report the control regions too so a missing target cannot look like a negative test.
+    int gridDiagnostic(String role, boolean popup, int width, long now) {
         Selector s = selector;
-        if (s == null || !active(now) || !"grid".equals(s.role) || popup) return 0;
-        return "container".equals(role) || "slider".equals(role) || "media-empty".equals(role) ? s.mask : 0;
+        if (s == null || popup || !active(now)) return 0;
+        if (!"container".equals(role) && !"slider".equals(role) && !"media-empty".equals(role)) return 0;
+        if ("grid".equals(s.role)) return s.mask;
+        if (width <= 0) return 0;
+        boolean center = "container".equals(role) && Math.abs(width - 1344) <= SIZE_TOLERANCE;
+        if ("grid-center".equals(s.role)) return center ? s.mask : OBSERVE;
+        if ("grid-rest".equals(s.role)) return center ? OBSERVE : s.mask;
+        return 0;
     }
 
     boolean atRequestedSize(float w, float h) {

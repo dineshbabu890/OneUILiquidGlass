@@ -279,6 +279,9 @@
 //    and fades into Samsung's panel by the end of the bevel; past it the region is transparent;
 //  - the shared edge light over it.
 // Black behind the edge adds no light; nothing is tied to a direction or a corner.
+// A/B only. Match the captured FillRRect across scroll and clipping. Neither
+// screen origin nor displayH/2 participates. The signature is not a role ID.
+#define OULG_GRID6 "abs(voulg_tag.y - 143.875) < 0.025 && abs(voulg_tag.z - 672.0) < 0.5 && voulg_tag.w >= 500.0"
 #define OULG_FS_EDGE_FMT \
     "mediump vec4 oulg_edge(sampler2D s, highp vec2 uv, mediump vec4 c) {\n" \
     "  mediump vec4 g = oulg_glow(s, uv, %.3f, %.3f, %.3f, %.3f);\n" \
@@ -629,7 +632,11 @@ struct oulg_profile { float core; int taps; float ramp; float sat; float tone; f
 //     operator oulg_regional_tone in oulg_shade via TR corner FP16 gain channel), and QS structural
 //     suppression equivalence (OULG_STRUCT_QS_R = 46.25). With srtonemap=0, qsst=0, qsxfade=0, the
 //     generated GLSL is byte-for-byte identical to optics 29.
-#define OULG_OPTICS_VERSION "30"
+// 31: extends OULG_NOWBAR_FIXED_MATCH and OULG_NOWBAR_FIELD_RADIUS_FOR across the full locked Now
+//     Bar expand/collapse/expanded geometry envelope (h in [41, 650], aspect in (1.25, 5.5),
+//     r in (39, h)) so RenderThread fractional scaling never falls back to profile-1 integer-pixel
+//     matching and flashes during collapse.
+#define OULG_OPTICS_VERSION "31"
 static const struct oulg_profile OULG_PROFILES_DEFAULT[OULG_PROFILES] = {
     {OULG_CORE_DEFAULT, OULG_HU_TAPS_DEFAULT, OULG_HU_RAMP_DEFAULT, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 400.0f, 1.0f, 0.0f, 1.0f,
      OULG_HU_BLOOM_DEFAULT, 0.0f, 0.0f, OULG_HU_BODYLENS_DEFAULT, 1.0f, OULG_HU_EDGE_DEFAULT,
@@ -694,8 +701,8 @@ static void oulg_kg_fixed_rim(struct oulg_profile *kg, float enabled) {
 // the field. In particular, no width, height or pixel rounding enters the strength.
 #define OULG_NOWBAR_FIXED_CODE(r) "((fract(" r ") - 0.22) * 0.1)"
 #define OULG_NOWBAR_FIXED_MATCH(w, h, r, code) \
-    "(" h " >= 41.0 && " h " <= 185.0 && " w " > 2.7 * " h " && " w " < 5.0 * " h \
-    " && " r " > 39.0 && " r " >= 0.90 * " h " && " r " < " h \
+    "(" h " >= 41.0 && " h " <= 650.0 && " w " > 1.25 * " h " && " w " < 5.5 * " h \
+    " && " r " > 39.0 && " r " < " h \
     " && " code " >= -0.0002 && " code " <= 0.0062)"
 // Quick Tools scales local corners and panel bounds together. The native radius is
 // about 19% of the half-width; the builder applies a 9/8 carrier multiplier.
@@ -707,7 +714,10 @@ static void oulg_kg_fixed_rim(struct oulg_profile *kg, float enabled) {
 #define OULG_NOWBAR_K(code) "(2.1 + 1.1 * clamp(" code " / 0.006, 0.0, 1.0))"
 // Recover the static profile-1 offset for near-capsules. At 848x224 and k=0.40
 // the field radius is 111.3409 rather than the carrier's 109.9145 pixels.
+// For expanded Now Bar cards (r < 0.90 * h), preserve the actual submitted corner radius.
 #define OULG_NOWBAR_FIELD_RADIUS(h, code) "(" h " - (0.70 - 0.15 * clamp(" code " / 0.006, 0.0, 1.0)))"
+#define OULG_NOWBAR_FIELD_RADIUS_FOR(h, r, code) \
+    "((" r " >= 0.90 * " h ") ? " OULG_NOWBAR_FIELD_RADIUS(h, code) " : (" r "))"
 #endif
 
 static int oulg_count(const char *src, const char *needle) {
@@ -760,7 +770,7 @@ static int oulg_is_rrect_vertex(const char *src) {
 // tm:6 only. The +1 direction distinguishes field commands from all legacy exposures.
 #define OULG_TONEMAP_PROTOCOL 6
 // tonemap: optics 30 WP3 regional gain varying (voulg_rgain); 0 emits exact optics-29 vertex GLSL.
-static char *oulg_rewrite_vertex_ex(const char *src, int full, int tonemap) {
+static char *oulg_rewrite_vertex_ix(const char *src, int full, int tonemap, int ix) {
     if (!oulg_is_rrect_vertex(src)) return NULL;
     const char *vsDecl = tonemap ? OULG_VS_DECL "flat out highp float voulg_rgain;\n" : OULG_VS_DECL;
     char *s = oulg_insert_after((char *) src, 0, OULG_VS_DECL_AT, vsDecl);
@@ -788,12 +798,13 @@ static char *oulg_rewrite_vertex_ex(const char *src, int full, int tonemap) {
             "highp float oulg_fixed = " OULG_NOWBAR_FIXED_CODE("oulg_nb_r") ";\n"
             "bool oulg_fixed_ok = " OULG_NOWBAR_FIXED_MATCH("oulg_nb_w", "oulg_hs.y", "oulg_nb_r", "oulg_fixed") ";\n"
             "if (oulg_fixed_ok) oulg_nb = oulg_fixed;\n"
-            "if (oulg_nb_uniform && oulg_nb_stretch > 0.8 && oulg_nb_stretch < 1.25 && (oulg_fixed_ok || "
-                         OULG_NOWBAR_MATCH("oulg_nb_w", "oulg_hs.y", "oulg_nb_r", "oulg_nb") ")) {\n"
+            "if (oulg_nb_uniform && ((oulg_fixed_ok && oulg_nb_stretch > 0.5 && oulg_nb_stretch < 2.0) || "
+                         "(oulg_nb_stretch > 0.8 && oulg_nb_stretch < 1.25 && "
+                         OULG_NOWBAR_MATCH("oulg_nb_w", "oulg_hs.y", "oulg_nb_r", "oulg_nb") "))) {\n"
             "  voulg_tag.x = " OULG_NOWBAR_K("oulg_nb") ";\n"
-            // Negative radius denotes the Now Bar capsule. The field uses that
-            // same radius and recovers the x stretch from the extra varying.
-            "  voulg_tag.y = -" OULG_NOWBAR_FIELD_RADIUS("oulg_hs.y", "oulg_nb") ";\n"
+            // Negative radius denotes the Now Bar capsule/card. The field uses the capsule
+            // radius when near-pill and the real submitted corner radius when expanded.
+            "  voulg_tag.y = -" OULG_NOWBAR_FIELD_RADIUS_FOR("oulg_hs.y", "oulg_nb_r", "oulg_nb") ";\n"
             "  voulg_nb_stretch = oulg_nb_stretch;\n"
             "} else if (oulg_nb_uniform && oulg_nb_stretch > 0.8 && oulg_nb_stretch < 1.25 && "
                 OULG_QUICK_TOOLS_MATCH("oulg_nb_w", "oulg_hs.y", "oulg_nb_r") ") {\n"
@@ -818,6 +829,14 @@ static char *oulg_rewrite_vertex_ex(const char *src, int full, int tonemap) {
                 "voulg_rgain = 1.0;\n"
                 "if (oulg_gok && oulg_rdir > 0.5 && oulg_rk < 1.5) voulg_rgain = -1.0 - oulg_rk;\n");
         }
+        // The InstallerX dialog carrier (ixmode 1): r x.75 decodes to kp 9 (profile 4, k 1).
+        if (ix && s) {
+            char *at = strstr(s, "voulg_tag = vec4(oulg_ok ? (");
+            if (!at) { free(s); return NULL; }
+            char *t = oulg_splice(s, (size_t) (at - s) + strlen("voulg_tag = vec4(oulg_ok ? "), 0, "(oulg_f > 0.74 && oulg_f < 0.76) ? 9.0 : ");
+            free(s);
+            s = t;
+        }
     } else {
         s = oulg_insert_before(s, 1, OULG_VS_POS_AT,
             tonemap ? "voulg_tag = vec4(0.0);\nvoulg_vp = vec2(0.0);\nvoulg_rgain = 1.0;\n" OULG_NB_INIT
@@ -825,6 +844,7 @@ static char *oulg_rewrite_vertex_ex(const char *src, int full, int tonemap) {
     }
     return s;
 }
+static inline char *oulg_rewrite_vertex_ex(const char *src, int full, int tonemap) { return oulg_rewrite_vertex_ix(src, full, tonemap, 0); }
 static inline char *oulg_rewrite_vertex(const char *src, int full) { return oulg_rewrite_vertex_ex(src, full, 0); }
 
 // Out-of-range values fall back to the profile's defaults.
@@ -973,7 +993,7 @@ struct oulg_clear {
     float sdim, slight;                             // panel dim continued when the tag asks (1 - sdim); edge-light gain
     int sfilter;                                    // optics 28: 0 native (one read), 1 optics-27 disc chain
     float slong, srim;                              // optics 29: long-edge gain G (1 = 28), rim gain (0 = none)
-    int qsproof;                                    // exact Optics 29 QS proof selector, opt-in
+    int qsproof;                                    // 1: Optics 29 marker, 2: DZIF grid crossfade trial
     int sdiag;                                      // 1: compile the s >= 0.7 diagnostic in (default 0: absent)
     // PR 235 R5: structure suppression on the shade blur (struct.h). sstruct 0: nothing emitted.
     float sstruct, sreach, slo;                     // strength k (0 off), middle ring reach (px), relative-contrast threshold
@@ -982,6 +1002,15 @@ struct oulg_clear {
     // and WP2 profile-3 crossfade emulation (qsxfade). All 0 = byte-identical optics 29 GLSL.
     int srtonemap, qsst;
     float qsxfade;
+    // InstallerX operation dialog (profile 4, its own carrier: r fraction 0.75, OULG_FS_IX_*). ixmode 0:
+    // nothing emitted, the generated GLSL is byte for byte that of optics 30.
+    int ixmode;                                     // 0 off, 1 the r x.75 carrier is the dialog lens
+    float ixlens, ixband, ixamp;                    // whole-surface dome l0, bevel band / r, slab amplitude cap
+    float ixdisp, ixlift, ixsat;                    // chromatic split (share of the shift), tone lift, saturation
+    float ixlight, ixlwidth;                        // edge light gain (0 = none), its veil's reach (px)
+    float ixbody, ixrim, ixline, ixprism, ixspec, ixveil; // body lift, Fresnel, contour, its RGB split (px), specular, veil
+    float ixundim;                                  // the system dim behind the dialog, undone inside the lens (0 = none)
+    float ixabsorb;                                 // edge absorption over light backdrops (0 = none)
 };
 // The approved visual defaults apply ONLY when each Clear selector opts in. Mode selectors
 // remain off by default (Frosted unchanged). Valid debug.oulg.sf.* overrides take precedence.
@@ -995,7 +1024,10 @@ static const struct oulg_clear OULG_CLEAR_DEFAULT = {
     1.0f, {0.30f, 0.0f}, 0.75f, 0, 0.0f,
     0, 0.60f, 0.30f, 0.03f, 24.0f, 44.0f, 0.08f, 0.0f, 0, 2.0f, 0.5f, 0, 0,
     0.0f, 96.0f, 0.08f, 12, 0,
-    0, 0, 0.0f};
+    0, 0, 0.0f,
+    0, 0.25f, 0.85f, 0.30f, 0.08f, 0.35f, 1.15f, 0.50f, 16.0f,
+    0.20f, 0.60f, 0.62f, 2.0f, 0.20f, 0.25f,
+    0.40f, 0.18f};
 
 static float oulg_in(float v, float lo, float hi, float fallback) { return v >= lo && v <= hi ? v : fallback; }
 #include "struct.h"
@@ -1003,6 +1035,34 @@ static float oulg_in(float v, float lo, float hi, float fallback) { return v >= 
 static void oulg_fix_optics30(struct oulg_clear *c) {
     if (c->srtonemap != 1 || c->smode != 1 || c->sfilter != 0) c->srtonemap = 0;
     c->qsxfade = oulg_in(c->qsxfade, 0.0f, 1.0f, 0.0f);
+}
+
+// The dialog lens: dome l0 <= 0.6 and the slab cap min(0.5, (0.75 - l0) / 1.5) keep the radial
+// Jacobian 1 - l0 R / hs - 1.5 A >= 0.25 (at most 4x magnification, no fold), as profile 1's bound.
+static float oulg_ix_acap(const struct oulg_clear *c) {
+    float cap = (0.75f - c->ixlens) / 1.5f;
+    return cap < 0.5f ? cap : 0.5f;
+}
+static void oulg_fix_ix(struct oulg_clear *c) {
+    const struct oulg_clear *d = &OULG_CLEAR_DEFAULT;
+    if (c->ixmode != 1) c->ixmode = 0;
+    c->ixlens = oulg_in(c->ixlens, 0.0f, 0.6f, d->ixlens);
+    c->ixband = oulg_in(c->ixband, 0.1f, 1.0f, d->ixband);
+    c->ixamp = oulg_in(c->ixamp, 0.0f, 0.5f, d->ixamp);
+    if (c->ixamp > oulg_ix_acap(c)) c->ixamp = oulg_ix_acap(c);
+    c->ixdisp = oulg_in(c->ixdisp, 0.0f, 0.3f, d->ixdisp);
+    c->ixlift = oulg_in(c->ixlift, 0.0f, 2.0f, d->ixlift);
+    c->ixsat = oulg_in(c->ixsat, 0.5f, 2.0f, d->ixsat);
+    c->ixlight = oulg_in(c->ixlight, 0.0f, 2.0f, d->ixlight);
+    c->ixlwidth = oulg_in(c->ixlwidth, 1.5f, 64.0f, d->ixlwidth);
+    c->ixbody = oulg_in(c->ixbody, 0.0f, 0.6f, d->ixbody);
+    c->ixrim = oulg_in(c->ixrim, 0.0f, 1.0f, d->ixrim);
+    c->ixline = oulg_in(c->ixline, 0.0f, 1.0f, d->ixline);
+    c->ixprism = oulg_in(c->ixprism, 0.0f, 4.0f, d->ixprism);
+    c->ixspec = oulg_in(c->ixspec, 0.0f, 1.0f, d->ixspec);
+    c->ixveil = oulg_in(c->ixveil, 0.0f, 0.6f, d->ixveil);
+    c->ixundim = oulg_in(c->ixundim, 0.0f, 0.95f, d->ixundim);
+    c->ixabsorb = oulg_in(c->ixabsorb, 0.0f, 0.5f, d->ixabsorb);
 }
 
 // Out-of-range values fall back to the starting values; edge > core is lowered to core, and a dome
@@ -1054,6 +1114,7 @@ static void oulg_fix_clear(struct oulg_clear *c) {
     if (c->sdiag != 1 || c->smode != 1) c->sdiag = 0;
     oulg_fix_optics30(c);
     oulg_fix_struct(c);
+    oulg_fix_ix(c);
 }
 
 // Unlocked-shade refraction (smode 1). The Notification Shade's cards draw no compositor optics in
@@ -1600,6 +1661,93 @@ static int oulg_clear_lens(char *out, size_t cap, size_t *at, char *lens, size_t
         && oulg_append(out, cap, at, "%s", body);
 }
 
+// InstallerX operation dialog (ixmode 1). One region carries the whole dialog: r fraction 0.75
+// (kp 9, pf 4), free in every band of both decoders, compiled in only when ixmode is 1. Its field is
+// one continuous lens over the full surface, not a rim on a frosted body:
+//  - a paraxial dome -l0 q R / hs (R = min(hs)): a constant Jacobian diag(1 - l0 R / hs), so the
+//    backdrop is magnified uniformly from the centre outward, with no seam anywhere;
+//  - a bevel slab -n A band G(1 - depth / band) over band = clamp(beta r, 8, r): the displaced cut
+//    at the outline. With A <= (0.75 - l0) / 1.5 the radial Jacobian stays >= 0.25.
+// No disc blur: the region's own blur (set by the app) is all the diffusion, so the refraction
+// stays visible. The material: R and B read at -/+ disp of the texture shift (dispersion grows with
+// the refraction and is 0 at the centre), saturation, the positive tone map 1 - (1 - c)^(1 + lift)
+// (black and white fixed, increasing), then the body lift: luma drawn up toward 0.85 by `body` as
+// the cool light a frosted slab scatters (never darkens; 0 = none). The rim is the lock screen's
+// model with the dialog's own strengths, over the bevel clamp(0.42 r, 16, 56): Schlick reflectance
+// toward a cool environment brighter above (`rim`, tilt 1.42), the thin contour (Gaussian sigma
+// 1.6 px) split by `prism` px into R at the outline, G and B further in (the colours a glass edge
+// throws sideways), and the specular band (`spec`) mid-bevel. Last, the backdrop-reactive light at
+// the outline (lock screen form): a 1.8 px rim 1.1 x light x u plus a veil `veil` x min(light u,
+// 0.55) linear to `lwidth` px, u the edge backdrop's luma above 0.10; black adds none, total <= 0.60.
+#define OULG_IX_LADDER_AT "  oulg_pf = kp >= 6.0 ? 3.0 : kp >= 4.0 ? 2.0 : kp >= 2.0 ? 1.0 : 0.0;\n"
+#define OULG_IX_LADDER_TO "  oulg_pf = kp >= 8.0 ? 4.0 : kp >= 6.0 ? 3.0 : kp >= 4.0 ? 2.0 : kp >= 2.0 ? 1.0 : 0.0;\n" \
+                          "  if (oulg_pf > 3.5) return oulg_ix_field(q, hs, r);\n"
+#define OULG_FS_IX_FIELD_FMT \
+    "highp vec2 oulg_ix_field(highp vec2 q, highp vec2 hs, highp float r) {\n" \
+    "  oulg_k = 1.0;\n" \
+    "  oulg_t = 0.0;\n" \
+    "  oulg_n = vec2(0.0);\n" \
+    "  oulg_grad = 0.0;\n" \
+    "  oulg_br = 0.0;\n" \
+    "  oulg_bw = 1.0;\n" \
+    "  oulg_lw = 0.0;\n" \
+    "  highp vec2 w = abs(q) - (hs - vec2(r));\n" \
+    "  highp vec2 v = max(w, vec2(0.0));\n" \
+    "  highp float l = length(v);\n" \
+    "  highp float depth = r - l - min(max(w.x, w.y), 0.0);\n" \
+    "  highp float band = clamp(%.3f * r, 8.0, r);\n" \
+    "  oulg_bv = band;\n" \
+    "  highp vec2 s = -%.4f * q * (min(hs.x, hs.y) / max(hs, vec2(1.0)));\n" \
+    "  if (l > 0.0) oulg_n = (v / l) * sign(q);\n" \
+    "  if (l <= 0.0 || depth <= 0.0 || depth >= band) return s;\n" \
+    "  oulg_t = 1.0 - depth / band;\n" \
+    "  return s - oulg_n * (%.4f * band * oulg_t * oulg_t * (3.0 - 2.0 * oulg_t));\n" \
+    "}\n"
+#define OULG_FS_IX_GLOBAL "highp vec2 oulg_ixd = vec2(0.0);\n"
+#define OULG_FS_IX_FMT \
+    "mediump vec4 oulg_ix(sampler2D s, highp vec2 uv) {\n" \
+    "  mediump vec4 c = oulg_bspline(s, uv);\n" \
+    "%s" \
+    "  mediump float a = max(c.a, 1e-3);\n" \
+    "  mediump vec3 rgb = c.rgb / a;\n" \
+    "%s" \
+    "  const mediump vec3 w709 = vec3(0.2126, 0.7152, 0.0722);\n" \
+    "  mediump float y = dot(rgb, w709);\n" \
+    "  rgb = clamp(mix(vec3(y), rgb, %.3f), 0.0, 1.0);\n" \
+    "  rgb = 1.0 - pow(1.0 - rgb, vec3(%.3f));\n" \
+    "  y = dot(rgb, w709);\n" \
+    "  rgb += %.3f * 1.6 * rgb * (1.0 - y);\n" \
+    "  highp float dp = max(oulg_dp, 0.0);\n" \
+    "  highp float bevel = clamp(0.42 * oulg_rad, 16.0, 56.0);\n" \
+    "  if (dp < bevel) {\n" \
+    "    highp float tg = 1.0 - dp / bevel;\n" \
+    "    highp float g = tg * tg * (3.0 - 2.0 * tg);\n" \
+    "    mediump float facing = dot(oulg_n, vec2(-0.4512, -0.8924));\n" \
+    "    mediump vec3 env = vec3(0.90, 0.94, 1.0) * mix(0.62, 1.0, 0.5 + 0.5 * facing);\n" \
+    "    rgb = mix(rgb, env, clamp(%.3f * pow(1.0 - cos(1.42 * g), 5.0), 0.0, 1.0));\n" \
+    "%s" \
+    "    highp vec3 o = dp - vec3(0.0, 0.5, 1.0) * %.3f;\n" \
+    "    mediump vec3 line = %.3f * exp(-o * o / 5.12) * (0.7 + 0.3 * max(facing, 0.0));\n" \
+    "    rgb = mix(rgb, vec3(0.97, 0.985, 1.0), clamp(line, 0.0, 1.0));\n" \
+    "    mediump float band = smoothstep(0.30, 0.62, tg) * (1.0 - smoothstep(0.80, 0.95, tg));\n" \
+    "    mediump float lobe = pow(max(facing, 0.0), 3.0) + 0.45 * pow(max(-facing, 0.0), 3.0);\n" \
+    "    rgb += %.3f * 2.0 * band * lobe * rgb * (1.0 - rgb);\n" \
+    "  }\n" \
+    "  c = vec4(clamp(rgb, 0.0, 1.0) * c.a, c.a);\n" \
+    "  if (%.3f <= 0.0) return c;\n" \
+    "  mediump vec4 e = textureLod(s, uv + oulg_eo, 0.0);\n" \
+    "  mediump vec3 er = e.rgb / max(e.a, 1e-3);\n" \
+    "%s" \
+    "  mediump float u = clamp((dot(er, w709) - 0.10) / 0.90, 0.0, 1.0);\n" \
+    "  highp float reach = min(%.3f, max(1.5, 0.90 * oulg_rad));\n" \
+    "  highp float ed = dp / 1.8;\n" \
+    "  mediump float lit = 1.10 * %.3f * u * exp(-0.5 * ed * ed) + %.3f * min(%.3f * u, 0.55) * max(0.0, 1.0 - dp / reach);\n" \
+    "  mediump vec3 cr = c.rgb / max(c.a, 1e-3);\n" \
+    "  cr = 1.0 - (1.0 - cr) * (1.0 - min(lit, 0.60) * clamp(er, 0.0, 1.0));\n" \
+    "  return vec4(cr * c.a, c.a);\n" \
+    "}\n"
+static int oulg_ix_on(const struct oulg_clear *cl) { return cl && cl->ixmode == 1; }
+
 // The shared library for one program. External (camera/video) textures allow neither textureLod nor
 // the filtered path: they get the globals and the field only, and keep their plain sample. With cl
 // NULL or both clear modes 0 and debug <= 2 the text is exactly that of optics 11.
@@ -1612,6 +1760,7 @@ static int oulg_lib_into(char *out, size_t cap, int external, int debug, const s
     if (oulg_struct_on(cl) && !oulg_append(out, cap, &at, "%s", OULG_STRUCT_GLOBAL)) return 0;
     if (wrap && !oulg_append(out, cap, &at, "%s", "highp float oulg_cl;\nhighp vec4 oulg_map;\n")) return 0;
     if (oulg_hu_hl_on(cl) && !oulg_append(out, cap, &at, "%s", "highp float oulg_sd = 0.0;\n")) return 0;
+    if (oulg_ix_on(cl) && !oulg_append(out, cap, &at, "%s", OULG_FS_IX_GLOBAL)) return 0;
     if (!external) {
         if (!oulg_append(out, cap, &at, "%s", OULG_FS_BSPLINE)) return 0;
         for (int i = 0; i < 2; i++) {
@@ -1627,6 +1776,17 @@ static int oulg_lib_into(char *out, size_t cap, int external, int debug, const s
     memcpy(fp, p, sizeof fp);
     if (cl->qsxfade > 0.0f) fp[3].lens = 0.0f;
     if (!oulg_field_text(tmp, OULG_TEXT_CAP, fp)) return 0;
+    if (cl->qsproof == 2 && !oulg_replace_once(tmp, OULG_TEXT_CAP,
+            "    oulg_br = 0.0;\n    oulg_bv = bevel;\n",
+            "    oulg_br = 0.0;\n    oulg_bv = bevel;\n    if (" OULG_GRID6 ") return vec2(0.0);\n")) return 0;
+    if (oulg_ix_on(cl)) {
+        char ix[1536];
+        int n = snprintf(ix, sizeof ix, OULG_FS_IX_FIELD_FMT "highp vec2 oulg_shift(highp vec2 q",
+                         (double) cl->ixband, (double) cl->ixlens, (double) (long) (cl->ixamp * 1e4f) / 1e4);
+        if (n <= 0 || (size_t) n >= sizeof ix
+            || !oulg_replace_once(tmp, OULG_TEXT_CAP, OULG_IX_LADDER_AT, OULG_IX_LADDER_TO)
+            || !oulg_replace_once(tmp, OULG_TEXT_CAP, "highp vec2 oulg_shift(highp vec2 q", ix)) return 0;
+    }
     if (oulg_shade_on(cl)) {
         // The shade field before oulg_shift, which then returns it for profile 2.
         char field[3072], amp[24], cap[24];
@@ -1718,22 +1878,65 @@ static int oulg_lib_into(char *out, size_t cap, int external, int debug, const s
             : oulg_append(out, cap, &at, OULG_FS_EDGE_FMT, (double) p[3].light, (double) p[3].lwidth, (double) p[3].lfloor,
                           (double) p[3].lcap, p[3].lens > 0.0f ? (double) p[3].body : 0.0);
         if (!edge_ok) return 0;
-        if (cl->qsproof == 1) {
+        // The system dim (a black layer at alpha d under the dialog) is undone inside the lens: the
+        // backdrop it covers is c (1 - d), so c is that over (1 - d). Nothing is emitted at d = 0.
+        char undim_rgb[64] = "", undim_er[64] = "";
+        if (oulg_ix_on(cl) && cl->ixundim > 0.0f) {
+            double g = 1.0 / (1.0 - (double) cl->ixundim);
+            snprintf(undim_rgb, sizeof undim_rgb, "  rgb = min(rgb * %.4f, vec3(1.0));\n", g);
+            snprintf(undim_er, sizeof undim_er, "  er = min(er * %.4f, vec3(1.0));\n", g);
+        }
+        // Dispersion (sf.ixdisp): red and blue are read with the same B-spline filter as the base
+        // sample (a bilinear red/blue over a B-spline green split every soft edge into colour even
+        // at zero offset), and only where the surface bends: the offset follows the bevel weight
+        // oulg_t (0 in the flat body, 1 at the rim), not the body's magnification shift, which spread
+        // pastel fringes over the whole card. Nothing is emitted at ixdisp 0.
+        char disp[192] = "";
+        if (oulg_ix_on(cl) && cl->ixdisp > 0.0f)
+            snprintf(disp, sizeof disp,
+                     "  c.r = oulg_bspline(s, uv - %.4f * oulg_t * oulg_ixd).r;\n"
+                     "  c.b = oulg_bspline(s, uv + %.4f * oulg_t * oulg_ixd).b;\n",
+                     (double) cl->ixdisp, (double) cl->ixdisp);
+        // Edge absorption (sf.ixabsorb): at the glass's edge light crosses the most glass, so a thin
+        // band just inside the contour (centre 4 px, sigma 2.5 px; a bevel-wide ramp read as a blurred
+        // edge on the device) keeps a little less of it, more on the side turned from the light. Only over a light backdrop
+        // (luma 0.55 -> 0.85), where the added edge light has nothing left to brighten; colour and dark
+        // backdrops keep the previous rim. Before the contour line, which stays bright on top of it.
+        char absorb[320] = "";
+        if (oulg_ix_on(cl) && cl->ixabsorb > 0.0f)
+            snprintf(absorb, sizeof absorb,
+                     "    mediump float yb = smoothstep(0.55, 0.85, dot(rgb, w709));\n"
+                     "    rgb *= 1.0 - %.4f * exp(-0.08 * (dp - 4.0) * (dp - 4.0)) * (1.0 + 0.35 * max(-facing, 0.0)) * yb;\n",
+                     (double) cl->ixabsorb);
+        if (oulg_ix_on(cl) && !oulg_append(out, cap, &at, OULG_FS_IX_FMT, disp,
+                                           undim_rgb, (double) cl->ixsat, 1.0 + (double) cl->ixlift, (double) cl->ixbody,
+                                           (double) cl->ixrim, absorb, (double) cl->ixprism, (double) cl->ixline, (double) cl->ixspec,
+                                           (double) cl->ixlight, undim_er, (double) cl->ixlwidth, (double) cl->ixlight,
+                                           (double) cl->ixveil, (double) cl->ixlight)) return 0;
+        if (cl->qsproof == 1 || cl->qsproof == 2) {
             static const char edge_head[] = "mediump vec4 oulg_edge(sampler2D s, highp vec2 uv, mediump vec4 c) {\n";
             static const char proof[] =
                 "  if (abs(voulg_tag.y - 125.8125) < 0.025 && abs(voulg_tag.z * 2.0 - 1312.0) <= 3.0"
                 " && abs(voulg_tag.w * 2.0 - 1372.0) <= 3.0 && oulg_dp > 12.0 && oulg_dp < 20.0"
                 " && abs(voulg_vp.x) < 0.4) return vec4(0.0, 0.85, 0.2, 1.0);\n";
             size_t insert = edge_at + sizeof(edge_head) - 1;
-            size_t length = sizeof(proof) - 1;
+            // Hypothesis r/10, pending device validation. Preserve premultiplied alpha.
+            static const char grid[] = "  if (" OULG_GRID6 ") return c * 0.6000;\n";
+            const char *arm = cl->qsproof == 2 ? grid : proof;
+            size_t length = strlen(arm);
             if (at + length >= cap || memcmp(out + edge_at, edge_head, sizeof(edge_head) - 1) != 0) return 0;
             memmove(out + insert + length, out + insert, at - insert + 1);
-            memcpy(out + insert, proof, length);
+            memcpy(out + insert, arm, length);
             at += length;
         }
         const char *slot = debug == 2 ? "if (oulg_on > 0.0 && oulg_pf > 0.5 && oulg_pf < 1.5) return oulg_kg_luma_probe(s, uv);\n"
                          : debug >= 3 ? "if (oulg_on > 0.0) return oulg_map;\n" : "";
         if (!oulg_lens_text(tmp, OULG_TEXT_CAP, p, slot)) return 0;
+        if (oulg_ix_on(cl)
+            && !(oulg_replace_once(tmp, OULG_TEXT_CAP, "(oulg_pf > 2.5 ? oulg_edge(s, uv, texture(s, uv, bias))",
+                                   "(oulg_pf > 3.5 ? oulg_ix(s, uv) : oulg_pf > 2.5 ? oulg_edge(s, uv, texture(s, uv, bias))")
+                 && oulg_replace_once(tmp, OULG_TEXT_CAP, "(oulg_pf > 2.5 ? oulg_edge(s, uv, texture(s, uv))",
+                                      "(oulg_pf > 3.5 ? oulg_ix(s, uv) : oulg_pf > 2.5 ? oulg_edge(s, uv, texture(s, uv))"))) return 0;
         if (oulg_shade_on(cl)
             && !(oulg_replace_once(tmp, OULG_TEXT_CAP, "oulg_tone(texture(s, uv, bias))", "oulg_shade(s, uv)")
                  && oulg_replace_once(tmp, OULG_TEXT_CAP, "oulg_tone(texture(s, uv))", "oulg_shade(s, uv)"))) return 0;
@@ -1792,7 +1995,7 @@ static int oulg_lib(char *out, size_t cap, int external, int debug, const struct
 // diffusion is on by default, and oulg_glowd took the plain library to 12.4-12.8 KiB, past the 25 %
 // headroom of 16 KiB; the 32 KiB buffer is the one the clear libraries already run with.
 static size_t oulg_lib_cap(int debug, const struct oulg_clear *cl, const struct oulg_profile p[OULG_PROFILES]) {
-    return oulg_clear_on(cl, 0) || oulg_clear_on(cl, 1) || oulg_shade_on(cl) || debug >= 3
+    return oulg_clear_on(cl, 0) || oulg_clear_on(cl, 1) || oulg_shade_on(cl) || debug >= 3 || oulg_ix_on(cl)
             || oulg_diffused(p, 0) || oulg_diffused(p, 1) || oulg_diffused(p, 2) ? 32768 : 16384;
 }
 
@@ -1908,6 +2111,7 @@ static char *oulg_rewrite_fragment_cl(const char *src, int debug, const struct o
         "  highp mat2 oulg_ij = inverse(oulg_j);\n"
         "  highp vec2 oulg_ds = oulg_ij * (oulg_s / oulg_hs);\n"
         "  oulg_tc += oulg_tx * oulg_ds.x + oulg_ty * oulg_ds.y;\n"
+        "%s"
         // The edge light's offset, from the shifted sample to the outline, the same way.
 #ifdef OULG_NOWBAR_MOTION
         "  highp vec2 oulg_de = oulg_ij * (oulg_e * oulg_axes / oulg_hs);\n"
@@ -1916,7 +2120,8 @@ static char *oulg_rewrite_fragment_cl(const char *src, int debug, const struct o
 #endif
         "  oulg_eo = oulg_tx * oulg_de.x + oulg_ty * oulg_de.y;\n"
         "}\n",
-        coords, coords, coords, debug == 1 ? "1.0" : "0.0");
+        coords, coords, coords, debug == 1 ? "1.0" : "0.0",
+        oulg_ix_on(&cl) ? "  oulg_ixd = oulg_tx * oulg_ds.x + oulg_ty * oulg_ds.y;\n" : "");
     if (n <= 0 || (size_t) n >= sizeof block) return NULL;
     int external = strstr(src, "samplerExternalOES uTextureSampler_0_S1") != NULL;
     if (oulg_struct_on(&cl)) {
@@ -2042,15 +2247,16 @@ static char *oulg_rewrite_clip_cl(const char *src, int debug, const struct oulg_
         "bool oulg_fixed_ok = " OULG_NOWBAR_FIXED_MATCH("oulg_w", "oulg_hs.y", "oulg_r.y", "oulg_fixed") ";\n"
         "if (oulg_fixed_ok) oulg_nb = oulg_fixed;\n"
         "bool oulg_qt = " OULG_QUICK_TOOLS_MATCH("oulg_w", "oulg_hs.y", "oulg_r.y") ";\n"
-        "if (oulg_xstretch > 0.8 && oulg_xstretch < 1.25 && (oulg_qt || oulg_fixed_ok || "
-            OULG_NOWBAR_MATCH("oulg_w", "oulg_hs.y", "oulg_r.y", "oulg_nb") ")) {\n"
+        "if ((oulg_fixed_ok && oulg_xstretch > 0.5 && oulg_xstretch < 2.0) || "
+            "(oulg_xstretch > 0.8 && oulg_xstretch < 1.25 && (oulg_qt || "
+            OULG_NOWBAR_MATCH("oulg_w", "oulg_hs.y", "oulg_r.y", "oulg_nb") "))) {\n"
         "  oulg_on = 1.0; oulg_dbg = %s;\n"
         "  highp vec2 axes = vec2(oulg_xstretch, 1.0);\n"
         "  highp vec2 c = 0.5 * (%s.xy + %s.zw);\n"
         "  highp vec2 oulg_q = (sk_FragCoord.xy - c) / axes;\n"
         "  highp vec2 oulg_off = (oulg_qt ? "
              "oulg_qt_field(oulg_q, oulg_hs / axes, " OULG_QUICK_TOOLS_RADIUS("oulg_r.y") ") : "
-             "oulg_field(oulg_q, oulg_hs / axes, " OULG_NOWBAR_FIELD_RADIUS("oulg_hs.y", "oulg_nb")
+             "oulg_field(oulg_q, oulg_hs / axes, " OULG_NOWBAR_FIELD_RADIUS_FOR("oulg_hs.y", "oulg_r.y", "oulg_nb")
                 ", " OULG_NOWBAR_K("oulg_nb") ")) * axes;\n"
         "  oulg_e *= axes;\n"
         "%s"
@@ -2105,7 +2311,8 @@ static char *oulg_rewrite_clip_cl(const char *src, int debug, const struct oulg_
         "  oulg_dbg = %s;\n"
         "  highp vec2 oulg_c = 0.5 * (%s.xy + %s.zw);\n"
 #ifdef OULG_NOWBAR_MOTION
-        "  highp float oulg_field_r = oulg_qt ? " OULG_QUICK_TOOLS_RADIUS("oulg_raw_r") " : oulg_nb_ok ? " OULG_NOWBAR_FIELD_RADIUS("oulg_hs.y", "oulg_nb") " : oulg_rph - 0.5;\n"
+        "  highp float oulg_field_r = oulg_qt ? " OULG_QUICK_TOOLS_RADIUS("oulg_raw_r") " : oulg_nb_ok ? "
+             OULG_NOWBAR_FIELD_RADIUS_FOR("oulg_hs.y", "oulg_raw_r", "oulg_nb") " : oulg_rph - 0.5;\n"
         "  highp vec2 oulg_q = sk_FragCoord.xy - oulg_c;\n"
         "  highp vec2 oulg_off = oulg_qt ? oulg_qt_field(oulg_q, oulg_hs, oulg_field_r) : "
              "oulg_field(oulg_q, oulg_hs, oulg_field_r, oulg_kp);\n"
@@ -2124,6 +2331,14 @@ static char *oulg_rewrite_clip_cl(const char *src, int debug, const struct oulg_
         debug == 1 ? "1.0" : "0.0", rect, rect,
         flip ? "  oulg_off.y *= u_skRTFlip.y;\n  oulg_e.y *= u_skRTFlip.y;\n" : "");
     if (n <= 0 || (size_t) n >= sizeof block) return NULL;
+    // The dialog carrier: r x.75 is rph x.25 here (exact in fp16 below 128).
+    if (oulg_ix_on(&cl)
+        && !((ellipse || oulg_replace_once(block, sizeof block, "highp float oulg_kp = (",
+                                           "highp float oulg_kp = (oulg_f > 0.24 && oulg_f < 0.26) ? 9.0 : ("))
+             && oulg_replace_once(block, sizeof block, "  oulg_tc += oulg_dx * oulg_off.x + oulg_dy * oulg_off.y;\n",
+                                  "  oulg_tc += oulg_dx * oulg_off.x + oulg_dy * oulg_off.y;\n"
+                                  "  oulg_ixd = oulg_dx * oulg_off.x + oulg_dy * oulg_off.y;\n"))) return NULL;
+    n = (int) strlen(block);
     if (!ellipse && oulg_struct_on(&cl)) {
         const char *spc = oulg_qs_struct_on(&cl) ? OULG_STRUCT_PANEL_CLIP_QS : OULG_STRUCT_PANEL_CLIP;
         if ((size_t) n + strlen(spc) + 1 > sizeof block) return NULL;

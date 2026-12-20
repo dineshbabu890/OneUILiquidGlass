@@ -94,6 +94,12 @@ final class NowBarIconLease implements LiveSurfaceHooks.CardInk {
         return target != null && target.getDrawable() == applied.get() ? target : null;
     }
 
+    boolean isRejected(ImageView target, String packageName) {
+        return target != null && rejectedView.get() == target
+                && rejectedDrawable.get() == target.getDrawable()
+                && java.util.Objects.equals(rejectedPackage, packageName);
+    }
+
     void cardTone(boolean controlled) {
         cardTone = controlled;
         ImageView target = currentTarget();
@@ -127,16 +133,21 @@ final class NowBarIconLease implements LiveSurfaceHooks.CardInk {
     }
 
     private void sync(ImageView target, boolean glass, String packageName, boolean sample, boolean retainTone) {
-        sync(target, glass, packageName, sample, retainTone, null);
+        sync(target, glass, packageName, sample, retainTone, null, null);
     }
 
     /** Group owns contrast: use its committed ink before publishing a replacement glyph. */
     void syncGroupTone(ImageView target, boolean glass, String packageName, boolean light) {
-        sync(target, glass, packageName, false, true, light);
+        sync(target, glass, packageName, false, true, light, null);
+    }
+
+    /** External owner (e.g. status bar) supplies the exact ink; never sample independently. */
+    void syncExternalInk(ImageView target, boolean glass, String packageName, int color) {
+        sync(target, glass, packageName, false, true, null, color);
     }
 
     private void sync(ImageView target, boolean glass, String packageName, boolean sample,
-                      boolean retainTone, Boolean groupLight) {
+                      boolean retainTone, Boolean groupLight, Integer externalInk) {
         if (!glass || target == null) { restore(); return; }
         if (image.get() == target && target.getDrawable() == applied.get() && applied.get() != null
                 && java.util.Objects.equals(activePackage, packageName)) {
@@ -146,7 +157,8 @@ final class NowBarIconLease implements LiveSurfaceHooks.CardInk {
             }
             transparentDisc(target);
             transparentIconBackground(target);
-            if (groupLight != null) applyTone(groupLight);
+            if (externalInk != null) show(externalInk);
+            else if (groupLight != null) applyTone(groupLight);
             else if (sample) contrast(target);
             return;
         }
@@ -156,7 +168,8 @@ final class NowBarIconLease implements LiveSurfaceHooks.CardInk {
                 && applied.get() != null && java.util.Objects.equals(activePackage, packageName)
                 && lightBackdrop != null;
         Boolean previousBackdrop = groupLight != null ? groupLight : keepTone ? lightBackdrop : null;
-        int previousInk = groupLight != null ? (groupLight ? Color.BLACK : Color.WHITE)
+        int previousInk = externalInk != null ? externalInk
+                : groupLight != null ? (groupLight ? Color.BLACK : Color.WHITE)
                 : keepTone ? ink : Color.WHITE;
         long previousNextSample = keepTone ? nextSample : 0;
         restore();

@@ -1,6 +1,7 @@
 package io.github.igorcv88.oneuiliquidglass.hooks.ongoing;
 
 import android.graphics.Outline;
+import io.github.igorcv88.oneuiliquidglass.glass.BackgroundBlurBridge;
 import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewGroup;
@@ -15,7 +16,7 @@ import java.util.Map;
 import java.util.WeakHashMap;
 
 /**
- * Lens on the lockscreen Now Bar media capsule (NowBarMediaCardView), compact layout only.
+ * Lens on the lockscreen Now Bar media capsule (NowBarMediaCardView), compact layout and encodable transition frames.
  *
  * <p>Evidence (LockMediaProbe, DZIF, 04/11/2026): removing the backgrounds of
  * nowbar_cardview_background and stack_background_cardview (#163) changed nothing on screen;
@@ -37,11 +38,8 @@ import java.util.WeakHashMap;
  * <p>Expanded stays native without tearing the lens down (OULG_LOCK165_CLEAN, DZIF: every
  * expand/collapse removed the layer and built a new one, whose first draw was EMPTY 0x0): the
  * same layer and LiveGlass state are kept, the layer is parked INVISIBLE (its accumulated alpha
- * is 0, so its blur region is not drawn) and fill and stroke get their visibility back. Collapse
- * follows Samsung's setExpandedCardState(false) at once. A full-size blur region during this
- * animation left a trailing oversized bubble on DZIF, so the layer remains parked until the
- * card approaches its last measured compact height. During collapse the native shell stays visible with a translucent fill until the compact
- * lens can take over. A card that is not attached is never synced. The layer is removed only
+ * is 0, so its blur region is not drawn) and fill and stroke get their visibility back. Both directions use the same geometry test. Keep the native
+ * shell intact outside the profile instead of dimming it on collapse. A card that is not attached is never synced. The layer is removed only
  * for gate off, detach, a missing container or an error. Per frame: geometry and reference
  * checks on cached views; the views are resolved by id once per attach.</p>
  */
@@ -92,7 +90,7 @@ final class LockMediaGlass {
         ViewTreeObserver observer;
         String lastNative;
         boolean lastShown;
-        final TransitionFill transition = new TransitionFill();
+        boolean lensGeometry;
         /** Measured in the compact state, never guessed from the expanded CardView. */
         int compactHeight;
         Float compactRadius;
@@ -146,9 +144,15 @@ final class LockMediaGlass {
             boolean compact = compact(k) && compactEnough(c.getWidth(), c.getHeight(), compactHeight)
                     && compactEnough(l.getWidth(), l.getHeight(), compactHeight);
             boolean wasParked = l.getVisibility() != View.VISIBLE;
-            if (compact && glass.tracked(l)) {
-                Object value = NativeShape.call(c, "getRadius");
-                Float radius = value instanceof Float ? (Float) value : null;
+            Object value = NativeShape.call(c, "getRadius");
+            Float radius = value instanceof Float ? (Float) value : null;
+            // Do not learn intermediate heights as compact. Refuse stale layer bounds
+            // and portrait artwork, even if Samsung has already flipped the stack flag.
+            lensGeometry = compact || (radius != null && expandedStacks.containsKey(currentStack)
+                    && c.getWidth() == l.getWidth() && c.getHeight() == l.getHeight()
+                    && k.getWidth() == c.getWidth() && k.getHeight() == c.getHeight()
+                    && BackgroundBlurBridge.supportsMediaTransition(l.getWidth(), l.getHeight(), radius));
+            if (lensGeometry && glass.tracked(l)) {
                 if (wasParked || !java.util.Objects.equals(radius, compactRadius)) {
                     // CardView may have queried an outline while the expanded layout had
                     // not settled. Rebuild its render node outline from the compact layout.
@@ -158,7 +162,7 @@ final class LockMediaGlass {
                 }
                 compactRadius = radius;
             }
-            park(l, !compact);
+            park(l, !lensGeometry);
             if (!glass.tracked(l)) offer(k, c, l);
             LiveGlassDrawable material = glass.glassOf(l);
             decorations(material != null && material.showsGlass());
@@ -227,14 +231,11 @@ final class LockMediaGlass {
             GlassLayer l = layer.get();
             boolean on = shown && k != null && l != null && l.getVisibility() == View.VISIBLE
                     && l.getWidth() > 0 && l.getHeight() > 0
-                    && compact(k) && glass.syncNowBarMediaFade(l);
+                    && lensGeometry && glass.syncNowBarMediaFade(l);
             boolean changed = fill.sync(on) | stroke.sync(on);
-            boolean bridging = shown && !on && l != null && l.getVisibility() == View.INVISIBLE
-                    && collapsing(k);
-            changed |= transition.sync(bridging ? fill.target.get() : null);
             if (changed || on != lastShown) {
                 lastShown = on;
-                Probe.log("LOCK_MEDIA_GLASS", "state=" + (on ? "lens" : bridging ? "transition" : "native") + " fillHidden=" + fill.hidden
+                Probe.log("LOCK_MEDIA_GLASS", "state=" + (on ? "lens" : "native") + " fillHidden=" + fill.hidden
                         + " strokeHidden=" + stroke.hidden + " card=" + id(k));
             }
         }
@@ -247,7 +248,7 @@ final class LockMediaGlass {
                 if (l.getParent() instanceof ViewGroup) ((ViewGroup) l.getParent()).removeView(l);
                 layer = new WeakReference<>(null);
             }
-            transition.sync(null);
+            lensGeometry = false;
             fill.sync(false);
             stroke.sync(false);
             lastShown = false;
@@ -255,10 +256,6 @@ final class LockMediaGlass {
                 lastNative = reason;
                 Probe.log("LOCK_MEDIA_GLASS", "state=native reason=" + reason + " card=" + id(card.get()));
             }
-        }
-
-        private boolean collapsing(View k) {
-            return k != null && Boolean.FALSE.equals(expandedStacks.get(stack.get()));
         }
 
         private boolean compact(View k) {
@@ -269,28 +266,6 @@ final class LockMediaGlass {
             // expanded animation, or the next collapse would redraw its oversized blur region.
             if (close && w > 0 && h > 0 && (compactHeight == 0 || h < compactHeight)) compactHeight = h;
             return close;
-        }
-    }
-
-    /** Keep the native stroke and a translucent fill while the oversized blur region is parked. */
-    static final class TransitionFill {
-        private static final float FILL_SCALE = .35f;
-        private WeakReference<View> target = new WeakReference<>(null);
-        private float nativeAlpha;
-        private float appliedAlpha;
-
-        boolean sync(View next) {
-            View old = target.get();
-            boolean changed = old != next;
-            if (changed) {
-                if (old != null && old.getAlpha() == appliedAlpha) old.setAlpha(nativeAlpha);
-                target = new WeakReference<>(next);
-            }
-            if (next == null || (!changed && next.getAlpha() == appliedAlpha)) return changed;
-            nativeAlpha = next.getAlpha();
-            appliedAlpha = nativeAlpha * FILL_SCALE;
-            next.setAlpha(appliedAlpha);
-            return true;
         }
     }
 

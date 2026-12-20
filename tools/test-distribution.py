@@ -26,6 +26,8 @@ class DistributionTests(unittest.TestCase):
     def test_registry_has_exact_active_reader_coverage(self):
         java=(ROOT/'app/src/main/java/io/github/igorcv88/oneuiliquidglass/glass/Tuning.java').read_text()
         java+=(ROOT/'app/src/main/java/io/github/igorcv88/oneuiliquidglass/glass/QsStyle.java').read_text()
+        # The InstallerX dialog keys (ix.*) are read in the installer process by IxLook.
+        java+=(ROOT/'app/src/main/java/io/github/igorcv88/oneuiliquidglass/diagnostics/installerx/IxLook.java').read_text()
         c=(ROOT/'sfhook/oulg_sf.c').read_text();registry=(ROOT/'app/src/main/java/io/github/igorcv88/oneuiliquidglass/config/SettingsRegistry.java').read_text()
         readers=set(re.findall(r'(?:number|prop|color|iconColor)\("([a-z0-9.]+)"',java))|set(re.findall(r'debug\.oulg\.([a-z0-9.]+)',c))
         specs=set(re.findall(r'add\(new SettingSpec\("([a-z0-9.]+)"',registry))

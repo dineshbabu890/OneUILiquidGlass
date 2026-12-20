@@ -170,4 +170,50 @@ public final class CustomForegroundTest {
         Foreground.apply(row, false, false, tracked);
         assertEquals(0xff202020, text.getCurrentTextColor());
     }
+
+    @Test public void expandedLiveCardIgnoresAncestorBackgroundBehindLiveGlassAndPreservesInnerPrivateSurface() {
+        android.widget.FrameLayout itemRoot = new android.widget.FrameLayout(context);
+        android.widget.FrameLayout stackPip = new android.widget.FrameLayout(context);
+        // Samsung's stack_pip_layout carries an opaque RippleDrawable behind stack_expand_contents.
+        stackPip.setBackground(new ColorDrawable(0xfa3a3a3d));
+        android.widget.FrameLayout expandContents = new android.widget.FrameLayout(context);
+        io.github.igorcv88.oneuiliquidglass.glass.LiveGlassDrawable liveGlass =
+                new io.github.igorcv88.oneuiliquidglass.glass.LiveGlassDrawable(
+                        new GradientDrawable(), new float[8], null,
+                        new io.github.igorcv88.oneuiliquidglass.glass.LiveGlassDrawable.Spec(0.3f, 20, 0x22ffffff, 0x11000000, 1f, 0),
+                        1f);
+        liveGlass.setRegionless(true);
+        expandContents.setBackground(liveGlass);
+
+        android.widget.Chronometer chrono = new android.widget.Chronometer(context);
+        chrono.setTextColor(0xfffcfcff);
+        expandContents.addView(chrono);
+
+        android.widget.FrameLayout privateBadge = new android.widget.FrameLayout(context);
+        privateBadge.setBackground(new ColorDrawable(0xff1e6bff));
+        TextView badgeLabel = new TextView(context);
+        badgeLabel.setTextColor(0xffffffff);
+        privateBadge.addView(badgeLabel);
+        expandContents.addView(privateBadge);
+
+        TextView outsideSibling = new TextView(context);
+        outsideSibling.setTextColor(0xfffcfcff);
+        stackPip.addView(expandContents);
+        stackPip.addView(outsideSibling);
+        itemRoot.addView(stackPip);
+
+        java.util.function.Predicate<android.view.View> prevTone = Foreground.ownsLiveCardTone;
+        java.util.function.BiPredicate<android.view.View, android.view.View> prevFill = Foreground.ownsLiveCardFill;
+        try {
+            Foreground.ownsLiveCardTone = v -> v == itemRoot;
+            Foreground.ownsLiveCardFill = (r, f) -> r == itemRoot && f == expandContents;
+            assertTrue("Chronometer over LiveGlassDrawable must be eligible", Foreground.customSurface(chrono));
+            assertTrue(Foreground.textEligible(chrono));
+            assertFalse("Inner private badge must stay protected", Foreground.customSurface(badgeLabel));
+            assertFalse("Sibling outside LiveGlassDrawable must stay excluded", Foreground.customSurface(outsideSibling));
+        } finally {
+            Foreground.ownsLiveCardTone = prevTone;
+            Foreground.ownsLiveCardFill = prevFill;
+        }
+    }
 }

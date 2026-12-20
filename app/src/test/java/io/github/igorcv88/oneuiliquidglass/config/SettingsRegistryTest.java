@@ -28,6 +28,8 @@ public class SettingsRegistryTest {
                         root().resolve(
                                         "app/src/main/java/io/github/igorcv88/oneuiliquidglass/glass/Tuning.java"));
         java += read(root().resolve("app/src/main/java/io/github/igorcv88/oneuiliquidglass/glass/QsStyle.java"));
+        // The InstallerX operation dialog reads its own live values in InstallerX's process.
+        java += read(root().resolve("app/src/main/java/io/github/igorcv88/oneuiliquidglass/diagnostics/installerx/IxLook.java"));
         Matcher j = Pattern.compile("(?:number|prop|color|iconColor)\\(\"([a-z0-9.]+)\"").matcher(java);
         while (j.find()) readers.add(j.group(1));
         Matcher c =
@@ -219,7 +221,7 @@ public class SettingsRegistryTest {
             {"qs.tiledarkonink", "17202ff2"},
             {"qs.tiledarkoffink", "ffffffe6"},
             {"qs.darkrim", "0.28"},
-            {"qs.edgeblur", "6"},
+            {"qs.edgeblur", "12"},
         };
         for (String[] pair : expected)
             assertEquals(pair[0], pair[1], SettingsRegistry.get(pair[0]).defaultValue);

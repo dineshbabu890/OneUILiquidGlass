@@ -79,7 +79,7 @@ public final class ActivationFixture {
             "popuptone", "1",
             "profile", "lens",
             "qs.darkrim", "0.28",
-            "qs.edgeblur", "6",
+            "qs.edgeblur", "12",
             "qs.fill", "0.85",
             "qs.lightcolor", "ffffffff",
             "qs.lightfill", "0",

@@ -137,13 +137,14 @@ final class WakeGeometry {
             if (lock == null || !lock.isKeyguardLocked() || !"LOCK_SCREEN".equals(String.valueOf(category.invoke(owner))))
                 return false;
             Object data = currentData.get(owner);
-            if (data == null) return false;
+            if (data == null || owner.getWidth() <= 0) return false;
             String scene = WallpaperScene.freshToken(owner.getContext());
             if (scene == null || !scene.startsWith("s")) return false;
             var metrics = owner.getResources().getDisplayMetrics();
             Point real = new Point();
             display.getRealSize(real);
-            String projection = real.x + "x" + real.y + "/" + display.getRotation() + "/" + metrics.densityDpi;
+            String projection = real.x + "x" + real.y + "/" + display.getRotation() + "/" + metrics.densityDpi
+                    + "/width=" + owner.getWidth();
             int type = (int) getType.invoke(data);
             String path = (String) getPath.invoke(data);
             Integer weight = (Integer) getWeight.invoke(data), corners = (Integer) getCorners.invoke(data);
@@ -154,7 +155,7 @@ final class WakeGeometry {
             if (use == null) return false;
             // Once per scene and incoming payload within a wake: a setter that did not take never
             // cancels frame after frame.
-            String attempt = scene + "|" + validHeights(input instanceof List<?> l ? l : null);
+            String attempt = scene + "|" + projection + "|" + validHeights(input instanceof List<?> l ? l : null);
             long now = android.os.SystemClock.uptimeMillis();
             synchronized (WakeGeometry.class) {
                 if (attempt.equals(lastCorrection) && now - lastCorrectionAt < CORRECTION_RETRY_MS) return false;
@@ -265,6 +266,9 @@ final class WakeGeometry {
                 || !ClockHooks.enabled(ProductFlags.CLOCK_GLASS) || data == null
                 || Looper.myLooper() != Looper.getMainLooper() || owner.getClass() != horizontal
                 || !owner.isAttachedToWindow() || mediaExpanded.getBoolean(owner)) return null;
+        // HEGT is relative to the native slot width. Never corroborate or replay
+        // a pre-editor height on an unmeasured or differently sized clock.
+        if (owner.getWidth() <= 0) return null;
         boolean waking = WallpaperScene.wakeGeometryWindow();
         // The native setter may run before SCREEN_ON is delivered or while its owner is invisible.
         // AOD stays native. Only pre-draw of an awake owner can corroborate a cache entry.
@@ -280,7 +284,8 @@ final class WakeGeometry {
         var metrics = owner.getResources().getDisplayMetrics();
         Point real = new Point();
         display.getRealSize(real);
-        String projection = real.x + "x" + real.y + "/" + display.getRotation() + "/" + metrics.densityDpi;
+        String projection = real.x + "x" + real.y + "/" + display.getRotation() + "/" + metrics.densityDpi
+                    + "/width=" + owner.getWidth();
         String scene = WallpaperScene.token(owner.getContext());
         String layout = layoutKey();
         if (!replace) {
