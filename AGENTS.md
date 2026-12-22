@@ -1,6 +1,12 @@
 # OneUILiquidGlass — agent instructions
 
-LSPosed module that applies glass materials to Samsung SystemUI surfaces (`app/`), with an optional SurfaceFlinger live lens (`sfhook/`). Target device: Galaxy S25 Ultra `SM-S938B`, One UI 9 / Android 17, DZIF firmware, ephemeral managerless KernelSU root (RMG Labs + `ksud`) with LSPosed. A reboot drops root. The live lens runs only on fingerprints listed in `sfhook/live/allowed_fingerprints`, read from the device, never derived from a firmware name.
+LSPosed module that applies glass materials to Samsung SystemUI surfaces (`app/`), with an optional SurfaceFlinger live lens (`sfhook/`). Target device: Galaxy S25 Ultra `SM-S938B`, One UI 9 / Android 17, DZIF firmware, ephemeral managerless KernelSU root (RMG Labs or DFReroot + `ksud`) with LSPosed. The live lens runs only on fingerprints listed in `sfhook/live/allowed_fingerprints`, read from the device, never derived from a firmware name.
+
+## Root and reboots
+
+- Every full reboot ends the current root session and returns to the stock SurfaceFlinger. Root may then come back without user action: DFReroot's Early Root can reacquire it during the boot animation when the owner armed it for that boot, and RMG Labs has its own auto root. Neither is guaranteed. Check the current boot (`su -c id`, `boot_id`) instead of assuming root is present or absent.
+- Reacquired root does not reload the live lens: nothing in this app loads it at boot. Read `sf_loaded` from the helper's `status`; an armed Early Root can also trigger a KernelSU soft reboot right after root.
+- `ksud soft-reboot` restarts userspace, not the kernel, and does not inject the SurfaceFlinger library.
 
 ## Maintainer preferences
 
@@ -9,6 +15,7 @@ LSPosed module that applies glass materials to Samsung SystemUI surfaces (`app/`
 - Open PRs ready for review, not draft; do not merge them.
 - A release happens only on explicit request: `release.yml` by manual dispatch, or a change to `.github/release-trigger` on `main`.
 - Report device status precisely: ✅ confirmed on the Galaxy, 🔧 implemented/tested locally, ☐ no physical proof. Passing tests or a ready PR is not device approval.
+- Investigation and implementation are not assigned to different agents. Whoever has the task does whichever the evidence calls for; older logs that reserve diagnosis for another conversation are superseded.
 - Prefer APK-only solutions. Avoid broad hooks, global mutations and speculative aesthetic fixes: establish the cause from evidence first. Do not ask for more blind property trials; investigate the code and validate with screenshots or traces.
 - Keep the official backlog (`docs/qs-backlog-20261028.md`) current.
 

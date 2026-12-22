@@ -16,6 +16,6 @@ Read [the integration procedure](references/integration-procedure.md) for code o
 - Establish one owner each for refraction and illumination per surface. Do not layer an AGSL capture lens or duplicate structural edge over confirmed compositor ownership.
 - Preserve ordinary and custom notification content, color/contrast handling, transitions, P3/HDR and existing unrelated surfaces.
 
-Stop on missing/mismatched contract, uncertain capability, false applied-state reporting, ambiguous ownership, restoration failure or regression. Report exact evidence and leave unsupported activation unavailable instead of pretending success.
+Do not ship a change with a missing or mismatched contract, uncertain capability, false applied-state reporting, ambiguous ownership, a restoration failure or a regression: find the cause, report what stays unresolved with its evidence, and leave unsupported activation unavailable instead of pretending success.
 
 Do not modify root, boot, AVB, KernelSU, integrity settings or device security policies. Never restart SurfaceFlinger automatically. Device installs, payload delivery and any controlled recompilation/restart require explicit user scope and a recovery plan; this skill grants none.
