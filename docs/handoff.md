@@ -1,5 +1,7 @@
 # Handoff — OneUILiquidGlass (2026-10-16)
 
+> Regras permanentes para agentes: [`AGENTS.md`](../AGENTS.md). Este arquivo é histórico datado; em conflito, vale o `AGENTS.md` e o código atual.
+
 ## Continuidade prioritária — 02/11/2026: lente pós-root, live updates e toasts
 
 Este bloco é o **handoff mais recente**. As seções antigas abaixo registram a
