@@ -870,38 +870,6 @@ public final class HeadsUpHooks {
         return !captureAvailable || (sinceUnlockMs >= 0 && sinceUnlockMs <= UNLOCK_HOLD_MS);
     }
 
-    private static final class ShadeDecision {
-        final ToneGrid grid;
-        final int first, last, config;
-        final java.util.Set<Integer> participants;
-        final float luma, bright;
-        final float[] color = new float[3];
-        final Material material;
-
-        ShadeDecision(ToneGrid grid, int first, int last, java.util.Set<Integer> participants, float luma, Material material) {
-            this.grid = grid;
-            this.first = first;
-            this.last = last;
-            this.participants = participants;
-            this.luma = luma;
-            this.material = material;
-            config = Tuning.generation;
-            boolean spatial = last > first;
-            bright = spatial ? grid.bright(first, last) : grid.wholeBright();
-            boolean hasColor = spatial ? grid.color(first, last, color) : grid.wholeColor(color);
-            if (!hasColor) java.util.Arrays.fill(color, luma);
-        }
-
-        boolean sameOptics(ShadeDecision other) {
-            return other != null && config == other.config && spatial() == other.spatial()
-                    && material.veil == other.material.veil && material.swap == other.material.swap
-                    && material.light == other.material.light && luma == other.luma
-                    && Float.compare(bright, other.bright) == 0 && java.util.Arrays.equals(color, other.color);
-        }
-
-        boolean spatial() { return last > first; }
-    }
-
     private java.util.List<State> stateSnapshot() {
         java.util.List<State> snapshot = new ArrayList<>();
         for (WeakReference<State> ref : states.valuesSnapshot()) {
@@ -1180,54 +1148,6 @@ public final class HeadsUpHooks {
     /** Body brightness: a measurement replaced this soon after the opening began eases over BodyRamp.OPENING_MS; its first one is taken at once. */
     private static final long BODY_OPENING_MS = 500L;
 
-    private static final class ShadePalette {
-        final int generation;
-        final long sampledAt;
-        final long configRevision;
-        final int tuningGeneration;
-        final boolean nativeLightText;
-        final float luma;
-        /** The whole capture's p90 luma (NaN unknown): a held palette's provisional body weight needs it. */
-        final float bright;
-        final boolean scene, swap, lightBackdrop;
-        // Box once at publication: Supplier/row consumers must not box the same ink per frame.
-        final Integer ink;
-        final Material material;
-
-        ShadePalette(int generation, ToneGrid grid, boolean scene) {
-            this(generation, grid.takenAt, grid.whole(), wholeBright(grid), scene,
-                    ShadeTone.materialFor(grid.whole(), scene, true));
-        }
-
-        static float wholeBright(ToneGrid grid) {
-            float b = grid == null ? -1f : grid.wholeBright();
-            return b >= 0f ? b : Float.NaN;
-        }
-
-        private ShadePalette(int generation, long sampledAt, float luma, float bright,
-                             boolean scene, Material material) {
-            this.generation = generation;
-            this.sampledAt = sampledAt;
-            this.bright = bright;
-            this.configRevision = io.github.igorcv88.oneuiliquidglass.config.ConfigClient.revision();
-            this.tuningGeneration = Tuning.generation;
-            this.nativeLightText = ShadeTone.lightText();
-            this.luma = luma;
-            this.scene = scene;
-            this.material = material;
-            this.swap = material.swap;
-            // The material already classified the shared scene; no second icon classifier.
-            this.lightBackdrop = material.light;
-            Tuning t = Tuning.get();
-            this.ink = ShelfIconInk.resolve(nativeLightText, swap, lightBackdrop,
-                    t.notificationIconInkMode, t.notificationIconFixedInk,
-                    t.notificationIconLightInk, t.notificationIconDarkInk);
-        }
-
-        ShadePalette heldFor(int generation) {
-            return new ShadePalette(generation, sampledAt, luma, bright, scene, material);
-        }
-    }
 
     private boolean shadeSwap() {
         return shadePalette != null && shadePalette.generation == shadeOpens && shadePalette.swap;

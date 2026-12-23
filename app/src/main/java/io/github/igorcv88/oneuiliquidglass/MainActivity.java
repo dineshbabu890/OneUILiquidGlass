@@ -14,6 +14,7 @@ import android.widget.*;
 import io.github.igorcv88.oneuiliquidglass.config.*;
 import io.github.igorcv88.oneuiliquidglass.config.state.ConfirmedSnapshot;
 import io.github.igorcv88.oneuiliquidglass.i18n.AppLanguage;
+import io.github.igorcv88.oneuiliquidglass.live.DynamicLensTileService;
 import io.github.igorcv88.oneuiliquidglass.live.PlanContradiction;
 import io.github.igorcv88.oneuiliquidglass.live.PublicationPlan;
 import io.github.igorcv88.oneuiliquidglass.ui.*;
@@ -265,9 +266,16 @@ public final class MainActivity extends Activity implements Host {
     }
 
     private void handleIntent(Intent intent) {
-        if (intent != null && "surfaces".equals(intent.getStringExtra("destination"))) {
+        if (intent == null) return;
+        String destination = intent.getStringExtra("destination");
+        if ("surfaces".equals(destination)) {
             nav.select(1, false);
             if (tab != 1) go(1);
+        } else if (DynamicLensTileService.DESTINATION_LENS.equals(destination)) {
+            nav.select(3, false);
+            if (tab != 3) go(3);
+            intent.removeExtra("destination");
+            handler.post(this::openLens);
         }
     }
 

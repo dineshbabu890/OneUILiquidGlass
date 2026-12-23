@@ -29,6 +29,28 @@ public class QsLayerIsolationTest {
         assertEquals(0, q.gridDiagnostic("container", false, 1344, 203));
     }
 
+    @Test public void centerGridMatchesHostWidthRatioAcrossDevices() {
+        // S25 Ultra portrait (1440 px): full-width 1344 matches, half-width 660 does not.
+        assertTrue(QsLayerIsolation.isCenterGridContainer("container", false, 1344, 1440));
+        assertFalse(QsLayerIsolation.isCenterGridContainer("container", false, 660, 1440));
+        // Galaxy Z Fold 8 cover (~1080 px) and unfolded inner (~2184 px).
+        assertTrue(QsLayerIsolation.isCenterGridContainer("container", false, 996, 1080));
+        assertFalse(QsLayerIsolation.isCenterGridContainer("container", false, 480, 1080));
+        assertTrue(QsLayerIsolation.isCenterGridContainer("container", false, 2040, 2184));
+        assertFalse(QsLayerIsolation.isCenterGridContainer("container", false, 1000, 2184));
+        // Popups and non-container roles never match.
+        assertFalse(QsLayerIsolation.isCenterGridContainer("container", true, 1344, 1440));
+        assertFalse(QsLayerIsolation.isCenterGridContainer("slider", false, 1344, 1440));
+        // Missing host width falls back to the validated DZIF portrait width.
+        assertTrue(QsLayerIsolation.isCenterGridContainer("container", false, 1344, 0));
+        assertFalse(QsLayerIsolation.isCenterGridContainer("container", false, 1000, 0));
+
+        QsLayerIsolation q = new QsLayerIsolation();
+        assertNotNull(q.arm("grid-center:96", 200));
+        assertEquals(96, q.gridDiagnostic("container", false, 996, 1080, 201));
+        assertEquals(32, q.gridDiagnostic("container", false, 480, 1080, 201));
+    }
+
     @Test public void gridIsolationDoesNotAffectPopupOrProtectedSurfaces() {
         QsLayerIsolation isolation = new QsLayerIsolation();
         assertNull(isolation.arm("container@1312x1372:96", 200));

@@ -611,4 +611,8 @@
     <string name="installerx_not_installed">InstallerX não instalado</string>
     <string name="installerx_test_only">Build de teste · verificada ao abrir</string>
     <string name="installerx_on">Ligado a partir da próxima abertura do InstallerX · %1$s</string>
+    <string name="lens_tile_label">Lente dinâmica</string>
+    <string name="lens_tile_active">Óptica %1$s · toque para conferir</string>
+    <string name="lens_tile_restore">Inativa · toque para restaurar</string>
+    <string name="lens_tile_unavailable">Indisponível nesta versão</string>
 </resources>

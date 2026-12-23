@@ -51,16 +51,19 @@ explicit, confirmed restart and are reported as pending until then.
 | **Lockscreen** | Blur attached to the card geometry, independent light/dark material, compositor profile when installed; optional glass treatment for the notification overflow pill |
 | **Expanded shade** | Independent card blur, backdrop-dependent tone and text/icon adaptation, with controls to keep cards legible over light and dark content |
 | **Quick Settings (experimental)** | Translucent veil and basal rim on Samsung's Compose containers (not on the circles inside them), inset slider track, active state kept, applied and removed live; separate off-by-default toggle |
+| **Now Bar & Live Updates** | Glass material and optics on eligible ongoing activity pills/cards, compact lockscreen media capsule, and toast messages |
+| **Additional surfaces & apps** | Lockscreen Clock (glass, Apple-style adaptive/date, depth effect), Volume panel, system dialogs, Settings, Keyboard, One Hand Operation+ / Quick Tools, and InstallerX dialogs |
+| **Dynamic Lens QS tile** | Read-only Quick Settings tile reporting whether `debug.oulg.sf.optics` is announced in the current boot and opening the confirmed Dynamic Lens sheet (never restarts SurfaceFlinger automatically) |
 | **Diagnostics** | SystemUI lifecycle and material logs (`OULG`), optional performance/trace logging, compositor logs (`OULG_SF`) and safe fallbacks |
 
 The optical material and the real refraction path are different. APK-only edge highlights simulate the look of a lens; only an eligible compositor shader or a captured sampled backdrop can actually displace content behind a card. The sampled band is motion-gated because capture latency can make moving content appear to trail the card.
 
 ## Requirements and compatibility
 
-- Tested/developed for **Galaxy S25 Ultra SM-S938B**, Android 17 / **One UI 9**. Development was based on `S938BXXUCZZIC`; `S938BXXUCDZIF` is recognized by the optional installer, but matching framework files do **not** substitute for physical APK validation.
-- **LSPosed API 93+**, with scope limited to **System UI** (`com.android.systemui`).
+- Tested/developed for **Galaxy S25 Ultra SM-S938B** (`pa3q`) and **Galaxy Z Fold 8 SM-F971B** (`h8q`), Android 17 / **One UI 9**. Development was based on `S938BXXUCZZIC`; `S938BXXUCDZIF` (OXM/OWO) and `F971BXXS4AZK5` / `F971BXXS5AZL5` (OXM) are on the optional live-lens allowlist, but matching framework files do **not** substitute for physical APK validation.
+- **LSPosed API 93+**, with scope limited to **System UI** (`com.android.systemui`) plus any optional target app packages you enable.
 - **Detailed** notification pop-up style. Brief pop-ups/Edge Lighting are not hooked.
-- **Optional compositor lens only:** root (KernelSU); the firmware fingerprint must be on [the live allowlist](sfhook/live/allowed_fingerprints) (S938BXXUCDZIF). It injects code into SurfaceFlinger and restarts the userspace; it can affect system stability and integrity-sensitive configurations.
+- **Optional compositor lens only:** root (KernelSU); the firmware fingerprint must be on [the live allowlist](sfhook/live/allowed_fingerprints). It injects code into SurfaceFlinger and restarts the userspace; it can affect system stability and integrity-sensitive configurations.
 
 The legacy KernelSU module (`sfhook/module/`, a patched SurfaceFlinger mounted through an overlay metamodule) is no longer published.
 

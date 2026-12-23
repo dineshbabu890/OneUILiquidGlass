@@ -144,19 +144,37 @@ final class QsLayerIsolation {
         return s != null && matches(id, role, w, h, now) ? s.mask & ~7 : 0;
     }
 
+    static final int DZIF_CENTER_WIDTH_PX = 1344;
+    static final float CENTER_WIDTH_RATIO = 0.80f;
+
+    /**
+     * Identifies the full-width central QS grid container across device sizes, foldables, and
+     * orientations (e.g. Fold 8 cover/inner displays or landscape). When {@code hostWidth} is
+     * unavailable, falls back to the validated DZIF portrait width ({@value #DZIF_CENTER_WIDTH_PX} px).
+     */
+    static boolean isCenterGridContainer(String role, boolean popup, int width, int hostWidth) {
+        if (popup || !"container".equals(role) || width <= 0) return false;
+        if (hostWidth > 0) return width >= hostWidth * CENTER_WIDTH_RATIO;
+        return Math.abs(width - DZIF_CENTER_WIDTH_PX) <= SIZE_TOLERANCE;
+    }
+
     int gridDiagnostic(String role, boolean popup, long now) {
-        return gridDiagnostic(role, popup, 0, now);
+        return gridDiagnostic(role, popup, 0, 0, now);
     }
 
     // DZIF portrait: the measured outer width stays at 1344 while the height changes.
     // Report the control regions too so a missing target cannot look like a negative test.
     int gridDiagnostic(String role, boolean popup, int width, long now) {
+        return gridDiagnostic(role, popup, width, 0, now);
+    }
+
+    int gridDiagnostic(String role, boolean popup, int width, int hostWidth, long now) {
         Selector s = selector;
         if (s == null || popup || !active(now)) return 0;
         if (!"container".equals(role) && !"slider".equals(role) && !"media-empty".equals(role)) return 0;
         if ("grid".equals(s.role)) return s.mask;
         if (width <= 0) return 0;
-        boolean center = "container".equals(role) && Math.abs(width - 1344) <= SIZE_TOLERANCE;
+        boolean center = isCenterGridContainer(role, false, width, hostWidth);
         if ("grid-center".equals(s.role)) return center ? s.mask : OBSERVE;
         if ("grid-rest".equals(s.role)) return center ? OBSERVE : s.mask;
         return 0;

@@ -31,4 +31,13 @@ public final class QuickToolsHooksTest {
         assertFalse(QuickToolsHooks.admits("com.android.systemui", "com.android.systemui"));
         assertFalse(QuickToolsHooks.admits(null, pkg));
     }
+
+    @Test public void fallsBackToVerifiedIdsWhenResourcesUnavailable() {
+        QuickToolsHooks.Ids ids = QuickToolsHooks.resolveIds(null, Config.QUICK_TOOLS_PACKAGE);
+        assertFalse(ids.allNamed);
+        assertEquals(0x7f0900ef, ids.container);
+        assertEquals(0x7f070071, ids.cornerRadius);
+        assertEquals(0x7f090211, ids.media);
+        assertEquals(0x7f090081, ids.stroke);
+    }
 }

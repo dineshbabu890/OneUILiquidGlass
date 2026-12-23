@@ -611,4 +611,8 @@
     <string name="installerx_not_installed">InstallerX not installed</string>
     <string name="installerx_test_only">Test build · checked when it opens</string>
     <string name="installerx_on">On from the next InstallerX launch · %1$s</string>
+    <string name="lens_tile_label">Dynamic Lens</string>
+    <string name="lens_tile_active">Optics %1$s · tap to check</string>
+    <string name="lens_tile_restore">Inactive · tap to restore</string>
+    <string name="lens_tile_unavailable">Unavailable in this build</string>
 </resources>
