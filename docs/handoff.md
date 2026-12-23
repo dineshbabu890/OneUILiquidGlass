@@ -1,5 +1,7 @@
 # Handoff — OneUILiquidGlass (2026-10-16)
 
+> Regras permanentes para agentes: [`AGENTS.md`](../AGENTS.md). Este arquivo é histórico datado; em conflito, vale o `AGENTS.md` e o código atual.
+
 ## Continuidade prioritária — 02/11/2026: lente pós-root, live updates e toasts
 
 Este bloco é o **handoff mais recente**. As seções antigas abaixo registram a
@@ -17,12 +19,11 @@ no Galaxy, 🔧 implementado/testado localmente, ☐ sem comprovação física.
   o bundle opcional do SurfaceFlinger exige instalação, selftest e ativação
   explícita após reboot físico. Não presumir que `ksud soft-reboot` aplica a
   biblioteca SF: o aplicativo usa o helper live e sua própria reinjeção.
-- **Divisão de trabalho obrigatória:** na conversa com ChatGPT fazer *toda*
-  investigação, interpretação dos logs, DEX/ABI/estrutura de Views, telemetria,
-  medições e fechamento causal. Enviar ao Work/Cloud Code laudo já concluído
-  para **somente implementar código funcional, adicionar testes e fazer
-  validação estática/local**. Não encarregar o Work de novo diagnóstico no
-  aparelho nem de solicitar logs que podiam ser colhidos antes.
+- **Divisão de trabalho (revogada em 22/12/2026):** a separação fixa entre a
+  conversa que investiga e o agente que só implementa não vale mais, aqui nem
+  nas seções abaixo que a mencionam. Quem recebe a tarefa investiga, implementa
+  e valida conforme ela exigir. Continua válido colher de uma vez os logs
+  necessários, sem pedir ao usuário novas rodadas evitáveis.
 - Para o telefone, fornecer **preferencialmente um único bloco copiável de
   Termux**, idempotente, com marcadores por fase, estado anterior salvo e
   restaurado quando aplicável, coleta mínima e respostas claras. Saída sempre
@@ -35,8 +36,8 @@ no Galaxy, 🔧 implementado/testado localmente, ☐ sem comprovação física.
   falsificáveis → reunir evidência suficiente para diferenciar causas →
   identificar classe/método/ciclo de vida e o caminho correto no firmware DZIF
   → escrever laudo com invariantes, alterações mínimas, regressões e critérios
-  de aceitação. Se a hipótese não estiver fechada, continuar diagnóstico
-  nesta conversa. Evitar hooks amplos, mutações globais e correções estéticas
+  de aceitação. Se a hipótese não estiver fechada, continuar o
+  diagnóstico antes de corrigir. Evitar hooks amplos, mutações globais e correções estéticas
   especulativas. Código pronto em PR **não equivale** a aprovação no aparelho.
 - CI e GitHub Actions: não disparar manualmente; o usuário quer economizar
   minutos. Preferir testes locais e um único build final quando viável. Abrir

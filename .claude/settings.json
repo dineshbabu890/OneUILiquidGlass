@@ -3,9 +3,33 @@
     "allow": [
       "Bash(git add *)",
       "Bash(git commit *)",
-      "Bash(git push *)",
       "Bash(git status*)",
-      "Bash(git log*)"
+      "Bash(git log*)",
+      "Bash(git push origin ccr-*)",
+      "Bash(git push origin claude/*)",
+      "Bash(git push origin codex/*)",
+      "Bash(git push origin clock/*)",
+      "Bash(git push origin feat/*)",
+      "Bash(git push origin fix/*)",
+      "Bash(git push origin diag/*)",
+      "Bash(git push origin diagnostics/*)",
+      "Bash(git push origin docs/*)",
+      "Bash(git push origin test/*)",
+      "Bash(git push origin chore/*)",
+      "Bash(git push -u origin ccr-*)",
+      "Bash(git push -u origin claude/*)",
+      "Bash(git push -u origin codex/*)",
+      "Bash(git push -u origin clock/*)",
+      "Bash(git push -u origin feat/*)",
+      "Bash(git push -u origin fix/*)",
+      "Bash(git push -u origin diag/*)",
+      "Bash(git push -u origin diagnostics/*)",
+      "Bash(git push -u origin docs/*)",
+      "Bash(git push -u origin test/*)",
+      "Bash(git push -u origin chore/*)"
+    ],
+    "deny": [
+      "Bash(git push *main*)"
     ]
   }
 }
