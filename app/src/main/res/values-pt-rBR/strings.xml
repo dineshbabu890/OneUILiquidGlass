@@ -615,4 +615,17 @@
     <string name="lens_tile_active">Óptica %1$s · toque para conferir</string>
     <string name="lens_tile_restore">Inativa · toque para restaurar</string>
     <string name="lens_tile_unavailable">Indisponível nesta versão</string>
+    <string name="preset_curated_section">Estilos prontos</string>
+    <string name="preset_crystal_clear">Cristalino</string>
+    <string name="preset_crystal_clear_desc">Véu leve, desfoque suave e borda óptica nítida</string>
+    <string name="preset_smoked_graphite">Grafite fumê</string>
+    <string name="preset_smoked_graphite_desc">Véu mais denso, desfoque amplo e alto contraste</string>
+    <string name="preset_frosted_oneui">Fosco One UI</string>
+    <string name="preset_frosted_oneui_desc">Equilíbrio entre desfoque e luz de borda no padrão One UI</string>
+    <string name="preset_battery_friendly">Econômico</string>
+    <string name="preset_battery_friendly_desc">Desfoque e óptica mais leves; ativa pausa em bateria baixa</string>
+    <string name="preset_ios27_clear">iOS 27 Transparente</string>
+    <string name="preset_ios27_clear_desc">Vidro óptico ultra transparente, véu mínimo e brilho intenso na borda</string>
+    <string name="preset_ios27_dark">iOS 27 Modo Escuro</string>
+    <string name="preset_ios27_dark_desc">Vidro fumê profundo com reflexos nítidos nas bordas e alto contraste</string>
 </resources>

@@ -59,15 +59,31 @@ public final class OhoHooks {
         }
     }
 
+    private static final long PREFS_REFRESH_MS = 1_000L;
+    private static volatile XSharedPreferences cachedPrefs;
+    private static volatile long lastPrefsCheckAt;
+    private static volatile boolean lastEnabled;
+
     static boolean isEnabled() {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (lastPrefsCheckAt != 0L && now - lastPrefsCheckAt < PREFS_REFRESH_MS) {
+            return lastEnabled;
+        }
+        lastPrefsCheckAt = now;
         try {
-            XSharedPreferences prefs = new XSharedPreferences(Config.PACKAGE, Config.PREFS);
+            XSharedPreferences prefs = cachedPrefs;
+            if (prefs == null) {
+                prefs = new XSharedPreferences(Config.PACKAGE, Config.PREFS);
+                cachedPrefs = prefs;
+            }
             prefs.reload();
             if (prefs.getFile().canRead()) {
-                return prefs.getBoolean(Config.KEY_ENABLED, false)
+                lastEnabled = prefs.getBoolean(Config.KEY_ENABLED, false)
                         && prefs.getBoolean(KEY_ENABLED, true);
+                return lastEnabled;
             }
         } catch (Throwable ignored) {}
+        lastEnabled = false;
         return false;
     }
 

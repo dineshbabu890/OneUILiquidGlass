@@ -615,4 +615,17 @@
     <string name="lens_tile_active">Optics %1$s · tap to check</string>
     <string name="lens_tile_restore">Inactive · tap to restore</string>
     <string name="lens_tile_unavailable">Unavailable in this build</string>
+    <string name="preset_curated_section">Curated presets</string>
+    <string name="preset_crystal_clear">Crystal Clear</string>
+    <string name="preset_crystal_clear_desc">Low veil, lighter blur, crisp optical edge</string>
+    <string name="preset_smoked_graphite">Smoked Graphite</string>
+    <string name="preset_smoked_graphite_desc">Deeper smoked veil, fuller blur, high contrast</string>
+    <string name="preset_frosted_oneui">Frosted One UI</string>
+    <string name="preset_frosted_oneui_desc">Balanced blur and edge lighting matching One UI defaults</string>
+    <string name="preset_battery_friendly">Battery-Friendly Glass</string>
+    <string name="preset_battery_friendly_desc">Lighter blur and optics; enables low-battery pause</string>
+    <string name="preset_ios27_clear">iOS 27 Clear</string>
+    <string name="preset_ios27_clear_desc">Ultra-clear optical glass with minimal veil and bright rim glint</string>
+    <string name="preset_ios27_dark">iOS 27 Dark Mode</string>
+    <string name="preset_ios27_dark_desc">Deep smoked obsidian glass with crisp edge highlights and high contrast</string>
 </resources>

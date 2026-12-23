@@ -63,6 +63,40 @@ final class PresetsSheet extends Sheet {
         });
         card.addView(undo);
         body().addView(card, Ui.match());
+
+        body().addView(Ui.section(activity, t, activity.getString(R.string.preset_curated_section)));
+        LinearLayout curated = Ui.card(activity, t);
+        java.util.List<CuratedPresets.Preset> presets = CuratedPresets.all();
+        for (int i = 0; i < presets.size(); i++) {
+            CuratedPresets.Preset preset = presets.get(i);
+            int[] copy = presetCopy(preset.id);
+            LinearLayout row = Ui.listRow(activity, t, Icon.STAR,
+                    activity.getString(copy[0]),
+                    activity.getString(copy[1]), null);
+            row.setOnClickListener(v -> {
+                try {
+                    String json = preset.encodeV2(device(), versionCode(activity), System.currentTimeMillis());
+                    dismiss();
+                    ImportReview.open(host, json, ConfigRepository.Source.STYLE);
+                } catch (Exception e) {
+                    host.feedback(activity.getString(R.string.preset_save_error));
+                }
+            });
+            curated.addView(row);
+            if (i + 1 < presets.size()) curated.addView(Ui.divider(activity, t, t.dp(72)));
+        }
+        body().addView(curated, Ui.match());
+    }
+
+    private static int[] presetCopy(String id) {
+        switch (id) {
+            case "ios27_clear": return new int[] { R.string.preset_ios27_clear, R.string.preset_ios27_clear_desc };
+            case "ios27_dark": return new int[] { R.string.preset_ios27_dark, R.string.preset_ios27_dark_desc };
+            case "crystal_clear": return new int[] { R.string.preset_crystal_clear, R.string.preset_crystal_clear_desc };
+            case "smoked_graphite": return new int[] { R.string.preset_smoked_graphite, R.string.preset_smoked_graphite_desc };
+            case "battery_friendly": return new int[] { R.string.preset_battery_friendly, R.string.preset_battery_friendly_desc };
+            default: return new int[] { R.string.preset_frosted_oneui, R.string.preset_frosted_oneui_desc };
+        }
     }
 
     /** The installed version, written into backups so a file's defaults can be told from this version's. */

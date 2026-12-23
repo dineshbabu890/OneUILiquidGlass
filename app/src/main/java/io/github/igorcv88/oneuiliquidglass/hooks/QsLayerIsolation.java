@@ -145,7 +145,7 @@ final class QsLayerIsolation {
     }
 
     static final int DZIF_CENTER_WIDTH_PX = 1344;
-    static final float CENTER_WIDTH_RATIO = 0.80f;
+    static final float CENTER_WIDTH_RATIO = io.github.igorcv88.oneuiliquidglass.glass.DeviceProfile.CENTER_GRID_WIDTH_RATIO;
 
     /**
      * Identifies the full-width central QS grid container across device sizes, foldables, and

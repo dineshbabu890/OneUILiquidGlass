@@ -42,6 +42,7 @@ public final class EnergyGovernor {
         m.put(ProductFlags.CLOCK_GEOMETRY, EnergyPolicy.BIT_KEYGUARD);
         m.put(ProductFlags.CLOCK_FILL, EnergyPolicy.BIT_KEYGUARD);
         m.put(ProductFlags.CLOCK_DEPTH, EnergyPolicy.BIT_KEYGUARD);
+        m.put(ProductFlags.CLOCK_DATE, EnergyPolicy.BIT_KEYGUARD);
         FLAG_BITS = Collections.unmodifiableMap(m);
     }
 
