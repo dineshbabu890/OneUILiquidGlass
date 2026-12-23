@@ -48,6 +48,7 @@ public final class DynamicLensTileService extends TileService {
         });
     }
 
+    @android.annotation.SuppressLint("StartActivityAndCollapseDeprecated")
     @Override public void onClick() {
         super.onClick();
         Intent intent = new Intent(this, MainActivity.class)

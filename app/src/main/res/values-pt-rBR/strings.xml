@@ -628,4 +628,9 @@
     <string name="preset_ios27_clear_desc">Vidro óptico ultra transparente, véu mínimo e brilho intenso na borda</string>
     <string name="preset_ios27_dark">iOS 27 Modo Escuro</string>
     <string name="preset_ios27_dark_desc">Vidro fumê profundo com reflexos nítidos nas bordas e alto contraste</string>
+    <string name="preset_preview_section">Prévia do estilo (segure para comparar)</string>
+    <string name="preset_apply_selected">Revisar e aplicar %1$s</string>
+    <string name="surface_cost_title">Telemetria de desempenho (MVP)</string>
+    <string name="surface_cost_desc">Ativações e tempo médio de desenho por superfície (microssegundos; sem estimativa de mWh)</string>
+    <string name="surface_cost_empty">Nenhum tempo coletado ainda. Ative debug.oulg.perf=1 para preencher.</string>
 </resources>

@@ -70,6 +70,7 @@ public final class Perf {
         String line = null, spike = null, frameSpike = null;
         synchronized (Perf.class) {
             stats[slot].add(ns);
+            SurfaceCostTracker.record(NAMES[slot], ns);
             // Capture IO waits for an asynchronous hardware callback off the UI thread.
             // Its expected wall time is in the 5-20 ms range; report that in the histogram,
             // not as dozens of misleading main-thread jank spikes.

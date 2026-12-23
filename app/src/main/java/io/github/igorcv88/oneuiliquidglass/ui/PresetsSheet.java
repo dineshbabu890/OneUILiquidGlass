@@ -64,28 +64,79 @@ final class PresetsSheet extends Sheet {
         card.addView(undo);
         body().addView(card, Ui.match());
 
+        body().addView(Ui.section(activity, t, activity.getString(R.string.preset_preview_section)));
+        io.github.igorcv88.oneuiliquidglass.ui.preview.NotificationPreview preview =
+                new io.github.igorcv88.oneuiliquidglass.ui.preview.NotificationPreview(activity);
+        preview.surface(Controls.Surface.HEADSUP);
+        preview.backdrop(io.github.igorcv88.oneuiliquidglass.ui.preview.NotificationPreview.Backdrop.COLOR);
+        preview.lightTheme(!t.dark);
+        preview.holdToCompare(true);
+        java.util.function.Function<String, String> currentValues = k -> m.repo.overrides().get(k);
+        final CuratedPresets.Preset[] selected = { CuratedPresets.IOS27_CLEAR };
+        preview.values(k -> selected[0].values.getOrDefault(k, currentValues.apply(k)), currentValues);
+        LinearLayout previewCard = Ui.card(activity, t);
+        LinearLayout.LayoutParams previewLp = new LinearLayout.LayoutParams(-1, t.dp(176));
+        previewCard.addView(preview, previewLp);
+        Segmented backdrops = new Segmented(activity, t, new String[] {
+                activity.getString(R.string.preview_color),
+                activity.getString(R.string.preview_grid),
+                activity.getString(R.string.preview_dark),
+                activity.getString(R.string.preview_light)
+        }, 0);
+        backdrops.listener(index -> {
+            io.github.igorcv88.oneuiliquidglass.ui.preview.NotificationPreview.Backdrop[] order = {
+                    io.github.igorcv88.oneuiliquidglass.ui.preview.NotificationPreview.Backdrop.COLOR,
+                    io.github.igorcv88.oneuiliquidglass.ui.preview.NotificationPreview.Backdrop.GRID,
+                    io.github.igorcv88.oneuiliquidglass.ui.preview.NotificationPreview.Backdrop.DARK,
+                    io.github.igorcv88.oneuiliquidglass.ui.preview.NotificationPreview.Backdrop.LIGHT
+            };
+            preview.backdrop(order[Math.max(0, Math.min(order.length - 1, index))]);
+            preview.lightTheme(index == 3);
+        });
+        LinearLayout.LayoutParams segLp = new LinearLayout.LayoutParams(-1, -2);
+        segLp.setMargins(t.dp(12), t.dp(8), t.dp(12), t.dp(12));
+        previewCard.addView(backdrops, segLp);
+        body().addView(previewCard, Ui.match());
+
         body().addView(Ui.section(activity, t, activity.getString(R.string.preset_curated_section)));
         LinearLayout curated = Ui.card(activity, t);
         java.util.List<CuratedPresets.Preset> presets = CuratedPresets.all();
+        android.widget.TextView apply = Ui.button(activity, t,
+                activity.getString(R.string.preset_apply_selected, activity.getString(presetCopy(selected[0].id)[0])),
+                null, Ui.ButtonStyle.FILLED, false);
+        java.util.List<LinearLayout> presetRows = new java.util.ArrayList<>();
         for (int i = 0; i < presets.size(); i++) {
-            CuratedPresets.Preset preset = presets.get(i);
-            int[] copy = presetCopy(preset.id);
-            LinearLayout row = Ui.listRow(activity, t, Icon.STAR,
+            final CuratedPresets.Preset preset = presets.get(i);
+            final int[] copy = presetCopy(preset.id);
+            LinearLayout row = Ui.listRow(activity, t, i == 0 ? Icon.CHECK : Icon.STAR,
                     activity.getString(copy[0]),
                     activity.getString(copy[1]), null);
+            presetRows.add(row);
             row.setOnClickListener(v -> {
-                try {
-                    String json = preset.encodeV2(device(), versionCode(activity), System.currentTimeMillis());
-                    dismiss();
-                    ImportReview.open(host, json, ConfigRepository.Source.STYLE);
-                } catch (Exception e) {
-                    host.feedback(activity.getString(R.string.preset_save_error));
+                selected[0] = preset;
+                preview.values(k -> preset.values.getOrDefault(k, currentValues.apply(k)), currentValues);
+                apply.setText(activity.getString(R.string.preset_apply_selected, activity.getString(copy[0])));
+                for (int j = 0; j < presetRows.size(); j++) {
+                    presetRows.get(j).setAlpha(presets.get(j) == preset ? 1f : 0.72f);
                 }
             });
+            row.setAlpha(i == 0 ? 1f : 0.72f);
             curated.addView(row);
             if (i + 1 < presets.size()) curated.addView(Ui.divider(activity, t, t.dp(72)));
         }
         body().addView(curated, Ui.match());
+        apply.setOnClickListener(v -> {
+            try {
+                String json = selected[0].encodeV2(device(), versionCode(activity), System.currentTimeMillis());
+                dismiss();
+                ImportReview.open(host, json, ConfigRepository.Source.STYLE);
+            } catch (Exception e) {
+                host.feedback(activity.getString(R.string.preset_save_error));
+            }
+        });
+        LinearLayout.LayoutParams applyLp = new LinearLayout.LayoutParams(-1, -2);
+        applyLp.topMargin = t.dp(12);
+        body().addView(apply, applyLp);
     }
 
     private static int[] presetCopy(String id) {

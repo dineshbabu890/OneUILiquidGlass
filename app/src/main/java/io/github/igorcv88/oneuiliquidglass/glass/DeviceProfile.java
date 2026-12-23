@@ -53,6 +53,17 @@ public final class DeviceProfile {
         return fromMetrics(dm.widthPixels, dm.heightPixels, dm.density);
     }
 
+    /** Creates a profile from system {@link DisplayMetrics}, or {@code null} if unavailable. */
+    public static DeviceProfile fromSystem() {
+        try {
+            DisplayMetrics dm = android.content.res.Resources.getSystem().getDisplayMetrics();
+            if (dm == null || !(dm.density > 0f)) return null;
+            return fromMetrics(dm.widthPixels, dm.heightPixels, dm.density);
+        } catch (RuntimeException | LinkageError e) {
+            return null;
+        }
+    }
+
     /** Scales a pixel value tuned at {@value #BASELINE_DPI} dpi to match this display's density. */
     public int scalePx(int baselinePx) {
         if (baselinePx <= 0) return 0;

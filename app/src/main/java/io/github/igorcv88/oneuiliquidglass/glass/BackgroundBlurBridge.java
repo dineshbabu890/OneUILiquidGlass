@@ -280,7 +280,7 @@ public final class BackgroundBlurBridge implements Backdrop {
             Tuning t = Tuning.get();
             int lensPx = lensPx(t.kgBlurRadius, t.semRadiusLens, headsUpLensRoute);
             // LSPosed-only: no lens to leave backdrop detail for, so one full blur everywhere.
-            px = t.live ? t.livePx(lens, keyguard) : lens && lensPx >= 0 ? lensPx : t.semRadius >= 0 ? t.semRadius : GlassSpec.SAMSUNG_RADIUS;
+            px = t.live ? t.livePx(lens, keyguard, DeviceProfile.fromSystem()) : lens && lensPx >= 0 ? lensPx : t.semRadius >= 0 ? t.semRadius : GlassSpec.SAMSUNG_RADIUS;
             // Unlocked-shade refraction (debug.oulg.shaderefract): a region the compositor can refract,
             // tagged profile 2; anything else keeps the untagged region as before. Stage A2: a fade no
             // longer untags (the shade's region is whole or gone, shadefadecut), a scale rides the tag on

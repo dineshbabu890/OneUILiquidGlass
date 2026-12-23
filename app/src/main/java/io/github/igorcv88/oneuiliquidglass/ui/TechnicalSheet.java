@@ -103,6 +103,18 @@ final class TechnicalSheet extends Sheet {
         copy.setOnClickListener(v -> host.copy(report.get()));
         card.addView(copy);
         body.addView(card, Ui.match());
+
+        body.addView(Ui.section(a, t, a.getString(R.string.surface_cost_title)));
+        LinearLayout costCard = Ui.card(a, t);
+        String summary = io.github.igorcv88.oneuiliquidglass.diagnostics.SurfaceCostTracker.formatSummary();
+        String desc = summary.isEmpty() ? a.getString(R.string.surface_cost_empty) : summary;
+        LinearLayout costRow = Ui.listRow(a, t, Icon.INFO, a.getString(R.string.surface_cost_desc), desc, null);
+        costRow.setOnClickListener(v -> {
+            String text = io.github.igorcv88.oneuiliquidglass.diagnostics.SurfaceCostTracker.formatSummary();
+            host.copy(text.isEmpty() ? a.getString(R.string.surface_cost_empty) : text);
+        });
+        costCard.addView(costRow);
+        body.addView(costCard, Ui.match());
     }
 
     private void bindRows() {

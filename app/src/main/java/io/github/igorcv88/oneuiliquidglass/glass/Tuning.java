@@ -748,6 +748,12 @@ public final class Tuning {
     }
     public int livePx(boolean lens, boolean keyguard) { return livePx(liveRadius, liveShadeRadius, kgBlurRadius, lens, keyguard); }
 
+    /** Density-proportional APK blur radius using {@link DeviceProfile}; null returns baseline px. */
+    public int livePx(boolean lens, boolean keyguard, DeviceProfile profile) {
+        int raw = livePx(lens, keyguard);
+        return profile == null ? raw : profile.scalePx(raw);
+    }
+
     /**
      * The knobs, read again at most once a second or when the app's config changes. Reading them
      * builds a new Tuning from about a hundred properties and compares its whole description; that
