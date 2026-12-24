@@ -30,18 +30,36 @@ jobs:
           ANDROID_NDK="$ANDROID_HOME/ndk/${NDK_VERSION}" sh sfhook/build.sh
           sh sfhook/tools/live_check.sh
 
-      - name: Restore permanent debug keystore
+      - name: Restore and verify permanent debug keystore
         env:
           DEBUG_KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_B64 }}
         run: |
           set -euo pipefail
-          mkdir -p ~/.android
-          if [ -n "$DEBUG_KEYSTORE_B64" ]; then
-            echo "$DEBUG_KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
-          else
-            echo "ERROR: DEBUG_KEYSTORE_B64 secret is missing!" >&2
+          if [ -z "$DEBUG_KEYSTORE_B64" ]; then
+            echo "::error::DEBUG_KEYSTORE_B64 secret is missing!" >&2
             exit 1
           fi
+          KS="$RUNNER_TEMP/debug.keystore"
+          printf '%s' "$DEBUG_KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > "$KS"
+          mkdir -p "$HOME/.android"
+          cp "$KS" "$HOME/.android/debug.keystore"
+
+          # Verify the keystore is readable and record its exact SHA-256 so we can assert
+          # the final APK was actually signed with it (never a throwaway runner key).
+          EXPECTED_SHA256="$(
+            keytool -list -v -keystore "$KS" -storepass android -alias androiddebugkey \
+              | sed -n 's/^[[:space:]]*SHA256:[[:space:]]*//p' \
+              | head -n 1 \
+              | tr -d ':' \
+              | tr '[:upper:]' '[:lower:]'
+          )"
+          if [ -z "$EXPECTED_SHA256" ]; then
+            echo "::error::Failed to read androiddebugkey SHA256 from DEBUG_KEYSTORE_B64!" >&2
+            exit 1
+          fi
+          echo "EXPECTED_APK_SHA256=$EXPECTED_SHA256" >> "$GITHUB_ENV"
+          echo "DEBUG_KEYSTORE_PATH=$KS" >> "$GITHUB_ENV"
+          echo "Restored debug keystore SHA-256: $EXPECTED_SHA256"
 
       - name: Cache Gradle dependencies
         uses: actions/cache@v4
@@ -57,7 +75,31 @@ jobs:
         run: |
           set -euo pipefail
           chmod +x gradlew
-          ./gradlew :app:assembleDebug --no-daemon
+          VERSION_CODE=$((1000 + GITHUB_RUN_NUMBER))
+          VERSION_NAME="0.1.${GITHUB_RUN_NUMBER}-fork"
+          echo "Building versionCode=$VERSION_CODE versionName=$VERSION_NAME"
+          ./gradlew :app:assembleDebug --no-daemon \
+            -PdebugKeystorePath="$DEBUG_KEYSTORE_PATH" \
+            -PreleaseVersionCode="$VERSION_CODE" \
+            -PreleaseVersionName="$VERSION_NAME"
+
+      - name: Verify APK signature matches permanent keystore
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          ACTUAL_SHA256="$(
+            "$APKSIGNER" verify --print-certs "$APK" \
+              | sed -n 's/^Signer #1 certificate SHA-256 digest:[[:space:]]*//p' \
+              | head -n 1 \
+              | tr '[:upper:]' '[:lower:]'
+          )"
+          echo "Actual APK signer SHA-256:   $ACTUAL_SHA256"
+          echo "Expected keystore SHA-256:   $EXPECTED_APK_SHA256"
+          if [ "$ACTUAL_SHA256" != "$EXPECTED_APK_SHA256" ]; then
+            echo "::error::APK signature mismatch! Refusing to upload APK signed with wrong key." >&2
+            exit 1
+          fi
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

@@ -54,7 +54,20 @@ android {
             }
         }
     }
-    buildTypes { release { minifyEnabled false } }
+    def debugKeystorePath = findProperty('debugKeystorePath') as String
+    if (debugKeystorePath) {
+        signingConfigs {
+            debug {
+                storeFile file(debugKeystorePath)
+                storePassword((findProperty('debugStorePassword') ?: 'android') as String)
+                keyAlias((findProperty('debugKeyAlias') ?: 'androiddebugkey') as String)
+                keyPassword((findProperty('debugKeyPassword') ?: 'android') as String)
+            }
+        }
+    }
+    buildTypes {
+        release { minifyEnabled false }
+    }
     // SurfaceFlinger live bundle (sfhook/build.sh writes assets/sfhook/ there). A build without
     // the NDK step has no bundle, and the app shows the feature as unavailable (SfLive.bundled).
     sourceSets { main {
