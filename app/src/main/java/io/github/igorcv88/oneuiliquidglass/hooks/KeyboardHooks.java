@@ -19,6 +19,8 @@ import android.graphics.drawable.DrawableContainer;
 import android.graphics.drawable.DrawableWrapper;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.graphics.drawable.ShapeDrawable;
 import android.inputmethodservice.InputMethodService;
 import android.os.SystemClock;
 import android.util.SparseArray;
@@ -31,6 +33,7 @@ import android.view.Window;
 import android.widget.ImageView;
 import android.widget.PopupWindow;
 import android.widget.TextView;
+import java.lang.ref.WeakReference;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -70,11 +73,15 @@ public final class KeyboardHooks {
     private static volatile boolean installed;
     private static volatile boolean isGboard;
     private static volatile String lastSummary = "";
+    private static volatile String lastHoneyDumpKey = "";
     private static final Set<View> trackedDecors = Collections.newSetFromMap(new WeakHashMap<>());
+    private static final Set<View> preDrawBoards = Collections.newSetFromMap(new WeakHashMap<>());
+    private static final WeakHashMap<View, List<WeakReference<View>>> boardStrips = new WeakHashMap<>();
     private static final WeakHashMap<View, Drawable> blurDrawables = new WeakHashMap<>();
     private static final WeakHashMap<View, Object> blurVris = new WeakHashMap<>();
     private static final WeakHashMap<View, Integer> originalPanelColors = new WeakHashMap<>();
     private static final WeakHashMap<View, Drawable> originalKeyBgs = new WeakHashMap<>();
+    private static final WeakHashMap<View, Drawable> originalFgs = new WeakHashMap<>();
     private static final SparseArray<View> downKeys = new SparseArray<>();
     private static final long PREFS_TTL_MS = 400L;
     private static volatile XSharedPreferences cachedXPrefs;
@@ -149,6 +156,8 @@ public final class KeyboardHooks {
                 Class<?> imsCls = XposedHelpers.findClass("android.inputmethodservice.InputMethodService", cl);
                 XposedBridge.hookAllMethods(imsCls, "onCreateInputView", onService);
                 XposedBridge.hookAllMethods(imsCls, "onStartInputView", onService);
+                XposedBridge.hookAllMethods(imsCls, "onStartCandidatesView", onService);
+                XposedBridge.hookAllMethods(imsCls, "setCandidatesView", onService);
                 XposedBridge.hookAllMethods(imsCls, "onWindowShown", onService);
                 XposedBridge.hookAllMethods(imsCls, "onWindowHidden", onHidden);
             } catch (Throwable t) {
@@ -160,6 +169,7 @@ public final class KeyboardHooks {
                 try {
                     XposedBridge.hookAllMethods(hbService, "onCreateInputView", onService);
                     XposedBridge.hookAllMethods(hbService, "onStartInputView", onService);
+                    XposedBridge.hookAllMethods(hbService, "onStartCandidatesView", onService);
                     XposedBridge.hookAllMethods(hbService, "onWindowShown", onService);
                     XposedBridge.hookAllMethods(hbService, "onWindowHidden", onHidden);
                 } catch (Throwable t) {
@@ -205,12 +215,22 @@ public final class KeyboardHooks {
     private static void hookPopupWindows() {
         try {
             XC_MethodHook onShow = new XC_MethodHook() {
+                @Override protected void beforeHookedMethod(MethodHookParam param) {
+                    if (isGboard || !(param.thisObject instanceof PopupWindow)) return;
+                    PopupWindow pw = (PopupWindow) param.thisObject;
+                    View content = pw.getContentView();
+                    if (content == null) return;
+                    try { pw.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT)); } catch (Throwable ignored) {}
+                    stylePopupView(content);
+                }
+
                 @Override protected void afterHookedMethod(MethodHookParam param) {
                     if (isGboard || !(param.thisObject instanceof PopupWindow)) return;
                     PopupWindow pw = (PopupWindow) param.thisObject;
                     View content = pw.getContentView();
                     if (content == null) return;
-                    content.post(() -> stylePopupView(content));
+                    clearOpaqueAncestors(content);
+                    stylePopupView(content);
                 }
             };
             XposedBridge.hookAllMethods(PopupWindow.class, "showAsDropDown", onShow);
@@ -336,7 +356,7 @@ public final class KeyboardHooks {
     private static final WeakHashMap<View, Runnable> pendingStripRefresh = new WeakHashMap<>();
 
     private static void scheduleSuggestionRefresh(View board, boolean dark, Prefs p) {
-        if (isGboard || !p.enabled || !p.smoothSuggestions || board == null) return;
+        if (isGboard || !p.enabled || board == null) return;
         Runnable prev = pendingStripRefresh.get(board);
         if (prev != null) board.removeCallbacks(prev);
         Runnable task = () -> {
@@ -345,24 +365,22 @@ public final class KeyboardHooks {
                 boolean nowDark = (board.getResources().getConfiguration().uiMode
                         & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
                 Prefs nowP = readPrefs(nowDark);
-                if (!nowP.enabled || !nowP.smoothSuggestions) return;
-                BoardViews bv = new BoardViews();
-                bv.board = board;
-                collectBoardChildren(board, bv);
-                if (bv.toolbar != null && bv.toolbar.isShown()) {
-                    styleToolbarAndSuggestions(bv.toolbar, nowDark, nowP);
-                } else if (board instanceof ViewGroup) {
-                    ViewGroup bg = (ViewGroup) board;
-                    for (int i = 0; i < bg.getChildCount(); i++) {
-                        View child = bg.getChildAt(i);
-                        if (child == null || !child.isShown()) continue;
-                        String entry = entryName(child).toLowerCase(Locale.ROOT);
-                        if (entry.contains("toolbar") || entry.contains("beehive")
-                                || entry.contains("candidate") || entry.contains("suggestion")
-                                || entry.contains("prediction") || entry.contains("header")) {
-                            styleToolbarAndSuggestions(child, nowDark, nowP);
+                if (!nowP.enabled) return;
+                List<WeakReference<View>> strips = boardStrips.get(board);
+                if (strips != null && !strips.isEmpty()) {
+                    for (int i = 0; i < strips.size(); i++) {
+                        View s = strips.get(i).get();
+                        if (s != null && s.isShown()) {
+                            makeTransparent(s);
+                            styleToolbarAndSuggestions(s, nowDark, nowP);
                         }
                     }
+                } else if (board instanceof ViewGroup) {
+                    float dp = board.getResources().getDisplayMetrics().density;
+                    List<View> found = new ArrayList<>();
+                    collectAndStyleHoneyStrips((ViewGroup) board, board, board.getWidth(),
+                            board.getHeight(), dp, nowDark, nowP, found, 0);
+                    if (!found.isEmpty()) updateBoardStrips(board, found);
                 }
             } catch (Throwable ignored) {}
         };
@@ -457,7 +475,7 @@ public final class KeyboardHooks {
     }
 
     private static void stylePopupView(View content) {
-        if (content == null || !content.isShown() || content.getWidth() <= 0 || content.getHeight() <= 0) return;
+        if (content == null) return;
         try {
             boolean dark = (content.getResources().getConfiguration().uiMode
                     & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
@@ -465,6 +483,8 @@ public final class KeyboardHooks {
             if (!p.enabled) return;
             float density = content.getResources().getDisplayMetrics().density;
             float radius = 16f * density;
+            stripInnerFills(content, 0);
+            stripKeyForeground(content);
             Drawable bg = content.getBackground();
             if (bg instanceof KeyboardGlassKeyDrawable) {
                 KeyboardGlassKeyDrawable kd = (KeyboardGlassKeyDrawable) bg;
@@ -477,6 +497,9 @@ public final class KeyboardHooks {
                         p.refraction, p.reflection, false, false);
                 kd.setPopupPanelMode(p.popupOpacityEnabled, p.popupOpacity, radius);
                 content.setBackground(kd);
+            }
+            if (content.getBackgroundTintList() != null) {
+                content.setBackgroundTintList(null);
             }
         } catch (Throwable ignored) {}
     }
@@ -549,61 +572,53 @@ public final class KeyboardHooks {
                 attachGboardKey(key, dark, p);
             }
         } else {
-            // Single seamless blur + backdrop-density glass slab on the whole board so there is
-            // zero opaque black bar between the suggestions/toolbar strip and the keys (matching
-            // vortexnode/GboardSamsung).
-            blurOk = attachPanel(bv.board, topRadiusPx, true, dark, p);
+            List<View> detectedStrips = new ArrayList<>();
+            float dp = bv.board.getResources().getDisplayMetrics().density;
+
+            // Check siblings/containers ABOVE HoneyBoardLayout (e.g. candidatesArea / toolbar wrapper).
+            List<View> externalStrips = findExternalSuggestionStrips(decor, bv.board, dp);
+            boolean hasExternalStrip = !externalStrips.isEmpty();
+
+            // Single seamless glass slab behind the whole board (if an external strip sits above it,
+            // give that strip the rounded top corners and keep the board flush underneath).
+            blurOk = attachPanel(bv.board, hasExternalStrip ? 0f : topRadiusPx, !hasExternalStrip, dark, p);
+
+            for (View ext : externalStrips) {
+                makeTransparent(ext);
+                attachPanel(ext, topRadiusPx, true, dark, p);
+                styleToolbarAndSuggestions(ext, dark, p);
+                detectedStrips.add(ext);
+            }
 
             if (bv.toolbar != null && bv.toolbar.isShown()
                     && bv.toolbar.getWidth() > 0 && bv.toolbar.getHeight() > 0) {
                 makeTransparent(bv.toolbar);
                 styleToolbarAndSuggestions(bv.toolbar, dark, p);
+                detectedStrips.add(bv.toolbar);
             }
 
             if (bv.keyboardHolder != null && bv.keyboardHolder.getWidth() > 0 && bv.keyboardHolder.getHeight() > 0) {
                 makeTransparent(bv.keyboardHolder);
                 if (bv.keyboardHolder instanceof ViewGroup) {
                     clearOpaqueFullBleedChildren((ViewGroup) bv.keyboardHolder,
-                            bv.keyboardHolder.getWidth(), bv.keyboardHolder.getHeight(), 0);
+                            bv.keyboardHolder.getWidth(), bv.keyboardHolder.getHeight(), dp, 0);
                 }
             }
 
-            // Clear any other full-bleed opaque bars/strips inside HoneyBoardLayout (candidate bar,
-            // suggestion container, divider hairlines, theme backdrop images).
+            // Recursively locate & clear any suggestion/toolbar/candidate bars inside HoneyBoardLayout
+            // by BOTH class/resource name AND top-band geometry.
             if (bv.board instanceof ViewGroup) {
-                ViewGroup boardGroup = (ViewGroup) bv.board;
-                int boardW = boardGroup.getWidth();
-                int boardH = boardGroup.getHeight();
-                for (int i = 0; i < boardGroup.getChildCount(); i++) {
-                    View child = boardGroup.getChildAt(i);
-                    if (child == null || !child.isShown() || child.getWidth() <= 0 || child.getHeight() <= 0) continue;
-                    String entry = entryName(child).toLowerCase(Locale.ROOT);
-                    String cls = child.getClass().getSimpleName().toLowerCase(Locale.ROOT);
-                    boolean isStrip = child == bv.toolbar || containsView(child, bv.toolbar)
-                            || entry.contains("toolbar") || entry.contains("beehive")
-                            || entry.contains("candidate") || entry.contains("suggestion")
-                            || entry.contains("prediction") || entry.contains("header")
-                            || cls.contains("candidate") || cls.contains("suggestion")
-                            || cls.contains("toolbar") || cls.contains("beehive");
-                    if (isStrip) {
-                        makeTransparent(child);
-                        styleToolbarAndSuggestions(child, dark, p);
-                    } else if (child == bv.keyboardHolder || containsView(child, bv.keyboardHolder)) {
-                        makeTransparent(child);
-                    } else {
-                        if (child.getWidth() >= boardW * 0.65f) {
-                            makeTransparent(child);
-                        }
-                        if (child instanceof ViewGroup) {
-                            clearOpaqueFullBleedChildren((ViewGroup) child, boardW, boardH, 0);
-                        }
-                    }
-                }
+                collectAndStyleHoneyStrips((ViewGroup) bv.board, bv.board, bv.board.getWidth(),
+                        bv.board.getHeight(), dp, dark, p, detectedStrips, 0);
             }
 
             for (View key : bv.keys) {
                 attachKey(key, dark, p);
             }
+
+            updateBoardStrips(bv.board, detectedStrips);
+            installPreDrawGuard(bv.board);
+            dumpHoneyBoardOnce(decor, bv, externalStrips, dp);
         }
 
         if (bv.genericGboard && lastSummary.isEmpty() && bv.board instanceof ViewGroup) {
@@ -787,8 +802,8 @@ public final class KeyboardHooks {
         return false;
     }
 
-    private static void clearOpaqueFullBleedChildren(ViewGroup group, int panelW, int panelH, int depth) {
-        if (depth > 3) return;
+    private static void clearOpaqueFullBleedChildren(ViewGroup group, int panelW, int panelH, float dp, int depth) {
+        if (depth > 5) return;
         for (int i = 0; i < group.getChildCount(); i++) {
             View c = group.getChildAt(i);
             if (c == null || !c.isShown()) continue;
@@ -796,18 +811,214 @@ public final class KeyboardHooks {
             if (cls.contains("keyview") || cls.contains("button") || cls.contains("bubble") || cls.contains("popup")) {
                 continue;
             }
-            boolean fullBleed = c.getWidth() >= panelW * 0.8f && c.getHeight() >= panelH * 0.5f;
-            if (fullBleed) {
-                Drawable bg = c.getBackground();
-                if (bg != null && !(bg instanceof GlassSlabDrawable)
-                        && !(bg instanceof ColorDrawable && ((ColorDrawable) bg).getAlpha() == 0)) {
-                    c.setBackground(new ColorDrawable(Color.TRANSPARENT));
-                }
+            boolean wideBand = c.getWidth() >= panelW * 0.65f
+                    && (c.getHeight() >= Math.round(16f * dp) || c.getHeight() <= Math.round(4f * dp));
+            if (wideBand) {
+                makeTransparent(c);
             }
             if (c instanceof ViewGroup) {
-                clearOpaqueFullBleedChildren((ViewGroup) c, panelW, panelH, depth + 1);
+                clearOpaqueFullBleedChildren((ViewGroup) c, panelW, panelH, dp, depth + 1);
             }
         }
+    }
+
+    private static boolean isStripName(View v) {
+        String entry = entryName(v).toLowerCase(Locale.ROOT);
+        String cls = v.getClass().getName().toLowerCase(Locale.ROOT);
+        return entry.contains("toolbar") || entry.contains("beehive")
+                || entry.contains("candidate") || entry.contains("suggestion")
+                || entry.contains("prediction") || entry.contains("header")
+                || entry.contains("nudge") || entry.contains("inline")
+                || entry.contains("quick_option") || entry.contains("strip")
+                || cls.contains("candidate") || cls.contains("suggestion")
+                || cls.contains("toolbar") || cls.contains("beehive")
+                || cls.contains("smartcandidate") || cls.contains("textboard");
+    }
+
+    private static boolean hasHoneyKeyDescendant(View v, int depth) {
+        if (v == null || depth > 6) return false;
+        if (v.getClass().getName().endsWith("HoneyTeaKeyView")) return true;
+        if (v instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) v;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                if (hasHoneyKeyDescendant(vg.getChildAt(i), depth + 1)) return true;
+            }
+        }
+        return false;
+    }
+
+    /** Finds suggestion/toolbar strips placed OUTSIDE/ABOVE HoneyBoardLayout (e.g. candidatesArea siblings). */
+    private static List<View> findExternalSuggestionStrips(View decor, View board, float dp) {
+        List<View> found = new ArrayList<>();
+        if (decor == null || board == null) return found;
+        int[] boardLoc = new int[2];
+        board.getLocationOnScreen(boardLoc);
+        int boardTop = boardLoc[1];
+        int boardW = board.getWidth();
+        int minH = Math.round(24f * dp);
+        int maxH = Math.round(120f * dp);
+
+        // 1. Direct Android candidatesArea container if visible.
+        View candArea = decor.findViewById(android.R.id.candidatesArea);
+        if (candArea != null && candArea.isShown() && candArea.getHeight() >= minH
+                && candArea != board && !containsView(candArea, board)) {
+            found.add(candArea);
+        }
+
+        // 2. Any sibling/uncle immediately above HoneyBoardLayout matching width & strip height.
+        ViewParent p = board.getParent();
+        int hops = 0;
+        while (p instanceof ViewGroup && hops++ < 4) {
+            ViewGroup pg = (ViewGroup) p;
+            for (int i = 0; i < pg.getChildCount(); i++) {
+                View sib = pg.getChildAt(i);
+                if (sib == null || !sib.isShown() || sib == board || containsView(sib, board)) continue;
+                int w = sib.getWidth(), h = sib.getHeight();
+                if (w < boardW * 0.65f || h < minH || h > maxH) continue;
+                int[] loc = new int[2];
+                sib.getLocationOnScreen(loc);
+                int bottom = loc[1] + h;
+                if (bottom >= boardTop - Math.round(12f * dp) && bottom <= boardTop + Math.round(20f * dp)) {
+                    if (!found.contains(sib) && !hasHoneyKeyDescendant(sib, 0)) {
+                        found.add(sib);
+                    }
+                }
+            }
+            p = pg.getParent();
+        }
+        return found;
+    }
+
+    /** Recursively finds and styles toolbar/suggestion strips inside HoneyBoardLayout by name or top-band geometry. */
+    private static void collectAndStyleHoneyStrips(
+            ViewGroup group, View board, int boardW, int boardH, float dp,
+            boolean dark, Prefs p, List<View> outStrips, int depth) {
+        if (depth > 6) return;
+        int[] boardLoc = new int[2];
+        board.getLocationOnScreen(boardLoc);
+        int boardTop = boardLoc[1];
+        int topBandMaxY = boardTop + Math.round(boardH * 0.34f);
+        int minStripH = Math.round(24f * dp);
+        int maxStripH = Math.round(110f * dp);
+
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View child = group.getChildAt(i);
+            if (child == null || !child.isShown() || child.getWidth() <= 0 || child.getHeight() <= 0) continue;
+            if (child.getClass().getName().endsWith("HoneyTeaKeyView")) continue;
+
+            int w = child.getWidth(), h = child.getHeight();
+            int[] loc = new int[2];
+            child.getLocationOnScreen(loc);
+            boolean inTopBand = loc[1] < topBandMaxY && (loc[1] + h) <= topBandMaxY + Math.round(16f * dp);
+            boolean wide = w >= boardW * 0.65f;
+            boolean stripHeight = h >= minStripH && h <= maxStripH;
+            boolean hasKeys = hasHoneyKeyDescendant(child, 0);
+
+            if (wide && !hasKeys && (isStripName(child) || (inTopBand && stripHeight))) {
+                makeTransparent(child);
+                styleToolbarAndSuggestions(child, dark, p);
+                outStrips.add(child);
+                continue;
+            }
+            if (wide) {
+                makeTransparent(child);
+            }
+            if (child instanceof ViewGroup) {
+                collectAndStyleHoneyStrips((ViewGroup) child, board, boardW, boardH, dp, dark, p, outStrips, depth + 1);
+            }
+        }
+    }
+
+    private static void updateBoardStrips(View board, List<View> strips) {
+        List<WeakReference<View>> refs = new ArrayList<>(strips.size());
+        for (View s : strips) refs.add(new WeakReference<>(s));
+        boardStrips.put(board, refs);
+    }
+
+    /** Ultra-lightweight pre-draw guard so Samsung cannot flash a black slab/strip for 1 frame on keypress. */
+    private static void installPreDrawGuard(View board) {
+        if (!preDrawBoards.add(board)) return;
+        board.getViewTreeObserver().addOnPreDrawListener(() -> {
+            if (!board.isAttachedToWindow() || !board.isShown()) return true;
+            try {
+                Drawable bg = board.getBackground();
+                if (bg != null && !(bg instanceof GlassSlabDrawable)) {
+                    Prefs p = cachedPrefs;
+                    if (p != null && p.enabled) {
+                        float topRadiusPx = TOP_RADIUS_DP * board.getResources().getDisplayMetrics().density;
+                        attachPanel(board, topRadiusPx, true, cachedDark, p);
+                    }
+                }
+                List<WeakReference<View>> strips = boardStrips.get(board);
+                if (strips != null) {
+                    for (int i = 0; i < strips.size(); i++) {
+                        View s = strips.get(i).get();
+                        if (s == null || !s.isShown()) continue;
+                        Drawable sbg = s.getBackground();
+                        if (sbg != null && !(sbg instanceof GlassSlabDrawable)
+                                && !(sbg instanceof KeyboardGlassKeyDrawable)
+                                && !(sbg instanceof ColorDrawable && ((ColorDrawable) sbg).getAlpha() == 0)) {
+                            s.setBackground(new ColorDrawable(Color.TRANSPARENT));
+                        }
+                        if (s.getBackgroundTintList() != null) s.setBackgroundTintList(null);
+                    }
+                }
+            } catch (Throwable ignored) {}
+            return true;
+        });
+    }
+
+    private static void dumpHoneyBoardOnce(View decor, BoardViews bv, List<View> extStrips, float dp) {
+        String key = bv.board.getWidth() + "x" + bv.board.getHeight()
+                + ":tb=" + (bv.toolbar != null ? entryName(bv.toolbar) : "null")
+                + ":ext=" + extStrips.size() + ":keys=" + bv.keys.size();
+        if (key.equals(lastHoneyDumpKey)) return;
+        lastHoneyDumpKey = key;
+        int[] logged = { 0 };
+        XposedBridge.log(TAG + "hb dump " + key);
+        int[] boardLoc = new int[2];
+        bv.board.getLocationOnScreen(boardLoc);
+        int topBandMaxY = boardLoc[1] + Math.round(bv.board.getHeight() * 0.36f);
+        ViewParent p = bv.board.getParent();
+        if (p instanceof ViewGroup) {
+            ViewGroup pg = (ViewGroup) p;
+            for (int i = 0; i < pg.getChildCount() && logged[0] < 16; i++) {
+                logHbView("sib", pg.getChildAt(i), dp, logged);
+            }
+        }
+        if (bv.board instanceof ViewGroup) {
+            dumpHbTop((ViewGroup) bv.board, topBandMaxY, dp, 0, logged);
+        }
+    }
+
+    private static void dumpHbTop(ViewGroup g, int maxY, float dp, int depth, int[] logged) {
+        if (depth > 6 || logged[0] >= 55) return;
+        for (int i = 0; i < g.getChildCount() && logged[0] < 55; i++) {
+            View c = g.getChildAt(i);
+            if (c == null || !c.isShown() || c.getWidth() <= 0 || c.getHeight() <= 0) continue;
+            if (c.getClass().getName().endsWith("HoneyTeaKeyView")) continue;
+            int[] loc = new int[2];
+            c.getLocationOnScreen(loc);
+            if (loc[1] < maxY) {
+                logHbView("d" + depth, c, dp, logged);
+                if (c instanceof ViewGroup) dumpHbTop((ViewGroup) c, maxY, dp, depth + 1, logged);
+            }
+        }
+    }
+
+    private static void logHbView(String prefix, View v, float dp, int[] logged) {
+        if (v == null || logged[0] >= 55) return;
+        logged[0]++;
+        int[] loc = new int[2];
+        v.getLocationOnScreen(loc);
+        Drawable bg = v.getBackground();
+        String bgInfo = bg == null ? "null" : bg.getClass().getSimpleName();
+        if (bg instanceof ColorDrawable) bgInfo += "#" + Integer.toHexString(((ColorDrawable) bg).getColor());
+        String fgInfo = v.getForeground() == null ? "" : " fg=" + v.getForeground().getClass().getSimpleName();
+        String extra = v instanceof TextView ? " txtLen=" + ((TextView) v).length() : "";
+        XposedBridge.log(TAG + "hb " + prefix + " " + v.getClass().getSimpleName()
+                + " id=" + entryName(v) + " " + v.getWidth() + "x" + v.getHeight()
+                + "@" + loc[0] + "," + loc[1] + " bg=" + bgInfo + fgInfo + extra);
     }
 
     private static void findBoard(View view, BoardViews out) {
@@ -1023,15 +1234,80 @@ public final class KeyboardHooks {
         if (v == null) return;
         try {
             Drawable bg = v.getBackground();
-            if (bg instanceof GlassSlabDrawable || bg instanceof KeyboardGlassKeyDrawable) return;
-            if (bg != null && !(bg instanceof ColorDrawable && ((ColorDrawable) bg).getAlpha() == 0)) {
-                if (!originalKeyBgs.containsKey(v)) originalKeyBgs.put(v, bg);
-                v.setBackground(new ColorDrawable(Color.TRANSPARENT));
+            if (!(bg instanceof GlassSlabDrawable) && !(bg instanceof KeyboardGlassKeyDrawable)) {
+                if (bg != null && !(bg instanceof ColorDrawable && ((ColorDrawable) bg).getAlpha() == 0)) {
+                    if (!originalKeyBgs.containsKey(v)) originalKeyBgs.put(v, bg);
+                    v.setBackground(new ColorDrawable(Color.TRANSPARENT));
+                }
+                if (v.getBackgroundTintList() != null) {
+                    v.setBackgroundTintList(null);
+                }
             }
-            if (v.getBackgroundTintList() != null) {
-                v.setBackgroundTintList(null);
+            stripKeyForeground(v);
+        } catch (Throwable ignored) {}
+    }
+
+    private static void stripInnerFills(View view, int depth) {
+        if (!(view instanceof ViewGroup) || depth > 5) return;
+        ViewGroup group = (ViewGroup) view;
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View child = group.getChildAt(i);
+            if (child == null) continue;
+            if (!(child instanceof TextView) && !(child instanceof ImageView)) {
+                Drawable bg = child.getBackground();
+                if (bg != null && !(bg instanceof GlassSlabDrawable)
+                        && !(bg instanceof KeyboardGlassKeyDrawable)
+                        && !(bg instanceof ColorDrawable && ((ColorDrawable) bg).getAlpha() == 0)) {
+                    if (!originalKeyBgs.containsKey(child)) originalKeyBgs.put(child, bg);
+                    child.setBackground(new ColorDrawable(Color.TRANSPARENT));
+                }
+                if (child.getBackgroundTintList() != null) {
+                    child.setBackgroundTintList(null);
+                }
+                stripKeyForeground(child);
+            }
+            if (child instanceof ViewGroup && !(child instanceof TextView)) {
+                stripInnerFills(child, depth + 1);
+            }
+        }
+    }
+
+    private static void stripKeyForeground(View v) {
+        if (v == null) return;
+        try {
+            Drawable fg = v.getForeground();
+            if (fg == null) return;
+            if (fg instanceof KeyGlassOverlay || paintsOpaqueShape(fg, 0)) {
+                if (!originalFgs.containsKey(v) && !(fg instanceof KeyGlassOverlay)) {
+                    originalFgs.put(v, fg);
+                }
+                v.setForeground(null);
             }
         } catch (Throwable ignored) {}
+    }
+
+    private static boolean paintsOpaqueShape(Drawable d, int depth) {
+        if (d == null || depth > 5) return false;
+        if (d instanceof RippleDrawable || d.getClass().getName().endsWith("FocusRingDrawable")) {
+            return false;
+        }
+        if (d instanceof ColorDrawable) return ((ColorDrawable) d).getAlpha() > 0;
+        if (d instanceof GradientDrawable || d instanceof ShapeDrawable) return d.getAlpha() > 0;
+        if (d instanceof DrawableWrapper) {
+            return paintsOpaqueShape(((DrawableWrapper) d).getDrawable(), depth + 1);
+        }
+        if (d instanceof LayerDrawable) {
+            LayerDrawable ld = (LayerDrawable) d;
+            for (int i = 0; i < ld.getNumberOfLayers(); i++) {
+                if (paintsOpaqueShape(ld.getDrawable(i), depth + 1)) return true;
+            }
+            return false;
+        }
+        if (d instanceof DrawableContainer) {
+            Drawable cur = d.getCurrent();
+            return cur != d && paintsOpaqueShape(cur, depth + 1);
+        }
+        return false;
     }
 
     /**
@@ -1182,25 +1458,22 @@ public final class KeyboardHooks {
             } catch (Throwable ignored) {}
         }
         originalKeyBgs.clear();
+        for (java.util.Map.Entry<View, Drawable> entry : new ArrayList<>(originalFgs.entrySet())) {
+            View v = entry.getKey();
+            if (v == null) continue;
+            try { v.setForeground(entry.getValue()); } catch (Throwable ignored) {}
+        }
+        originalFgs.clear();
     }
 
     private static void attachKey(View key, boolean dark, Prefs p) {
         try {
             Drawable bg = key.getBackground();
             boolean accent = isAccent(key);
-            if (bg == null) {
-                // Samsung may paint the keycap on an inner child view rather than on HoneyTeaKeyView.
-                if (key instanceof ViewGroup) {
-                    ViewGroup vg = (ViewGroup) key;
-                    for (int i = 0; i < vg.getChildCount(); i++) {
-                        View c = vg.getChildAt(i);
-                        if (c != null && c.getBackground() != null && !(c instanceof TextView)
-                                && !(c instanceof ImageView)) {
-                            makeTransparent(c);
-                        }
-                    }
-                }
-            }
+            // Always strip inner fills and non-ripple shape foregrounds (matching GboardSamsung)
+            // so pressed/state drawables inside HoneyTeaKeyView cannot flash black on tap.
+            stripInnerFills(key, 0);
+            stripKeyForeground(key);
             if (!(bg instanceof KeyboardGlassKeyDrawable)) {
                 if (bg != null) originalKeyBgs.put(key, bg);
                 KeyboardGlassKeyDrawable kd = new KeyboardGlassKeyDrawable(
@@ -1237,9 +1510,6 @@ public final class KeyboardHooks {
             }
             if (key.getBackgroundTintList() != null) {
                 key.setBackgroundTintList(null);
-            }
-            if (key.getForeground() instanceof KeyGlassOverlay) {
-                key.setForeground(null);
             }
             KeyboardGlassShader.trackKey(key);
         } catch (Throwable ignored) {}
