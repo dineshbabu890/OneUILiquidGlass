@@ -1,6 +1,6 @@
 # Integration, state and regression procedure
 
-Paths are repository-relative, checked at `b5d7426`; rediscover current call sites before editing. Java package root: `app/src/main/java/io/github/igorcv88/oneuiliquidglass/`.
+Paths are repository-relative; rediscover call sites before editing. Java package root: `app/src/main/java/io/github/igorcv88/oneuiliquidglass/`.
 
 ## Trace before changing
 
@@ -18,7 +18,7 @@ Trace every new value end-to-end: UI → persistence/provider → Tuning → bri
 
 ## Compositor contract and honest state
 
-For Clear Glass, Fable §12 is preliminary; use the implementer's final names, domains and version handshake. Version support (such as a proposed optics version 12) means capability, not active clear material. Require confirmed compatible compiled HU/KG modes and generation, reliable radius/tag routing, and effective surface eligibility before activation.
+`docs/clear-glass/INTEGRATION_CONTRACT.md` defines the modes, tag slices, properties and handshake; the library's version is `OULG_OPTICS_VERSION` in `sfhook/refract.h`. A version (Clear Glass needs 12 or later) means capability, not active clear material. Require confirmed compatible compiled HU/KG modes and generation, reliable radius/tag routing, and effective surface eligibility before activation.
 
 | Evidence | Permitted state |
 | --- | --- |
@@ -28,9 +28,9 @@ For Clear Glass, Fable §12 is preliminary; use the implementer's final names, d
 | Confirmed compiled mode plus live tag/backend match | Effective for the eligible surface; physical appearance still unverified |
 | Changed compile-time flag/knob, stale/missing/failed acknowledgment | Pending recompilation or unknown; never applied-to-compositor |
 
-The proposed modes are 0 baseline byte-identical, 1 clear for the whole profile requiring recompilation to switch, 2 both paths compiled with per-card tag selection. Only mode-2 per-card selection is live after compatible compilation is confirmed. Mode-2 baseline strength limits and clear slices must follow the contract and fp16 tests; do not allocate a fifth profile. Preserve baseline on unsupported versions, malformed/stale status, unreliable tags, old modules, APK-only and failed application. Do not silently initiate restart to resolve pending state.
+Modes per profile are 0 (baseline, byte-identical), 1 (every card of the profile) and 2 (both compiled, per-card tag selection); only the mode-2 per-card choice is live. In mode 2, baseline strength limits and clear slices follow contract §3 and its fp16 tests; there is no fifth tag window. The app's material choice sets `huclear` and `kgclear` together, while the two stay independent properties, so a mixed state set outside the app must be reported as such. Preserve baseline on unsupported versions, malformed/stale status, unreliable tags, old modules, APK-only and failed application. Do not silently initiate restart to resolve pending state.
 
-Test independent HU/KG preferences across all combinations, persistence/restart, canceled or failed apply, stale generations and old app/new compositor compatibility. Never infer current device values from Tuning defaults or a library's advertised version alone.
+Test HU/KG mode combinations, persistence/restart, canceled or failed apply, stale generations and old app/new compositor compatibility. Never infer current device values from Tuning defaults or a library's advertised version alone.
 
 ## Ownership and restoration
 
@@ -38,13 +38,11 @@ Make an ownership table per surface/backend for backdrop sampling, refraction, n
 
 Capture/restore original ColorStateLists, backgrounds, native blur/tint/alpha/curve and drawable state through the existing lifecycle. Exercise disable, detach/rebind, eligibility loss, lock/unlock, popup→shade, failed capability, and returning from custom RemoteViews. Do not permanently clear native assets or overwrite content styling to make a screenshot look clear. Cover ordinary and customized notifications (including 99Food/Drogasil examples), actions, icons, text contrast, gestures and exit fades.
 
-Keep shade/profile 2, QS/profile 3 (including PR #180), Now Bar, media, timer, Live Updates, shelf and toasts outside the material change unless explicitly requested. Preserve Theme Park and P3/HDR/Instagram paths and premultiplication. The mathematical spec's code conclusions [C] and Python results [N] do not establish on-device composition [P]; log-only draw markers are not visual acceptance.
+Keep shade/profile 2, QS/profile 3, Now Bar, media, timer, Live Updates, shelf and toasts outside a pop-up/lockscreen material change unless explicitly requested. Preserve Theme Park and P3/HDR/Instagram paths and premultiplication. Host simulations do not establish on-device composition; log-only draw markers are not visual acceptance.
 
 ## Validation and physical handoff
 
-Inspect current `.github/workflows/controls.yml` before choosing commands. At the studied base, Android validation is `./gradlew testDebugUnitTest lintDebug assembleDebug` (Windows: `./gradlew.bat testDebugUnitTest lintDebug assembleDebug`). Run focused Robolectric coverage first for Tuning/bridge/hooks and `SfLiveTest`, `SfLiveFlowTest`, `CompositorValuesTest`, `SettingsRegistryTest`; add behavioral tests for real changed state/restore paths, not wording snapshots.
-
-Run registry/control generators and require no unexpected generated diff, `python tools/test-distribution.py`, `sh sfhook/tools/live_check.sh`, and shader `sh sfhook/tools/check.sh` where relevant. Read `render_check.mjs` for render setup and contracts if compositor/tag behavior changes. Native bundle and release/signing checks must follow the existing workflow without changing release configuration or publishing/installing binaries automatically. Report unavailable SDK/NDK/GPU tools separately from code failures. Confirm requested CI on the final head; do not claim it passed while pending.
+`.github/workflows/controls.yml` is the reference for the check list; see `AGENTS.md` for the local commands. Run focused Robolectric coverage first for Tuning/bridge/hooks and `SfLiveTest`, `SfLiveFlowTest`, `CompositorValuesTest`, `SettingsRegistryTest`; add behavioral tests for real changed state/restore paths, not wording snapshots. Read `sfhook/tools/render_check.mjs` for render setup and contracts if compositor/tag behavior changes. Do not change release configuration or publish/install binaries as part of validation. Report unavailable SDK/NDK/GPU tools separately from code failures.
 
 Required regression matrix: flags off and independent HU/KG; compatible/incompatible/absent SF; saved versus compiled/pending/failed apply; fallback/restore; popup→shade and lock/unlock; Theme Park on/off; zero blur/low battery; custom RemoteViews and ordinary cards; P3/HDR/Instagram; unrelated notification surfaces. Record executed, failed and pending cells explicitly.
 
@@ -52,4 +50,4 @@ Physical proof requires a controlled HU video and a lockscreen video with the sa
 
 ## Authoring/discovery references
 
-These are documentation references, not code imports: [Claude Code skills](https://code.claude.com/docs/en/skills), [official OpenAI skills](https://developers.openai.com/codex/skills/). Project locations are `.claude/skills` for Claude and `.agents/skills` for Codex; invoke `/oulg-optics` in Claude and `$oulg-android-integration` in Codex from the skill-bearing checkout. No global installation is required. If consulting Kyant, SimpMusic or LiquidGlassSkill, verify the actual revision/license before copying anything. Fable records Kyant Apache-2.0 and SimpMusic GPL-3.0; these skills copy no external implementation.
+Project skills live in `.claude/skills` (Claude Code, `/oulg-optics`) and `.agents/skills` (Codex, `$oulg-optics`) as identical copies; edit both. References: [Claude Code skills](https://code.claude.com/docs/en/skills), [OpenAI skills](https://developers.openai.com/codex/skills/). Before copying anything from Kyant, SimpMusic or LiquidGlassSkill, verify the revision and license (recorded: Kyant Apache-2.0, SimpMusic GPL-3.0); these skills copy no external implementation.
