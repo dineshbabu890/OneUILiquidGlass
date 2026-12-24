@@ -40,21 +40,37 @@ jobs:
             exit 1
           fi
           KS="$RUNNER_TEMP/debug.keystore"
-          printf '%s' "$DEBUG_KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > "$KS"
+          if ! printf '%s' "$DEBUG_KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > "$KS"; then
+            echo "::error::DEBUG_KEYSTORE_B64 is not valid base64!" >&2
+            exit 1
+          fi
+          KS_BYTES="$(wc -c < "$KS" | tr -d '[:space:]')"
+          echo "Decoded keystore size: ${KS_BYTES} bytes"
+          if [ "$KS_BYTES" -eq 0 ]; then
+            echo "::error::Decoded debug keystore is empty!" >&2
+            exit 1
+          fi
           mkdir -p "$HOME/.android"
           cp "$KS" "$HOME/.android/debug.keystore"
 
           # Verify the keystore is readable and record its exact SHA-256 so we can assert
           # the final APK was actually signed with it (never a throwaway runner key).
+          KT_OUT="$RUNNER_TEMP/keytool.out"
+          if ! keytool -list -v -keystore "$KS" -storepass android -alias androiddebugkey > "$KT_OUT" 2>&1; then
+            echo "::error::keytool failed to read androiddebugkey with storepass 'android'!" >&2
+            cat "$KT_OUT" >&2
+            echo "--- Trying keytool -list without alias ---" >&2
+            keytool -list -keystore "$KS" -storepass android >&2 || true
+            exit 1
+          fi
           EXPECTED_SHA256="$(
-            keytool -list -v -keystore "$KS" -storepass android -alias androiddebugkey \
-              | sed -n 's/^[[:space:]]*SHA256:[[:space:]]*//p' \
-              | head -n 1 \
+            awk '/^[[:space:]]*SHA256:/{print $2; exit}' "$KT_OUT" \
               | tr -d ':' \
               | tr '[:upper:]' '[:lower:]'
           )"
           if [ -z "$EXPECTED_SHA256" ]; then
-            echo "::error::Failed to read androiddebugkey SHA256 from DEBUG_KEYSTORE_B64!" >&2
+            echo "::error::Failed to parse SHA256 from keytool output!" >&2
+            cat "$KT_OUT" >&2
             exit 1
           fi
           echo "EXPECTED_APK_SHA256=$EXPECTED_SHA256" >> "$GITHUB_ENV"
@@ -90,9 +106,7 @@ jobs:
           APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           ACTUAL_SHA256="$(
             "$APKSIGNER" verify --print-certs "$APK" \
-              | sed -n 's/^Signer #1 certificate SHA-256 digest:[[:space:]]*//p' \
-              | head -n 1 \
-              | tr '[:upper:]' '[:lower:]'
+              | awk -F': ' '/^Signer #1 certificate SHA-256 digest:/{print tolower($2); exit}'
           )"
           echo "Actual APK signer SHA-256:   $ACTUAL_SHA256"
           echo "Expected keystore SHA-256:   $EXPECTED_APK_SHA256"
