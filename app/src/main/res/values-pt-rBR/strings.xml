@@ -591,6 +591,16 @@
     <string name="clock_route_no_texture">sem textura do papel de parede</string>
     <string name="clock_route_failure">Última falha: %1$s</string>
     <string name="clock_route_no_refraction">A rota %1$s não desenha refração: Refração não tem efeito visível até uma rota com textura (A ou D) voltar.</string>
+    <string name="clock_status_aod_line">AOD %1$s (suportadas: %2$s) · %3$s</string>
+    <string name="clock_status_compat_ok">versão admitida</string>
+    <string name="clock_status_compat_unsupported">não suportada (fallback OEM)</string>
+    <string name="clock_status_compat_unknown">versão indisponível</string>
+    <string name="clock_status_stale">Relatório da SystemUI obsoleto (reportou AOD %1$s, instalado %2$s). Bloqueie e desbloqueie para atualizar.</string>
+    <string name="clock_status_fallback">Fallback OEM ativo · motivo: %1$s</string>
+    <string name="clock_status_disconnected">Plugin AOD desconectado · motivo: %1$s</string>
+    <string name="clock_status_bound_unconfirmed">Plugin vinculado (ger. %1$d, %2$s) · aguardando desenho confirmado na tela de bloqueio</string>
+    <string name="clock_status_capabilities">Capacidades: %1$s</string>
+    <string name="clock_status_scope_note">Escopo: apenas tela de bloqueio (SystemUI); o editor Dressroom roda em processo isolado.</string>
     <string name="clock_geometry_exact">exata</string>
     <string name="clock_geometry_provisional">provisória</string>
     <string name="clock_geometry_none">não medida</string>

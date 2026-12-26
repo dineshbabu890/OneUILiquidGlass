@@ -37,6 +37,21 @@ public class ClockContractTest {
         assertFalse(ClockContract.supports("SM-S938B", ClockContract.FINGERPRINT.replace("DZIF", "DZIG"), 37));
     }
 
+    @Test public void admitsOnlyExplicitAuditedAodVersions() {
+        assertTrue(ClockContract.supportsAodVersion(896703000L));
+        assertTrue(ClockContract.supportsAodVersion(896810000L));
+        assertNotNull(ClockContract.profileFor(896703000L));
+        assertNotNull(ClockContract.profileFor(896810000L));
+        // Factory AOD version and unknown/future versions must remain rejected (OEM fallback).
+        assertFalse(ClockContract.supportsAodVersion(896590000L));
+        assertFalse(ClockContract.supportsAodVersion(896810001L));
+        assertFalse(ClockContract.supportsAodVersion(896703001L));
+        assertFalse(ClockContract.supportsAodVersion(0L));
+        assertFalse(ClockContract.supportsAodVersion(-1L));
+        assertNull(ClockContract.profileFor(896590000L));
+        assertEquals("896703000,896810000", ClockContract.supportedAodVersionsText());
+    }
+
     @Test public void settingsAreIndependentlyOptInAndRespectLockscreenEnergyPause() {
         for (String flag : List.of(ProductFlags.CLOCK_GLASS, ProductFlags.CLOCK_ADAPTIVE,
                 ProductFlags.CLOCK_FILL, ProductFlags.CLOCK_GEOMETRY, ProductFlags.CLOCK_DEPTH)) {

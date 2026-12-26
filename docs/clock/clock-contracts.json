@@ -14,17 +14,59 @@
   },
   "versions": {
     "com.android.systemui": "37 minSdk=37 targetSdk=37",
-    "com.samsung.android.app.aodservice": "896703000 minSdk=35 targetSdk=37",
+    "com.samsung.android.app.aodservice": [
+      "896703000 (8.9.67.3) minSdk=35 targetSdk=37",
+      "896810000 (8.9.68.10) audited structurally from DEX declarations 2026-12-26"
+    ],
     "com.samsung.android.app.dressroom": "301038000 minSdk=36 targetSdk=37",
     "com.samsung.android.wallpaper.live": "287800000 minSdk=35 targetSdk=36",
     "com.samsung.android.wallpaper.res": "37 minSdk=37 targetSdk=37",
     "com.sec.android.app.clockpackage": "1260523100 minSdk=37 targetSdk=37"
   },
+  "aod896810000Audit": {
+    "date": "2026-12-26",
+    "apkSha256": "944328d4aeef3fd29af2dc471fd1ea74fb93c3bc8c6a98aa5c8e7df4b11803b0",
+    "dex": {
+      "classes.dex": {
+        "sha256": "5f2658c9962576f1956b2ee051d9629c4f7d0d4ea0d15b075463d58f01872277",
+        "classDefs": 6586
+      },
+      "classes2.dex": {
+        "sha256": "7939fb2614c515f2efa70c5e95adba65845bf97cf7ce3c42f810054d8e6cdbf2",
+        "classDefs": 1245
+      },
+      "classes3.dex": {
+        "sha256": "5bc336db48130c1a2bd61e58cba5024c69f8064b9309b12f6d52b10c03b10366",
+        "classDefs": 7574
+      }
+    },
+    "scope": "Static DEX declarations only (no full JADX bytecode diff or physical Galaxy run in this session). All hooked core, adaptive, stretch, bounce, wake, and movable-area declarations match 896703000 structurally. SecKeyguardClockPositionAlgorithm was not in the selected DEX extract and remains runtime-preflighted as an isolated optional capability.",
+    "obfuscationChangesUnhooked": [
+      {
+        "historical896703000": "Laod/qn1;.D(Lcom/samsung/android/clockpack/plugins/clock/ClockFontData;I)Ljava/lang/String;",
+        "candidate896810000": "Laod/qn1;.y(Lcom/samsung/android/clockpack/plugins/clock/ClockFontData;I)Ljava/lang/String;",
+        "hookedByModule": false,
+        "semanticEquivalenceVerified": false
+      },
+      {
+        "historical896703000": "Laod/vo1;.E(FLaod/t97;)I",
+        "candidate896810000": "Laod/fo1;.I(FLaod/t97;)I",
+        "hookedByModule": false,
+        "semanticEquivalenceVerified": false
+      },
+      {
+        "historical896703000": "Laod/vo1;.L(IIFFLaod/t97;)I",
+        "candidate896810000": "Laod/fo1;.P(IIFFLaod/t97;)I",
+        "hookedByModule": false,
+        "semanticEquivalenceVerified": false
+      }
+    ]
+  },
   "runtime": {
-    "status": "pending",
+    "status": "implemented_host_tested_pending_physical_896810000",
     "process": "com.android.systemui",
     "loader": "FaceWidget plugin PathClassLoader and host SystemUI ClassLoader",
-    "fallback": "OEM drawing and font"
+    "fallback": "OEM drawing and font (explicit allowlist: 896703000 and 896810000; unknown/factory versions fall back with diagnostics)"
   },
   "bodyEdges": [
     [

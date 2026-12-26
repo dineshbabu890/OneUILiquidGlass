@@ -137,10 +137,68 @@ public final class ClockHooks {
         if (Looper.myLooper() == Looper.getMainLooper()) release.run();
         else MAIN.post(release);
     }
+    /** Pure-Java hook disposal handle (decoupled from compileOnly Xposed API for host tests). */
+    interface HookHandle {
+        void unhook();
+    }
+
+    /** Hook installation abstraction: XposedBridge in production, fake registrar in host tests. */
+    interface HookRegistrar {
+        HookHandle hook(Member member, Object callback);
+        void deoptimize(Method method);
+    }
+
+    private static final HookRegistrar XPOSED_HOOKS = new HookRegistrar() {
+        @Override public HookHandle hook(Member member, Object callback) {
+            XC_MethodHook hook = (XC_MethodHook) ((java.util.function.Supplier<?>) callback).get();
+            XC_MethodHook.Unhook unhook = XposedBridge.hookMethod(member, hook);
+            return unhook::unhook;
+        }
+
+        @Override public void deoptimize(Method method) {
+            try {
+                XposedBridge.class.getMethod("deoptimizeMethod", Member.class).invoke(null, method);
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+                event("CLOCK_DEOPT_UNAVAILABLE", method.getName());
+            }
+        }
+    };
+
+    static volatile HookRegistrar hookRegistrar = XPOSED_HOOKS;
+
+    static HookHandle hookMethod(Member member, java.util.function.Supplier<XC_MethodHook> callback) {
+        return hookRegistrar.hook(member, callback);
+    }
+
+    private static final AtomicLong BINDING_GENERATIONS = new AtomicLong();
+    private static volatile Context lastSystemUiContext;
     private static boolean installed;
     /** Dressroom process: the lock-screen editor's clock (same AOD plugin code, editor scene backdrop). */
     static volatile boolean editorProcess;
     private static volatile EditorBackdrop editor;
+
+    private static String processLabel() {
+        return editorProcess ? "editor" : "systemui";
+    }
+
+    private static void admissionEvent(String eventName, String reason, long observedVersion,
+            long generation, String target) {
+        StringBuilder detail = new StringBuilder();
+        detail.append("reason=").append(reason)
+                .append(" process=").append(processLabel())
+                .append(" observedVersion=").append(observedVersion)
+                .append(" supportedVersions=").append(ClockContract.supportedAodVersionsText())
+                .append(" generation=").append(generation);
+        if (target != null && !target.isEmpty()) detail.append(" target=").append(target);
+        eventRateLimited(eventName + ":" + reason, eventName, detail.toString());
+    }
+
+    private static long queryAodVersion(Context context) throws PackageManager.NameNotFoundException {
+        if (context == null || context.getPackageManager() == null) {
+            throw new PackageManager.NameNotFoundException(ClockContract.AOD);
+        }
+        return context.getPackageManager().getPackageInfo(ClockContract.AOD, 0).getLongVersionCode();
+    }
 
     /**
      * Lock-screen editor (Dressroom). Dressroom's ClockManager loads the AOD APK's ClockProvider into
@@ -149,15 +207,19 @@ public final class ClockHooks {
      * editor scene as backdrop and depth source. Configuration is read, never reported, from here.
      */
     public static synchronized void installEditor(ClassLoader dressroom) {
-        if (installed || !ClockContract.supportedDevice()) return;
-        installed = true;
+        if (installed) return;
         editorProcess = true;
+        if (!ClockContract.supportedDevice()) {
+            admissionEvent("CLOCK_EDITOR_UNAVAILABLE", "unsupportedDevice", -1L, 0L, null);
+            return;
+        }
+        installed = true;
         try {
             Class<?> manager = Class.forName("com.samsung.android.clockpack.plugins.clock.ClockManager", false, dressroom);
             Method load = manager.getDeclaredMethod("loadPlugin", android.content.ComponentName.class);
             Field app = manager.getDeclaredField("appContext");
             app.setAccessible(true);
-            XposedBridge.hookMethod(load, new XC_MethodHook() {
+            hookMethod(load, () -> new XC_MethodHook() {
                 @Override protected void afterHookedMethod(MethodHookParam p) {
                     Object provider = p.getResult();
                     if (provider == null) return;
@@ -167,36 +229,45 @@ public final class ClockHooks {
                     if (component == null || !ClockContract.AOD.equals(component.getPackageName())) return;
                     try {
                         Context context = (Context) app.get(p.thisObject);
-                        if (context == null) return;
+                        if (context == null) {
+                            admissionEvent("CLOCK_EDITOR_UNAVAILABLE", "nullContext", -1L, 0L, "ClockManager#appContext");
+                            return;
+                        }
                         io.github.igorcv88.oneuiliquidglass.config.ConfigClient.startReadOnly(context);
                         bindEditor(context, provider.getClass().getClassLoader(), dressroom);
                     } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-                        event("CLOCK_EDITOR_UNAVAILABLE", e.getClass().getSimpleName());
+                        admissionEvent("CLOCK_EDITOR_UNAVAILABLE", "hookFailure", -1L, 0L, e.getClass().getSimpleName());
                     }
                 }
             });
             Method view = manager.getDeclaredMethod("getClockView", int.class, int.class);
-            XposedBridge.hookMethod(view, new XC_MethodHook() {
+            hookMethod(view, () -> new XC_MethodHook() {
                 @Override protected void afterHookedMethod(MethodHookParam p) {
                     Object clock = p.getResult();
                     trace("CLOCK_EDITOR_CLOCKVIEW", "type=" + p.args[0] + " category=" + p.args[1],
                             "view=" + (clock == null ? "null" : clock.getClass().getSimpleName()) + " bound=" + (binding != null));
-                    if (clock == null || binding != null) return;
-                    // The provider may come from Dressroom's static cache (no loadPlugin this time).
+                    if (clock == null) return;
+                    ClassLoader clockLoader = clock.getClass().getClassLoader();
+                    Binding current = binding;
+                    if (current != null && !current.disposed && current.active && current.loader == clockLoader) return;
+                    // The provider may come from Dressroom's static cache (no loadPlugin this time),
+                    // or a new loader may have replaced an earlier one.
                     try {
                         Context context = (Context) app.get(p.thisObject);
-                        if (context == null) return;
+                        if (context == null) {
+                            admissionEvent("CLOCK_EDITOR_UNAVAILABLE", "nullContext", -1L, 0L, "ClockManager#appContext");
+                            return;
+                        }
                         io.github.igorcv88.oneuiliquidglass.config.ConfigClient.startReadOnly(context);
-                        bindEditor(context, clock.getClass().getClassLoader(), dressroom);
+                        bindEditor(context, clockLoader, dressroom);
                     } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-                        event("CLOCK_EDITOR_UNAVAILABLE", "bind:" + e.getClass().getSimpleName());
+                        admissionEvent("CLOCK_EDITOR_UNAVAILABLE", "hookFailure", -1L, 0L, "bind:" + e.getClass().getSimpleName());
                     }
                 }
             });
             trace("CLOCK_EDITOR_INSTALLED", "process=" + android.app.Application.getProcessName(), "build=" + BuildId.get());
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-            event("CLOCK_EDITOR_UNAVAILABLE", "contract:" + e.getClass().getSimpleName());
-            return;
+            admissionEvent("CLOCK_EDITOR_UNAVAILABLE", "contractMismatch", -1L, 0L, e.getClass().getSimpleName());
         }
     }
 
@@ -207,32 +278,68 @@ public final class ClockHooks {
         EditorNativeSubject.install(dressroom);
     }
 
-    private static synchronized void bindEditor(Context context, ClassLoader loader, ClassLoader dressroom)
-            throws ReflectiveOperationException {
-        if (loader == null) return;
-        if (binding != null) {
-            if (binding.loader == loader) {
-                binding.active = true;
-                binding.prime();
-            } else {
-                event("CLOCK_EDITOR_UNAVAILABLE", "changedLoader");
-            }
-            return;
+    static synchronized boolean bindEditor(Context context, ClassLoader loader, ClassLoader dressroom) {
+        if (loader == null) {
+            admissionEvent("CLOCK_EDITOR_UNAVAILABLE", "nullLoader", -1L, 0L, null);
+            return false;
+        }
+        Binding existing = binding;
+        if (existing != null && !existing.disposed && existing.loader == loader) {
+            existing.active = true;
+            existing.prime();
+            return true;
         }
         long version;
         try {
-            version = context.getPackageManager().getPackageInfo(ClockContract.AOD, 0).getLongVersionCode();
-        } catch (PackageManager.NameNotFoundException e) {
-            return;
+            version = queryAodVersion(context);
+        } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+            if (existing != null) {
+                existing.dispose("packageLookupFailed");
+                binding = null;
+            }
+            admissionEvent("CLOCK_EDITOR_UNAVAILABLE", "packageLookupFailed", -1L, 0L, ClockContract.AOD);
+            return false;
         }
-        if (version != ClockContract.AOD_VERSION) {
-            event("CLOCK_EDITOR_UNAVAILABLE", "pluginVersion=" + version);
-            return;
+        ClockContract.AodVersionProfile profile = ClockContract.profileFor(version);
+        if (profile == null) {
+            if (existing != null) {
+                existing.dispose("unsupportedAodVersion");
+                binding = null;
+            }
+            admissionEvent("CLOCK_EDITOR_UNAVAILABLE", "unsupportedAodVersion", version, 0L, null);
+            return false;
         }
-        editor = new EditorBackdrop(dressroom);
-        binding = new Binding(loader);
-        binding.prime();
-        trace("CLOCK_EDITOR_BOUND", "pluginVersion=" + version, "build=" + BuildId.get());
+        ClockContract.CoreContract core;
+        try {
+            core = ClockContract.preflightCore(loader, profile, false);
+        } catch (ClockContract.ContractException e) {
+            if (existing != null) {
+                existing.dispose("contractMismatch");
+                binding = null;
+            }
+            admissionEvent("CLOCK_EDITOR_UNAVAILABLE", "contractMismatch", version, 0L, e.target);
+            return false;
+        }
+        long replacedGen = 0L;
+        if (existing != null) {
+            replacedGen = existing.generation;
+            existing.dispose("replacedLoader");
+            binding = null;
+        }
+        long gen = BINDING_GENERATIONS.incrementAndGet();
+        try {
+            if (dressroom != null) editor = new EditorBackdrop(dressroom);
+            Binding next = new Binding(loader, profile, core, gen, true);
+            binding = next;
+            next.prime();
+            trace("CLOCK_EDITOR_BOUND", "pluginVersion=" + version + " generation=" + gen
+                    + (replacedGen > 0 ? " replacedGeneration=" + replacedGen : ""),
+                    "capabilities=" + next.capabilitiesSummary + " build=" + BuildId.get());
+            return true;
+        } catch (RuntimeException | LinkageError e) {
+            admissionEvent("CLOCK_EDITOR_UNAVAILABLE", "hookFailure", version, gen, e.getClass().getSimpleName());
+            return false;
+        }
     }
 
     /** Any attached glyph view (main thread), for a context. */
@@ -248,7 +355,11 @@ public final class ClockHooks {
     }
 
     public static synchronized void install(ClassLoader systemUi) {
-        if (installed || !ClockContract.supportedDevice()) return;
+        if (installed) return;
+        if (!ClockContract.supportedDevice()) {
+            admissionEvent("CLOCK_LOADER_UNAVAILABLE", "unsupportedDevice", -1L, 0L, null);
+            return;
+        }
         installed = true;
         try {
             Class<?> manager = ClockContract.owned(systemUi, PLUGIN_MANAGER);
@@ -258,33 +369,28 @@ public final class ClockHooks {
             Method connected = ClockContract.method(manager, "onPluginConnected", void.class,
                     plugin, Context.class);
             Method disconnected = ClockContract.method(manager, "onPluginDisconnected", void.class, plugin);
-            XposedBridge.hookMethod(connected, new XC_MethodHook() {
+            hookMethod(connected, () -> new XC_MethodHook() {
                 @Override protected void beforeHookedMethod(MethodHookParam p) {
                     Context context = (Context) p.args[1];
                     Object instance = p.args[0];
-                    if (instance == null || context == null || !ClockContract.AOD.equals(context.getPackageName())) return;
+                    if (instance == null || context == null) {
+                        admissionEvent("CLOCK_LOADER_UNAVAILABLE", "nullPluginContext", -1L, 0L, PLUGIN_MANAGER);
+                        return;
+                    }
+                    if (!ClockContract.AOD.equals(context.getPackageName())) return;
                     ClassLoader loader = pluginLoader(instance, wrapper, unwrap);
                     if (loader != null) bind(context, loader);
                 }
             });
-            XposedBridge.hookMethod(disconnected, new XC_MethodHook() {
+            hookMethod(disconnected, () -> new XC_MethodHook() {
                 @Override protected void afterHookedMethod(MethodHookParam p) {
                     if (p.args[0] == null) return;
-                    Binding current = binding;
-                    if (current != null && current.loader == pluginLoader(p.args[0], wrapper, unwrap)) {
-                        current.active = false;
-                        MAIN.post(() -> {
-                            current.pathBlur.clear();
-                            SamsungClockBlur.reconcile(null);
-                            current.prime();
-                            GLYPHS.values().forEach(Glyph::clearOptics);
-                            invalidateGlyphs();
-                        });
-                    }
+                    ClassLoader loader = pluginLoader(p.args[0], wrapper, unwrap);
+                    if (loader != null) disconnect(loader);
                 }
             });
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-            event("CLOCK_LOADER_UNAVAILABLE", e.getClass().getSimpleName());
+            admissionEvent("CLOCK_LOADER_UNAVAILABLE", "contractMismatch", -1L, 0L, e.getClass().getSimpleName());
             return;
         }
         try {
@@ -297,52 +403,155 @@ public final class ClockHooks {
     private static ClassLoader pluginLoader(Object instance, Class<?> wrapper, Method unwrap) {
         try {
             Object original = wrapper.isInstance(instance) ? unwrap.invoke(instance) : instance;
-            return original != null && PLUGIN.equals(original.getClass().getName())
-                    ? original.getClass().getClassLoader() : null;
+            if (original == null || !PLUGIN.equals(original.getClass().getName())) {
+                String actual = original == null ? "null" : original.getClass().getName();
+                admissionEvent("CLOCK_LOADER_UNAVAILABLE", "wrongPlugin", -1L, 0L, actual);
+                return null;
+            }
+            return original.getClass().getClassLoader();
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-            event("CLOCK_LOADER_UNAVAILABLE", e.getClass().getSimpleName());
+            admissionEvent("CLOCK_LOADER_UNAVAILABLE", "contractMismatch", -1L, 0L, "PluginWrapper:" + e.getClass().getSimpleName());
             return null;
         }
     }
 
     static void deoptimize(Method method) {
-        try {
-            XposedBridge.class.getMethod("deoptimizeMethod", Member.class).invoke(null, method);
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-            event("CLOCK_DEOPT_UNAVAILABLE", method.getName());
-        }
+        hookRegistrar.deoptimize(method);
     }
 
     static boolean loaderActive(ClassLoader loader) {
         Binding current = binding;
-        return current != null && current.active && current.loader == loader;
+        return current != null && !current.disposed && current.active && current.loader == loader;
+    }
+
+    static synchronized void disconnect(ClassLoader loader) {
+        Binding current = binding;
+        if (current == null || current.disposed || current.loader != loader) return;
+        current.deactivate("disconnect");
+        admissionEvent("CLOCK_LOADER_DISCONNECTED", "disconnect", current.aodVersion, current.generation, null);
+        if (!editorProcess) {
+            ClockStatus.binding(lastSystemUiContext, ClockStatus.STATE_DISCONNECTED, current.aodVersion,
+                    "disconnect", current.capabilitiesSummary, current.generation);
+        }
     }
 
     @SuppressWarnings("deprecation")
-    private static synchronized void bind(Context context, ClassLoader instanceLoader) {
-        ClassLoader loader = context.getClassLoader();
-        if (loader == null || loader != instanceLoader) return;
-        if (binding != null && binding.loader == loader) {
-            binding.active = true;
-            binding.prime();
+    static synchronized boolean bind(Context context, ClassLoader instanceLoader) {
+        Context appCtx = context == null ? null
+                : (context.getApplicationContext() != null ? context.getApplicationContext() : context);
+        if (appCtx != null) lastSystemUiContext = appCtx;
+        ClassLoader loader = context == null ? null : context.getClassLoader();
+        if (loader == null || instanceLoader == null) {
+            admissionEvent("CLOCK_LOADER_UNAVAILABLE", "nullLoader", -1L, 0L, null);
+            ClockStatus.binding(appCtx, ClockStatus.STATE_FALLBACK, -1L, "nullLoader", "renderer=fallback", 0L);
+            return false;
+        }
+        if (loader != instanceLoader) {
+            admissionEvent("CLOCK_LOADER_UNAVAILABLE", "contextLoaderMismatch", -1L, 0L,
+                    loader.getClass().getSimpleName() + "!=" + instanceLoader.getClass().getSimpleName());
+            ClockStatus.binding(appCtx, ClockStatus.STATE_FALLBACK, -1L, "contextLoaderMismatch", "renderer=fallback", 0L);
+            return false;
+        }
+        Binding existing = binding;
+        if (existing != null && !existing.disposed && existing.loader == loader) {
+            boolean wasInactive = !existing.active;
+            existing.active = true;
+            existing.prime();
             MAIN.post(ClockHooks::reconcileSamsungBlur);
-            return;
+            if (wasInactive) {
+                MAIN.post(ClockHooks::invalidateGlyphs);
+                ClockStatus.binding(appCtx, ClockStatus.STATE_BOUND, existing.aodVersion,
+                        existing.recorderAvailable() ? "ok" : "recorderContract",
+                        existing.capabilitiesSummary, existing.generation);
+                event("CLOCK_LOADER_RESOLVED", "reason=reconnectedSameLoader pluginVersion=" + existing.aodVersion
+                        + " generation=" + existing.generation + " capabilities=" + existing.capabilitiesSummary
+                        + " build=" + BuildId.get());
+            }
+            return true;
         }
-        if (binding != null) {
-            event("CLOCK_LOADER_UNAVAILABLE", "changedLoader");
-            return;
-        }
+        long version;
         try {
-            long version = context.getPackageManager().getPackageInfo(ClockContract.AOD, 0).getLongVersionCode();
-            if (version != ClockContract.AOD_VERSION) return;
-            ClockContract.owned(loader, PLUGIN);
-            binding = new Binding(loader);
-            binding.prime();
-            MAIN.post(ClockHooks::reconcileSamsungBlur);
-            event("CLOCK_LOADER_RESOLVED", "pluginVersion=" + version + " build=" + BuildId.get());
-        } catch (ReflectiveOperationException | PackageManager.NameNotFoundException | RuntimeException | LinkageError e) {
-            event("CLOCK_LOADER_UNAVAILABLE", e.getClass().getSimpleName());
+            version = queryAodVersion(context);
+        } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+            if (existing != null) {
+                existing.dispose("packageLookupFailed");
+                binding = null;
+            }
+            admissionEvent("CLOCK_LOADER_UNAVAILABLE", "packageLookupFailed", -1L, 0L, ClockContract.AOD);
+            ClockStatus.binding(appCtx, ClockStatus.STATE_FALLBACK, -1L, "packageLookupFailed", "renderer=fallback", 0L);
+            return false;
         }
+        ClockContract.AodVersionProfile profile = ClockContract.profileFor(version);
+        if (profile == null) {
+            if (existing != null) {
+                existing.dispose("unsupportedAodVersion");
+                binding = null;
+            }
+            admissionEvent("CLOCK_LOADER_UNAVAILABLE", "unsupportedAodVersion", version, 0L, null);
+            ClockStatus.binding(appCtx, ClockStatus.STATE_FALLBACK, version, "unsupportedAodVersion", "renderer=fallback", 0L);
+            return false;
+        }
+        ClockContract.CoreContract core;
+        try {
+            core = ClockContract.preflightCore(loader, profile, true);
+        } catch (ClockContract.ContractException e) {
+            if (existing != null) {
+                existing.dispose("contractMismatch");
+                binding = null;
+            }
+            admissionEvent("CLOCK_LOADER_UNAVAILABLE", "contractMismatch", version, 0L, e.target);
+            ClockStatus.binding(appCtx, ClockStatus.STATE_FALLBACK, version, "contractMismatch:" + e.target,
+                    "renderer=fallback", 0L);
+            return false;
+        }
+        long replacedGen = 0L;
+        if (existing != null) {
+            replacedGen = existing.generation;
+            existing.dispose("replacedLoader");
+            binding = null;
+        }
+        long gen = BINDING_GENERATIONS.incrementAndGet();
+        try {
+            Binding next = new Binding(loader, profile, core, gen, false);
+            binding = next;
+            next.prime();
+            MAIN.post(ClockHooks::reconcileSamsungBlur);
+            MAIN.post(ClockHooks::invalidateGlyphs);
+            ClockStatus.binding(appCtx, ClockStatus.STATE_BOUND, version,
+                    next.recorderAvailable() ? "ok" : "recorderContract",
+                    next.capabilitiesSummary, gen);
+            event("CLOCK_LOADER_RESOLVED", "pluginVersion=" + version + " generation=" + gen
+                    + (replacedGen > 0 ? " replacedGeneration=" + replacedGen : "")
+                    + " capabilities=" + next.capabilitiesSummary + " build=" + BuildId.get());
+            return true;
+        } catch (RuntimeException | LinkageError e) {
+            admissionEvent("CLOCK_LOADER_UNAVAILABLE", "hookFailure", version, gen, e.getClass().getSimpleName());
+            ClockStatus.binding(appCtx, ClockStatus.STATE_FALLBACK, version, "hookFailure:" + e.getClass().getSimpleName(),
+                    "renderer=fallback", gen);
+            return false;
+        }
+    }
+
+    /** Host-test helper: disposes any active binding and resets lifecycle state cleanly. */
+    static synchronized void resetForTest() {
+        Binding current = binding;
+        if (current != null) {
+            current.dispose("testReset");
+            binding = null;
+        }
+        installed = false;
+        editorProcess = false;
+        editor = null;
+        lastSystemUiContext = null;
+        hookRegistrar = XPOSED_HOOKS;
+        synchronized (LAST_EVENTS) {
+            LAST_EVENTS.clear();
+        }
+        ClockStatus.resetForTest();
+    }
+
+    static Binding currentBindingForTest() {
+        return binding;
     }
 
     /** Depth layout per scene (round 13): which layout each scene's stretch heights were solved with. */
@@ -448,10 +657,10 @@ public final class ClockHooks {
         SamsungClockBlur.reconcile(b == null ? null : b.pathBlur);
     }
 
-    /** SystemUI's clock with the plugin bound and the clock glass on: the module owns the body. */
+    /** SystemUI's clock with the plugin bound, a valid drawing path, and clock glass on: the module owns the body. */
     static boolean ownsClockBody() {
         Binding b = binding;
-        return SamsungClockBlur.suppress(editorProcess, b != null, b != null && b.active,
+        return SamsungClockBlur.suppress(editorProcess, b != null, b != null && b.canDrawGlass(),
                 enabled(ProductFlags.CLOCK_GLASS));
     }
 
@@ -570,11 +779,15 @@ public final class ClockHooks {
     }
 
     public static void event(String name, String detail) {
+        eventRateLimited(name, name, detail);
+    }
+
+    private static void eventRateLimited(String bucket, String name, String detail) {
         long now = SystemClock.uptimeMillis();
         synchronized (LAST_EVENTS) {
-            Long last = LAST_EVENTS.get(name);
+            Long last = LAST_EVENTS.get(bucket);
             if (last != null && now - last < 2000) return;
-            LAST_EVENTS.put(name, now);
+            LAST_EVENTS.put(bucket, now);
         }
         Log.i(TAG, name + " " + detail);
     }
@@ -585,61 +798,60 @@ public final class ClockHooks {
         Log.i(TAG, event + " " + context + " " + details);
     }
 
-    private static final class Binding {
+    static final class Binding {
         final ClassLoader loader;
+        final long generation;
+        final long aodVersion;
+        final boolean forEditor;
         volatile boolean active = true;
+        volatile boolean disposed;
         final Class<?> horizontal, vertical, abs, noPadding, basic;
         final Field dozing, dozeAmount, mediaExpanded, blur, paddingMode, rotate, translateX, translateY, stroked,
                 nativeOutline;
         final Method category, noPaddingPath, basicPath, parentDraw, glyphDraw;
         final AdaptiveClock adaptive;
         final Method recorderText, recorderPath;
-        final List<XC_MethodHook.Unhook> recorderHooks = new ArrayList<>(2);
+        final String capabilitiesSummary;
+        final List<HookHandle> coreHooks = new ArrayList<>(5);
+        final List<HookHandle> recorderHooks = new ArrayList<>(2);
         volatile boolean recordingHooks;
         private boolean recorderRequested;
         private boolean prepared;
         final GlyphRouter router = new GlyphRouter();
 
-        Binding(ClassLoader loader) throws ReflectiveOperationException {
+        Binding(ClassLoader loader, ClockContract.AodVersionProfile profile, ClockContract.CoreContract core,
+                long generation, boolean forEditor) {
             this.loader = loader;
-            abs = ClockContract.owned(loader, ClockContract.ABS);
-            horizontal = ClockContract.owned(loader, ClockContract.WIDGET + "clock.DigitalHorizontalClockView");
-            vertical = ClockContract.owned(loader, ClockContract.WIDGET + "clock.DigitalVerticalClockView");
-            noPadding = ClockContract.owned(loader, ClockContract.WIDGET + "ClockNonePaddingTextView");
-            basic = ClockContract.owned(loader, ClockContract.WIDGET + "ClockTextView");
-            Class<?> parent = ClockContract.owned(loader, ClockContract.WIDGET + "NonePaddingTextView");
-            if (noPadding.getSuperclass() != parent || basic.getSuperclass() != TextView.class) {
-                throw new ClassNotFoundException("renderer lineage");
-            }
-            Class<?> type = ClockContract.api(loader, "com.samsung.android.clockpack.plugins.Category");
-            category = ClockContract.method(abs, "getCategory", type);
-            dozing = ClockContract.field(abs, "s0", boolean.class);
-            dozeAmount = ClockContract.field(abs, "t0", float.class);
-            blur = ClockContract.field(abs, "u", Boolean.class);
-            mediaExpanded = ClockContract.field(abs, "d1", boolean.class);
-            paddingMode = ClockContract.field(parent, "o", boolean.class);
-            rotate = ClockContract.field(parent, "A", boolean.class);
-            stroked = ClockContract.field(parent, "S", boolean.class);
-            nativeOutline = ClockContract.field(parent, "U", Path.class);
-            translateX = ClockContract.field(parent, "O", float.class);
-            translateY = ClockContract.field(parent, "P", float.class);
-            noPaddingPath = ClockContract.method(noPadding, "getPathForBlur", Path.class);
-            basicPath = ClockContract.method(basic, "getPathForBlur", Path.class);
-            parentDraw = ClockContract.method(parent, "onDraw", void.class, Canvas.class);
-            glyphDraw = ClockContract.method(noPadding, "onDraw", void.class, Canvas.class);
-            Method plainDraw = ClockContract.method(basic, "onDraw", void.class, Canvas.class);
-            List<XC_MethodHook.Unhook> hooks = new ArrayList<>();
-            StretchExclusion.install(loader);
-            StretchBounce.install(loader);
-            WakeGeometry.install(loader, abs, horizontal, category);
-            // R20 editor P0: the clock position (padlock, top) and the date style are the lock
-            // screen's. In the editor they made manual resize unstable; it keeps Samsung's own.
-            if (ClockDate.installable(editorProcess)) {
-                LockLayout.installPosition(loader);
-                ClockDate.install(abs, () -> active && enabled(ProductFlags.CLOCK_DATE), this::trackVisualOwner);
-            }
+            this.generation = generation;
+            this.aodVersion = profile.versionCode();
+            this.forEditor = forEditor;
+            abs = core.abs();
+            horizontal = core.horizontal();
+            vertical = core.vertical();
+            noPadding = core.noPadding();
+            basic = core.basic();
+            category = core.category();
+            dozing = core.dozing();
+            dozeAmount = core.dozeAmount();
+            blur = core.blur();
+            mediaExpanded = core.mediaExpanded();
+            paddingMode = core.paddingMode();
+            rotate = core.rotate();
+            stroked = core.stroked();
+            nativeOutline = core.nativeOutline();
+            translateX = core.translateX();
+            translateY = core.translateY();
+            noPaddingPath = core.noPaddingPath();
+            basicPath = core.basicPath();
+            parentDraw = core.parentDraw();
+            glyphDraw = core.glyphDraw();
+            Method plainDraw = core.plainDraw();
+
+            // Transaction: install mandatory core renderer hooks first; roll back all on any failure
+            // before any optional installer runs.
+            List<HookHandle> hooks = new ArrayList<>(5);
             try {
-                hooks.add(XposedBridge.hookMethod(parentDraw, new XC_MethodHook() {
+                hooks.add(hookMethod(parentDraw, () -> new XC_MethodHook() {
                     @Override protected void beforeHookedMethod(MethodHookParam p) {
                         begin(p);
                     }
@@ -648,10 +860,10 @@ public final class ClockHooks {
                         end(p);
                     }
                 }));
-                hooks.add(XposedBridge.hookMethod(glyphDraw, new XC_MethodHook() {
+                hooks.add(hookMethod(glyphDraw, () -> new XC_MethodHook() {
                     // Captures the OEM palette shader before the shadow pass removes it.
                     @Override protected void beforeHookedMethod(MethodHookParam p) {
-                        if (!active || Looper.myLooper() != Looper.getMainLooper()
+                        if (!active || disposed || Looper.myLooper() != Looper.getMainLooper()
                                 || (!enabled(ProductFlags.CLOCK_GLASS) && !enabled(ProductFlags.CLOCK_FILL))) return;
                         TextView view = (TextView) p.thisObject;
                         p.setObjectExtra(SCOPE, Boolean.TRUE);
@@ -663,11 +875,11 @@ public final class ClockHooks {
                         router.exitWidget((GlyphFill.Scope) p.getObjectExtra(SCOPE + ".previous"));
                     }
                 }));
-                hooks.add(XposedBridge.hookMethod(glyphDraw, new XC_MethodHook() {
+                hooks.add(hookMethod(glyphDraw, () -> new XC_MethodHook() {
                     // Depth: the subject clips the whole slot transaction (shadow pass, body pass,
                     // fill, glass refraction and rim, outline), so nothing of the glyph stays on it.
                     @Override protected void beforeHookedMethod(MethodHookParam p) {
-                        if (!active || Looper.myLooper() != Looper.getMainLooper()
+                        if (!active || disposed || Looper.myLooper() != Looper.getMainLooper()
                                 || !enabled(ProductFlags.CLOCK_DEPTH)) return;
                         try {
                             DepthMask.Cut cut = depthBegin((TextView) p.thisObject, (Canvas) p.args[0]);
@@ -711,11 +923,11 @@ public final class ClockHooks {
                         }
                     }
                 }));
-                hooks.add(XposedBridge.hookMethod(noPaddingPath, new XC_MethodHook() {
+                hooks.add(hookMethod(noPaddingPath, () -> new XC_MethodHook() {
                     // Samsung's glyph blur host clips its SemBlur to this path: subtract the subject
                     // so no blur residue remains on it. A new Path; the native one is not mutated.
                     @Override protected void afterHookedMethod(MethodHookParam p) {
-                        if (!active || p.hasThrowable() || !(p.getResult() instanceof Path path)
+                        if (!active || disposed || p.hasThrowable() || !(p.getResult() instanceof Path path)
                                 || !enabled(ProductFlags.CLOCK_DEPTH) || Looper.myLooper() != Looper.getMainLooper()) return;
                         Glyph glyph = GLYPHS.get((View) p.thisObject);
                         if (measuringDepth || glyph == null || glyph.depthLocal == null || !currentDepth((View) p.thisObject, glyph)) return;
@@ -733,9 +945,9 @@ public final class ClockHooks {
                         }
                     }
                 }));
-                hooks.add(XposedBridge.hookMethod(plainDraw, new XC_MethodHook() {
+                hooks.add(hookMethod(plainDraw, () -> new XC_MethodHook() {
                     @Override protected void afterHookedMethod(MethodHookParam p) {
-                        if (!active || p.hasThrowable() || !enabled(ProductFlags.CLOCK_GEOMETRY)) return;
+                        if (!active || disposed || p.hasThrowable() || !enabled(ProductFlags.CLOCK_GEOMETRY)) return;
                         TextView view = (TextView) p.thisObject;
                         try {
                             if (glyph(view) != null) tracePath(view, (Canvas) p.args[0], basicPath, false);
@@ -744,11 +956,21 @@ public final class ClockHooks {
                         }
                     }
                 }));
+                coreHooks.addAll(hooks);
             } catch (RuntimeException | LinkageError e) {
-                for (XC_MethodHook.Unhook hook : hooks) hook.unhook();
+                for (HookHandle hook : hooks) {
+                    try {
+                        hook.unhook();
+                    } catch (RuntimeException ignored) {
+                    }
+                }
                 throw e;
             }
+
+            // Recorder contract (BaseRecordingCanvas): isolated so geometry diagnostics can still run
+            // while glass drawing refuses safely and never suppresses OEM blur.
             Method text = null, path = null;
+            String recorderState = "ok";
             try {
                 Class<?> recorder = Class.forName("android.graphics.BaseRecordingCanvas", false, null);
                 if (RecordingCanvas.class.getSuperclass() != recorder) {
@@ -758,21 +980,61 @@ public final class ClockHooks {
                         String.class, float.class, float.class, Paint.class);
                 path = ClockContract.method(recorder, "drawPath", void.class, Path.class, Paint.class);
             } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+                recorderState = "fallback";
                 event("CLOCK_DRAW_REJECTED", "reason=recorderContract detail=" + e.getClass().getSimpleName());
             }
             recorderText = text;
             recorderPath = path;
+
+            // Optional capabilities: installed ONLY after core renderer transaction succeeds, each isolated.
+            String stretchState = StretchExclusion.install(loader, profile);
+            String bounceState = StretchBounce.install(loader, profile);
+            String wakeState = WakeGeometry.install(loader, abs, horizontal, category);
+            String positionState = "disabled";
+            String dateState = "disabled";
+            // R20 editor P0: the clock position (padlock, top) and the date style are the lock
+            // screen's. In the editor they made manual resize unstable; it keeps Samsung's own.
+            if (ClockDate.installable(forEditor)) {
+                positionState = LockLayout.installPosition(loader, profile);
+                dateState = ClockDate.install(abs, () -> active && !disposed && enabled(ProductFlags.CLOCK_DATE),
+                        this::trackVisualOwner);
+            }
             AdaptiveClock preset = null;
+            String adaptiveState = "ok";
             try {
-                preset = new AdaptiveClock(loader, ClockContract.owned(loader, ClockContract.PROVIDER),
+                preset = new AdaptiveClock(loader, ClockContract.owned(loader, profile.providerClass()),
                         abs, horizontal, vertical, noPadding, category);
             } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+                adaptiveState = "fallback";
                 event("CLOCK_PRESET_FALLBACK", "contract:" + e.getClass().getSimpleName());
             }
             adaptive = preset;
+            capabilitiesSummary = "renderer=ok,recorder=" + compactState(recorderState)
+                    + ",adaptive=" + compactState(adaptiveState)
+                    + ",stretch=" + compactState(stretchState)
+                    + ",bounce=" + compactState(bounceState)
+                    + ",wake=" + compactState(wakeState)
+                    + ",position=" + compactState(positionState)
+                    + ",date=" + compactState(dateState);
+        }
+
+        private static String compactState(String state) {
+            if (state == null) return "fallback";
+            if ("ok".equals(state) || "disabled".equals(state)) return state;
+            if (state.startsWith("partial")) return "partial";
+            return "fallback";
+        }
+
+        boolean recorderAvailable() {
+            return recorderText != null && recorderPath != null;
+        }
+
+        boolean canDrawGlass() {
+            return active && !disposed && recorderAvailable() && recordingHooks;
         }
 
         synchronized void prime() {
+            if (disposed) return;
             updateRecorderHooks(active && (enabled(ProductFlags.CLOCK_GLASS) || enabled(ProductFlags.CLOCK_FILL)));
             if (!prepared && (enabled(ProductFlags.CLOCK_GLASS) || enabled(ProductFlags.CLOCK_FILL)
                     || enabled(ProductFlags.CLOCK_GEOMETRY))) {
@@ -784,13 +1046,59 @@ public final class ClockHooks {
             if (active && adaptive != null && enabled(ProductFlags.CLOCK_ADAPTIVE)) adaptive.prime();
         }
 
+        synchronized void deactivate(String reason) {
+            if (disposed) return;
+            active = false;
+            updateRecorderHooks(false);
+            Runnable cleanup = () -> {
+                restoreOwnedVisuals();
+                pathBlur.clear();
+                SamsungClockBlur.reconcile(null);
+                GLYPHS.values().forEach(Glyph::clearOptics);
+                invalidateGlyphs();
+            };
+            if (Looper.myLooper() == Looper.getMainLooper()) cleanup.run();
+            else MAIN.post(cleanup);
+        }
+
+        synchronized void dispose(String reason) {
+            if (disposed) return;
+            disposed = true;
+            active = false;
+            updateRecorderHooks(false);
+            for (HookHandle hook : coreHooks) {
+                try {
+                    hook.unhook();
+                } catch (RuntimeException ignored) {
+                }
+            }
+            coreHooks.clear();
+            if (adaptive != null) adaptive.dispose();
+            StretchExclusion.dispose(loader);
+            StretchBounce.dispose(loader);
+            WakeGeometry.dispose(loader);
+            if (ClockDate.installable(forEditor)) {
+                LockLayout.disposePosition(loader);
+                ClockDate.disposeInflate(abs);
+            }
+            Runnable cleanup = () -> {
+                clearObservers();
+                pathBlur.clear();
+                SamsungClockBlur.reconcile(null);
+                GLYPHS.values().forEach(Glyph::clearOptics);
+                invalidateGlyphs();
+            };
+            if (Looper.myLooper() == Looper.getMainLooper()) cleanup.run();
+            else MAIN.post(cleanup);
+        }
+
         private void updateRecorderHooks(boolean wanted) {
             if (wanted == recorderRequested) return;
-            recorderRequested = wanted;
             if (wanted && recorderText != null && recorderPath != null) {
                 try {
-                    recorderHooks.add(XposedBridge.hookMethod(recorderText, primitive(false)));
-                    recorderHooks.add(XposedBridge.hookMethod(recorderPath, primitive(true)));
+                    recorderHooks.add(hookMethod(recorderText, () -> primitive(false)));
+                    recorderHooks.add(hookMethod(recorderPath, () -> primitive(true)));
+                    recorderRequested = true;
                     recordingHooks = true;
                     // Attaching the recorder hooks after the diagnostic ran must re-deoptimize the caller.
                     if (prepared) deoptimize(parentDraw);
@@ -799,8 +1107,14 @@ public final class ClockHooks {
                     event("CLOCK_DRAW_REJECTED", "reason=recorderHook detail=" + e.getClass().getSimpleName());
                 }
             }
+            recorderRequested = false;
             recordingHooks = false;
-            for (XC_MethodHook.Unhook hook : recorderHooks) hook.unhook();
+            for (HookHandle hook : recorderHooks) {
+                try {
+                    hook.unhook();
+                } catch (RuntimeException ignored) {
+                }
+            }
             recorderHooks.clear();
         }
 
@@ -933,6 +1247,9 @@ public final class ClockHooks {
                     if (p.getObjectExtra(TRANSACTION) instanceof Draw draw && !p.hasThrowable()) {
                         draw.log("CLOCK_DRAW_COMMIT", "mode=" + draw.mode + " drawNs="
                                 + (SystemClock.elapsedRealtimeNanos() - draw.started));
+                        if (!editorProcess && draw.mode == 2) {
+                            ClockStatus.drawConfirmed(draw.view.getContext(), generation);
+                        }
                     }
                 }
             };
@@ -1320,17 +1637,20 @@ public final class ClockHooks {
          * touched. An unchanged slot costs one matrix comparison.
          */
         private final Map<View, KeyguardManager> visualOwners = new WeakHashMap<>();
+        private final Map<View, View.OnAttachStateChangeListener> attachListeners = new WeakHashMap<>();
 
         private void trackVisualOwner(View owner) {
-            if (editorProcess || owner.getClass() != horizontal) return;
+            if (disposed || editorProcess || owner.getClass() != horizontal) return;
             if (!visualOwners.containsKey(owner)) {
                 KeyguardManager lock = owner.getContext().getSystemService(KeyguardManager.class);
                 if (lock == null) return;
                 visualOwners.put(owner, lock);
-                owner.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
-                    @Override public void onViewAttachedToWindow(View v) { observe(v); }
-                    @Override public void onViewDetachedFromWindow(View v) { LockLayout.restoreVisual(v); }
-                });
+                View.OnAttachStateChangeListener listener = new View.OnAttachStateChangeListener() {
+                    @Override public void onViewAttachedToWindow(View v) { if (!disposed) observe(v); }
+                    @Override public void onViewDetachedFromWindow(View v) { if (!disposed) LockLayout.restoreVisual(v); }
+                };
+                attachListeners.put(owner, listener);
+                owner.addOnAttachStateChangeListener(listener);
                 if (owner.isAttachedToWindow()) observe(owner);
             }
         }
@@ -1338,9 +1658,10 @@ public final class ClockHooks {
         /** Resolve the clock's live layout before the display list is recorded. */
         /** True when a clock's geometry was corrected and this frame must not be drawn. */
         private boolean alignVisualOwners() throws ReflectiveOperationException {
+            if (disposed || !active) return false;
             boolean corrected = false;
             java.util.Set<View> kept = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
-            if (active && enabled(ProductFlags.CLOCK_DEPTH)) {
+            if (enabled(ProductFlags.CLOCK_DEPTH)) {
                 boolean align = LockLayout.iconHidden() && LockLayout.fraction() > 0f;
                 for (Map.Entry<View, KeyguardManager> entry : visualOwners.entrySet()) {
                     View owner = entry.getKey();
@@ -1411,6 +1732,7 @@ public final class ClockHooks {
         }
 
         final android.view.ViewTreeObserver.OnPreDrawListener reposition = () -> {
+            if (disposed || !active) return true;
             try {
                 reconcilePathBody();
                 // Round 12: the wrong heights are never drawn; the corrected layout is (one traversal).
@@ -1448,11 +1770,46 @@ public final class ClockHooks {
         };
         private final Map<android.view.ViewTreeObserver, Boolean> observed = new WeakHashMap<>();
 
-        private void observe(View view) {
+        void observe(View view) {
+            if (disposed || view == null) return;
             android.view.ViewTreeObserver observer = view.getViewTreeObserver();
             if (!observer.isAlive() || observed.containsKey(observer)) return;
             observer.addOnPreDrawListener(reposition);
             observed.put(observer, Boolean.TRUE);
+        }
+
+        private void restoreOwnedVisuals() {
+            for (View owner : new ArrayList<>(visualOwners.keySet())) {
+                if (owner != null) LockLayout.restoreVisual(owner);
+            }
+        }
+
+        private void clearObservers() {
+            for (android.view.ViewTreeObserver observer : new ArrayList<>(observed.keySet())) {
+                if (observer != null && observer.isAlive()) {
+                    try {
+                        observer.removeOnPreDrawListener(reposition);
+                    } catch (RuntimeException ignored) {
+                    }
+                }
+            }
+            observed.clear();
+            for (Map.Entry<View, View.OnAttachStateChangeListener> entry : new ArrayList<>(attachListeners.entrySet())) {
+                View owner = entry.getKey();
+                if (owner != null) {
+                    try {
+                        owner.removeOnAttachStateChangeListener(entry.getValue());
+                    } catch (RuntimeException ignored) {
+                    }
+                    LockLayout.restoreVisual(owner);
+                }
+            }
+            attachListeners.clear();
+            visualOwners.clear();
+        }
+
+        int observedCountForTest() {
+            return observed.size();
         }
 
         private Shader material(Draw draw, Paint paint, Path outline) throws ReflectiveOperationException {

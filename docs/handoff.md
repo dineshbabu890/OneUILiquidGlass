@@ -2,6 +2,22 @@
 
 > Regras permanentes para agentes: [`AGENTS.md`](../AGENTS.md). Este arquivo é histórico datado; em conflito, vale o `AGENTS.md` e o código atual.
 
+## Continuidade prioritária — 26/12/2026: compatibilidade do relógio com AOD 8.9.68.10 (`896810000`), lifecycle e observabilidade
+
+- **Incidente:** em 26/12/2026, após atualização automática do Samsung Always On Display (`com.samsung.android.app.aodservice`) pela Galaxy Store de `8.9.67.3` (`896703000`) para `8.9.68.10` (`896810000`), o relógio da lockscreen perdeu completamente o Liquid Glass (voltando ao preenchimento nativo OEM), enquanto notificações permaneceram com vidro.
+- **Causa raiz confirmada em código:** `ClockContract.AOD_VERSION` travava a admissão em `896703000` e `ClockHooks.bind()` / `bindEditor()` retornavam silenciosamente (sem diagnóstico nem reporte ao painel) para qualquer outra versão. Além disso, `Binding` instalava capacidades opcionais antes do `try/catch` dos hooks centrais e rejeitava troca de `ClassLoader` (`changedLoader`).
+- **Auditoria estática (`OULG_AOD_896810000_DEX_DECLARATIONS.txt`):**
+  - Todas as declarações hookadas do renderer central (`PluginKeyguardStatusViewImpl`, `AbsClockView`, `DigitalHorizontalClockView`, `DigitalVerticalClockView`, `NonePaddingTextView`, `ClockNonePaddingTextView`, `ClockTextView`), fonte adaptativa (`KeyguardClockProvider`, `ClockFontData`), stretch (`aod.fa6`, `aod.rt0`, `aod.ys3`, `aod.r97`, `aod.bt2`, `aod.gf6`, `aod.gq0`, `aod.yc6`, `aod.q49`), bounce (`aod.nr0`) e área móvel (`aod.gs0`) preservam assinatura, descritor, flags e hierarquia em `896810000`.
+  - Auxiliares não hookados documentados anteriormente mudaram de ofuscação (`aod.qn1.D` → candidato `aod.qn1.y`; `aod.vo1.E`/`L` → candidatos `aod.fo1.I`/`P`); nenhum código Java do módulo referencia esses símbolos. Sem os APKs completos nesta sessão, não houve diff de bytecode/corpos nem verificação semântica desses auxiliares. `SecKeyguardClockPositionAlgorithm` não estava no extrato DEX e segue validado em runtime como capacidade opcional isolada.
+- **Implementado e testado em host (🔧):**
+  - **P0.1:** lista explícita de versões suportadas (`896703000` e `896810000`) via `ClockContract.AodVersionProfile`, na SystemUI e no Dressroom; versão de fábrica (`896590000`) e versões desconhecidas permanecem em fallback OEM; fingerprint/modelo/SDK inalterados.
+  - **P0.2:** eliminados retornos silenciosos em `install`, `installEditor`, `pluginLoader`, `bind` e `bindEditor`; preflight completo do contrato central (`ClockContract.preflightCore`) antes de instalar qualquer hook; instalação transacional com rollback integral dos hooks centrais; capacidades opcionais instaladas apenas após sucesso do núcleo e isoladas por capacidade.
+  - **P0.3:** `Binding` versionado por geração com `deactivate()` / `dispose()` limpando todos os hooks (núcleo, recorder, `AdaptiveClock`, `StretchExclusion`, `StretchBounce`, `WakeGeometry`, `LockLayout` posição, `ClockDate` inflate); suporte idempotente a reconexão no mesmo `ClassLoader` e substituição segura de `ClassLoader` sem duplicação de hooks; `ownsClockBody()` exige `canDrawGlass()` (nunca suprime o blur OEM sem caminho de desenho válido).
+  - **P1:** `ClockStatus` + `ConfigReadReceiver` + `ClockSheet` estendidos sobre o transporte `CLOCK_STATE` existente com versão do AOD observada/instalada, compatibilidade por capacidade, geração, motivo de fallback, detecção de relatório ausente/obsoleto e `confirmedDraw` somente após `CLOCK_DRAW_COMMIT` real na SystemUI (editor Dressroom isolado).
+  - **Preservação:** zero alteração em shaders, parâmetros ópticos, `sfhook/`, notificações, Now Bar, QS, root, boot ou SELinux.
+- **Validação física (26/12/2026):** ✅ aprovada pelo dono no Galaxy S25 Ultra (DZIF, AOD `8.9.68.10` sem downgrade) no APK do PR #256 (`00fda3758a`).
+- **Ajuste pós-review (🔧):** removidos `ViewTreeObserver.OnPreDrawListener` (`reposition`) e `OnAttachStateChangeListener` no `Binding.dispose()` e adicionada guarda `disposed || !active` em `reposition` e `alignVisualOwners()` para impedir que uma geração descartada desfaça deslocamentos visuais da nova geração ou retenha referência ao `ClassLoader` antigo. ☐ Validação física em AOD `8.9.67.3` (`896703000`) segue coberta apenas em host (sem downgrade).
+
 ## Continuidade prioritária — 02/11/2026: lente pós-root, live updates e toasts
 
 Este bloco é o **handoff mais recente**. As seções antigas abaixo registram a

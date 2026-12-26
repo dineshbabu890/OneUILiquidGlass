@@ -43,8 +43,10 @@ final class AdaptiveClock {
     private final Method create, prepare, measure;
     private final Constructor<?> fontData;
     private final Field currentData, slotType, slotAxes, variable;
+    private final List<ClockHooks.HookHandle> installedHooks = new ArrayList<>();
     private boolean lastEnabled;
     private boolean primed;
+    private volatile boolean disposed;
 
     AdaptiveClock(ClassLoader loader, Class<?> provider, Class<?> clock, Class<?> horizontal,
             Class<?> vertical, Class<?> digit, Method category) throws ReflectiveOperationException {
@@ -77,24 +79,24 @@ final class AdaptiveClock {
         create = ClockContract.method(provider, "getClockView", clock, int.class);
         prepare = ClockContract.method(provider, "getClockView", clock, int.class, boolean.class);
         measure = ClockContract.method(provider, "measureClockSize", pair, int.class);
-        List<XC_MethodHook.Unhook> hooks = new ArrayList<>();
+        List<ClockHooks.HookHandle> hooks = new ArrayList<>();
         try {
-            hooks.add(XposedBridge.hookMethod(create, scope("visible")));
-            hooks.add(XposedBridge.hookMethod(prepare, scope("prepare")));
-            hooks.add(XposedBridge.hookMethod(measure, scope("measure")));
-            hooks.add(XposedBridge.hookMethod(getData, new XC_MethodHook() {
+            hooks.add(ClockHooks.hookMethod(create, () -> scope("visible")));
+            hooks.add(ClockHooks.hookMethod(prepare, () -> scope("prepare")));
+            hooks.add(ClockHooks.hookMethod(measure, () -> scope("measure")));
+            hooks.add(ClockHooks.hookMethod(getData, () -> new XC_MethodHook() {
                 @Override protected void afterHookedMethod(MethodHookParam p) {
                     Scope scope = providerScope.get();
                     if (scope == null || scope.provider != p.thisObject) return;
                     scope.log("CLOCK_FONT_DATA_INTERCEPTED", "stage=providerGet data=" + (p.getResult() != null));
                 }
             }));
-            hooks.add(XposedBridge.hookMethod(rebuild, new XC_MethodHook() {
+            hooks.add(ClockHooks.hookMethod(rebuild, () -> new XC_MethodHook() {
                 @Override protected void afterHookedMethod(MethodHookParam p) {
                     if (!p.hasThrowable()) adaptiveTypeface((TextView) p.thisObject);
                 }
             }));
-            hooks.add(XposedBridge.hookMethod(setFont, new XC_MethodHook() {
+            hooks.add(ClockHooks.hookMethod(setFont, () -> new XC_MethodHook() {
                 @Override protected void beforeHookedMethod(MethodHookParam p) {
                     prepareFont(p);
                 }
@@ -122,9 +124,30 @@ final class AdaptiveClock {
                     }
                 }
             }));
+            installedHooks.addAll(hooks);
         } catch (RuntimeException | LinkageError e) {
-            for (XC_MethodHook.Unhook hook : hooks) hook.unhook();
+            for (ClockHooks.HookHandle hook : hooks) {
+                try {
+                    hook.unhook();
+                } catch (RuntimeException ignored) {
+                }
+            }
             throw e;
+        }
+    }
+
+    synchronized void dispose() {
+        if (disposed) return;
+        disposed = true;
+        for (ClockHooks.HookHandle hook : installedHooks) {
+            try {
+                hook.unhook();
+            } catch (RuntimeException ignored) {
+            }
+        }
+        installedHooks.clear();
+        synchronized (owners) {
+            owners.clear();
         }
     }
 
@@ -249,7 +272,7 @@ final class AdaptiveClock {
     }
 
     private boolean active() {
-        return ClockHooks.loaderActive(loader) && ClockHooks.enabled(ProductFlags.CLOCK_ADAPTIVE);
+        return !disposed && ClockHooks.loaderActive(loader) && ClockHooks.enabled(ProductFlags.CLOCK_ADAPTIVE);
     }
 
     void prime() {

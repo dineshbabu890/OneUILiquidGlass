@@ -190,6 +190,7 @@ final class WakeGeometry {
     }
 
     private static ClassLoader loader;
+    private static final List<ClockHooks.HookHandle> HOOKS = new ArrayList<>();
     private static Method getType, getPath, getWeight, getCorners, getHeights, category, clockType;
     private static Field currentData, mediaExpanded, dozing;
     private static final Map<View, String> LAST_DECISION = new WeakHashMap<>();
@@ -200,38 +201,85 @@ final class WakeGeometry {
     static final long CORRECTION_RETRY_MS = 3000L;
     private static Class<?> horizontal;
 
-    static void install(ClassLoader cl, Class<?> abs, Class<?> horizontalClass, Method role) {
-        if (ClockHooks.editorProcess || cl == loader) return;
+    static synchronized String install(ClassLoader cl, Class<?> abs, Class<?> horizontalClass, Method role) {
+        if (ClockHooks.editorProcess) return "disabled";
+        if (cl == null) return "fallback:nullLoader";
+        if (cl == loader && !HOOKS.isEmpty()) return "ok";
+        dispose(loader);
+        String step = StretchBounce.FONT_DATA;
+        List<ClockHooks.HookHandle> acquired = new ArrayList<>();
         try {
             Class<?> data = ClockContract.api(cl, StretchBounce.FONT_DATA);
-            getType = ClockContract.method(data, "getFontType", int.class);
-            getPath = ClockContract.method(data, "getFontPath", String.class);
-            getWeight = ClockContract.method(data, "getFontWeight", Integer.class);
-            getCorners = ClockContract.method(data, "getFontRoundedCorners", Integer.class);
-            getHeights = ClockContract.method(data, "getFontHeights", List.class);
-            clockType = ClockContract.method(abs, "getClockType", int.class);
-            currentData = ClockContract.field(abs, "T0", data);
-            dozing = ClockContract.field(abs, "s0", boolean.class);
-            mediaExpanded = ClockContract.field(abs, "d1", boolean.class);
-            fontData = data.getDeclaredConstructor(int.class, String.class, Integer.class, Integer.class, List.class);
+            step = "ClockFontData#getters";
+            Method gType = ClockContract.method(data, "getFontType", int.class);
+            Method gPath = ClockContract.method(data, "getFontPath", String.class);
+            Method gWeight = ClockContract.method(data, "getFontWeight", Integer.class);
+            Method gCorners = ClockContract.method(data, "getFontRoundedCorners", Integer.class);
+            Method gHeights = ClockContract.method(data, "getFontHeights", List.class);
+            step = "AbsClockView#getClockType";
+            Method cType = ClockContract.method(abs, "getClockType", int.class);
+            step = "AbsClockView#T0";
+            Field cData = ClockContract.field(abs, "T0", data);
+            step = "AbsClockView#s0";
+            Field doz = ClockContract.field(abs, "s0", boolean.class);
+            step = "AbsClockView#d1";
+            Field media = ClockContract.field(abs, "d1", boolean.class);
+            step = "ClockFontData#<init>";
+            Constructor<?> ctor = data.getDeclaredConstructor(int.class, String.class, Integer.class, Integer.class, List.class);
+            step = "AbsClockView#setFontType";
+            Method setter = ClockContract.method(abs, "setFontType", void.class, data);
+            acquired.add(ClockHooks.hookMethod(setter, () -> hook(cl, "setter")));
+            getType = gType;
+            getPath = gPath;
+            getWeight = gWeight;
+            getCorners = gCorners;
+            getHeights = gHeights;
+            clockType = cType;
+            currentData = cData;
+            dozing = doz;
+            mediaExpanded = media;
+            fontData = ctor;
             category = role;
             horizontal = horizontalClass;
-            clear();
-            Method setter = ClockContract.method(abs, "setFontType", void.class, data);
             setFont = setter;
-            XposedBridge.hookMethod(setter, hook(cl, "setter"));
+            clear();
             loader = cl;
+            HOOKS.addAll(acquired);
+            boolean springOk = false;
             try {
                 Method spring = ClockContract.method(abs, "startSpringAnimation", void.class, data);
-                XposedBridge.hookMethod(spring, hook(cl, "spring"));
+                HOOKS.add(ClockHooks.hookMethod(spring, () -> hook(cl, "spring")));
+                springOk = true;
                 ClockHooks.event("CLOCK_WAKE_GEOMETRY", "spring installed");
             } catch (ReflectiveOperationException | RuntimeException e) {
                 ClockHooks.event("CLOCK_WAKE_GEOMETRY", "spring unavailable " + e.getClass().getSimpleName());
             }
             ClockHooks.event("CLOCK_WAKE_GEOMETRY", "setter installed");
+            return springOk ? "ok" : "partial:noSpring";
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-            ClockHooks.event("CLOCK_WAKE_GEOMETRY", "unavailable " + e.getClass().getSimpleName());
+            for (ClockHooks.HookHandle h : acquired) {
+                try {
+                    h.unhook();
+                } catch (RuntimeException ignored) {
+                }
+            }
+            ClockHooks.event("CLOCK_WAKE_GEOMETRY", "unavailable " + e.getClass().getSimpleName() + " at=" + step);
+            return "fallback:" + step;
         }
+    }
+
+    static synchronized void dispose(ClassLoader cl) {
+        if (cl == null || cl != loader) return;
+        for (ClockHooks.HookHandle h : HOOKS) {
+            try {
+                h.unhook();
+            } catch (RuntimeException ignored) {
+            }
+        }
+        HOOKS.clear();
+        loader = null;
+        setFont = null;
+        clear();
     }
 
     private static XC_MethodHook hook(ClassLoader cl, String stage) {

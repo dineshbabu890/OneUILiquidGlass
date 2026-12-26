@@ -32,7 +32,7 @@ public final class LockLayout {
     private static WeakReference<android.graphics.drawable.RippleDrawable> iconRipple = new WeakReference<>(null);
     private static boolean rippleHidden;
     private static Field statusBar;
-    private static boolean iconInstalled, positionInstalled;
+    private static boolean iconInstalled;
     private static volatile String lastLog;
     /** Samsung's movable-area top (aod.fa6 argument), status bar and padlock bottom, last seen. */
     private static volatile int movableTop = -1, lastStatusBar = -1, lastIconBottom = -1;
@@ -80,21 +80,28 @@ public final class LockLayout {
         }
     }
 
+    private static ClassLoader positionLoader;
+    private static final java.util.List<ClockHooks.HookHandle> POSITION_HOOKS = new java.util.ArrayList<>();
+
     /** AOD plugin's position algorithm (the clock's top). */
-    static synchronized void installPosition(ClassLoader aod) {
-        if (positionInstalled) return;
-        positionInstalled = true;
+    static synchronized String installPosition(ClassLoader aod, ClockContract.AodVersionProfile profile) {
+        if (aod == null || profile == null) return "fallback:nullLoader";
+        if (positionLoader == aod && !POSITION_HOOKS.isEmpty()) return "ok";
+        disposePosition(positionLoader);
+        String step = profile.positionAlgorithmClass();
+        java.util.List<ClockHooks.HookHandle> acquired = new java.util.ArrayList<>();
         try {
-            Class<?> algorithm = Class.forName("com.samsung.android.app.facewidget.SecKeyguardClockPositionAlgorithm",
-                    false, aod);
-            statusBar = algorithm.getDeclaredField("mStatusBarHeight");
-            statusBar.setAccessible(true);
+            Class<?> algorithm = ClockContract.owned(aod, profile.positionAlgorithmClass());
+            step = profile.positionAlgorithmClass() + "#mStatusBarHeight:int";
+            Field barField = ClockContract.field(algorithm, "mStatusBarHeight", int.class);
+            step = profile.positionAlgorithmClass() + "#getTopMargin";
             Method top = ClockContract.method(algorithm, "getTopMargin", int.class);
-            XposedBridge.hookMethod(top, new XC_MethodHook() {
+            step = "hook:getTopMargin";
+            acquired.add(ClockHooks.hookMethod(top, () -> new XC_MethodHook() {
                 @Override protected void afterHookedMethod(MethodHookParam p) {
-                    if (p.hasThrowable() || !(p.getResult() instanceof Integer samsung)) return;
+                    if (!ClockHooks.loaderActive(aod) || p.hasThrowable() || !(p.getResult() instanceof Integer samsung)) return;
                     try {
-                        int bar = statusBar.getInt(p.thisObject);
+                        int bar = barField.getInt(p.thisObject);
                         int icon = iconBottom();
                         boolean first = lastStatusBar < 0;
                         lastStatusBar = bar;
@@ -134,12 +141,37 @@ public final class LockLayout {
                         // Samsung's top.
                     }
                 }
-            });
+            }));
+            statusBar = barField;
+            positionLoader = aod;
+            POSITION_HOOKS.addAll(acquired);
             ClockHooks.event("CLOCK_POSITION", "installed");
-            installArea(aod);
+            boolean areaOk = installArea(aod, profile);
+            return areaOk ? "ok" : "partial:noArea";
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            for (ClockHooks.HookHandle h : acquired) {
+                try {
+                    h.unhook();
+                } catch (RuntimeException ignored) {
+                }
+            }
             ClockHooks.event("CLOCK_POSITION", "unavailable " + e.getClass().getSimpleName() + ":" + e.getMessage());
+            return "fallback:" + step;
         }
+    }
+
+    static synchronized void disposePosition(ClassLoader aod) {
+        if (aod == null || positionLoader != aod) return;
+        for (ClockHooks.HookHandle h : POSITION_HOOKS) {
+            try {
+                h.unhook();
+            } catch (RuntimeException ignored) {
+            }
+        }
+        POSITION_HOOKS.clear();
+        positionLoader = null;
+        statusBar = null;
+        resetArea();
     }
 
     /**
@@ -148,14 +180,14 @@ public final class LockLayout {
      * bottom-ratio placement). Its result starts at the composition's top. Lock screen only: the
      * editor never installs the position hooks.
      */
-    private static void installArea(ClassLoader aod) {
+    private static boolean installArea(ClassLoader aod, ClockContract.AodVersionProfile profile) {
         try {
-            Class<?> resolver = Class.forName("aod.gs0", false, aod);
+            Class<?> resolver = ClockContract.owned(aod, profile.movableResolverClass());
             Method b = ClockContract.method(resolver, "b", android.graphics.Rect.class, Integer.class,
                     android.graphics.Rect.class, android.util.SizeF.class, String.class);
-            XposedBridge.hookMethod(b, new XC_MethodHook() {
+            POSITION_HOOKS.add(ClockHooks.hookMethod(b, () -> new XC_MethodHook() {
                 @Override protected void afterHookedMethod(MethodHookParam p) {
-                    if (p.hasThrowable() || !(p.getResult() instanceof android.graphics.Rect samsung)) return;
+                    if (!ClockHooks.loaderActive(aod) || p.hasThrowable() || !(p.getResult() instanceof android.graphics.Rect samsung)) return;
                     try {
                         android.graphics.Rect out = area(samsung);
                         if (out != samsung) {
@@ -167,10 +199,12 @@ public final class LockLayout {
                         // Samsung's area.
                     }
                 }
-            });
+            }));
             ClockHooks.event("CLOCK_POSITION", "area installed");
+            return true;
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             ClockHooks.event("CLOCK_POSITION", "area unavailable " + e.getClass().getSimpleName() + ":" + e.getMessage());
+            return false;
         }
     }
 

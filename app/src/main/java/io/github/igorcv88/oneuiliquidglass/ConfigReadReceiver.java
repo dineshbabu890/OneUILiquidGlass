@@ -34,19 +34,43 @@ public final class ConfigReadReceiver extends BroadcastReceiver {
         }
     }
 
-    /** The clock route state reported by SystemUI (strings and one boolean, all bounded). */
+    /** The clock route and binding state reported by SystemUI (bounded scalars only). */
     private static void storeClock(Context context, Intent intent) {
         try {
             SharedPreferences.Editor e = context.getSharedPreferences("engine_status", Context.MODE_PRIVATE).edit();
             for (String key : new String[] {io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.TIER,
                     io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.ROUTE,
                     io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.GEOMETRY,
-                    io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.FAILURE}) {
+                    io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.FAILURE,
+                    io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.BINDING,
+                    io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.SUPPORTED_VERSIONS,
+                    io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.REASON,
+                    io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.PROCESS}) {
                 String v = intent.getStringExtra(key);
                 if (v != null && v.length() <= 120) e.putString(key, v);
             }
+            String capabilities = intent.getStringExtra(io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.CAPABILITIES);
+            if (capabilities != null && capabilities.length() <= 240) {
+                e.putString(io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.CAPABILITIES, capabilities);
+            }
             e.putBoolean(io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.REFRACTION,
                     intent.getBooleanExtra(io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.REFRACTION, false));
+            if (intent.hasExtra(io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.AOD_VERSION)) {
+                e.putLong(io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.AOD_VERSION,
+                        intent.getLongExtra(io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.AOD_VERSION, -1L));
+            }
+            if (intent.hasExtra(io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.GENERATION)) {
+                e.putLong(io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.GENERATION,
+                        intent.getLongExtra(io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.GENERATION, 0L));
+            }
+            if (intent.hasExtra(io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.CONFIRMED_DRAW)) {
+                e.putBoolean(io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.CONFIRMED_DRAW,
+                        intent.getBooleanExtra(io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.CONFIRMED_DRAW, false));
+            }
+            if (intent.hasExtra(io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.CONFIRMED_AT)) {
+                e.putLong(io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.CONFIRMED_AT,
+                        intent.getLongExtra(io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.CONFIRMED_AT, 0L));
+            }
             e.putLong(io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.AT, System.currentTimeMillis()).apply();
         } catch (RuntimeException ignored) {
             // A malformed report is dropped.
