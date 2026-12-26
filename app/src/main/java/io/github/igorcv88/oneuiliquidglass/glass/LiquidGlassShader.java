@@ -290,7 +290,7 @@ public final class LiquidGlassShader {
     }
 
     /** Gain steps avoid rebuilding every notification on each frame of a display HDR ramp. */
-    static float hdrEdgeGain(float ratio) {
+    public static float hdrEdgeGain(float ratio) {
         if (!Float.isFinite(ratio) || ratio <= 1.01f) return 0f;
         float gain = (float) Math.sqrt(ratio);
         return Math.max(1.125f, Math.min(2.25f, Math.round(gain * 8f) / 8f));
@@ -302,7 +302,7 @@ public final class LiquidGlassShader {
      * lock screen in every colour mode, where it reproduces the SDR edge. Colour managed,
      * premultiplied, and composed exactly like the additive sRGB route over bodyUnder.
      */
-    static final String HDR_EDGE_SOURCE = COMMON + """
+    public static final String HDR_EDGE_SOURCE = COMMON + """
         uniform float hdrLightGain;
         uniform float3 bodyLight;
         uniform float3 bodyUnder;

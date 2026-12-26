@@ -75,6 +75,8 @@ final class QsBackdrop {
     private volatile QsScene.Tone headerTone = QsScene.Tone.UNKNOWN;
     /** Ink darkness shown now (0 light ink, 1 dark ink), NaN while the scene is unknown (native ink). */
     private volatile float sceneInk = Float.NaN, headerInk = Float.NaN;
+    /** Measured whole-backdrop sRGB [0..1] from the latest accepted ToneGrid, or null if unknown. */
+    private volatile float[] backdropRgb;
     private ValueAnimator inkAnimator;
     private WeakReference<View> host = new WeakReference<>(null);
     private ViewTreeObserver observer;
@@ -126,6 +128,15 @@ final class QsBackdrop {
     /** The panel is open (expanded at all): its own decision is the one on screen. */
     boolean open() { return shown; }
     QsScene.Tone headerTone() { return headerTone; }
+    /** Measured whole-backdrop sRGB [0..1] copied into {@code out}, or null when unmeasured. */
+    float[] backdropRgb(float[] out) {
+        float[] src = backdropRgb;
+        if (src == null || out == null || out.length < 3) return null;
+        out[0] = src[0];
+        out[1] = src[1];
+        out[2] = src[2];
+        return out;
+    }
     /** The shade shares the underlying app with QS during its horizontal page transition. */
     void shadeHint(float luma, float headerLuma, long capturedAt) {
         if (capturedAt <= 0) return;
@@ -198,6 +209,8 @@ final class QsBackdrop {
         if(snapshot==null||snapshot.grid.takenAt<sampledAt)return;
         scene.force(snapshot.body,snapshot.grid.takenAt);
         header.force(snapshot.header,snapshot.grid.takenAt);
+        float[] rgb = new float[3];
+        backdropRgb = snapshot.grid.wholeColor(rgb) ? rgb : null;
         sampledAt=snapshot.grid.takenAt;
         unavailableTaskAt = Long.MIN_VALUE;
         unavailableTaskFailures = 0;
@@ -413,6 +426,7 @@ final class QsBackdrop {
 
     private void forget() {
         scene.reset(); header.reset(); sceneGate.reset(); headerGate.reset(); sampledAt = 0;
+        backdropRgb = null;
         unavailableTaskAt = Long.MIN_VALUE; unavailableTaskFailures = 0;
     }
 

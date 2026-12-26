@@ -57,8 +57,21 @@ public class QsCapsuleOpticsTest {
         return t * t * (3f - 2f * t);
     }
 
+    @Test public void sharedPremultipliedProgramCarriesQsUniformsAndHdrExposure() {
+        String hdr = LiquidGlassShader.HDR_EDGE_SOURCE;
+        assertTrue(hdr.contains("uniform float qsDirectionalWrap;"));
+        assertTrue(hdr.contains("uniform float innerGain;"));
+        assertTrue(hdr.contains("uniform float glintGain;"));
+        assertTrue(hdr.contains("uniform float hdrLightGain;"));
+        assertTrue(hdr.contains("uniform float3 bodyUnder;"));
+        assertTrue(hdr.contains("toLinearSrgb"));
+        assertTrue(hdr.contains("fromLinearSrgb"));
+        assertTrue(QsCapsuleOptics.hdrProgramAvailable());
+    }
+
     @After public void reset() throws Exception {
         Field f = QsCapsuleOptics.class.getDeclaredField("broken"); f.setAccessible(true); f.set(null, false);
+        Field h = QsCapsuleOptics.class.getDeclaredField("hdrProgramFailed"); h.setAccessible(true); h.set(null, false);
     }
     /** A failure stops the optics once and hands the full rim back on the main thread. */
     @Test public void failureDisablesTheOpticsAndRestoresTheRimOnce() {

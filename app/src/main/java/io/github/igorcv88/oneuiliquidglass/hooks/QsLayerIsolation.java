@@ -149,6 +149,12 @@ final class QsLayerIsolation {
     }
 
     // DZIF portrait: the measured outer width stays at 1344 while the height changes.
+    // Shared by PR #252 region suppression and central-grid chromatic material resolution.
+    static boolean isCentralGrid(String role, boolean popup, float outerWidth) {
+        return !popup && "container".equals(role) && outerWidth > 0f
+                && Math.abs(outerWidth - 1344f) <= SIZE_TOLERANCE;
+    }
+
     // Report the control regions too so a missing target cannot look like a negative test.
     int gridDiagnostic(String role, boolean popup, int width, long now) {
         Selector s = selector;
@@ -156,7 +162,7 @@ final class QsLayerIsolation {
         if (!"container".equals(role) && !"slider".equals(role) && !"media-empty".equals(role)) return 0;
         if ("grid".equals(s.role)) return s.mask;
         if (width <= 0) return 0;
-        boolean center = "container".equals(role) && Math.abs(width - 1344) <= SIZE_TOLERANCE;
+        boolean center = isCentralGrid(role, false, width);
         if ("grid-center".equals(s.role)) return center ? s.mask : OBSERVE;
         if ("grid-rest".equals(s.role)) return center ? OBSERVE : s.mask;
         return 0;

@@ -29,6 +29,18 @@ public class QsLayerIsolationTest {
         assertEquals(0, q.gridDiagnostic("container", false, 1344, 203));
     }
 
+    @Test public void isCentralGridTargetsOnlyNonPopupCentralContainer() {
+        assertTrue(QsLayerIsolation.isCentralGrid("container", false, 1344f));
+        assertTrue(QsLayerIsolation.isCentralGrid("container", false, 1341f));
+        assertTrue(QsLayerIsolation.isCentralGrid("container", false, 1347f));
+        assertFalse(QsLayerIsolation.isCentralGrid("container", true, 1344f));
+        assertFalse(QsLayerIsolation.isCentralGrid("container", false, 660f));
+        assertFalse(QsLayerIsolation.isCentralGrid("slider", false, 1344f));
+        assertFalse(QsLayerIsolation.isCentralGrid("media-active", false, 1344f));
+        assertFalse(QsLayerIsolation.isCentralGrid("media-empty", false, 1344f));
+        assertFalse(QsLayerIsolation.isCentralGrid("brightness-detail", false, 1344f));
+    }
+
     @Test public void gridIsolationDoesNotAffectPopupOrProtectedSurfaces() {
         QsLayerIsolation isolation = new QsLayerIsolation();
         assertNull(isolation.arm("container@1312x1372:96", 200));

@@ -1,5 +1,18 @@
 # Pendências OneUILiquidGlass, a partir do main pós-PR #83
 
+## Atualização — 26/12/2026: P0 — QS Central Grid (recuperação óptica em Display P3 e HDR)
+
+- 🔧 **Causa raiz confirmada em código (`QsCapsuleOptics`):** com a região SF Profile 3 da grade central (`1344` px em retrato DZIF) suprimida pelo PR #252 para eliminar o clarão de expansão, a grade central depende 100% do AGSL (`QsCapsuleOptics`). Ele desenhava apenas `LiquidGlassShader.SOURCE` com `edgePremulSafe=0` (RGB aditivo acima de alpha), que a composição Display P3 e HDR recorta/esmaga, além de não acompanhar mudanças de `activeColorMode` ou razão HDR/SDR com o QS aberto.
+- 🔧 **Implementação restrita à grade central (`QsCentralChroma`, `QsCapsuleOptics`, `QuickSettingsEdgeLight`, `QsBackdrop`):**
+  - Preserva integralmente a supressão da região central problemática do PR #252 (`skipCenter`, sem alteração no SurfaceFlinger).
+  - Reutiliza `MaterialResolver` e o programa pré-multiplicado compartilhado `LiquidGlassShader.HDR_EDGE_SOURCE` em Display P3 SDR (exposição `1.0`, composição exata sobre `bodyUnder` medido em `QsBackdrop` ou `DEFAULT_UNDER = 1/3`) e HDR (exposição em luz linear `LiquidGlassShader.hdrEdgeGain`, proporcional a `√ratio` com ombro no lado oposto).
+  - Mantém `SOURCE` modo 0 inalterado em sRGB SDR e em todas as demais superfícies QS aprovadas (cápsulas superiores, sliders, player de mídia, pop-ups).
+  - Monitoramento cromático em tempo real enquanto o QS está aberto (`P3DisplayProbe.activeColorMode` na cadência `ShadeColorReconcile` de 33 ms + `BackdropEvents` kick + `Display.registerHdrSdrRatioChangedListener` na API 34+) com invalidação seletiva apenas do nó da grade central (`invalidateCentralGridNodes`).
+  - Instrumentação: `QS_CENTRAL_CHROMA_ROUTE` e `QS_CENTRAL_OPTICS_DRAWN` (rota cromática efetiva, programa AGSL, exposição, `under`, parâmetros ópticos e estado `centerRegionSuppressed`).
+  - **Refração espacial real:** ausente na grade central enquanto a região SF Profile 3 permanecer suprimida (0 px de deslocamento de backdrop no caminho APK-only). A recuperação é estritamente de iluminação óptica, bisel, contorno, Fresnel e profundidade pré-multiplicada/HDR.
+- ✅ **Validação física no Galaxy S25 Ultra DZIF (`0.1.135-pr257+g48b7ffda20`, PID `20921`):** grade central aprovada pelo dono em sRGB SDR (`mode=7`, `program=SOURCE`) e Display P3 SDR (`mode=9`, `program=HDR_EDGE_SOURCE`, `exposure=1.0`, `measuredUnder=true`, `centerRegionSuppressed=true`, `centerBridgeActive=false`), incluindo transição automática `mode=9 -> mode=7` em wallpapers rotativos da lockscreen.
+- ☐ **Pendências físicas restantes:** captura com HDR real (`hdrRatio > 1.01`, não atingido nesta coleta) e troca de espaço de cor em Instagram com QS aberto; assimetria Wi-Fi/Bluetooth observada fora da grade central (cápsulas superiores mantidas deliberadamente fora do escopo deste PR).
+
 ## Atualização — 26/12/2026: Relógio da lockscreen (AOD `8.9.68.10` / `896810000`)
 
 - 🔧 **P0.1 Compatibilidade dual AOD (`896703000` + `896810000`):** admissão explícita por `ClockContract.AodVersionProfile` na SystemUI e no Dressroom; versões desconhecidas e fábrica (`896590000`) mantidas em fallback OEM.
