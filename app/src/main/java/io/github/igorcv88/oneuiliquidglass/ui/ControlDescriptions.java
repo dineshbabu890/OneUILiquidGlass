@@ -137,6 +137,7 @@ final class ControlDescriptions {
             case "sf.hcbody": return R.string.control_description_sf_hcbody;
             case "sf.hcbody2": return R.string.control_description_sf_hcbody2;
             case "sf.hccore": return R.string.control_description_sf_hccore;
+            case "sf.hcdisp": return R.string.control_description_sf_hcdisp;
             case "sf.hcedge": return R.string.control_description_sf_hcedge;
             case "sf.hcfold": return R.string.control_description_sf_hcfold;
             case "sf.hchlneutral": return R.string.control_description_sf_hchlneutral;
@@ -179,6 +180,7 @@ final class ControlDescriptions {
             case "sf.kccool": return R.string.control_description_sf_kccool;
             case "sf.kccore": return R.string.control_description_sf_kccore;
             case "sf.kcdim": return R.string.control_description_sf_kcdim;
+            case "sf.kcdisp": return R.string.control_description_sf_kcdisp;
             case "sf.kcedge": return R.string.control_description_sf_kcedge;
             case "sf.kcfold": return R.string.control_description_sf_kcfold;
             case "sf.kcknee": return R.string.control_description_sf_kcknee;
@@ -233,8 +235,10 @@ final class ControlDescriptions {
             case "sf.srcore": return R.string.control_description_sf_srcore;
             case "sf.srdiag": return R.string.control_description_sf_srdiag;
             case "sf.srdim": return R.string.control_description_sf_srdim;
+            case "sf.srdisp": return R.string.control_description_sf_srdisp;
             case "sf.sredge": return R.string.control_description_sf_sredge;
             case "sf.srfilter": return R.string.control_description_sf_srfilter;
+            case "sf.srglint": return R.string.control_description_sf_srglint;
             case "sf.srlight": return R.string.control_description_sf_srlight;
             case "sf.srlong": return R.string.control_description_sf_srlong;
             case "sf.srrim": return R.string.control_description_sf_srrim;

@@ -1011,6 +1011,12 @@ struct oulg_clear {
     float ixbody, ixrim, ixline, ixprism, ixspec, ixveil; // body lift, Fresnel, contour, its RGB split (px), specular, veil
     float ixundim;                                  // the system dim behind the dialog, undone inside the lens (0 = none)
     float ixabsorb;                                 // edge absorption over light backdrops (0 = none)
+    // HorizonX / LiquidDroid opt-in edge optics (all 0 = byte-identical previous GLSL):
+    // disp[0..1] (hcdisp, kcdisp): edge-only RGB dispersion on HU/KG Clear Glass.
+    // srdisp: edge-only RGB dispersion on unlocked Shade (native path).
+    // srglint: backdrop-color-aware rim glint on unlocked Shade (native path).
+    float disp[2];
+    float srdisp, srglint;
 };
 // The approved visual defaults apply ONLY when each Clear selector opts in. Mode selectors
 // remain off by default (Frosted unchanged). Valid debug.oulg.sf.* overrides take precedence.
@@ -1027,7 +1033,8 @@ static const struct oulg_clear OULG_CLEAR_DEFAULT = {
     0, 0, 0.0f,
     0, 0.25f, 0.85f, 0.30f, 0.08f, 0.35f, 1.15f, 0.50f, 16.0f,
     0.20f, 0.60f, 0.62f, 2.0f, 0.20f, 0.25f,
-    0.40f, 0.18f};
+    0.40f, 0.18f,
+    {0.0f, 0.0f}, 0.0f, 0.0f};
 
 static float oulg_in(float v, float lo, float hi, float fallback) { return v >= lo && v <= hi ? v : fallback; }
 #include "struct.h"
@@ -1082,6 +1089,7 @@ static void oulg_fix_clear(struct oulg_clear *c) {
         c->blurexp[i] = oulg_in(c->blurexp[i], 1.0f, 4.0f, d->blurexp[i]);
         c->fold[i] = oulg_in(c->fold[i], 0.0f, 3.0f, d->fold[i]);
         c->lift[i] = oulg_in(c->lift[i], 0.0f, 2.0f, d->lift[i]);
+        c->disp[i] = oulg_in(c->disp[i], 0.0f, 0.3f, d->disp[i]);
     }
     c->veil = oulg_in(c->veil, 0.0f, 0.2f, d->veil);
     c->level = oulg_in(c->level, 0.1f, 0.85f, d->level);
@@ -1111,6 +1119,8 @@ static void oulg_fix_clear(struct oulg_clear *c) {
     if (c->sfilter != 1) c->sfilter = 0;
     c->slong = oulg_in(c->slong, 1.0f, 2.5f, d->slong);
     c->srim = oulg_in(c->srim, 0.0f, 1.5f, d->srim);
+    c->srdisp = oulg_in(c->srdisp, 0.0f, 0.3f, d->srdisp);
+    c->srglint = oulg_in(c->srglint, 0.0f, 1.5f, d->srglint);
     if (c->sdiag != 1 || c->smode != 1) c->sdiag = 0;
     oulg_fix_optics30(c);
     oulg_fix_struct(c);
@@ -1322,8 +1332,12 @@ static inline int oulg_tonemap_on(const struct oulg_clear *c) { return c && c->s
     "%s" \
     "  return vec4(clamp(c.rgb, 0.0, 1.0), c.a);\n" \
     "}\n"
-// The field of 28 is emitted unless the long-edge weight or the rim asks for the field of 29.
-static inline int oulg_shade_field29(const struct oulg_clear *c) { return c->slong != 1.0f || oulg_shade_rim(c); }
+// Whether oulg_rw is needed on the unlocked Shade native path (srrim, srdisp, or srglint > 0).
+static inline int oulg_shade_rw_on(const struct oulg_clear *c) {
+    return c && c->smode == 1 && c->sfilter == 0 && (c->srim > 0.0f || c->srdisp > 0.0f || c->srglint > 0.0f);
+}
+// The field of 28 is emitted unless the long-edge weight or a rim-weighted feature asks for the field of 29.
+static inline int oulg_shade_field29(const struct oulg_clear *c) { return c->slong != 1.0f || oulg_shade_rw_on(c); }
 
 // The meniscus amplitude cap as a share of min(hs): with it the deepest sample (the outline's, at
 // rho (a + dome)) stays within min(hs) of the outline. Never negative.
@@ -1793,11 +1807,11 @@ static int oulg_lib_into(char *out, size_t cap, int external, int debug, const s
         snprintf(amp, sizeof amp, "%.4f", oulg_shade_acap(cl));
         snprintf(cap, sizeof cap, "%.4f", (double) (long) ((0.75 - (double) cl->sbody) / 1.5 * 1e4) / 1e4);
         strcpy(field, OULG_SHADE_GLOBALS);
-        if (oulg_shade_rim(cl)) strcat(field, OULG_SHADE_RIM_GLOBAL);
+        if (oulg_shade_rw_on(cl)) strcat(field, OULG_SHADE_RIM_GLOBAL);
         size_t g = strlen(field);
         int n = oulg_shade_field29(cl)
             ? snprintf(field + g, sizeof field - g, OULG_FS_SHADE_FIELD_FMT, 2, (double) cl->sband, 2.0, (double) cl->sedge,
-                       (double) cl->score, oulg_shade_rim(cl) ? OULG_SHADE_RIM_WEIGHT : "", (double) cl->sbody, 0.0,
+                       (double) cl->score, oulg_shade_rw_on(cl) ? OULG_SHADE_RIM_WEIGHT : "", (double) cl->sbody, 0.0,
                        (double) cl->slong, amp, amp, (double) cl->slong, cap)
             : snprintf(field + g, sizeof field - g, OULG_FS_CLEAR_FIELD_FMT, 2, (double) cl->sband, 2.0, (double) cl->sedge,
                        (double) cl->score, (double) cl->sbody, 0.0, amp);
@@ -1854,6 +1868,34 @@ static int oulg_lib_into(char *out, size_t cap, int external, int debug, const s
         if (!ok) return 0;
     }
     if (!external && oulg_struct_on(cl) && !oulg_struct_patch_shade(out, cap, &at, shadeAt)) return 0;
+    if (!external && oulg_shade_on(cl) && cl->sfilter == 0 && cl->srdisp > 0.0f) {
+        char ds[384];
+        int n = snprintf(ds, sizeof ds,
+            "  mediump vec4 c = textureLod(s, uv, 0.0);\n"
+            "  if (oulg_rw > 0.0) {\n"
+            "    highp vec2 oulg_dv = (oulg_jx * oulg_sv.x + oulg_jy * oulg_sv.y) * (%.4f * oulg_rw);\n"
+            "    c.r = clamp(textureLod(s, uv - oulg_dv, 0.0).r, 0.0, c.a);\n"
+            "    c.b = clamp(textureLod(s, uv + oulg_dv, 0.0).b, 0.0, c.a);\n"
+            "  }\n", (double) cl->srdisp);
+        if (n <= 0 || (size_t) n >= sizeof ds
+            || !oulg_replace_once(out + shadeAt, cap - shadeAt, "  mediump vec4 c = textureLod(s, uv, 0.0);\n", ds)) return 0;
+        at = shadeAt + strlen(out + shadeAt);
+    }
+    if (!external && oulg_shade_on(cl) && cl->sfilter == 0 && cl->srglint > 0.0f) {
+        char gl[512];
+        int n = snprintf(gl, sizeof gl,
+            "  if (oulg_rw > 0.0) {\n"
+            "    mediump float oulg_ga = max(c.a, 1e-3);\n"
+            "    mediump vec3 oulg_gc = c.rgb / oulg_ga;\n"
+            "    mediump float oulg_gy = dot(oulg_gc, vec3(0.2126, 0.7152, 0.0722));\n"
+            "    oulg_gc += (%.4f * oulg_rw) * (0.176 * oulg_gc + vec3(0.147 - 0.264 * oulg_gy));\n"
+            "    c.rgb = clamp(oulg_gc, 0.0, 1.0) * c.a;\n"
+            "  }\n"
+            "  return vec4(clamp(c.rgb", (double) cl->srglint);
+        if (n <= 0 || (size_t) n >= sizeof gl
+            || !oulg_replace_once(out + shadeAt, cap - shadeAt, "  return vec4(clamp(c.rgb", gl)) return 0;
+        at = shadeAt + strlen(out + shadeAt);
+    }
     if (!external && oulg_shade_on(cl) && cl->sfilter != 0
         && !(oulg_append(out, cap, &at, OULG_FS_DISC_FMT, 2, OULG_SHADE_TAPS, OULG_SHADE_TAPS)
              && oulg_append(out, cap, &at, OULG_FS_SHADE_FMT, oulg_shade_diag(cl), 1.0 - (double) cl->sdim))) return 0;
@@ -1973,6 +2015,34 @@ static int oulg_lib_into(char *out, size_t cap, int external, int debug, const s
                 at = body + strlen(out + body);
             }
             if (!oulg_replace_once(tmp, OULG_TEXT_CAP, OULG_HU_BODY_AT, OULG_HU_BODY_TO)) return 0;
+        }
+        {
+            float hc_d = oulg_clear_on(cl, 0) ? cl->disp[0] : 0.0f;
+            float kc_d = oulg_clear_on(cl, 1) ? cl->disp[1] : 0.0f;
+            if (hc_d > 0.0f || kc_d > 0.0f) {
+                char ld[768];
+                int n = snprintf(ld, sizeof ld,
+                    "mediump vec4 oulg_lens(sampler2D s, highp vec2 uv) {\n"
+                    "  mediump vec4 c = oulg_br >= 6.0 ? oulg_body(s, uv) : oulg_bspline(s, uv);\n"
+                    "  if (oulg_br < 6.0 && oulg_br >= 0.5) c = mix(c, oulg_body(s, uv), oulg_br / 6.0);\n"
+                    "  if (oulg_cl > 0.5 && oulg_t > 0.0) {\n"
+                    "    highp float oulg_dp0 = oulg_pf > 0.5 ? %.4f : %.4f;\n"
+                    "    if (oulg_dp0 > 0.0) {\n"
+                    "      highp vec2 oulg_dv = (oulg_jx * oulg_n.x + oulg_jy * oulg_n.y) * (oulg_dp0 * 24.0 * oulg_t);\n"
+                    "      c.r = clamp(textureLod(s, uv - oulg_dv, 0.0).r, 0.0, c.a);\n"
+                    "      c.b = clamp(textureLod(s, uv + oulg_dv, 0.0).b, 0.0, c.a);\n"
+                    "    }\n"
+                    "  }\n"
+                    "  return oulg_material(c);\n"
+                    "}\n", (double) kc_d, (double) hc_d);
+                if (n <= 0 || (size_t) n >= sizeof ld
+                    || !oulg_replace_once(tmp, OULG_TEXT_CAP,
+                        "mediump vec4 oulg_lens(sampler2D s, highp vec2 uv) {\n"
+                        "  if (oulg_br >= 6.0) return oulg_material(oulg_body(s, uv));\n"
+                        "  mediump vec4 c = oulg_bspline(s, uv);\n"
+                        "  return oulg_material(oulg_br < 0.5 ? c : mix(c, oulg_body(s, uv), oulg_br / 6.0));\n"
+                        "}\n", ld)) return 0;
+            }
         }
         if (oulg_clear_on(cl, 1)) { if (!oulg_clear_lens(out, cap, &at, tmp, OULG_TEXT_CAP, cl)) return 0; }
         else if (!oulg_append(out, cap, &at, "%s", tmp)) return 0;

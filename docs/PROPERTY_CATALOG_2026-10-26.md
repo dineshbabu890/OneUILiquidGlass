@@ -217,6 +217,7 @@ Observar que as propriedades `lightglass` e `shadelightglass` se aplicam a super
 | `sf.hcneutral` | 0.75 | Clear Glass heads-up: neutralização dos quase-brancos do material (0–1; só age com o material ativo) |
 | `sf.hchlneutral` | 0 | Clear Glass heads-up: neutralidade dos realces (0–1, linear; 0 = nada emitido); exige o blur adaptativo |
 | `sf.hckernel` | 0 | Clear Glass heads-up: kernel do blur adaptativo (0 = discos atuais; 1–3 = Gaussiano aninhado, limiares 0,035–0,14 / 0,04–0,16 / 0,03–0,12; só age com o blur adaptativo ligado) |
+| `sf.hcdisp` | 0 | Clear Glass heads-up: dispersão RGB cromática apenas na borda curva (0–0.3; 0 = nada emitido; exige reiniciar o userspace) |
 | `sf.hcscrimmax` | 0 | Clear Glass heads-up: escurecimento sobre fundo branco (0–0.8; limitado a scrim + (1 − scrim)/2) |
 | `sf.kcband` | 0.42 | Clear Glass bloqueio: largura da banda de refração (fração do raio do canto, 0.42–1) |
 | `sf.kcamp` | 0.40 | Clear Glass bloqueio: teto da amplitude da refração na borda (0–0.5; o compositor ainda limita por σ ≥ 0.25) |
@@ -231,6 +232,7 @@ Observar que as propriedades `lightglass` e `shadelightglass` se aplicam a super
 | `sf.kcknee` | 0 | Clear Glass bloqueio: compressão dos realces (0–0.6) |
 | `sf.kcsat` | 1 | Clear Glass bloqueio: saturação do corpo (0.9–1.3) |
 | `sf.kccool` | 0.50 | Clear Glass bloqueio: matiz fria, mesmo significado de `sf.kgcool` (0–2) |
+| `sf.kcdisp` | 0 | Clear Glass bloqueio: dispersão RGB cromática apenas na borda curva (0–0.3; 0 = nada emitido; exige reiniciar o userspace) |
 | `shaderefract` | 0 | Central desbloqueada: refração do compositor nos cartões (experimental; só com sf.clear sr:1) |
 | `shaderefractradius` | 0 | Central desbloqueada refrativa: raio da região de blur em px (0–40; 0 = automático: no filtro nativo o raio do painel, no filtro de disco 12; 1–9 sobem para 10, abaixo de 10 o RenderEngine mistura a imagem nítida) |
 | `shadecardradius` | -1 | Central desbloqueada refrativa com a supressão de estruturas compilada (sf.clear st:1): raio da região de blur de cada cartão em px (-1–60; -1 = igual ao painel; abaixo de 10 sobe para 10). O cartão desfoca de novo a imagem já desfocada do painel; ao vivo |
@@ -246,6 +248,8 @@ Observar que as propriedades `lightglass` e `shadelightglass` se aplicam a super
 | `sf.srfilter` | 0 | Central refrativa: filtragem (optics 28; 0 nativa = uma leitura da textura já filtrada pelo RenderEngine; 1 = disco do optics 27, B-spline + 32 amostras; exige reiniciar o userspace) |
 | `sf.srlong` | 2.0 | Central refrativa: ganho das bordas longas (optics 29; 1–2,5; deslocamento das bordas retas longas de um cartão alongado em relação ao das extremidades, contínuo nos arcos; 1 = campo do optics 28; exige reiniciar o userspace) |
 | `sf.srrim` | 0.5 | Central refrativa: luz de borda a partir da cor amostrada (optics 29, só filtragem nativa; 0–1,5; 0 = nenhuma; com >0 o cartão refratado deixa de receber a difusão de borda do módulo; exige reiniciar o userspace) |
+| `sf.srdisp` | 0 | Central refrativa: dispersão RGB cromática na borda curva (só filtragem nativa; 0–0.3; 0 = nada emitido; exige reiniciar o userspace) |
+| `sf.srglint` | 0 | Central refrativa: reflexo de borda sensível à cor do fundo, fórmula LiquidDroid (só filtragem nativa; 0–1.5; 0 = nada emitido; exige reiniciar o userspace) |
 | `sf.srdiag` | 0 | Central refrativa: compila a visualização diagnóstica (0 = ausente de todo programa, nenhuma tag a seleciona; 1 = presente, selecionada por shaderefractdiag; exige reiniciar o userspace) |
 | `sf.srstruct` | 0 | Central refrativa: supressão de estruturas no blur do painel e dos cartões (R5; 0–1; 0 = nada emitido, GLSL idêntico ao optics 29; R5e: luma em direção à média de um contexto amplo (três anéis), na mesma proporção no núcleo e nas bordas de uma estrutura; croma mantida; só com sf.shaderefract 1 e filtragem nativa; exige reiniciar o userspace) |
 | `sf.srstructreach` | 96 | Central refrativa: alcance da supressão de estruturas em px de tela (R5e: anel do meio; anéis em metade, 1 e 2 vezes; 16–96; exige reiniciar o userspace) |

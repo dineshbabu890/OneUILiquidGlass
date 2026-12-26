@@ -148,11 +148,11 @@ public final class SfLive {
             // parameters each profile reads while its selector is above 0.
             "huclear", "kgclear",
             "hcband", "hcamp", "hcbody", "hcbody2", "hcedge", "hccore", "hcblurexp",
-            "hcfold", "hcsat", "hcscrim", "hcscrimmax", "hcadapt", "hclift", "hcneutral", "hckernel", "hchlneutral",
+            "hcfold", "hcsat", "hcscrim", "hcscrimmax", "hcadapt", "hclift", "hcneutral", "hckernel", "hchlneutral", "hcdisp",
             "kcband", "kcamp", "kcbody", "kcbody2", "kcedge", "kccore", "kcblurexp",
-            "kcfold", "kcveil", "kclevel", "kcdim", "kcknee", "kcsat", "kccool", "kclift",
+            "kcfold", "kcveil", "kclevel", "kcdim", "kcknee", "kcsat", "kccool", "kclift", "kcdisp",
             // Unlocked-shade refraction (docs/shade-refraction.md): selector and profile-2 parameters.
-            "shaderefract", "srband", "sramp", "srbody", "sredge", "srcore", "srdim", "srlight", "srfilter", "srlong", "srrim", "srdiag",
+            "shaderefract", "srband", "sramp", "srbody", "sredge", "srcore", "srdim", "srlight", "srfilter", "srlong", "srrim", "srdisp", "srglint", "srdiag",
             // Shade structure suppression (sfhook/struct.h, PR 235 R5).
             "srstruct", "srstructreach", "srstructlo", "srstructtaps", "srstructdiag",
             // InstallerX operation dialog lens (refract.h OULG_FS_IX_*).

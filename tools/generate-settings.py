@@ -13,7 +13,7 @@ for line in text.splitlines():
  if key=='sf.clear': default=''; domain='readonly'; desc='Último programa compilado: modos Clear Glass e clareamentos efetivos (hu:<modo>,kg:<modo>,hl:<lift>,kl:<lift>,o:<optics>,t:<trace>; só hu/kg = biblioteca anterior à rodada 8); ausente = desconhecido, não confirma ativação.'
  rows[key]=(default,domain,desc or domain)
 READONLY=('sf.optics','sf.clear')
-assert len(rows)==281,len(rows)
+assert len(rows)==285,len(rows)
 # Literal bounds follow Tuning; native limits are deliberately conservative UI limits, not C clamps.
 bools=set('lockedshadetone livelens shadeblur sfrefract liveblur kgwinblur kgsharedoptics pillglass textswap headertone icontone popuptone popuplock hupolicy shadelightadapt orphandraw shadelocal panelnativegray perf trace sf.norewrite sf.kgfixedrim qs.tilelight qs.tiledark qs.hideoffdiscs'.split())
 ints=set('qs.edgeblur rimhz hz hzkg tint lensmaxage lenssettle lenstransition liveradius liveshaderadius semradius semradiuslens semalpha kgblurpath shadeblurpath hublurpath kgblurradius pillblur kgoptics huoptics livedarkalpha livedarkfill kgdarkalpha kgdarkfill shadescaleveil panelblurcap sf.taps sf.kgtaps edgepremul'.split())
@@ -61,8 +61,8 @@ titles.update({'shaderefract':'Refração dos cartões','shaderefractdiag':'Diag
                'sf.srrim':'Luz de borda da cor amostrada','sf.srdiag':'Diagnóstico compilado da refração'})
 
 # Heads-up meniscus and clear material (oulg_fix_clear).
-native.update({'hcfold':(0,3),'hcsat':(.9,2),'hcscrim':(0,.6),'hcscrimmax':(0,.8),'hcadapt':(0,1),'kcfold':(0,3),'hclift':(0,2),'kclift':(0,2),'hcneutral':(0,1),'hckernel':(0,3),'hchlneutral':(0,1)})
-titles.update({'sf.hcfold':'Menisco do Clear Glass (pop-up)','sf.hcsat':'Saturação do Clear Glass (pop-up)','sf.hcscrim':'Escurecimento mínimo do Clear Glass (pop-up)','sf.hcscrimmax':'Escurecimento máximo do Clear Glass (pop-up)','sf.hcadapt':'Blur adaptativo do Clear Glass (pop-up)','sf.kcfold':'Menisco do Clear Glass (bloqueio)','sf.hclift':'Clareamento do Clear Glass (pop-up)','sf.kclift':'Clareamento do Clear Glass (bloqueio)','sf.hcneutral':'Neutralização antiga dos brancos (legado, pop-up)','sf.hchlneutral':'Neutralidade dos realces do Clear Glass (pop-up)','sf.hckernel':'Kernel do blur do Clear Glass (pop-up)'})
+native.update({'hcfold':(0,3),'hcsat':(.9,2),'hcscrim':(0,.6),'hcscrimmax':(0,.8),'hcadapt':(0,1),'kcfold':(0,3),'hclift':(0,2),'kclift':(0,2),'hcneutral':(0,1),'hckernel':(0,3),'hchlneutral':(0,1),'hcdisp':(0,.3),'kcdisp':(0,.3),'srdisp':(0,.3),'srglint':(0,1.5)})
+titles.update({'sf.hcfold':'Menisco do Clear Glass (pop-up)','sf.hcsat':'Saturação do Clear Glass (pop-up)','sf.hcscrim':'Escurecimento mínimo do Clear Glass (pop-up)','sf.hcscrimmax':'Escurecimento máximo do Clear Glass (pop-up)','sf.hcadapt':'Blur adaptativo do Clear Glass (pop-up)','sf.kcfold':'Menisco do Clear Glass (bloqueio)','sf.hclift':'Clareamento do Clear Glass (pop-up)','sf.kclift':'Clareamento do Clear Glass (bloqueio)','sf.hcneutral':'Neutralização antiga dos brancos (legado, pop-up)','sf.hchlneutral':'Neutralidade dos realces do Clear Glass (pop-up)','sf.hckernel':'Kernel do blur do Clear Glass (pop-up)','sf.hcdisp':'Dispersão cromática do Clear Glass (pop-up)','sf.kcdisp':'Dispersão cromática do Clear Glass (bloqueio)','sf.srdisp':'Dispersão cromática da borda','sf.srglint':'Reflexo sensível à cor'})
 for p,s in (('sf.hc','pop-up'),('sf.kc','bloqueio')):
  titles.update({p+'band':f'Banda de refração do Clear Glass ({s})',p+'amp':f'Refração da borda do Clear Glass ({s})',
                 p+'body':f'Refração do corpo do Clear Glass ({s})',p+'body2':f'Domo cúbico do Clear Glass ({s})',

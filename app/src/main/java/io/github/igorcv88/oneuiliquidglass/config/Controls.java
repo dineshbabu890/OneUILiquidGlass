@@ -1152,6 +1152,10 @@ public final class Controls {
                 .help("Quanto as bordas retas longas dos cartões refratam em relação às extremidades; 1 mantém o campo anterior." + restart));
         put(c("sf.srrim", "Luz de borda da cor amostrada").fmt(Format.GAIN).in(EDGES, ADV).on(SH).step(.05)
                 .help("Luz de borda tirada da cor que o vidro mostra; substitui a difusão do módulo nos cartões refratados. Só no filtro nativo; 0 desliga." + restart));
+        put(c("sf.srdisp", "Dispersão cromática da borda").fmt(Format.PERCENT_1).in(EDGES, ADV).on(SH).step(.01)
+                .help("Separação RGB apenas na borda curva dos cartões refratados (filtro nativo); 0 desliga." + restart));
+        put(c("sf.srglint", "Reflexo sensível à cor").fmt(Format.GAIN).in(EDGES, ADV).on(SH).step(.05)
+                .help("Realce de borda proporcional à cor e luminância do fundo (fórmula LiquidDroid); fica discreto no preto e não estoura no branco. Só no filtro nativo; 0 desliga." + restart));
         put(c("sf.srdiag", "Diagnóstico compilado").fmt(Format.CHOICE).in(TECH, TEC).on(SH)
                 .choice("0", "Ausente", "Nenhum programa contém o diagnóstico")
                 .choice("1", "Compilado", "O diagnóstico da refração pode ser ligado")
@@ -1208,6 +1212,8 @@ public final class Controls {
                 .help("Leva ao cinza neutro os brancos tingidos pela cor desfocada em volta (texto, relógio),"
                         + " sem mudar a luminância nem as áreas de cor uniforme. 0 desliga; a força é linear."
                         + " Exige o desfoque adaptativo." + restart));
+        put(c("sf.hcdisp", "Dispersão cromática da borda").fmt(Format.PERCENT_1).in(COLOR, ADV).on(HU).step(.01)
+                .help("Separação RGB apenas na borda curva do Clear Glass nos pop-ups; 0 desliga." + restart));
         put(c("sf.hcneutral", "Neutralização antiga (legado)").fmt(Format.PERCENT_1).in(COLOR, ADV).on(HU)
                 .help("Curva anterior: age só em pixels quase brancos de baixa cromaticidade e também"
                         + " acinzenta áreas pastel uniformes. Mantida por compatibilidade; prefira Neutralidade dos realces." + restart));
@@ -1241,6 +1247,8 @@ public final class Controls {
                 .help("Suaviza as áreas mais claras atrás dos cartões da tela de bloqueio." + restart));
         put(c("sf.kccool", "Tom frio do vidro").fmt(Format.PERCENT_1).in(COLOR, ADV).on(KG)
                 .help("Dá um tom frio, azulado, ao vidro da tela de bloqueio sem mudar o brilho." + restart));
+        put(c("sf.kcdisp", "Dispersão cromática da borda").fmt(Format.PERCENT_1).in(COLOR, ADV).on(KG).step(.01)
+                .help("Separação RGB apenas na borda curva do Clear Glass na tela de bloqueio; 0 desliga." + restart));
         // Energia: só em Configurações › Energia (ui/EnergySection); nunca em Superfícies, Busca ou Técnico.
         put(c("energymode", "Suspender o vidro com bateria baixa").fmt(Format.CHOICE).in(ENERGY, STD).all()
                 .help("Nunca: o vidro não muda com a bateria. Abaixo do limite: nas superfícies escolhidas, o visual nativo da Samsung volta enquanto a bateria estiver baixa.")

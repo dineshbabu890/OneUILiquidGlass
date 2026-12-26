@@ -109,8 +109,8 @@ public class GlassMaterialTest {
     @Test
     public void everyClearParameterIsClearOnlyAndBelongsToOneProfile() {
         List<String> clear = GlassMaterial.clearKeys();
-        // 31 with highlight neutrality (hchlneutral).
-        assertEquals(31, clear.size());
+        // 33 with highlight neutrality (hchlneutral) and edge dispersion (hcdisp, kcdisp).
+        assertEquals(33, clear.size());
         assertEquals(clear.size(), new HashSet<>(clear).size());
         for (String key : clear) {
             assertEquals(key, GlassMaterial.Scope.CLEAR_ONLY, GlassMaterial.scope(key));

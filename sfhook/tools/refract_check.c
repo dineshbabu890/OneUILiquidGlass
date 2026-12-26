@@ -32,6 +32,7 @@ static void clear_key(struct oulg_clear *c, int i, const char *k, float v) {
     else if (i == 0 && !strcmp(k, "adapt")) c->adapt = v;
     else if (i == 0 && !strcmp(k, "kernel")) c->kernel = (int) v;
     else if (i == 0 && !strcmp(k, "hlneutral")) c->hlneutral = v;
+    else if (!strcmp(k, "disp")) c->disp[i] = v;
 }
 int main(int argc, char **argv) {
     int dbg = argc > 3 ? atoi(argv[3]) : 1;
@@ -89,6 +90,8 @@ int main(int argc, char **argv) {
         else if (!strcmp(kv, "srfilter")) clear.sfilter = (int) v;
         else if (!strcmp(kv, "srlong")) clear.slong = v;
         else if (!strcmp(kv, "srrim")) clear.srim = v;
+        else if (!strcmp(kv, "srdisp")) clear.srdisp = v;
+        else if (!strcmp(kv, "srglint")) clear.srglint = v;
         else if (!strcmp(kv, "srdiag")) clear.sdiag = (int) v;
         else if (!strcmp(kv, "srstruct")) clear.sstruct = v; else if (!strcmp(kv, "srstructreach")) clear.sreach = v;
         else if (!strcmp(kv, "srstructlo")) clear.slo = v; else if (!strcmp(kv, "srstructtaps")) clear.staps = (int) v;
