@@ -109,7 +109,7 @@
       "behavior": ["shadeblur", "shadelocal", "shadelightadapt", "shadeinkprefer", "shadesample", "shadescaleveil", "orphandraw", "shadefadecut", "shaderegionfade", "headertone", "headergap"],
       "quick_settings": {
         "main": ["qs.lightfill", "qs.lightglassopacity", "qs.lightoptics", "qs.darkrim", "qs.lightrim", "qs.tilelight", "qs.hideoffdiscs"],
-        "details": ["qs.lightcolor", "qs.lightglasscolor", "qs.glint", "qs.edgeblur", "sf.qslens", "sf.qsbody", "sf.qsdepth", "qs.outer", "qs.fill", "qs.sliderlightcolor", "qs.sliderdarkcolor", "qs.tilelighton", "qs.tilelightoff", "qs.tilelightoffalpha", "qs.tilelightonink", "qs.tilelightoffink", "qs.tiledark", "qs.tiledarkon", "qs.tiledarkoff", "qs.tiledarkoffalpha", "qs.tiledarkonink", "qs.tiledarkoffink"]
+        "details": ["qs.lightcolor", "qs.lightglasscolor", "qs.glint", "qs.edgeblur", "sf.qslight", "sf.qslens", "sf.qsbody", "sf.qsdepth", "qs.outer", "qs.fill", "qs.sliderlightcolor", "qs.sliderdarkcolor", "qs.tilelighton", "qs.tilelightoff", "qs.tilelightoffalpha", "qs.tilelightonink", "qs.tilelightoffink", "qs.tiledark", "qs.tiledarkon", "qs.tiledarkoff", "qs.tiledarkoffalpha", "qs.tiledarkonink", "qs.tiledarkoffink"]
       }
     }
   },
@@ -125,7 +125,7 @@
       "comparison": ["kgsharedoptics", "sf.kgfixedrim"],
       "diagnostic": ["perf", "trace", "edgepremul", "sf.debug", "shaderefractdiag", "sf.srdiag", "sf.srstructdiag"]
     },
-    "read_only": ["sfrefract", "sf.optics", "sf.clear", "sf.norewrite", "sf.qslight"],
+    "read_only": ["sfrefract", "sf.optics", "sf.clear", "sf.norewrite"],
     "legacy_hidden": ["qs.darkfill", "qs.darkcolor", "qs.idle", "qs.active", "qs.track", "qs.lightstyle"],
     "material_selectors": ["sf.huclear", "sf.kgclear"]
   },

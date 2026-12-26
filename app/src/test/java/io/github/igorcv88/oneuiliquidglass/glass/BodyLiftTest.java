@@ -258,6 +258,55 @@ public final class BodyLiftTest {
         assertTrue(brightAdded < 0.01f);
     }
 
+    @Test public void headsUpPostScrimAndLiftMatchesCompositor() {
+        // Neutral parameters leave raw luma and RGB unchanged.
+        assertEquals(0.42f, BodyLift.headsUpLuma(0.42f, 0f, 0f, 0f), 1e-6f);
+        float[] rgbOut = new float[3];
+        BodyLift.headsUpRgb(new float[] {0.3f, 0.5f, 0.7f}, 0f, 0f, 0f, rgbOut);
+        assertArrayEquals(new float[] {0.3f, 0.5f, 0.7f}, rgbOut, 1e-6f);
+
+        // Lift brightens mid tones past the ink threshold: 1 - (1 - 0.42)^1.40 ~= 0.533.
+        assertEquals(0.5334f, BodyLift.headsUpLuma(0.42f, 0f, 0f, 0.40f), 1e-3f);
+
+        // Dark Glass scrim darkens bright backdrops before lift (w(0.65) = 0.65^2 * 1.7 = 0.71825).
+        float expectedScrim = 0.65f * (1f - (0.12f + (0.24f - 0.12f) * (0.65f * 0.65f * (3f - 2f * 0.65f))));
+        float expectedDark = BodyLift.lift(expectedScrim, 0.06f);
+        assertEquals(expectedDark, BodyLift.headsUpLuma(0.65f, 0.12f, 0.24f, 0.06f), 1e-5f);
+        assertTrue(expectedDark < 0.65f);
+
+        // scrimMax above oulg_fix_clear's monotonic cap s + (1 - s)/2 is clamped identically.
+        assertEquals(BodyLift.headsUpLuma(0.8f, 0.2f, 0.6f, 0f),
+                BodyLift.headsUpLuma(0.8f, 0.2f, 0.8f, 0f), 1e-6f);
+        assertEquals(BodyLift.headsUpLuma(0.5f, 0.2f, 0.2f, 0f),
+                BodyLift.headsUpLuma(0.5f, 0.2f, 0.05f, 0f), 1e-6f);
+        assertTrue(Float.isNaN(BodyLift.headsUpLuma(Float.NaN, 0.1f, 0.2f, 0.3f)));
+
+        // RGB transform applies scalar scrim gain before per-channel lift.
+        BodyLift.headsUpRgb(new float[] {0.5f, 0.5f, 0.5f}, 0.12f, 0.24f, 0.06f, rgbOut);
+        float grey = BodyLift.headsUpLuma(0.5f, 0.12f, 0.24f, 0.06f);
+        assertArrayEquals(new float[] {grey, grey, grey}, rgbOut, 1e-6f);
+    }
+
+    @Test public void keyguardPostDimAndLiftMatchesCompositor() {
+        assertEquals(0.42f, BodyLift.keyguardLuma(0.42f, 0f, 0.85f, 0f, 0f, 0f), 1e-6f);
+        // Dark glass dim pulls mid-bright backdrop down even with subtle scatter veil & lift.
+        float darkKg = BodyLift.keyguardLuma(0.70f, 0.02f, 0.52f, 0.14f, 0.10f, 0.04f);
+        assertTrue(darkKg < 0.70f);
+        assertEquals(0.70f * (1f - 0.14f), BodyLift.keyguardLuma(0.70f, 0f, 0.85f, 0.14f, 0f, 0f), 1e-6f);
+        assertTrue(Float.isNaN(BodyLift.keyguardLuma(Float.NaN, 0.04f, 0.85f, 0.1f, 0f, 0f)));
+    }
+
+    @Test public void tuningParsesCompiledClearModeAndLift() {
+        String state = "hu:1,kg:2,hl:0.400,kl:0.040,o:31,t:1,sr:1,rf:0,rm:1";
+        assertEquals(1, Tuning.compiledClearMode(state, "hu"));
+        assertEquals(2, Tuning.compiledClearMode(state, "kg"));
+        assertEquals(0, Tuning.compiledClearMode("o:31", "hu"));
+        assertEquals(0.40f, Tuning.compiledClearLift(state, "hl"), 1e-6f);
+        assertEquals(0.04f, Tuning.compiledClearLift(state, "kl"), 1e-6f);
+        assertEquals(0f, Tuning.compiledClearLift("hu:1,kg:1", "hl"), 1e-6f);
+        assertEquals(0f, Tuning.compiledClearLift("hl:NaN", "hl"), 1e-6f);
+    }
+
     /** A smooth 1-D field (blur-like): mean m, sinusoidal deviation of amplitude a. */
     private static float[] field(float m, float a) {
         float[] f = new float[512];

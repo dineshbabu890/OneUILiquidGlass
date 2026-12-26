@@ -163,4 +163,73 @@ public final class BodyLift {
         }
         out[0] = Math.max(0f, dr); out[1] = Math.max(0f, dg); out[2] = Math.max(0f, db);
     }
+
+    /** Exact GLSL smoothstep(edge0, edge1, x). */
+    private static float smoothstep(float edge0, float edge1, float x) {
+        float t = Math.max(0f, Math.min(1f, (x - edge0) / (edge1 - edge0)));
+        return t * t * (3f - 2f * t);
+    }
+
+    private static float clampRange(float v, float lo, float hi, float fallback) {
+        return !Float.isFinite(v) || v < lo || v > hi ? fallback : v;
+    }
+
+    /**
+     * Exact heads-up Clear Glass scalar gain from {@code sfhook/refract.h}
+     * ({@code OULG_FS_HU_MATERIAL_FMT} and {@code oulg_fix_clear}).
+     */
+    private static float headsUpScrimGain(float y, float scrim, float scrimMax) {
+        float s = clampRange(scrim, 0f, 0.6f, 0f);
+        float sMax = clampRange(scrimMax, 0f, 0.8f, 0f);
+        if (sMax < s) sMax = s;
+        float top = s + (1f - s) * 0.5f;
+        if (sMax > top) sMax = top;
+        float w = y * y * (3f - 2f * y);
+        return 1f - (s + (sMax - s) * w);
+    }
+
+    /**
+     * Heads-up luma after compositor scrim ({@code sf.hcscrim}/{@code sf.hcscrimmax}) and lift
+     * ({@code sf.hclift}), matching {@code sfhook/refract.h} ({@code OULG_FS_HU_MATERIAL_FMT} +
+     * {@code OULG_FS_LIFT_FMT}). Neutral inputs return the clamped input unchanged.
+     */
+    public static float headsUpLuma(float rawLuma, float scrim, float scrimMax, float lift) {
+        if (!Float.isFinite(rawLuma)) return rawLuma;
+        float y = Math.max(0f, Math.min(1f, rawLuma));
+        float scrimmed = y * headsUpScrimGain(y, scrim, scrimMax);
+        return lift(scrimmed, clampRange(lift, 0f, MAX, 0f));
+    }
+
+    /**
+     * Per-channel heads-up RGB after compositor scrim and lift (matching {@code sfhook/refract.h}).
+     */
+    public static void headsUpRgb(float[] rgb, float scrim, float scrimMax, float lift, float[] out) {
+        float r = Math.max(0f, Math.min(1f, rgb[0]));
+        float g = Math.max(0f, Math.min(1f, rgb[1]));
+        float b = Math.max(0f, Math.min(1f, rgb[2]));
+        float y = Math.max(0f, Math.min(1f, luma(r, g, b)));
+        float gain = headsUpScrimGain(y, scrim, scrimMax);
+        float k = clampRange(lift, 0f, MAX, 0f);
+        out[0] = lift(r * gain, k);
+        out[1] = lift(g * gain, k);
+        out[2] = lift(b * gain, k);
+    }
+
+    /**
+     * Keyguard luma after compositor highlight knee ({@code sf.kcknee}), scatter veil
+     * ({@code sf.kcveil}/{@code sf.kclevel}), multiplicative dim ({@code sf.kcdim}) and lift
+     * ({@code sf.kclift}), matching {@code sfhook/refract.h} ({@code OULG_FS_CLEAR_MATERIAL_FMT} +
+     * {@code OULG_FS_LIFT_FMT}). Neutral inputs return the clamped input unchanged.
+     */
+    public static float keyguardLuma(float rawLuma, float veil, float level, float dim, float knee, float lift) {
+        if (!Float.isFinite(rawLuma)) return rawLuma;
+        float y = Math.max(0f, Math.min(1f, rawLuma));
+        float kKnee = clampRange(knee, 0f, 0.6f, 0f);
+        y *= 1f - kKnee * smoothstep(0.65f, 1f, y);
+        float v = clampRange(veil, 0f, 0.2f, 0f);
+        float lv = clampRange(level, 0.1f, 0.85f, 0.85f);
+        float yt = y + v * (lv - y);
+        float d = clampRange(dim, 0f, 0.3f, 0f);
+        return lift(yt * (1f - d), clampRange(lift, 0f, MAX, 0f));
+    }
 }

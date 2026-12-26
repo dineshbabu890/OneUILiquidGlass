@@ -43,7 +43,7 @@ final class ImportReview {
     private ImportPlan plan;
 
     private ImportReview(Host host, String title, PresetCodec.Parsed parsed, ConfigRepository.Source source,
-            boolean undo, boolean chooseMode) {
+            boolean undo, boolean chooseMode, boolean defaultMerge) {
         this.host = host;
         this.a = host.activity();
         this.t = host.theme();
@@ -51,9 +51,10 @@ final class ImportReview {
         this.parsed = parsed;
         this.source = source;
         this.undo = undo;
+        this.mode = defaultMerge ? ImportPlan.Mode.MERGE : ImportPlan.Mode.REPLACE;
         sheet = new Sheet(a, t, title);
         summary = Ui.column(a);
-        if (chooseMode) modeChoice();
+        if (chooseMode) modeChoice(defaultMerge);
         optionToggles();
         sheet.body().addView(summary, Ui.match());
         sheet.action(a.getString(R.string.action_cancel), Ui.ButtonStyle.OUTLINED, sheet::dismiss);
@@ -72,7 +73,20 @@ final class ImportReview {
             return;
         }
         new ImportReview(host, host.activity().getString(R.string.preset_use_question), parsed, source, false,
-                source == ConfigRepository.Source.IMPORT);
+                source == ConfigRepository.Source.IMPORT, false);
+    }
+
+    /** Built-in full profile (incl. sf.* keys): defaults to Merge to preserve unrelated prefs. */
+    static void openFullProfile(Host host, String json) {
+        PresetCodec.Parsed parsed;
+        try {
+            parsed = PresetCodec.parse(json);
+        } catch (Exception e) {
+            host.feedback(PresetsSheet.PresetReview.importError(host.activity(), e));
+            return;
+        }
+        new ImportReview(host, host.activity().getString(R.string.preset_full_apply_title), parsed,
+                ConfigRepository.Source.IMPORT, false, true, true);
     }
 
     /** Undo as a review: the snapshot replaces what is saved, after the person has seen the difference. */
@@ -86,7 +100,7 @@ final class ImportReview {
         parsed.values.putAll(snapshot.overrides);
         parsed.enabled = snapshot.enabled;
         new ImportReview(host, host.activity().getString(R.string.undo_review_title,
-                ProvenanceText.label(host.activity(), snapshot.label)), parsed, ConfigRepository.Source.UNDO, true, false);
+                ProvenanceText.label(host.activity(), snapshot.label)), parsed, ConfigRepository.Source.UNDO, true, false, false);
     }
 
     /**
@@ -100,12 +114,12 @@ final class ImportReview {
                 parsed.values.put(spec.key, spec.defaultValue);
         parsed.enabled = host.model().state().enabled;
         new ImportReview(host, host.activity().getString(R.string.preset_reset_question), parsed,
-                ConfigRepository.Source.RESET, false, false);
+                ConfigRepository.Source.RESET, false, false, false);
     }
 
-    private void modeChoice() {
+    private void modeChoice(boolean defaultMerge) {
         Segmented choice = new Segmented(a, t, new String[] {a.getString(R.string.import_mode_replace),
-                a.getString(R.string.import_mode_merge)}, 0);
+                a.getString(R.string.import_mode_merge)}, defaultMerge ? 1 : 0);
         choice.listener(index -> {
             mode = index == 0 ? ImportPlan.Mode.REPLACE : ImportPlan.Mode.MERGE;
             render();

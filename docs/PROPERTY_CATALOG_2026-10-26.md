@@ -325,7 +325,7 @@ Controles `qs.*` são lidos pelo snapshot `QsStyle` em callbacks de configuraç�
 | `qs.track` | .88 | 0.10–1 | Legado sem efeito visual; preservado para importar e exportar perfis |
 | `qs.fill` | .85 | 0.10–1 | Espessura do preenchimento branco dentro da cápsula; a mesma margem vale nas pontas |
 | `qs.lightstyle` | light | enum obsidian/light | Legado sem efeito visual; ambos usam vidro translúcido e tinta adaptativa |
-| `sf.qslight` | 0.90 | Quick Settings: iluminação do compositor na borda; padrão ligado em Frosted e Clear. Somente leitura no aplicativo. Ajuste avançado pelo Termux/su (setprops qslight=0–2), aplicado após recompilação. |
+| `sf.qslight` | 0.90 | Quick Settings: ganho da iluminação do compositor na borda (0–2); padrão 0.90 em Frosted e Clear, aplicado após recompilação. |
 
 ## Energia — R6
 

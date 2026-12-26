@@ -4432,27 +4432,31 @@ public final class HeadsUpHooks {
                 if (!SURFACE_POPUP.equals(toneSurface) || arrival != popupArrival) return;
                 if (liveCardGlass != null && (!v.isAttachedToWindow() || !v.isShown())) return;
                 boolean firstSample = !"sample".equals(toneSource);
-                if (!firstSample && Tuning.get().popupLock) {
+                Tuning tt = Tuning.get();
+                float rawLuma = (float) luma;
+                float inkLuma = tt.headsUpInkLuma(rawLuma);
+                if (!firstSample && tt.popupLock) {
                     // Only a confirmed change of side moves a pop-up that already has its look;
                     // readings on the same side keep the veil it has (no creep over moving content).
                     long at = android.os.SystemClock.uptimeMillis();
-                    boolean light = ShadeTone.lightBackdrop((float) luma, popupScene);
+                    boolean light = ShadeTone.lightBackdrop(inkLuma, popupScene);
                     boolean pendingBefore = popupGate.pending();
-                    Tuning tt = Tuning.get();
-                    boolean strong = io.github.igorcv88.oneuiliquidglass.glass.ToneGate.strong((float) luma, (tt.styleLo + tt.styleHi) * 0.5f);
+                    boolean strong = io.github.igorcv88.oneuiliquidglass.glass.ToneGate.strong(inkLuma, (tt.styleLo + tt.styleHi) * 0.5f);
                     boolean commit = popupGate.offer(light, at, strong) && popupScene != null && light != popupScene;
                     if (commit || popupGate.pending() != pendingBefore)
-                        logTone("POPUP_CONTRAST_GATE", v, "sample", (float) luma, -1f, " reading=" + (light ? "light" : "dark")
+                        logTone("POPUP_CONTRAST_GATE", v, "sample", inkLuma, -1f, " reading=" + (light ? "light" : "dark")
                                 + " decided=" + (popupScene == null ? "none" : popupScene ? "light" : "dark") + " commit=" + commit + " strong=" + strong
-                                + " pending=" + popupGate.pending() + " sampleAgeMs=" + (at - requested));
+                                + " pending=" + popupGate.pending() + " sampleAgeMs=" + (at - requested)
+                                + (inkLuma != rawLuma ? " rawLuma=" + String.format(java.util.Locale.ROOT, "%.2f", rawLuma) : ""));
                     if (!commit) { if (popupGate.pending()) { v.removeCallbacks(popupPoke); v.postDelayed(popupPoke, POPUP_CONFIRM_MS); } return; }
-                } else if (firstSample) popupGate.offer(ShadeTone.lightBackdrop((float) luma, popupScene), android.os.SystemClock.uptimeMillis());
+                } else if (firstSample) popupGate.offer(ShadeTone.lightBackdrop(inkLuma, popupScene), android.os.SystemClock.uptimeMillis());
                 int before = measuredVeil;
                 boolean wasSwapped = swapped;
                 toneSource = "sample";
-                setTone((float) luma, firstSample);
-                if (firstSample || before != measuredVeil || wasSwapped != swapped) logTone("POPUP_CONTRAST", v, "sample", (float) luma, -1f,
-                        " age=" + (android.os.SystemClock.uptimeMillis() - requested) + " measuredAlpha=" + String.format(java.util.Locale.ROOT, "%.2f", alpha));
+                setTone(inkLuma, firstSample);
+                if (firstSample || before != measuredVeil || wasSwapped != swapped) logTone("POPUP_CONTRAST", v, "sample", inkLuma, -1f,
+                        " age=" + (android.os.SystemClock.uptimeMillis() - requested) + " measuredAlpha=" + String.format(java.util.Locale.ROOT, "%.2f", alpha)
+                        + (inkLuma != rawLuma ? " rawLuma=" + String.format(java.util.Locale.ROOT, "%.2f", rawLuma) : ""));
             });
         }
         /**
@@ -4466,40 +4470,46 @@ public final class HeadsUpHooks {
                 if (!SURFACE_POPUP.equals(toneSurface) || arrival != popupArrival) return;
                 if (liveCardGlass != null && (!v.isAttachedToWindow() || !v.isShown())) return;
                 long at = android.os.SystemClock.uptimeMillis();
-                float luma = reading[0];
-                ShadePerceptualPolicy.Sample sample = new ShadePerceptualPolicy.Sample(at, reading[0], reading[1],
-                        reading[2], reading[3], reading[4]);
+                Tuning tt = Tuning.get();
+                float rawLuma = reading[0];
+                float luma = tt.headsUpInkLuma(rawLuma);
+                float bright = tt.headsUpInkLuma(reading[1]);
+                float[] rgb = new float[3];
+                tt.headsUpInkRgb(new float[]{reading[2], reading[3], reading[4]}, rgb);
+                ShadePerceptualPolicy.Sample sample = new ShadePerceptualPolicy.Sample(at, luma, bright,
+                        rgb[0], rgb[1], rgb[2]);
                 boolean firstSample = !"sample".equals(toneSource);
                 if (!firstSample && (popupPolicy.started() || (settled && popupPolicy.acquired()))) {
-                    Tuning tt = Tuning.get();
                     ShadePerceptualPolicy.Model model = new ShadePerceptualPolicy.Model(ShadeTone.lightText(), 0, 0,
                             tt.shadeCap, tt.shadeLift, tt.veilMax, 0f, tt.live);
                     Material current = popupMaterial;
                     Material alternative = ShadeTone.materialFor(luma, popupScene, false);
                     Material opposite = current == null ? alternative : ShadeTone.oppositeFor(luma, current, false);
                     Material decision = popupPolicy.offer(sample, settled, alternative, opposite, model);
-                    if (Probe.trace) logTone("HU_POLICY_SAMPLE", v, "sample", luma, reading[1], " settled=" + settled
-                            + " sampleAgeMs=" + (at - requested) + " " + popupPolicy.describe());
+                    if (Probe.trace) logTone("HU_POLICY_SAMPLE", v, "sample", luma, bright, " settled=" + settled
+                            + " sampleAgeMs=" + (at - requested) + " " + popupPolicy.describe()
+                            + (luma != rawLuma ? " rawLuma=" + String.format(java.util.Locale.ROOT, "%.2f", rawLuma) : ""));
                     if (popupPolicy.pending()) { v.removeCallbacks(popupPoke); v.postDelayed(popupPoke, popupPolicy.nextSampleMs()); }
                     if (decision == null) return;
                     int before = measuredVeil;
                     boolean wasSwapped = swapped;
                     setTone(luma, false, decision);
-                    if (before != measuredVeil || wasSwapped != swapped) logTone("POPUP_CONTRAST", v, "policy", luma, reading[1],
-                            " age=" + (at - requested) + " measuredAlpha=" + String.format(java.util.Locale.ROOT, "%.2f", alpha));
+                    if (before != measuredVeil || wasSwapped != swapped) logTone("POPUP_CONTRAST", v, "policy", luma, bright,
+                            " age=" + (at - requested) + " measuredAlpha=" + String.format(java.util.Locale.ROOT, "%.2f", alpha)
+                            + (luma != rawLuma ? " rawLuma=" + String.format(java.util.Locale.ROOT, "%.2f", rawLuma) : ""));
                     return;
                 }
                 // Acquisition: the existing first decision and side gate (ToneGate).
                 if (!firstSample) {
                     boolean light = ShadeTone.lightBackdrop(luma, popupScene);
                     boolean pendingBefore = popupGate.pending();
-                    Tuning tt = Tuning.get();
                     boolean strong = io.github.igorcv88.oneuiliquidglass.glass.ToneGate.strong(luma, (tt.styleLo + tt.styleHi) * 0.5f);
                     boolean commit = popupGate.offer(light, at, strong) && popupScene != null && light != popupScene;
                     if (commit || popupGate.pending() != pendingBefore)
                         logTone("POPUP_CONTRAST_GATE", v, "sample", luma, -1f, " reading=" + (light ? "light" : "dark")
                                 + " decided=" + (popupScene == null ? "none" : popupScene ? "light" : "dark") + " commit=" + commit + " strong=" + strong
-                                + " pending=" + popupGate.pending() + " sampleAgeMs=" + (at - requested) + " phase=acquisition");
+                                + " pending=" + popupGate.pending() + " sampleAgeMs=" + (at - requested) + " phase=acquisition"
+                                + (luma != rawLuma ? " rawLuma=" + String.format(java.util.Locale.ROOT, "%.2f", rawLuma) : ""));
                     if (!commit) {
                         // A sample on the acquired side refreshes the policy's reference sample.
                         if (popupMaterial != null && !popupGate.pending() && light == popupScene) popupPolicy.acquired(sample, popupMaterial);
@@ -4512,8 +4522,9 @@ public final class HeadsUpHooks {
                 toneSource = "sample";
                 setTone(luma, firstSample);
                 popupPolicy.acquired(sample, popupMaterial);
-                if (firstSample || before != measuredVeil || wasSwapped != swapped) logTone("POPUP_CONTRAST", v, "sample", luma, reading[1],
-                        " age=" + (at - requested) + " measuredAlpha=" + String.format(java.util.Locale.ROOT, "%.2f", alpha) + " phase=acquisition");
+                if (firstSample || before != measuredVeil || wasSwapped != swapped) logTone("POPUP_CONTRAST", v, "sample", luma, bright,
+                        " age=" + (at - requested) + " measuredAlpha=" + String.format(java.util.Locale.ROOT, "%.2f", alpha) + " phase=acquisition"
+                        + (luma != rawLuma ? " rawLuma=" + String.format(java.util.Locale.ROOT, "%.2f", rawLuma) : ""));
             });
         }
         /** Stage 2: this arrival's perceptual policy (hupolicy) and the look it currently shows. */

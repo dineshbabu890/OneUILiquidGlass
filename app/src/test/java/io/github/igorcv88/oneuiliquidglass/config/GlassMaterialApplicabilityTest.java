@@ -157,7 +157,7 @@ public class GlassMaterialApplicabilityTest {
     public void theGenericCompositorRuleStillAppliesToOtherCompositorKeys() {
         assertKind(Applicability.Kind.NEEDS_RESTART, of(true), "sf.hulight");
         assertKind(Applicability.Kind.INACTIVE, of(false), "sf.hulight");
-        assertKind(Applicability.Kind.READ_ONLY, of(true), "sf.qslight");
+        assertKind(Applicability.Kind.NEEDS_RESTART, of(true), "sf.qslight");
     }
 
     @Test

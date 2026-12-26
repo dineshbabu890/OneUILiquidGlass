@@ -12,7 +12,7 @@ for line in text.splitlines():
  # Clear Glass compiled-mode marker: absent means unknown, never "off" or "active".
  if key=='sf.clear': default=''; domain='readonly'; desc='Último programa compilado: modos Clear Glass e clareamentos efetivos (hu:<modo>,kg:<modo>,hl:<lift>,kl:<lift>,o:<optics>,t:<trace>; só hu/kg = biblioteca anterior à rodada 8); ausente = desconhecido, não confirma ativação.'
  rows[key]=(default,domain,desc or domain)
-READONLY=('sf.optics','sf.clear','sf.qslight')
+READONLY=('sf.optics','sf.clear')
 assert len(rows)==281,len(rows)
 # Literal bounds follow Tuning; native limits are deliberately conservative UI limits, not C clamps.
 bools=set('lockedshadetone livelens shadeblur sfrefract liveblur kgwinblur kgsharedoptics pillglass textswap headertone icontone popuptone popuplock hupolicy shadelightadapt orphandraw shadelocal panelnativegray perf trace sf.norewrite sf.kgfixedrim qs.tilelight qs.tiledark qs.hideoffdiscs'.split())
@@ -142,7 +142,7 @@ for key,(default,domain,desc) in rows.items():
  strategy='MATERIAL' if key in 'liveradius liveshaderadius kgblurradius sflens kglens sat lighttone lightglass shadelightglass liveglint shadeglint kgglint liverim kgrim veilmax livedarkalpha livedarkfill kgdarkalpha kgdarkfill sf.core sf.kgcore sf.kgsat'.split() else 'DIAGRAM'
  if key=='shadedarkglass': strategy='MATERIAL'
  if key=='sf.qslight': dependency='sfrefract=1'; advanced=True
- if key=='sf.qslight': lo,hi=0,2  # Developer-only range; READONLY has no editable slider.
+ if key=='sf.qslight': lo,hi=0,2
  lines.append('        add(new SettingSpec('+','.join([q(key),q(group),q(scope),q(title),q(desc), 'SettingSpec.Type.'+typ,q(default),str(lo),str(hi),'1' if typ=='INT' else '.05' if key in ('mediaart','shadebodylift','shadebodyneutralgain','shadebodychromagain','shadeedgeneutralgain','shadeedgechromagain') else '.01',q(unit),q(enums.get(key,'')),q(dependency),'true' if advanced else 'false',q(strategy)])+'));')
 (out/'SettingsRegistry.java').write_text('''package io.github.igorcv88.oneuiliquidglass.config;
 import java.util.*;

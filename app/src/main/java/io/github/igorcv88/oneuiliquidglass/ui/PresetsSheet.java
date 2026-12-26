@@ -137,10 +137,53 @@ final class PresetsSheet extends Sheet {
         LinearLayout.LayoutParams applyLp = new LinearLayout.LayoutParams(-1, -2);
         applyLp.topMargin = t.dp(12);
         body().addView(apply, applyLp);
+
+        body().addView(Ui.section(activity, t, activity.getString(R.string.preset_full_section)));
+        LinearLayout fullCard = Ui.card(activity, t);
+        java.util.List<CuratedPresets.Preset> fullProfiles = CuratedPresets.fullProfiles();
+        final CuratedPresets.Preset[] selectedFull = { fullProfiles.get(0) };
+        android.widget.TextView applyFull = Ui.button(activity, t,
+                activity.getString(R.string.preset_apply_full_selected, activity.getString(presetCopy(selectedFull[0].id)[0])),
+                null, Ui.ButtonStyle.FILLED, false);
+        java.util.List<LinearLayout> fullRows = new java.util.ArrayList<>();
+        for (int i = 0; i < fullProfiles.size(); i++) {
+            final CuratedPresets.Preset fp = fullProfiles.get(i);
+            final int[] copy = presetCopy(fp.id);
+            LinearLayout row = Ui.listRow(activity, t, i == 0 ? Icon.CHECK : Icon.STAR,
+                    activity.getString(copy[0]),
+                    activity.getString(copy[1]), null);
+            fullRows.add(row);
+            row.setOnClickListener(v -> {
+                selectedFull[0] = fp;
+                preview.values(k -> fp.values.getOrDefault(k, currentValues.apply(k)), currentValues);
+                applyFull.setText(activity.getString(R.string.preset_apply_full_selected, activity.getString(copy[0])));
+                for (int j = 0; j < fullRows.size(); j++) {
+                    fullRows.get(j).setAlpha(fullProfiles.get(j) == fp ? 1f : 0.72f);
+                }
+            });
+            row.setAlpha(i == 0 ? 1f : 0.72f);
+            fullCard.addView(row);
+            if (i + 1 < fullProfiles.size()) fullCard.addView(Ui.divider(activity, t, t.dp(72)));
+        }
+        body().addView(fullCard, Ui.match());
+        applyFull.setOnClickListener(v -> {
+            try {
+                String json = selectedFull[0].encodeV2(device(), versionCode(activity), System.currentTimeMillis());
+                dismiss();
+                ImportReview.openFullProfile(host, json);
+            } catch (Exception e) {
+                host.feedback(activity.getString(R.string.preset_save_error));
+            }
+        });
+        LinearLayout.LayoutParams fullLp = new LinearLayout.LayoutParams(-1, -2);
+        fullLp.topMargin = t.dp(12);
+        body().addView(applyFull, fullLp);
     }
 
     private static int[] presetCopy(String id) {
         switch (id) {
+            case "ios27_3_dark_full": return new int[] { R.string.preset_ios27_3_dark_full, R.string.preset_ios27_3_dark_full_desc };
+            case "ios27_3_full": return new int[] { R.string.preset_ios27_3_full, R.string.preset_ios27_3_full_desc };
             case "ios27_clear": return new int[] { R.string.preset_ios27_clear, R.string.preset_ios27_clear_desc };
             case "ios27_dark": return new int[] { R.string.preset_ios27_dark, R.string.preset_ios27_dark_desc };
             case "crystal_clear": return new int[] { R.string.preset_crystal_clear, R.string.preset_crystal_clear_desc };

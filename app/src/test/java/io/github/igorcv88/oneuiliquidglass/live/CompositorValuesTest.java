@@ -7,9 +7,10 @@ import org.junit.Test;
 import java.util.*;
 
 public final class CompositorValuesTest {
-    @Test public void developerOnlyQsLightIsReadOnlyAndOtherQsOpticsStillCompile() {
-        assertFalse(CompositorValues.writable("sf.qslight"));
-        assertTrue(CompositorValues.pending(Collections.singletonMap("sf.qslight","2"),Collections.emptyMap()).isEmpty());
+    @Test public void qsLightIsWritableAndOtherQsOpticsStillCompile() {
+        assertTrue(CompositorValues.writable("sf.qslight"));
+        assertEquals(Collections.singletonMap("sf.qslight","2"),
+                CompositorValues.pending(Collections.singletonMap("sf.qslight","2"),Collections.emptyMap()));
         assertTrue(CompositorValues.pending(Collections.singletonMap("qs.darkfill","0.2"),Collections.emptyMap()).isEmpty());
         assertTrue(CompositorValues.writable("sf.qslens"));
         assertEquals(Collections.singletonMap("sf.qslens","0.4"),
@@ -97,11 +98,13 @@ public final class CompositorValuesTest {
     @Test public void freshRestartDefaultsCanAllPassTheRootHelperValidator() {
         Map<String, String> defaults = CompositorValues.restartInputs(
                 Collections.emptyMap(), Collections.emptyMap());
-        assertFalse(defaults.containsKey("sf.qslight")); // developer-only: never written by the app
+        assertEquals("0.90", defaults.get("sf.qslight"));
         assertEquals("0.30", defaults.get("sf.qslens"));
         Map<String, String> normalized = SfLive.normalizeValues(defaults);
         assertEquals(defaults.size(), normalized.size());
+        assertEquals("0.9", normalized.get("sf.qslight"));
         assertEquals("0.3", normalized.get("sf.qslens"));
+        assertTrue(SfLive.setprops("/d", defaults).get(2).contains(" qslight=0.9"));
         assertTrue(SfLive.setprops("/d", defaults).get(2).contains(" qslens=0.3"));
     }
 
@@ -268,7 +271,6 @@ public final class CompositorValuesTest {
         read.remove("optics");
         read.remove("norewrite");
         read.remove("clear"); // compiled-mode marker written by the library
-        read.remove("qslight"); // developer-only; Termux helper accepts this, the app cannot set it
         // Optics 30 technical kill-switches (governed automatically by sf.shaderefract/srstruct).
         read.remove("srtonemap");
         read.remove("qsstruct");
@@ -279,10 +281,9 @@ public final class CompositorValuesTest {
         assertTrue(read.containsAll(CLEAR_GLASS));
         assertTrue(SfLive.WRITABLE.containsAll(CLEAR_GLASS));
         assertEquals(read, new TreeSet<>(SfLive.WRITABLE));
-        assertFalse(SfLive.WRITABLE.contains("qslight"));
-        assertFalse(CompositorValues.writable("sf.qslight"));
-        assertThrows(IllegalArgumentException.class, () ->
-                SfLive.setprops("/d", Collections.singletonMap("sf.qslight", "0.9")));
+        assertTrue(SfLive.WRITABLE.contains("qslight"));
+        assertTrue(CompositorValues.writable("sf.qslight"));
+        assertTrue(SfLive.setprops("/d", Collections.singletonMap("sf.qslight", "0.9")).get(2).endsWith(" setprops qslight=0.9"));
         String helper = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get("../sfhook/live/oulg-live.sh")), "UTF-8");
         for (String k : SfLive.WRITABLE) assertTrue(k, helper.contains("|" + k + "|") || helper.contains(" " + k + "|") || helper.contains("|" + k + ")"));
     }

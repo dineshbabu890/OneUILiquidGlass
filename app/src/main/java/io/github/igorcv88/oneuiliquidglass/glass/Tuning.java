@@ -502,6 +502,22 @@ public final class Tuning {
     public final float sfShadeDim;
     /** Whether the compositor's last compiled program has the shade refraction (sr:1 in debug.oulg.sf.clear). */
     public final boolean sfShadeRefract;
+    /** Compiled Clear Glass mode for heads-up (hu:&lt;n&gt; in debug.oulg.sf.clear; 0 when off or absent). */
+    public final int sfHuClearMode;
+    /** Compiled Clear Glass mode for keyguard (kg:&lt;n&gt; in debug.oulg.sf.clear; 0 when off or absent). */
+    public final int sfKgClearMode;
+    /** Compiled Clear Glass body lift for heads-up (hl:&lt;f&gt; in debug.oulg.sf.clear; 0 when off or absent). */
+    public final float sfHuLift;
+    /** Compiled Clear Glass body lift for keyguard (kl:&lt;f&gt; in debug.oulg.sf.clear; 0 when off or absent). */
+    public final float sfKgLift;
+    /** System properties for Clear Glass heads-up scrim (not yet emitted in sf.clear). */
+    public final float sfHuScrim;
+    public final float sfHuScrimMax;
+    /** System properties for Clear Glass keyguard veil/level/dim/knee (not yet emitted in sf.clear). */
+    public final float sfKgVeil;
+    public final float sfKgLevel;
+    public final float sfKgDim;
+    public final float sfKgKnee;
     /**
      * Extra gap in dp between the header row and the title of expanded notifications
      * (debug.oulg.headergap, default 7, 0 turns it off, at most 8). Layout only: it does not touch
@@ -690,16 +706,27 @@ public final class Tuning {
         shadeCardRadius = cardRadius(number("shadecardradius", -1f));
         shadeRefractDiag = number("shaderefractdiag", 0f) >= 1f;
         sfShadeDim = finiteClamp(number("sf.srdim", 0.08f), 0f, 0.3f, 0.08f);
-        sfShadeRefract = compiledShadeRefract(prop("sf.clear", ""));
-        sfShadeFilter = compiledShadeFilter(prop("sf.clear", ""));
-        sfShadeRim = compiledShadeRim(prop("sf.clear", ""));
-        sfShadeTonemap = compiledShadeTonemap(prop("sf.clear", ""));
-        sfShadeTonemapFine = compiledShadeTonemapFine(prop("sf.clear", ""));
-        sfShadeField = compiledField(prop("sf.clear", ""));
+        String sfClearState = prop("sf.clear", "");
+        sfShadeRefract = compiledShadeRefract(sfClearState);
+        sfShadeFilter = compiledShadeFilter(sfClearState);
+        sfShadeRim = compiledShadeRim(sfClearState);
+        sfShadeTonemap = compiledShadeTonemap(sfClearState);
+        sfShadeTonemapFine = compiledShadeTonemapFine(sfClearState);
+        sfShadeField = compiledField(sfClearState);
+        sfHuClearMode = compiledClearMode(sfClearState, "hu");
+        sfKgClearMode = compiledClearMode(sfClearState, "kg");
+        sfHuLift = compiledClearLift(sfClearState, "hl");
+        sfKgLift = compiledClearLift(sfClearState, "kl");
+        sfHuScrim = finiteClamp(sfPropertyFloat("sf.hcscrim", 0f), 0f, 0.6f, 0f);
+        sfHuScrimMax = finiteClamp(sfPropertyFloat("sf.hcscrimmax", 0f), 0f, 0.8f, 0f);
+        sfKgVeil = finiteClamp(sfPropertyFloat("sf.kcveil", 0.04f), 0f, 0.2f, 0.04f);
+        sfKgLevel = finiteClamp(sfPropertyFloat("sf.kclevel", 0.85f), 0.1f, 0.85f, 0.85f);
+        sfKgDim = finiteClamp(sfPropertyFloat("sf.kcdim", 0f), 0f, 0.3f, 0f);
+        sfKgKnee = finiteClamp(sfPropertyFloat("sf.kcknee", 0f), 0f, 0.6f, 0f);
         shadeInkOnly = true;
         shadeExceptional = number("shadeexcept", KILL_SWITCH_ON) >= 1f;
-        sfShadeStruct = compiledShadeStruct(prop("sf.clear", ""));
-        sfQsStruct = compiledQsStruct(prop("sf.clear", ""));
+        sfShadeStruct = compiledShadeStruct(sfClearState);
+        sfQsStruct = compiledQsStruct(sfClearState);
         shadeStructPanel = number("shadestructpanel", 1f) >= 1f;
         headerGap = clamp(number("headergap", 7f), 0f, 8f);
         energyMode = Math.round(clamp(number("energymode", 0f), 0f, 1f));
@@ -953,6 +980,60 @@ public final class Tuning {
             if (v.equals("tm:1") || v.equals("tm:2") || v.equals("tm:3") || v.equals("tm:4") || v.equals("tm:5") || v.equals("tm:6")) return true;
         }
         return false;
+    }
+
+    /** Parses an integer Clear Glass mode token (e.g. {@code hu:1}, {@code kg:2}) from {@code sf.clear}. */
+    static int compiledClearMode(String state, String key) {
+        if (state == null || key == null) return 0;
+        String prefix = key + ":";
+        for (String raw : state.split(",")) {
+            String part = raw.trim();
+            if (part.startsWith(prefix)) {
+                try { return Math.max(0, Integer.parseInt(part.substring(prefix.length()).trim())); }
+                catch (NumberFormatException e) { return 0; }
+            }
+        }
+        return 0;
+    }
+
+    /** Parses a compiled Clear Glass lift token (e.g. {@code hl:0.400}, {@code kl:0.040}) from {@code sf.clear}. */
+    static float compiledClearLift(String state, String key) {
+        if (state == null || key == null) return 0f;
+        String prefix = key + ":";
+        for (String raw : state.split(",")) {
+            String part = raw.trim();
+            if (part.startsWith(prefix)) {
+                try {
+                    float v = Float.parseFloat(part.substring(prefix.length()).trim());
+                    return Float.isFinite(v) && v > 0f ? Math.min(BodyLift.MAX, v) : 0f;
+                } catch (NumberFormatException e) { return 0f; }
+            }
+        }
+        return 0f;
+    }
+
+    /** Effective heads-up glass luma for ink rules after compiled Clear Glass scrim and lift. */
+    public float headsUpInkLuma(float rawLuma) {
+        return sfRefract && sfHuClearMode > 0
+                ? BodyLift.headsUpLuma(rawLuma, sfHuScrim, sfHuScrimMax, sfHuLift) : rawLuma;
+    }
+
+    /** Effective heads-up glass RGB for ink rules after compiled Clear Glass scrim and lift. */
+    public void headsUpInkRgb(float[] rawRgb, float[] out) {
+        if (sfRefract && sfHuClearMode > 0) BodyLift.headsUpRgb(rawRgb, sfHuScrim, sfHuScrimMax, sfHuLift, out);
+        else { out[0] = rawRgb[0]; out[1] = rawRgb[1]; out[2] = rawRgb[2]; }
+    }
+
+    /** Effective keyguard glass luma for ink rules after compiled Clear Glass knee/veil/dim/lift. */
+    public float keyguardInkLuma(float rawLuma) {
+        return sfRefract && sfKgClearMode > 0
+                ? BodyLift.keyguardLuma(rawLuma, sfKgVeil, sfKgLevel, sfKgDim, sfKgKnee, sfKgLift) : rawLuma;
+    }
+
+    private static float sfPropertyFloat(String key, float fallback) {
+        String v = systemProp(key, "");
+        if (v.isEmpty()) return fallback;
+        try { return Float.parseFloat(v); } catch (NumberFormatException e) { return fallback; }
     }
 
     /**

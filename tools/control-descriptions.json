@@ -535,8 +535,8 @@
     "Até onde (px) a difusão de borda do compositor nos cartões da central alcança, mantida abaixo de 0,9 do raio do canto. Padrão: 16 px. Aplicado depois de reiniciar o compositor."
   ],
   "sf.qslight": [
-    "Developer-only edge-light gain for Quick Settings; 0.90 is on by default in Frosted and Clear. Read-only here; change with root/Termux.",
-    "Ganho de luz das bordas dos controles rápidos; 0,90 é o padrão ligado em Frosted e Clear. Somente leitura aqui; ajuste pelo Termux com root."
+    "Edge-light gain for Quick Settings capsules (0–2); 0.90 is the default in Frosted and Clear.",
+    "Ganho de luz das bordas das cápsulas dos controles rápidos (0–2); 0,90 é o padrão em Frosted e Clear."
   ],
   "sf.qslens": [
     "Adjusts background refraction near Quick Settings capsule edges.",

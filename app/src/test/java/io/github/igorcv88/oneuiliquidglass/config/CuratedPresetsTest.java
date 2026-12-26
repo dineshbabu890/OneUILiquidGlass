@@ -24,4 +24,21 @@ public final class CuratedPresetsTest {
             assertEquals(preset.id, preset.values, parsed.values);
         }
     }
+
+    @Test public void fullProfilesEncodeAndDecodeCleanlyWithCompositorAndClockKeys() throws Exception {
+        List<CuratedPresets.Preset> profiles = CuratedPresets.fullProfiles();
+        assertEquals(2, profiles.size());
+        for (CuratedPresets.Preset profile : profiles) {
+            assertTrue(profile.id + " should include sf.* keys",
+                    profile.values.keySet().stream().anyMatch(k -> k.startsWith("sf.")));
+            assertTrue(profile.id + " should include clock.* keys",
+                    profile.values.keySet().stream().anyMatch(k -> k.startsWith("clock.")));
+            String json = profile.encodeV2("test-device", 1050, 1000L);
+            PresetCodec.Parsed parsed = PresetCodec.parse(json);
+            assertEquals(profile.id, PresetCodec.SCHEMA_V2, parsed.schema);
+            assertTrue(profile.id + " should enable glass", parsed.enabled);
+            assertTrue(profile.id + " unknown keys: " + parsed.unknown, parsed.unknown.isEmpty());
+            assertEquals(profile.id, profile.values, parsed.values);
+        }
+    }
 }

@@ -630,6 +630,13 @@
     <string name="preset_ios27_dark_desc">Deep smoked obsidian glass with crisp edge highlights and high contrast</string>
     <string name="preset_preview_section">Live preset preview (hold to compare)</string>
     <string name="preset_apply_selected">Review &amp; apply %1$s</string>
+    <string name="preset_full_section">Full profiles (incl. live lens &amp; clock)</string>
+    <string name="preset_full_apply_title">Apply full profile?</string>
+    <string name="preset_apply_full_selected">Apply full profile: %1$s</string>
+    <string name="preset_ios27_3_dark_full">iOS 27.3 Dark Glass</string>
+    <string name="preset_ios27_3_dark_full_desc">Smoked OLED obsidian, zero grey veil, cool-silver rims &amp; sculpted clock; sf.* needs 1 helper restart</string>
+    <string name="preset_ios27_3_full">iOS 27.3 Liquid Glass</string>
+    <string name="preset_ios27_3_full_desc">Balanced clear optics, Gaussian diffusion, top-down specular &amp; glass clock; sf.* needs 1 helper restart</string>
     <string name="surface_cost_title">Performance telemetry (MVP)</string>
     <string name="surface_cost_desc">Per-surface hook activations and average draw time (microseconds; no mWh estimate)</string>
     <string name="surface_cost_empty">No runtime timings collected yet. Enable debug.oulg.perf=1 to populate.</string>

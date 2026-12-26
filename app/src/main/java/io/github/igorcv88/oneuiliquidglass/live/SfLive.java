@@ -143,7 +143,7 @@ public final class SfLive {
             "kgrim", "kgspec", "kgflat", "kglevel", "kgcool", "kgtilt", "kgline", "kgfixedrim", "kgcorecap",
             "kggradient", "kgband", "kgbodylens", "kgblurexp", "kgedgeblur", "kgblur", "kgrefract", "kgflatcap", "kgcoredim", "kgglow", "shadecap", "shadelift",
             "hulight", "kglight", "kgdepth", "shadelight", "hudiffuse", "hudiffreach", "kgdiffuse",
-            "shadediffuse", "shadediffreach", "qslens", "qsbody", "qsdepth", "debug",
+            "shadediffuse", "shadediffreach", "qslens", "qsbody", "qsdepth", "qslight", "debug",
             // Clear Glass (docs/clear-glass/UI_HANDOFF.md): the two profile selectors and the
             // parameters each profile reads while its selector is above 0.
             "huclear", "kgclear",

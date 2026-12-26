@@ -971,10 +971,9 @@ public final class Controls {
                         + " arredondada na ponta de origem, e some em 0 %. O valor do brilho ou do"
                         + " volume não muda.")
                 .show(BEHAV, Channel.NONE));
-        put(c("sf.qslight", "Luz pela borda").fmt(Format.READONLY).in(QS, ADV).on(SH)
-                .help("Luz do compositor nas bordas dos controles rápidos. Padrão 0,90 em Frosted"
-                        + " e Clear. Somente leitura no aplicativo; ajuste de desenvolvedor via"
-                        + " su/Termux (qslight=0–2) e recompilação do shader.")
+        put(c("sf.qslight", "Luz pela borda").fmt(Format.PLAIN).in(QS, ADV).on(SH).step(.05)
+                .help("Ganho da luz do compositor nas bordas dos controles rápidos (0–2). Padrão"
+                        + " 0,90 em Frosted e Clear." + restart)
                 .show(DEVICE, Channel.NONE));
         put(c("sf.qslens", "Refração da borda").fmt(Format.PERCENT_1).in(QS, ADV).on(SH)
                 .help("Refração do fundo junto ao contorno das cápsulas, mais forte na borda e"
