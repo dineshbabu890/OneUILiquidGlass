@@ -149,10 +149,19 @@ final class QsLayerIsolation {
     }
 
     // DZIF portrait: the measured outer width stays at 1344 while the height changes.
-    // Shared by PR #252 region suppression and central-grid chromatic material resolution.
+    // Shared by PR #252 region suppression and central-grid diagnostics.
     static boolean isCentralGrid(String role, boolean popup, float outerWidth) {
         return !popup && "container".equals(role) && outerWidth > 0f
                 && Math.abs(outerWidth - 1344f) <= SIZE_TOLERANCE;
+    }
+
+    /**
+     * Non-popup QS container capsules (central grid, Wi-Fi, Bluetooth, Quick Share, Home, 2x2
+     * containers) eligible for the shared P3/HDR premultiplied AGSL route. Excludes approved
+     * sliders, active/empty media cards, and popup detail surfaces.
+     */
+    static boolean isChromaContainer(String role, boolean popup) {
+        return !popup && "container".equals(role);
     }
 
     // Report the control regions too so a missing target cannot look like a negative test.

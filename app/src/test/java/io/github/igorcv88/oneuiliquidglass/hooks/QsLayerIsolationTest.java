@@ -41,6 +41,16 @@ public class QsLayerIsolationTest {
         assertFalse(QsLayerIsolation.isCentralGrid("brightness-detail", false, 1344f));
     }
 
+    @Test public void isChromaContainerIncludesQsContainersAndExcludesApprovedProtectedSurfaces() {
+        assertTrue(QsLayerIsolation.isChromaContainer("container", false));
+        assertFalse(QsLayerIsolation.isChromaContainer("container", true));
+        assertFalse(QsLayerIsolation.isChromaContainer("slider", false));
+        assertFalse(QsLayerIsolation.isChromaContainer("media-active", false));
+        assertFalse(QsLayerIsolation.isChromaContainer("media-empty", false));
+        assertFalse(QsLayerIsolation.isChromaContainer("brightness-detail", false));
+        assertFalse(QsLayerIsolation.isChromaContainer("popup-detail", false));
+    }
+
     @Test public void gridIsolationDoesNotAffectPopupOrProtectedSurfaces() {
         QsLayerIsolation isolation = new QsLayerIsolation();
         assertNull(isolation.arm("container@1312x1372:96", 200));

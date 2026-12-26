@@ -236,8 +236,8 @@ final class QuickSettingsEdgeLight {
         int diagnosticReports;
         int gridWidth, gridHeight, gridReports, gridViewportReports;
         String lastGridViewportKey;
-        /** PR #252 central grid identity and region-suppression state (for P3/HDR optics routing & trace). */
-        boolean centralGrid, centralGridRegionSuppressed;
+        /** PR #252 central grid identity and P3/HDR container eligibility (for optics routing & trace). */
+        boolean centralGrid, centralGridRegionSuppressed, chromaEligible;
         QsCentralChroma lastCentralDrawnChroma;
         boolean lastCentralDrawnLight;
         long lastCentralDrawnSession = -1L;
@@ -822,6 +822,7 @@ final class QuickSettingsEdgeLight {
             int gridDiagnostic = isolation.gridDiagnostic(e.spec.token.role, alignPopup, right - left, isoNow);
             boolean centralGrid = QsLayerIsolation.isCentralGrid(e.spec.token.role, alignPopup, right - left);
             e.centralGrid = centralGrid;
+            e.chromaEligible = QsLayerIsolation.isChromaContainer(e.spec.token.role, alignPopup);
             // Temporary DZIF workaround (#252, 2026-12-18). Only grid-center:96 stopped
             // the expansion flash. Keeping just this region or removing its tag still flashed.
             // Preserve explicit A/B controls for investigating the 50 px panel + 12 px region.
@@ -1514,15 +1515,15 @@ final class QuickSettingsEdgeLight {
         boolean staleNode = false;
         boolean suppressedCenter = false;
         for (Edge e : nodes.values()) {
-            if (!e.centralGrid) continue;
-            if (e.centralGridRegionSuppressed) suppressedCenter = true;
+            if (e.centralGrid && e.centralGridRegionSuppressed) suppressedCenter = true;
+            if (!e.chromaEligible) continue;
             if (e.lastCentralDrawnChroma == null || !next.sameRenderingAs(e.lastCentralDrawnChroma)) {
                 staleNode = true;
             }
         }
         if (!routeChanged && !staleNode && !forceLog) return;
         lastCentralRoute = next;
-        int invalidated = staleNode || routeChanged ? invalidateCentralGridNodes() : 0;
+        int invalidated = staleNode || routeChanged ? invalidateChromaNodes() : 0;
         if (routeChanged || forceLog || invalidated > 0) {
             Probe.log("QS_CENTRAL_CHROMA_ROUTE", "session=" + coverage.session()
                     + " phase=" + phase
@@ -1542,11 +1543,11 @@ final class QuickSettingsEdgeLight {
         }
     }
 
-    private int invalidateCentralGridNodes() {
+    private int invalidateChromaNodes() {
         int n = 0;
         if (invalidateDraw == null) return 0;
         for (Map.Entry<Object, Edge> entry : new ArrayList<>(nodes.entrySet())) {
-            if (entry.getKey() == null || entry.getValue() == null || !entry.getValue().centralGrid) continue;
+            if (entry.getKey() == null || entry.getValue() == null || !entry.getValue().chromaEligible) continue;
             try { invalidateDraw.invoke(null, entry.getKey()); n++; }
             catch (ReflectiveOperationException | RuntimeException e) {
                 invalidateDraw = null;
@@ -1711,58 +1712,61 @@ final class QuickSettingsEdgeLight {
             int agslMode = frame == null ? 0 : frame.diagnosticMask & (QsLayerIsolation.AGSL_PROOF | QsLayerIsolation.AGSL_LEGACY);
             boolean alignPopup = e.popupOutline != null && e.popupOutline.get() != null;
             boolean centralGrid = QsLayerIsolation.isCentralGrid(e.spec.token.role, alignPopup, w + 2f * out);
-            QsCentralChroma centralChroma = null;
+            boolean chromaEligible = QsLayerIsolation.isChromaContainer(e.spec.token.role, alignPopup);
+            QsCentralChroma containerChroma = null;
             boolean centerSuppressed = false;
-            boolean centerBridgeActive = false;
+            boolean bridgeActive = false;
             synchronized (this) {
                 e.centralGrid = centralGrid;
-                if (centralGrid && agslMode == 0) {
-                    centralChroma = resolveCentralChroma();
+                e.chromaEligible = chromaEligible;
+                if (chromaEligible && agslMode == 0) {
+                    containerChroma = resolveCentralChroma();
                     centerSuppressed = e.centralGridRegionSuppressed;
-                    centerBridgeActive = e.bridge != null;
+                    bridgeActive = e.bridge != null;
                 }
             }
             boolean lightNow = lightScene.getAsBoolean();
             float gainNow = sceneGain();
             boolean success = o.draw(node, (android.graphics.Canvas) raw, x, y, w, h, radius,
-                    density, lightNow, rimOnlyOverlay, media, gainNow, 1f, agslMode, centralChroma);
+                    density, lightNow, rimOnlyOverlay, media, gainNow, 1f, agslMode, containerChroma);
             if (frame != null && frame.diagnosticMask != 0)
                 frame.opticsParameters = o.diagnosticUniforms(w, h, radius, density, lightNow, gainNow)
                         + " order=" + (rimOnlyOverlay ? "after-node-rim" : "drawContent");
             if (frame != null && frame.node == node) frame.opticsDrawn = success;
             boolean first = !e.spec.token.drawn;
             result(e.spec.token, success, success ? "agsl" : "shader-or-size");
-            if (success && centralChroma != null) {
+            if (success && containerChroma != null) {
                 long session = coverage.session();
-                boolean logCentral;
+                boolean logRoute;
                 synchronized (this) {
-                    logCentral = e.lastCentralDrawnSession != session
+                    logRoute = e.lastCentralDrawnSession != session
                             || e.lastCentralDrawnChroma == null
-                            || !centralChroma.sameRouteAs(e.lastCentralDrawnChroma)
+                            || !containerChroma.sameRouteAs(e.lastCentralDrawnChroma)
                             || e.lastCentralDrawnLight != lightNow;
-                    e.lastCentralDrawnChroma = centralChroma;
+                    e.lastCentralDrawnChroma = containerChroma;
                     e.lastCentralDrawnLight = lightNow;
                     e.lastCentralDrawnSession = session;
-                    lastCentralRoute = centralChroma;
+                    lastCentralRoute = containerChroma;
                 }
-                if (logCentral) {
-                    Probe.log("QS_CENTRAL_OPTICS_DRAWN", "session=" + session
+                if (logRoute && (centralGrid || Probe.trace)) {
+                    Probe.log(centralGrid ? "QS_CENTRAL_OPTICS_DRAWN" : "QS_CONTAINER_OPTICS_DRAWN",
+                            "session=" + session
                             + " id=" + e.spec.token.id
                             + " w=" + w + " h=" + h + " radius=" + radius
-                            + " mode=" + centralChroma.colorMode
-                            + " chroma=" + centralChroma.chroma
-                            + " edge=" + centralChroma.edge
-                            + " program=" + centralChroma.programName()
-                            + " blend=" + centralChroma.edge.blendName()
-                            + " composition=" + centralChroma.edge.composition
-                            + " hdrRatio=" + String.format(Locale.ROOT, "%.2f", centralChroma.displayHdrRatio)
-                            + " exposure=" + centralChroma.programGain
-                            + " p3Compat=" + centralChroma.p3Compat
+                            + " mode=" + containerChroma.colorMode
+                            + " chroma=" + containerChroma.chroma
+                            + " edge=" + containerChroma.edge
+                            + " program=" + containerChroma.programName()
+                            + " blend=" + containerChroma.edge.blendName()
+                            + " composition=" + containerChroma.edge.composition
+                            + " hdrRatio=" + String.format(Locale.ROOT, "%.2f", containerChroma.displayHdrRatio)
+                            + " exposure=" + containerChroma.programGain
+                            + " p3Compat=" + containerChroma.p3Compat
                             + " under=" + String.format(Locale.ROOT, "%.3f/%.3f/%.3f",
-                                    centralChroma.underR, centralChroma.underG, centralChroma.underB)
-                            + " measuredUnder=" + centralChroma.measuredUnder
+                                    containerChroma.underR, containerChroma.underG, containerChroma.underB)
+                            + " measuredUnder=" + containerChroma.measuredUnder
                             + " centerRegionSuppressed=" + centerSuppressed
-                            + " centerBridgeActive=" + centerBridgeActive
+                            + " centerBridgeActive=" + bridgeActive
                             + " light=" + lightNow
                             + " " + o.diagnosticUniforms(w, h, radius, density, lightNow, gainNow));
                 }
