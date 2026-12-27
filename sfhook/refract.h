@@ -1017,8 +1017,10 @@ struct oulg_clear {
     // srglint: backdrop-color-aware rim glint on unlocked Shade (native path).
     // srlip: quadratic dark-aware outer lip (React Bits) on unlocked Shade (native path).
     // srgleam: two-band angular rim gleam (React Bits) on unlocked Shade (native path).
+    // srclear / qsclear: route Shade (profile 2) / QS (profile 3) through Lockscreen's exact oulg_clear1 stack.
     float disp[2];
     float srdisp, srglint, srlip, srgleam;
+    int srclear, qsclear;
 };
 // The approved visual defaults apply ONLY when each Clear selector opts in. Mode selectors
 // remain off by default (Frosted unchanged). Valid debug.oulg.sf.* overrides take precedence.
@@ -1036,7 +1038,8 @@ static const struct oulg_clear OULG_CLEAR_DEFAULT = {
     0, 0.25f, 0.85f, 0.30f, 0.08f, 0.35f, 1.15f, 0.50f, 16.0f,
     0.20f, 0.60f, 0.62f, 2.0f, 0.20f, 0.25f,
     0.40f, 0.18f,
-    {0.0f, 0.0f}, 0.0f, 0.0f, 0.0f, 0.0f};
+    {0.0f, 0.0f}, 0.0f, 0.0f, 0.0f, 0.0f,
+    0, 0};
 
 static float oulg_in(float v, float lo, float hi, float fallback) { return v >= lo && v <= hi ? v : fallback; }
 #include "struct.h"
@@ -1125,6 +1128,8 @@ static void oulg_fix_clear(struct oulg_clear *c) {
     c->srglint = oulg_in(c->srglint, 0.0f, 1.5f, d->srglint);
     c->srlip = oulg_in(c->srlip, 0.0f, 1.5f, d->srlip);
     c->srgleam = oulg_in(c->srgleam, 0.0f, 1.5f, d->srgleam);
+    if (c->srclear != 1) c->srclear = 0;
+    if (c->qsclear != 1) c->qsclear = 0;
     if (c->sdiag != 1 || c->smode != 1) c->sdiag = 0;
     oulg_fix_optics30(c);
     oulg_fix_struct(c);
@@ -1150,7 +1155,7 @@ static void oulg_fix_clear(struct oulg_clear *c) {
 //  - light: none from the compositor by default (slight 0): the module's edge optics keep owning the
 //    illumination; slight > 0 adds the shared oulg_glow edge light at that gain.
 // The tone map (shadetone) is not applied to a refracted card.
-static int oulg_shade_on(const struct oulg_clear *c) { return c && c->smode == 1; }
+static int oulg_shade_on(const struct oulg_clear *c) { return c && c->smode == 1 && c->srclear != 1; }
 static double oulg_shade_acap(const struct oulg_clear *c) {
     double amax = (0.75 - c->sbody) / 1.5;
     double a = c->samp < amax ? c->samp : amax;
@@ -1282,9 +1287,9 @@ static inline int oulg_shade_reads(const struct oulg_clear *c) { return c->sfilt
     "  return vec4(clamp(c.rgb * (oulg_sk >= 0.3 ? %.4f : 1.0), 0.0, 1.0), c.a);\n" \
     "}\n"
 // Optics 29: the rim is drawn (native path, gain > 0); the module reads it from sf.clear rm:<0|1>.
-static inline int oulg_shade_rim(const struct oulg_clear *c) { return c->smode == 1 && c->sfilter == 0 && c->srim > 0.0f; }
+static inline int oulg_shade_rim(const struct oulg_clear *c) { return c->smode == 1 && c->srclear != 1 && c->sfilter == 0 && c->srim > 0.0f; }
 // Native Shade only, tm:6.
-static inline int oulg_tonemap_on(const struct oulg_clear *c) { return c && c->smode == 1 && c->sfilter == 0 && c->srtonemap == 1; }
+static inline int oulg_tonemap_on(const struct oulg_clear *c) { return c && c->smode == 1 && c->srclear != 1 && c->sfilter == 0 && c->srtonemap == 1; }
 // The two field commands use the approved linear-light curves before rim evaluation.
 #define OULG_FS_REGIONAL_TONE \
     "highp float oulg_rgain = 1.0;\n" \
@@ -1338,11 +1343,11 @@ static inline int oulg_tonemap_on(const struct oulg_clear *c) { return c && c->s
     "}\n"
 // Whether oulg_rw is needed on the unlocked Shade native path (srrim, srdisp, or srglint > 0).
 static inline int oulg_shade_rw_on(const struct oulg_clear *c) {
-    return c && c->smode == 1 && c->sfilter == 0 && (c->srim > 0.0f || c->srdisp > 0.0f || c->srglint > 0.0f);
+    return c && c->smode == 1 && c->srclear != 1 && c->sfilter == 0 && (c->srim > 0.0f || c->srdisp > 0.0f || c->srglint > 0.0f);
 }
 // Whether oulg_sn (outward normal across straight edges and corners) is needed on unlocked Shade native path (srgleam > 0).
 static inline int oulg_shade_sn_on(const struct oulg_clear *c) {
-    return c && c->smode == 1 && c->sfilter == 0 && c->srgleam > 0.0f;
+    return c && c->smode == 1 && c->srclear != 1 && c->sfilter == 0 && c->srgleam > 0.0f;
 }
 // The field of 28 is emitted unless the long-edge weight or a rim-weighted feature asks for the field of 29.
 static inline int oulg_shade_field29(const struct oulg_clear *c) { return c->slong != 1.0f || oulg_shade_rw_on(c); }
@@ -1599,6 +1604,8 @@ static int oulg_replace_once(char *buf, size_t cap, const char *from, const char
 #define OULG_MATERIAL_RETURN "  return vec4(clamp(rgb, 0.0, 1.0) * c.a, c.a);\n}\n"
 
 static int oulg_clear_on(const struct oulg_clear *cl, int i) { return cl && cl->mode[i] != 0; }
+static int oulg_clear_mirror(const struct oulg_clear *cl) { return cl && (cl->srclear == 1 || cl->qsclear == 1); }
+static int oulg_kc_lib_on(const struct oulg_clear *cl) { return oulg_clear_on(cl, 1) || oulg_clear_mirror(cl); }
 
 // The clear field functions, then oulg_field itself: the selection, the baseline path (renamed
 // oulg_field_base, unchanged) or the clear one, which still runs oulg_shift_base for the profile,
@@ -1608,7 +1615,7 @@ static int oulg_clear_on(const struct oulg_clear *cl, int i) { return cl && cl->
 static int oulg_clear_field(char *out, size_t cap, size_t *at, int debug, const struct oulg_profile p[OULG_PROFILES],
                             const struct oulg_clear *cl) {
     for (int i = 0; i < 2; i++) {
-        if (!oulg_clear_on(cl, i)) continue;
+        if (i == 0 ? !oulg_clear_on(cl, 0) : !oulg_kc_lib_on(cl)) continue;
         double acap = (double) (long) (oulg_clear_acap(cl, i, p[i].refract) * 1e4) / 1e4;  // rounded down: the bound holds
         char amp[48];
         if (cl->mode[i] == 1) snprintf(amp, sizeof amp, "min(k, %.4f)", acap);
@@ -1632,15 +1639,17 @@ static int oulg_clear_field(char *out, size_t cap, size_t *at, int debug, const 
     for (int i = 0; i < 2; i++)
         if (oulg_clear_on(cl, i) && !oulg_append(out, cap, at, "  if (kp > 0.0 && %s%s) oulg_cl = 1.0;\n", sel[i],
                                                  cl->mode[i] == 2 ? " && k >= 1.035" : "")) return 0;
+    if (cl && cl->srclear == 1 && !oulg_append(out, cap, at, "%s", "  if (kp > 0.0 && pf > 1.5 && pf < 2.5) oulg_cl = 1.0;\n")) return 0;
+    if (cl && cl->qsclear == 1 && !oulg_append(out, cap, at, "%s", "  if (kp > 0.0 && pf > 2.5 && pf < 3.5) oulg_cl = 1.0;\n")) return 0;
     if (!oulg_append(out, cap, at, "%s", "  highp vec2 s;\n  if (oulg_cl < 0.5) {\n    s = oulg_field_base(q, hs, r, kp);\n  } else {\n"
                                         "    oulg_shift_base(q, hs, r, kp);\n")) return 0;
-    int both = oulg_clear_on(cl, 0) && oulg_clear_on(cl, 1);
+    int both = oulg_clear_on(cl, 0) && oulg_kc_lib_on(cl);
     if (both) {
         if (!oulg_append(out, cap, at,
                          "    s = pf < 0.5 ? oulg_clear0(q, hs, r, k) * %.3f : oulg_clear1(q, hs, r, k) * %.3f;\n"
                          "    oulg_br *= pf < 0.5 ? %.3f : %.3f;\n",
                          (double) p[0].refract, (double) p[1].refract, (double) p[0].blur, (double) p[1].blur)) return 0;
-    } else if (oulg_clear_on(cl, 0) || oulg_clear_on(cl, 1)) {
+    } else if (oulg_clear_on(cl, 0) || oulg_kc_lib_on(cl)) {
         int i = oulg_clear_on(cl, 0) ? 0 : 1;
         if (!oulg_append(out, cap, at, "    s = oulg_clear%d(q, hs, r, k) * %.3f;\n    oulg_br *= %.3f;\n",
                          i, (double) p[i].refract, (double) p[i].blur)) return 0;
@@ -1652,8 +1661,16 @@ static int oulg_clear_field(char *out, size_t cap, size_t *at, int debug, const 
         "    highp vec2 n = l > 0.0 ? (v / l) * sign(q) : (w.x > w.y ? vec2(sign(q.x), 0.0) : vec2(0.0, sign(q.y)));\n"
         "    oulg_dp = r - l - min(max(w.x, w.y), 0.0);\n"
         "    oulg_rad = r;\n"
-        "    oulg_e = n * max(oulg_dp - 2.0, 0.0) - s;\n"
-        "  }\n")) return 0;
+        "    oulg_e = n * max(oulg_dp - 2.0, 0.0) - s;\n")) return 0;
+    if (oulg_clear_mirror(cl) && !oulg_append(out, cap, at, "%s",
+        "    if (pf > 1.5) {\n"
+        "      highp float oulg_mb = clamp(r * 0.42, 16.0, 56.0);\n"
+        "      oulg_bv = oulg_mb;\n"
+        "      oulg_n = n;\n"
+        "      oulg_t = oulg_dp > 0.0 && oulg_dp < oulg_mb ? 1.0 - oulg_dp / oulg_mb : 0.0;\n"
+        "      oulg_k = k;\n"
+        "    }\n")) return 0;
+    if (!oulg_append(out, cap, at, "%s", "  }\n")) return 0;
     if (debug == 3 && !oulg_append(out, cap, at, "%s",
         "  highp vec2 mq = clamp(s / 256.0 + 0.5, 0.0, 1.0) * 255.0;\n"
         "  oulg_map = vec4(floor(mq.x) / 255.0, fract(mq.x), floor(mq.y) / 255.0, fract(mq.y));\n")) return 0;
@@ -1777,7 +1794,7 @@ static int oulg_ix_on(const struct oulg_clear *cl) { return cl && cl->ixmode == 
 static int oulg_lib_into(char *out, size_t cap, int external, int debug, const struct oulg_profile p[OULG_PROFILES],
                          const struct oulg_clear *cl, char *tmp) {
     size_t at = 0;
-    int wrap = oulg_clear_on(cl, 0) || oulg_clear_on(cl, 1) || debug >= 3;
+    int wrap = oulg_clear_on(cl, 0) || oulg_kc_lib_on(cl) || debug >= 3;
     if (!oulg_append(out, cap, &at, "%s", OULG_FS_GLOBALS)) return 0;
     if (oulg_struct_on(cl) && !oulg_append(out, cap, &at, "%s", OULG_STRUCT_GLOBAL)) return 0;
     if (wrap && !oulg_append(out, cap, &at, "%s", "highp float oulg_cl;\nhighp vec4 oulg_map;\n")) return 0;
@@ -2036,10 +2053,20 @@ static int oulg_lib_into(char *out, size_t cap, int external, int debug, const s
                                    "(oulg_pf > 3.5 ? oulg_ix(s, uv) : oulg_pf > 2.5 ? oulg_edge(s, uv, texture(s, uv, bias))")
                  && oulg_replace_once(tmp, OULG_TEXT_CAP, "(oulg_pf > 2.5 ? oulg_edge(s, uv, texture(s, uv))",
                                       "(oulg_pf > 3.5 ? oulg_ix(s, uv) : oulg_pf > 2.5 ? oulg_edge(s, uv, texture(s, uv))"))) return 0;
+        if (cl->qsclear == 1
+            && !(oulg_replace_once(tmp, OULG_TEXT_CAP, "oulg_pf > 2.5 ? oulg_edge(s, uv, texture(s, uv, bias))",
+                                   "oulg_pf > 2.5 ? oulg_lens(s, uv)")
+                 && oulg_replace_once(tmp, OULG_TEXT_CAP, "oulg_pf > 2.5 ? oulg_edge(s, uv, texture(s, uv))",
+                                      "oulg_pf > 2.5 ? oulg_lens(s, uv)"))) return 0;
+        if (cl->srclear == 1
+            && !(oulg_replace_once(tmp, OULG_TEXT_CAP, "oulg_pf > 1.5 ? oulg_tone(texture(s, uv, bias)) : oulg_lens(s, uv)",
+                                   "oulg_lens(s, uv)")
+                 && oulg_replace_once(tmp, OULG_TEXT_CAP, "oulg_pf > 1.5 ? oulg_tone(texture(s, uv)) : oulg_lens(s, uv)",
+                                      "oulg_lens(s, uv)"))) return 0;
         if (oulg_shade_on(cl)
             && !(oulg_replace_once(tmp, OULG_TEXT_CAP, "oulg_tone(texture(s, uv, bias))", "oulg_shade(s, uv)")
                  && oulg_replace_once(tmp, OULG_TEXT_CAP, "oulg_tone(texture(s, uv))", "oulg_shade(s, uv)"))) return 0;
-        if (oulg_struct_on(cl)
+        if (oulg_struct_on(cl) && cl->srclear != 1
             && !(oulg_replace_once(tmp, OULG_TEXT_CAP, OULG_STRUCT_SAMPLE_AT, OULG_STRUCT_SAMPLE_TO)
                  && oulg_replace_once(tmp, OULG_TEXT_CAP, OULG_STRUCT_SAMPLE_BIAS_AT, OULG_STRUCT_SAMPLE_BIAS_TO))) return 0;
         if (oulg_hu_material_on(cl)) {
@@ -2075,7 +2102,7 @@ static int oulg_lib_into(char *out, size_t cap, int external, int debug, const s
         }
         {
             float hc_d = oulg_clear_on(cl, 0) ? cl->disp[0] : 0.0f;
-            float kc_d = oulg_clear_on(cl, 1) ? cl->disp[1] : 0.0f;
+            float kc_d = oulg_kc_lib_on(cl) ? cl->disp[1] : 0.0f;
             if (hc_d > 0.0f || kc_d > 0.0f) {
                 char ld[1024];
                 int n = snprintf(ld, sizeof ld,
@@ -2107,7 +2134,7 @@ static int oulg_lib_into(char *out, size_t cap, int external, int debug, const s
                         "}\n", ld)) return 0;
             }
         }
-        if (oulg_clear_on(cl, 1)) { if (!oulg_clear_lens(out, cap, &at, tmp, OULG_TEXT_CAP, cl)) return 0; }
+        if (oulg_kc_lib_on(cl)) { if (!oulg_clear_lens(out, cap, &at, tmp, OULG_TEXT_CAP, cl)) return 0; }
         else if (!oulg_append(out, cap, &at, "%s", tmp)) return 0;
     }
     return 1;
@@ -2128,7 +2155,7 @@ static int oulg_lib(char *out, size_t cap, int external, int debug, const struct
 // diffusion is on by default, and oulg_glowd took the plain library to 12.4-12.8 KiB, past the 25 %
 // headroom of 16 KiB; the 32 KiB buffer is the one the clear libraries already run with.
 static size_t oulg_lib_cap(int debug, const struct oulg_clear *cl, const struct oulg_profile p[OULG_PROFILES]) {
-    return oulg_clear_on(cl, 0) || oulg_clear_on(cl, 1) || oulg_shade_on(cl) || debug >= 3 || oulg_ix_on(cl)
+    return oulg_clear_on(cl, 0) || oulg_kc_lib_on(cl) || oulg_shade_on(cl) || debug >= 3 || oulg_ix_on(cl)
             || oulg_diffused(p, 0) || oulg_diffused(p, 1) || oulg_diffused(p, 2) ? 32768 : 16384;
 }
 

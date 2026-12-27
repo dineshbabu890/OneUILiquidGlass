@@ -219,6 +219,7 @@ final class ControlDescriptions {
             case "sf.norewrite": return R.string.control_description_sf_norewrite;
             case "sf.optics": return R.string.control_description_sf_optics;
             case "sf.qsbody": return R.string.control_description_sf_qsbody;
+            case "sf.qsclear": return R.string.control_description_sf_qsclear;
             case "sf.qsdepth": return R.string.control_description_sf_qsdepth;
             case "sf.qslens": return R.string.control_description_sf_qslens;
             case "sf.qslight": return R.string.control_description_sf_qslight;
@@ -232,6 +233,7 @@ final class ControlDescriptions {
             case "sf.sramp": return R.string.control_description_sf_sramp;
             case "sf.srband": return R.string.control_description_sf_srband;
             case "sf.srbody": return R.string.control_description_sf_srbody;
+            case "sf.srclear": return R.string.control_description_sf_srclear;
             case "sf.srcore": return R.string.control_description_sf_srcore;
             case "sf.srdiag": return R.string.control_description_sf_srdiag;
             case "sf.srdim": return R.string.control_description_sf_srdim;

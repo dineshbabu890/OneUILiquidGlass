@@ -136,21 +136,21 @@ public final class ProductLayout {
         main(Controls.Surface.SHADE, Route.LENS_FROSTED, "semradius", "shadelightglass", "shadedarkglass", "shadebodylift", "panelblurcap", "sf.shadelight");
         details(Controls.Surface.SHADE, Route.LENS_FROSTED,
                 new Group("blur", R.string.group_blur, "sf.srstruct", "shadestructpanel", "shadecardradius", "sf.srstructreach", "sf.srstructlo", "sf.srstructtaps"),
-                new Group("refraction", R.string.group_refraction, "shaderefract", "sf.shaderefract", "sf.sramp", "sf.srband", "sf.srbody", "sf.srlong", "shaderefractradius", "sf.srfilter", "sf.sredge", "sf.srcore", "sf.srrim", "sf.srdisp", "sf.srglint", "sf.srlip", "sf.srgleam", "sf.srlight", "sf.srdim"),
+                new Group("refraction", R.string.group_refraction, "shaderefract", "sf.shaderefract", "sf.sramp", "sf.srband", "sf.srbody", "sf.srlong", "shaderefractradius", "sf.srfilter", "sf.sredge", "sf.srcore", "sf.srrim", "sf.srdisp", "sf.srglint", "sf.srlip", "sf.srgleam", "sf.srclear", "sf.srlight", "sf.srdim"),
                 new Group("light", R.string.group_light, "shadebodyneutralgain", "shadebodychromagain", "shadelinegain", "shadelinebase", "shadeedgeneutralgain", "shadeedgechromagain", "shadediffuse", "shadediffreach", "sf.shadediffuse", "sf.shadediffreach", "lightoutline"),
                 new Group("color", R.string.group_color, "lighttone", "panelcolor", "panelnativegray"),
                 new Group("tone", R.string.group_tone, "mediaart", "paneldim", "paneldimramp", "shadehdr", "shadetone", "lockedshadetone", "textswap", "veilmax", "shadeveilshare", "stylelo", "stylehi", "shadecap", "shadelift", "sf.shadecap", "sf.shadelift"));
         main(Controls.Surface.SHADE, Route.LENS_CLEAR, "semradius", "shadelightglass", "shadedarkglass", "shadebodylift", "panelblurcap", "sf.shadelight");
         details(Controls.Surface.SHADE, Route.LENS_CLEAR,
                 new Group("blur", R.string.group_blur, "sf.srstruct", "shadestructpanel", "shadecardradius", "sf.srstructreach", "sf.srstructlo", "sf.srstructtaps"),
-                new Group("refraction", R.string.group_refraction, "shaderefract", "sf.shaderefract", "sf.sramp", "sf.srband", "sf.srbody", "sf.srlong", "shaderefractradius", "sf.srfilter", "sf.sredge", "sf.srcore", "sf.srrim", "sf.srdisp", "sf.srglint", "sf.srlip", "sf.srgleam", "sf.srlight", "sf.srdim"),
+                new Group("refraction", R.string.group_refraction, "shaderefract", "sf.shaderefract", "sf.sramp", "sf.srband", "sf.srbody", "sf.srlong", "shaderefractradius", "sf.srfilter", "sf.sredge", "sf.srcore", "sf.srrim", "sf.srdisp", "sf.srglint", "sf.srlip", "sf.srgleam", "sf.srclear", "sf.srlight", "sf.srdim"),
                 new Group("light", R.string.group_light, "shadebodyneutralgain", "shadebodychromagain", "shadelinegain", "shadelinebase", "shadeedgeneutralgain", "shadeedgechromagain", "shadediffuse", "shadediffreach", "sf.shadediffuse", "sf.shadediffreach", "lightoutline"),
                 new Group("color", R.string.group_color, "lighttone", "panelcolor", "panelnativegray"),
                 new Group("tone", R.string.group_tone, "mediaart", "paneldim", "paneldimramp", "shadehdr", "shadetone", "lockedshadetone", "textswap", "veilmax", "shadeveilshare", "stylelo", "stylehi", "shadecap", "shadelift", "sf.shadecap", "sf.shadelift"));
         main(Controls.Surface.SHADE, Route.LENS_MIXED, "semradius", "shadelightglass", "shadedarkglass", "shadebodylift", "panelblurcap", "sf.shadelight");
         details(Controls.Surface.SHADE, Route.LENS_MIXED,
                 new Group("blur", R.string.group_blur, "sf.srstruct", "shadestructpanel", "shadecardradius", "sf.srstructreach", "sf.srstructlo", "sf.srstructtaps"),
-                new Group("refraction", R.string.group_refraction, "shaderefract", "sf.shaderefract", "sf.sramp", "sf.srband", "sf.srbody", "sf.srlong", "shaderefractradius", "sf.srfilter", "sf.sredge", "sf.srcore", "sf.srrim", "sf.srdisp", "sf.srglint", "sf.srlip", "sf.srgleam", "sf.srlight", "sf.srdim"),
+                new Group("refraction", R.string.group_refraction, "shaderefract", "sf.shaderefract", "sf.sramp", "sf.srband", "sf.srbody", "sf.srlong", "shaderefractradius", "sf.srfilter", "sf.sredge", "sf.srcore", "sf.srrim", "sf.srdisp", "sf.srglint", "sf.srlip", "sf.srgleam", "sf.srclear", "sf.srlight", "sf.srdim"),
                 new Group("light", R.string.group_light, "shadebodyneutralgain", "shadebodychromagain", "shadelinegain", "shadelinebase", "shadeedgeneutralgain", "shadeedgechromagain", "shadediffuse", "shadediffreach", "sf.shadediffuse", "sf.shadediffreach", "lightoutline"),
                 new Group("color", R.string.group_color, "lighttone", "panelcolor", "panelnativegray"),
                 new Group("tone", R.string.group_tone, "mediaart", "paneldim", "paneldimramp", "shadehdr", "shadetone", "lockedshadetone", "textswap", "veilmax", "shadeveilshare", "stylelo", "stylehi", "shadecap", "shadelift", "sf.shadecap", "sf.shadelift"));
@@ -183,12 +183,12 @@ public final class ProductLayout {
                 "sf.kgedgeblur", "sf.kgflat", "sf.kgglow", "sf.kglevel", "sf.kgline", "sf.kgrim",
                 "sf.kgsat", "sf.kgspec", "sf.kgtilt", "sf.kgtone", "sf.shadecap", "sf.shadediffreach",
                 "sf.shadediffuse", "sf.shadelift", "sf.shaderefract", "sf.sramp", "sf.srband", "sf.srbody",
-                "sf.srcore", "sf.srdim", "sf.srdisp", "sf.sredge", "sf.srfilter", "sf.srgleam",
-                "sf.srglint", "sf.srlight", "sf.srlip", "sf.srlong", "sf.srrim", "sf.srstruct",
-                "sf.srstructlo", "sf.srstructreach", "sf.srstructtaps", "shadebodychromagain", "shadebodyneutralgain", "shadecap",
-                "shadecardradius", "shadediffreach", "shadediffuse", "shadeedgechromagain", "shadeedgeneutralgain", "shadehdr",
-                "shadelift", "shadelinebase", "shadelinegain", "shaderefract", "shaderefractradius", "shadestructpanel",
-                "shadetone", "shadeveilshare", "stylehi", "stylelo");
+                "sf.srclear", "sf.srcore", "sf.srdim", "sf.srdisp", "sf.sredge", "sf.srfilter",
+                "sf.srgleam", "sf.srglint", "sf.srlight", "sf.srlip", "sf.srlong", "sf.srrim",
+                "sf.srstruct", "sf.srstructlo", "sf.srstructreach", "sf.srstructtaps", "shadebodychromagain", "shadebodyneutralgain",
+                "shadecap", "shadecardradius", "shadediffreach", "shadediffuse", "shadeedgechromagain", "shadeedgeneutralgain",
+                "shadehdr", "shadelift", "shadelinebase", "shadelinegain", "shaderefract", "shaderefractradius",
+                "shadestructpanel", "shadetone", "shadeveilshare", "stylehi", "stylelo");
         dest(Destination.DIAGNOSTIC,
                 "edgepremul", "perf", "sf.clear", "sf.debug", "sf.norewrite", "sf.optics",
                 "sf.srdiag", "sf.srstructdiag", "sfrefract", "shaderefractdiag", "trace");
@@ -218,7 +218,7 @@ public final class ProductLayout {
                 "qs.edgeblur", "qs.fill", "qs.glint", "qs.lightcolor", "qs.lightglasscolor", "qs.outer",
                 "qs.sliderdarkcolor", "qs.sliderlightcolor", "qs.tiledark", "qs.tiledarkoff", "qs.tiledarkoffalpha", "qs.tiledarkoffink",
                 "qs.tiledarkon", "qs.tiledarkonink", "qs.tilelightoff", "qs.tilelightoffalpha", "qs.tilelightoffink", "qs.tilelighton",
-                "qs.tilelightonink", "sf.qsbody", "sf.qsdepth", "sf.qslens", "sf.qslight");
+                "qs.tilelightonink", "sf.qsbody", "sf.qsclear", "sf.qsdepth", "sf.qslens", "sf.qslight");
         dest(Destination.QS_MAIN,
                 "qs.darkrim", "qs.hideoffdiscs", "qs.lightfill", "qs.lightglassopacity", "qs.lightoptics", "qs.lightrim",
                 "qs.tilelight");
@@ -268,7 +268,7 @@ public final class ProductLayout {
     }
 
     private static final List<String> QUICK_MAIN = Collections.unmodifiableList(Arrays.asList("qs.lightfill", "qs.lightglassopacity", "qs.lightoptics", "qs.darkrim", "qs.lightrim", "qs.tilelight", "qs.hideoffdiscs"));
-    private static final List<String> QUICK_DETAILS = Collections.unmodifiableList(Arrays.asList("qs.lightcolor", "qs.lightglasscolor", "qs.glint", "qs.edgeblur", "sf.qslight", "sf.qslens", "sf.qsbody", "sf.qsdepth", "qs.outer", "qs.fill", "qs.sliderlightcolor", "qs.sliderdarkcolor", "qs.tilelighton", "qs.tilelightoff", "qs.tilelightoffalpha", "qs.tilelightonink", "qs.tilelightoffink", "qs.tiledark", "qs.tiledarkon", "qs.tiledarkoff", "qs.tiledarkoffalpha", "qs.tiledarkonink", "qs.tiledarkoffink"));
+    private static final List<String> QUICK_DETAILS = Collections.unmodifiableList(Arrays.asList("qs.lightcolor", "qs.lightglasscolor", "qs.glint", "qs.edgeblur", "sf.qslight", "sf.qsclear", "sf.qslens", "sf.qsbody", "sf.qsdepth", "qs.outer", "qs.fill", "qs.sliderlightcolor", "qs.sliderdarkcolor", "qs.tilelighton", "qs.tilelightoff", "qs.tilelightoffalpha", "qs.tilelightonink", "qs.tilelightoffink", "qs.tiledark", "qs.tiledarkon", "qs.tiledarkoff", "qs.tiledarkoffalpha", "qs.tiledarkonink", "qs.tiledarkoffink"));
     private static final List<String> READ_ONLY = Collections.unmodifiableList(Arrays.asList("sfrefract", "sf.optics", "sf.clear", "sf.norewrite"));
     private static final List<String> LEGACY = Collections.unmodifiableList(Arrays.asList("qs.darkfill", "qs.darkcolor", "qs.idle", "qs.active", "qs.track", "qs.lightstyle"));
     private static final List<String> MATERIAL_SELECTORS = Collections.unmodifiableList(Arrays.asList("sf.huclear", "sf.kgclear"));

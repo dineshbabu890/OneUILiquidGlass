@@ -211,6 +211,7 @@
     <string name="control_description_sf_norewrite">Reports whether shader rewriting is disabled for the current userspace session.</string>
     <string name="control_description_sf_optics">Reports the version marker written by the compositor library; it does not confirm the lens is active.</string>
     <string name="control_description_sf_qsbody">Adjusts the refracted background visible at Quick Settings capsule edges. Changes apply after userspace restarts.</string>
+    <string name="control_description_sf_qsclear">Routes Quick Settings capsules and sliders (profile 3) through Lockscreen\'s exact oulg_clear1 meniscus, layered blur, and smoked Clear Glass material (kc* parameters). 0 keeps the existing edge-light path. Needs a userspace restart. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_qsdepth">Adjusts how far light from a bright background enters a Quick Settings capsule. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_qslens">Adjusts background refraction near Quick Settings capsule edges. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_qslight">Edge-light gain for Quick Settings capsules (0–2); 0.90 is the default in Frosted and Clear. Changes apply after userspace restarts.</string>
@@ -224,6 +225,7 @@
     <string name="control_description_sf_sramp">How far the backdrop shifts at the edge of shade cards. Capped so the glass never folds. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_srband">How far the edge refraction reaches into shade cards, as a share of the corner radius. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_srbody">Gentle magnification of the backdrop across the whole shade card. Changes apply after userspace restarts.</string>
+    <string name="control_description_sf_srclear">Routes unlocked Shade notification cards (profile 2) through Lockscreen\'s exact oulg_clear1 meniscus, layered blur, and smoked Clear Glass material (kc* parameters). 0 keeps the existing Shade path. Needs a userspace restart. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_srcore">Extra blur in the middle of refracting shade cards, on top of the region\'s own blur. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_srdiag">Whether the compositor compiles the refraction\'s diagnostic view. Absent (default): no program contains it, so no tag can draw it, even one a scaled card distorts. Compiled: the diagnostic toggle shows it. Needs a userspace restart. Changes apply after userspace restarts.</string>
     <string name="control_description_sf_srdim">Dim of the card body applied only while the shade panel itself is dimmed (paneldim, approved 0.17), so the card continues the panel; reference 0.08; on panels the module does not dim, the body is not darkened. Changes apply after userspace restarts. Changes apply after userspace restarts.</string>
