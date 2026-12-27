@@ -212,8 +212,8 @@ setprops)
             # Clear Glass (refract.h): selection and parameters, read at shader compilation.
             huclear|kgclear|hcband|hcamp|hcbody|hcbody2|hcedge|hccore|hcblurexp|kcband|kcamp|kcbody|kcbody2|kcedge|kccore|kcblurexp|kcveil|kclevel|kcdim|kcknee|kcsat|kccool|hcfold|hcsat|hcscrim|hcscrimmax|hcadapt|kcfold|hclift|kclift|hcneutral|hckernel|hchlneutral|hcdisp|kcdisp) ;;
             # Unlocked-shade refraction (profile 2, optics 26; srfilter optics 28; srlong, srrim optics 29;
-            # srdiag: the compiled diagnostic, PR 233 final round; srdisp/srglint: opt-in prism and color glint).
-            shaderefract|srband|sramp|srbody|sredge|srcore|srdim|srlight|srfilter|srlong|srrim|srdisp|srglint|srdiag) ;;
+            # srdiag: the compiled diagnostic, PR 233 final round; srdisp/srglint/srlip/srgleam: opt-in prism, color glint, outer lip and gleam).
+            shaderefract|srband|sramp|srbody|sredge|srcore|srdim|srlight|srfilter|srlong|srrim|srdisp|srglint|srlip|srgleam|srdiag) ;;
             # Shade structure suppression (struct.h, PR 235 R5).
             srstruct|srstructreach|srstructlo|srstructtaps|srstructdiag) ;;
             # InstallerX operation dialog lens (refract.h OULG_FS_IX_*).

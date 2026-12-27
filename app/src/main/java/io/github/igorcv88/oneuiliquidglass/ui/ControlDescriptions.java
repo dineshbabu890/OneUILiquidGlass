@@ -238,8 +238,10 @@ final class ControlDescriptions {
             case "sf.srdisp": return R.string.control_description_sf_srdisp;
             case "sf.sredge": return R.string.control_description_sf_sredge;
             case "sf.srfilter": return R.string.control_description_sf_srfilter;
+            case "sf.srgleam": return R.string.control_description_sf_srgleam;
             case "sf.srglint": return R.string.control_description_sf_srglint;
             case "sf.srlight": return R.string.control_description_sf_srlight;
+            case "sf.srlip": return R.string.control_description_sf_srlip;
             case "sf.srlong": return R.string.control_description_sf_srlong;
             case "sf.srrim": return R.string.control_description_sf_srrim;
             case "sf.srstruct": return R.string.control_description_sf_srstruct;

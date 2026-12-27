@@ -106,7 +106,7 @@ public class ClearGlassRegistryTest {
                     || name.equals("adapt");
             // The s-fields are the unlocked-shade material (sband -> sf.srband, score -> sf.srcore).
             boolean shade = m.group(2) == null && java.util.Arrays.asList("sband", "samp", "sbody", "sedge", "score", "sdim", "slight", "slong", "srim").contains(name);
-            boolean shadeFull = m.group(2) == null && (name.equals("srdisp") || name.equals("srglint"));
+            boolean shadeFull = m.group(2) == null && (name.equals("srdisp") || name.equals("srglint") || name.equals("srlip") || name.equals("srgleam"));
             String[] keys = shadeFull ? new String[] {"sf." + name}
                     : shade ? new String[] {"sf.sr" + name.substring(1)}
                     : m.group(2) != null
@@ -121,7 +121,7 @@ public class ClearGlassRegistryTest {
                 checked++;
             }
         }
-        assertEquals(43, checked);
+        assertEquals(45, checked);
         assertTrue(fix.contains("c->mode[i] != 1 && c->mode[i] != 2"));
     }
 

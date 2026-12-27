@@ -1153,9 +1153,13 @@ public final class Controls {
         put(c("sf.srrim", "Luz de borda da cor amostrada").fmt(Format.GAIN).in(EDGES, ADV).on(SH).step(.05)
                 .help("Luz de borda tirada da cor que o vidro mostra; substitui a difusão do módulo nos cartões refratados. Só no filtro nativo; 0 desliga." + restart));
         put(c("sf.srdisp", "Dispersão cromática da borda").fmt(Format.PERCENT_1).in(EDGES, ADV).on(SH).step(.01)
-                .help("Separação RGB apenas na borda curva dos cartões refratados (filtro nativo); 0 desliga." + restart));
+                .help("Dispersão espectral de 7 amostras (React Bits) apenas na borda curva dos cartões refratados (filtro nativo); 0 desliga." + restart));
         put(c("sf.srglint", "Reflexo sensível à cor").fmt(Format.GAIN).in(EDGES, ADV).on(SH).step(.05)
                 .help("Realce de borda proporcional à cor e luminância do fundo (fórmula LiquidDroid); fica discreto no preto e não estoura no branco. Só no filtro nativo; 0 desliga." + restart));
+        put(c("sf.srlip", "Contorno externo adaptativo").fmt(Format.GAIN).in(EDGES, ADV).on(SH).step(.05)
+                .help("Contorno fino quadrático (~2 px, fórmula React Bits) que fica zero no preto OLED e acende na cor do fundo onde há luz cruzando a borda. Só no filtro nativo; 0 desliga." + restart));
+        put(c("sf.srgleam", "Brilho angular de borda").fmt(Format.GAIN).in(EDGES, ADV).on(SH).step(.05)
+                .help("Brilho direcional de duas bandas (cones 80°/52°, fórmula React Bits) nos cantos iluminados dos cartões refratados. Só no filtro nativo; 0 desliga." + restart));
         put(c("sf.srdiag", "Diagnóstico compilado").fmt(Format.CHOICE).in(TECH, TEC).on(SH)
                 .choice("0", "Ausente", "Nenhum programa contém o diagnóstico")
                 .choice("1", "Compilado", "O diagnóstico da refração pode ser ligado")
