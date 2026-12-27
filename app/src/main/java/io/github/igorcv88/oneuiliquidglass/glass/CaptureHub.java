@@ -150,6 +150,14 @@ public final class CaptureHub {
         }
     }
 
+    /** Wakes the capture loop immediately when a short-lived overlay client attaches. */
+    public static void kick() {
+        if (clients.isEmpty()) return;
+        ticking = true;
+        MAIN.removeCallbacks(TICK);
+        MAIN.post(TICK);
+    }
+
     /**
      * Why the last tick captured nothing (null: it captured, or nobody asked), and the last
      * delivery. Logged once per change of reason while a one-shot (evenHidden) client waits

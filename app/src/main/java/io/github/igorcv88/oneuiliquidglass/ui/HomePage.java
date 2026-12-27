@@ -242,7 +242,7 @@ public final class HomePage implements Page {
         rippleToggle.listener((tg, on) -> hookPrefs.edit()
                 .putBoolean(RippleHooks.KEY_ENABLED, on).apply());
         LinearLayout rippleRow = Ui.listRow(a, t, Icon.PULSE, "Water ripple",
-                "Subtle glass ripple on unlock and charging", rippleToggle);
+                "Refractive water wave on unlock (fingerprint/power) and charging", rippleToggle);
         rippleRow.setOnClickListener(v -> rippleToggle.toggleByUser());
         surfaces.addView(Ui.divider(a, t, t.dp(72)));
         surfaces.addView(rippleRow);
