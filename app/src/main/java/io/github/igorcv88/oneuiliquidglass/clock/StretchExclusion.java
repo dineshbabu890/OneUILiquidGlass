@@ -33,25 +33,56 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 final class StretchExclusion {
     private static final Set<Object> MANAGERS = Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
+    private static final List<ClockHooks.HookHandle> HOOKS = new java.util.ArrayList<>();
+    private static ClassLoader boundLoader;
     private static Field processed;
     private static Method trigger;
     private static Object source;
     private static Field heights;
-    private static boolean installed;
 
-    static synchronized void install(ClassLoader aod) {
-        if (installed) return;
-        installed = true;
+    static synchronized String install(ClassLoader aod, ClockContract.AodVersionProfile profile) {
+        if (aod == null || profile == null) return "fallback:nullLoader";
+        if (boundLoader == aod && !HOOKS.isEmpty()) return areaInstalled ? "ok" : "partial:noArea";
+        dispose(boundLoader);
+        String step = profile.solverClass();
+        List<ClockHooks.HookHandle> acquired = new java.util.ArrayList<>();
         try {
-            Class<?> solver = ClockContract.owned(aod, "aod.fa6");
-            Class<?> result = ClockContract.owned(aod, "aod.rt0");
+            Class<?> solver = ClockContract.owned(aod, profile.solverClass());
+            step = profile.solverResultClass();
+            Class<?> result = ClockContract.owned(aod, profile.solverResultClass());
+            step = "StretchMeasureData";
             Class<?> data = ClockContract.api(aod, "com.samsung.android.clockpack.plugins.clock.StretchMeasureData");
+            step = profile.solverClass() + "#a";
             Method solve = ClockContract.method(solver, "a", result, String.class, Region.class, result, data, Rect.class);
-            heights = ClockContract.field(result, "g", List.class);
-            installArea(aod, result);
-            installPersist(aod);
-            XposedBridge.hookMethod(solve, new XC_MethodHook() {
+            step = profile.solverResultClass() + "#g:List";
+            Field heightsField = ClockContract.field(result, "g", List.class);
+            step = profile.managerClass();
+            Class<?> manager = ClockContract.owned(aod, profile.managerClass());
+            step = profile.triggerEnumClass();
+            Class<?> trigger97 = ClockContract.owned(aod, profile.triggerEnumClass());
+            step = "WallpaperDataBundle";
+            Class<?> bundle = Class.forName("com.samsung.android.sdk.aodservice.entities.wallpaper.WallpaperDataBundle",
+                    false, aod);
+            step = profile.managerClass() + "#T:ConcurrentHashMap";
+            Field processedField = ClockContract.field(manager, "T", ConcurrentHashMap.class);
+            step = profile.managerClass() + "#u";
+            Method triggerMethod = ClockContract.method(manager, "u", void.class, manager, Integer.class, bundle, boolean.class,
+                    trigger97, int.class);
+            triggerMethod.setAccessible(true);
+            Object chosen = null;
+            Object[] enumConstants = trigger97.getEnumConstants();
+            if (enumConstants == null || enumConstants.length == 0) {
+                throw new ClockContract.ContractException(profile.triggerEnumClass(), "no enum constants");
+            }
+            for (Object v : enumConstants) {
+                if ("CLOCK_DATA_CHANGED".equals(((Enum<?>) v).name())) chosen = v;
+            }
+            Object triggerSource = chosen != null ? chosen : enumConstants[0];
+
+            step = "hook:" + profile.solverClass() + "#a";
+            acquired.add(ClockHooks.hookMethod(solve, () -> new XC_MethodHook() {
                 @Override protected void beforeHookedMethod(MethodHookParam p) {
+                    if (!ClockHooks.loaderActive(aod)) return;
                     boolean depth = ClockHooks.enabled(io.github.igorcv88.oneuiliquidglass.config.ProductFlags.CLOCK_DEPTH);
                     Region region = (Region) p.args[1];
                     p.setObjectExtra("mode", depth ? "depth" : "samsung");
@@ -97,6 +128,7 @@ final class StretchExclusion {
                 }
 
                 @Override protected void afterHookedMethod(MethodHookParam p) {
+                    if (!ClockHooks.loaderActive(aod)) return;
                     restoreMax(p);
                     Object out = p.getResult();
                     Rect movable = p.args[4] instanceof Rect r ? r : null;
@@ -108,7 +140,7 @@ final class StretchExclusion {
                             && movable != null) placeResult(out, movable);
                     List<?> h = null;
                     try {
-                        h = out == null ? null : (List<?>) heights.get(out);
+                        h = out == null ? null : (List<?>) heightsField.get(out);
                     } catch (ReflectiveOperationException | RuntimeException ignored) {
                         // Heights unreadable: logged as such.
                     }
@@ -129,30 +161,58 @@ final class StretchExclusion {
                                     + (confirmed ? " valid" : stage == StretchSave.Stage.REJECTED ? " rejected" : " unconfirmed"));
                     solveLog(p, h);
                 }
-            });
-            Class<?> manager = ClockContract.owned(aod, "aod.ys3");
-            Class<?> trigger97 = ClockContract.owned(aod, "aod.r97");
-            Class<?> bundle = Class.forName("com.samsung.android.sdk.aodservice.entities.wallpaper.WallpaperDataBundle",
-                    false, aod);
-            processed = ClockContract.field(manager, "T", ConcurrentHashMap.class);
-            trigger = ClockContract.method(manager, "u", void.class, manager, Integer.class, bundle, boolean.class,
-                    trigger97, int.class);
-            trigger.setAccessible(true);
-            Object chosen = null;
-            for (Object v : trigger97.getEnumConstants())
-                if ("CLOCK_DATA_CHANGED".equals(((Enum<?>) v).name())) chosen = v;
-            source = chosen != null ? chosen : trigger97.getEnumConstants()[0];
+            }));
+            step = "hook:" + profile.managerClass() + "#<init>";
             for (java.lang.reflect.Constructor<?> c : manager.getDeclaredConstructors()) {
-                XposedBridge.hookMethod(c, new XC_MethodHook() {
+                acquired.add(ClockHooks.hookMethod(c, () -> new XC_MethodHook() {
                     @Override protected void afterHookedMethod(MethodHookParam p) {
-                        MANAGERS.add(p.thisObject);
+                        if (ClockHooks.loaderActive(aod)) MANAGERS.add(p.thisObject);
                     }
-                });
+                }));
             }
-            ClockHooks.event("CLOCK_DEPTH_SOLVER", "installed solver=aod.fa6 manager=aod.ys3");
+            boundLoader = aod;
+            heights = heightsField;
+            processed = processedField;
+            trigger = triggerMethod;
+            source = triggerSource;
+            HOOKS.addAll(acquired);
+            boolean areaOk = installArea(aod, profile, result);
+            boolean persistOk = installPersist(aod, profile);
+            ClockHooks.event("CLOCK_DEPTH_SOLVER", "installed solver=" + profile.solverClass()
+                    + " manager=" + profile.managerClass());
+            if (areaOk && persistOk) return "ok";
+            if (!areaOk && !persistOk) return "partial:noArea+noPersist";
+            return areaOk ? "partial:noPersist" : "partial:noArea";
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-            ClockHooks.event("CLOCK_DEPTH_SOLVER", "unavailable " + e.getClass().getSimpleName());
+            for (ClockHooks.HookHandle h : acquired) {
+                try {
+                    h.unhook();
+                } catch (RuntimeException ignored) {
+                }
+            }
+            ClockHooks.event("CLOCK_DEPTH_SOLVER", "unavailable " + e.getClass().getSimpleName() + " at=" + step);
+            return "fallback:" + step;
         }
+    }
+
+    static synchronized void dispose(ClassLoader loader) {
+        if (loader == null || boundLoader != loader) return;
+        for (ClockHooks.HookHandle h : HOOKS) {
+            try {
+                h.unhook();
+            } catch (RuntimeException ignored) {
+            }
+        }
+        HOOKS.clear();
+        MANAGERS.clear();
+        boundLoader = null;
+        areaInstalled = false;
+        processed = null;
+        trigger = null;
+        source = null;
+        heights = null;
+        pad = null;
+        scale = null;
     }
 
     private record Budget(Region nativeLayout, Rect[] min, Rect[] max, float fraction, int lift, int target) {}
@@ -222,11 +282,11 @@ final class StretchExclusion {
      * shortcuts, no subject) and stashes that layout against the returned region object; the fa6
      * call that receives that very object swaps it in (identity + scene, one-shot).
      */
-    private static void installArea(ClassLoader aod, Class<?> result) {
+    private static boolean installArea(ClassLoader aod, ClockContract.AodVersionProfile profile, Class<?> result) {
         try {
-            Class<?> area = ClockContract.owned(aod, "aod.bt2");
-            Class<?> screen = ClockContract.owned(aod, "aod.gf6");
-            Class<?> clock = ClockContract.owned(aod, "aod.gq0");
+            Class<?> area = ClockContract.owned(aod, profile.areaClass());
+            Class<?> screen = ClockContract.owned(aod, profile.screenClass());
+            Class<?> clock = ClockContract.owned(aod, profile.clockAreaClass());
             Method build = ClockContract.method(area, "b", Region.class, String.class, int.class, result, Region.class,
                     float.class);
             build.setAccessible(true);
@@ -236,9 +296,9 @@ final class StretchExclusion {
             Method movable = ClockContract.method(clock, "a", Rect.class);
             pad = ClockContract.field(result, "e", int.class);
             scale = ClockContract.field(result, "f", float.class);
-            XposedBridge.hookMethod(build, new XC_MethodHook() {
+            HOOKS.add(ClockHooks.hookMethod(build, () -> new XC_MethodHook() {
                 @Override protected void afterHookedMethod(MethodHookParam p) {
-                    if (Boolean.TRUE.equals(LAYOUT_CALL.get())) return; // The module's own layout call.
+                    if (!ClockHooks.loaderActive(aod) || Boolean.TRUE.equals(LAYOUT_CALL.get())) return; // The module's own layout call.
                     Region semantic = (Region) p.getResult();
                     boolean depth = ClockHooks.enabled(io.github.igorcv88.oneuiliquidglass.config.ProductFlags.CLOCK_DEPTH);
                     String layoutState = "none";
@@ -281,11 +341,13 @@ final class StretchExclusion {
                                     + " movable=" + movableArea + " region=" + StretchArea.describe(semantic)
                                     + " layout=" + layoutState + (p.hasThrowable() ? " threw" : ""));
                 }
-            });
+            }));
             areaInstalled = true;
-            ClockHooks.event("CLOCK_STRETCH_AREA", "installed area=aod.bt2");
+            ClockHooks.event("CLOCK_STRETCH_AREA", "installed area=" + profile.areaClass());
+            return true;
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             ClockHooks.event("CLOCK_STRETCH_AREA", "unavailable " + e.getClass().getSimpleName() + " fallback=envelope");
+            return false;
         }
     }
 
@@ -355,15 +417,15 @@ final class StretchExclusion {
      * aod.yc6.a(scene, gravity, hMargin, bottomRatio, heights, maxLimit, scale, areaRatio, q49): the
      * save ws3 makes only after its geometry check. Its call is the persistence stage.
      */
-    private static void installPersist(ClassLoader aod) {
+    private static boolean installPersist(ClassLoader aod, ClockContract.AodVersionProfile profile) {
         try {
-            Class<?> saver = ClockContract.owned(aod, "aod.yc6");
-            Class<?> q49 = ClockContract.owned(aod, "aod.q49");
+            Class<?> saver = ClockContract.owned(aod, profile.saverClass());
+            Class<?> q49 = ClockContract.owned(aod, profile.saverContextClass());
             Method save = ClockContract.method(saver, "a", String.class, String.class, Integer.class, Float.class,
                     Float.class, List.class, Float.class, Float.class, android.graphics.RectF.class, q49);
-            XposedBridge.hookMethod(save, new XC_MethodHook() {
+            HOOKS.add(ClockHooks.hookMethod(save, () -> new XC_MethodHook() {
                 @Override protected void afterHookedMethod(MethodHookParam p) {
-                    if (p.hasThrowable()) return;
+                    if (!ClockHooks.loaderActive(aod) || p.hasThrowable()) return;
                     StretchSave.Stage stage = StretchSave.LEDGER.persisted(String.valueOf(p.args[0]), (List<?>) p.args[4]);
                     if (stage == StretchSave.Stage.PERSISTED)
                         WakeGeometry.persisted(DepthPolicy.token(p.args[0]), (List<?>) p.args[4]);
@@ -372,10 +434,12 @@ final class StretchExclusion {
                             + " bottomRatio=" + p.args[3] + " " + StretchSave.LEDGER.describe()
                             + (stage == StretchSave.Stage.PERSISTED ? "" : " notTheLastValidSolve"));
                 }
-            });
+            }));
             ClockHooks.event("CLOCK_STRETCH_SAVE", "installed");
+            return true;
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             ClockHooks.event("CLOCK_STRETCH_SAVE", "unavailable " + e.getClass().getSimpleName() + ":" + e.getMessage());
+            return false;
         }
     }
 

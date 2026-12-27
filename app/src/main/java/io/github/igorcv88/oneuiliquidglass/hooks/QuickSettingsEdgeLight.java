@@ -1,6 +1,12 @@
 package io.github.igorcv88.oneuiliquidglass.hooks;
 
+import android.content.Context;
 import android.graphics.Rect;
+import android.hardware.display.DisplayManager;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Display;
 import android.view.View;
 import android.view.ViewParent;
 import android.view.ViewTreeObserver;
@@ -9,15 +15,24 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.WeakHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.DoubleSupplier;
+import java.util.function.IntSupplier;
+import java.util.function.UnaryOperator;
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
+import io.github.igorcv88.oneuiliquidglass.diagnostics.P3DisplayProbe;
 import io.github.igorcv88.oneuiliquidglass.diagnostics.Probe;
 import io.github.igorcv88.oneuiliquidglass.glass.BackgroundBlurBridge;
+import io.github.igorcv88.oneuiliquidglass.glass.QsCentralChroma;
 import io.github.igorcv88.oneuiliquidglass.glass.QuickSettingsGlass;
+import io.github.igorcv88.oneuiliquidglass.glass.ShadeColorReconcile;
 import io.github.igorcv88.oneuiliquidglass.glass.Tuning;
 
 /**
@@ -221,6 +236,11 @@ final class QuickSettingsEdgeLight {
         int diagnosticReports;
         int gridWidth, gridHeight, gridReports, gridViewportReports;
         String lastGridViewportKey;
+        /** PR #252 central grid identity and P3/HDR container eligibility (for optics routing & trace). */
+        boolean centralGrid, centralGridRegionSuppressed, chromaEligible;
+        QsCentralChroma lastCentralDrawnChroma;
+        boolean lastCentralDrawnLight;
+        long lastCentralDrawnSession = -1L;
         /** Report malformed Compose corner geometry at most once for this bound node. */
         boolean invalidCornerReported;
         Edge(Spec spec) { this.spec = spec; }
@@ -801,16 +821,20 @@ final class QuickSettingsEdgeLight {
             long isoNow = android.os.SystemClock.uptimeMillis();
             int hostWidth = v != null ? v.getWidth() : 0;
             int gridDiagnostic = isolation.gridDiagnostic(e.spec.token.role, alignPopup, right - left, hostWidth, isoNow);
+            boolean centralGrid = QsLayerIsolation.isCenterGridContainer(e.spec.token.role, alignPopup, right - left, hostWidth);
+            e.centralGrid = centralGrid;
+            e.chromaEligible = QsLayerIsolation.isChromaContainer(e.spec.token.role, alignPopup);
             // Temporary DZIF workaround (#252, 2026-12-18). Only grid-center:96 stopped
             // the expansion flash. Keeping just this region or removing its tag still flashed.
             // Preserve explicit A/B controls for investigating the 50 px panel + 12 px region.
-            boolean skipCenter = gridDiagnostic == 0
-                    && QsLayerIsolation.isCenterGridContainer(e.spec.token.role, alignPopup, right - left, hostWidth);
+            boolean skipCenter = gridDiagnostic == 0 && centralGrid;
             if (skipCenter || (gridDiagnostic & QsLayerIsolation.GRID_NO_REGION) != 0) {
+                e.centralGridRegionSuppressed = centralGrid;
                 if (!skipCenter) logGridDraw(e, node, gridDiagnostic, left, top, right, bottom, -1f, 0);
                 e.release();
                 return false;
             }
+            e.centralGridRegionSuppressed = false;
             if (tag >= 0f && (gridDiagnostic & QsLayerIsolation.SF_PROFILE3) != 0) tag = (float) Math.floor(radius);
             boolean popupRole = QsDetailOwner.POPUP_ROLE.equals(e.spec.token.role);
             int diagnosticMask = (alignPopup || popupRole)
@@ -981,6 +1005,7 @@ final class QuickSettingsEdgeLight {
 
     /** Before each frame of the window: the fade from the expansion and the ancestors, to every region. */
     private synchronized void watch(View v) {
+        registerHdrListener(v);
         ViewTreeObserver o = v.getViewTreeObserver();
         if (preDraw != null && observed == o && o.isAlive()) return;
         if (observed != null && observed.isAlive() && preDraw != null)
@@ -1028,9 +1053,12 @@ final class QuickSettingsEdgeLight {
             detailProbe.begin();
             shapeRefreshLogs = 0;
             armIsolation();
+            displayHdrRatio = currentHdrRatio(resolveDisplay(host.get()));
+            startColorWatch();
             for (Edge e : nodes.values()) {
                 e.spec.token.attempted = false; e.spec.token.drawn = false;
                 e.gridReports = 0; e.gridViewportReports = 0; e.lastGridViewportKey = null;
+                e.lastCentralDrawnChroma = null; e.lastCentralDrawnSession = -1L;
                 coverage.adopt(e.spec.token);
             }
             for (Spec spec : elements.valuesSnapshot()) coverage.adopt(spec.token);
@@ -1185,6 +1213,7 @@ final class QuickSettingsEdgeLight {
     }
 
     private void closeRegions(String reason) {
+        stopColorWatch(reason);
         suppressed = false;
         int before = 0;
         for (Edge e : nodes.values()) if (e.bridge != null) before++;
@@ -1281,6 +1310,20 @@ final class QuickSettingsEdgeLight {
     static boolean usesCompositor(String role) { return role == null || !role.startsWith("media"); }
     private BooleanSupplier lightScene = () -> false;
     private DoubleSupplier lightGain = () -> 1d;
+    private UnaryOperator<float[]> backdropRgb = out -> null;
+    private IntSupplier containerFill = () -> QuickSettingsGlass.CLEAR;
+    private final float[] centralUnderScratch = new float[3];
+    private int activeColorMode = -1;
+    private float displayHdrRatio = 1f;
+    private QsCentralChroma lastCentralRoute;
+    private Handler mainHandler;
+    private ExecutorService colorWorker;
+    private boolean colorWatching, colorInFlight, colorUnknown;
+    private int colorWatchGeneration;
+    private final Runnable colorWatchTick = this::sampleColorAsync;
+    private Display hdrDisplay;
+    private Consumer<Display> hdrListener;
+
     /** The capsules' glass optics (APK-side, with or without the compositor). */
     void optics(QsCapsuleOptics o, BooleanSupplier light) {
         optics(o, light, () -> 1d);
@@ -1288,9 +1331,232 @@ final class QuickSettingsEdgeLight {
 
     /** Scene-specific light gain; legacy callers retain neutral gain through the overload. */
     void optics(QsCapsuleOptics o, BooleanSupplier light, DoubleSupplier gain) {
+        optics(o, light, gain, null, null);
+    }
+
+    /** Scene optics with measured backdrop RGB and container fill for central-grid P3/HDR composition. */
+    void optics(QsCapsuleOptics o, BooleanSupplier light, DoubleSupplier gain,
+            UnaryOperator<float[]> rgb, IntSupplier fill) {
         optics = o;
         lightScene = light == null ? () -> false : light;
         lightGain = gain == null ? () -> 1d : gain;
+        backdropRgb = rgb == null ? out -> null : rgb;
+        containerFill = fill == null ? () -> QuickSettingsGlass.CLEAR : fill;
+    }
+
+    private Handler main() {
+        if (mainHandler == null) mainHandler = new Handler(Looper.getMainLooper());
+        return mainHandler;
+    }
+
+    private ExecutorService colorWorker() {
+        if (colorWorker == null) {
+            colorWorker = Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "OULG-QS-ColorWatch");
+                t.setDaemon(true);
+                return t;
+            });
+        }
+        return colorWorker;
+    }
+
+    private static Display resolveDisplay(View v) {
+        if (v == null) return null;
+        Display d = v.getDisplay();
+        if (d != null) return d;
+        Context ctx = v.getContext();
+        if (ctx == null) return null;
+        try {
+            DisplayManager dm = ctx.getSystemService(DisplayManager.class);
+            return dm == null ? null : dm.getDisplay(Display.DEFAULT_DISPLAY);
+        } catch (RuntimeException | LinkageError e) {
+            return null;
+        }
+    }
+
+    private static float currentHdrRatio(Display display) {
+        if (Build.VERSION.SDK_INT < 34 || display == null) return 1f;
+        try {
+            return display.isHdrSdrRatioAvailable() ? display.getHdrSdrRatio() : 1f;
+        } catch (RuntimeException | LinkageError e) {
+            return 1f;
+        }
+    }
+
+    private void registerHdrListener(View v) {
+        if (Build.VERSION.SDK_INT < 34 || v == null) return;
+        Display d = resolveDisplay(v);
+        if (d == null || d == hdrDisplay) return;
+        unregisterHdrListener();
+        try {
+            if (!d.isHdrSdrRatioAvailable()) return;
+            Consumer<Display> listener = changed -> onHdrRatioChanged(currentHdrRatio(changed));
+            d.registerHdrSdrRatioChangedListener(main()::post, listener);
+            hdrDisplay = d;
+            hdrListener = listener;
+            displayHdrRatio = currentHdrRatio(d);
+        } catch (RuntimeException | LinkageError e) {
+            Probe.error("QS_CENTRAL_HDR_LISTENER_FAILED", e);
+        }
+    }
+
+    private void unregisterHdrListener() {
+        if (Build.VERSION.SDK_INT < 34 || hdrDisplay == null || hdrListener == null) return;
+        try {
+            hdrDisplay.unregisterHdrSdrRatioChangedListener(hdrListener);
+        } catch (RuntimeException | LinkageError ignored) { }
+        hdrDisplay = null;
+        hdrListener = null;
+    }
+
+    private synchronized void onHdrRatioChanged(float ratio) {
+        float normalized = Float.isFinite(ratio) && ratio > 1.01f ? ratio : 1f;
+        if (displayHdrRatio == normalized) return;
+        displayHdrRatio = normalized;
+        if (visible && ready && enabled.getAsBoolean()) {
+            reconcileCentralChroma("hdrChange", false);
+        }
+    }
+
+    private void startColorWatch() {
+        if (colorWatching || !visible || !enabled.getAsBoolean()) return;
+        View v = host.get();
+        if (v == null || !v.isAttachedToWindow()) return;
+        colorWatching = true;
+        colorInFlight = false;
+        colorUnknown = false;
+        main().removeCallbacks(colorWatchTick);
+        // Sample immediately on QS open so P3 displays switch before settling, then at 33 ms cadence.
+        main().post(colorWatchTick);
+    }
+
+    private void stopColorWatch(String why) {
+        if (!colorWatching) return;
+        colorWatching = false;
+        colorInFlight = false;
+        colorWatchGeneration++;
+        if (mainHandler != null) mainHandler.removeCallbacks(colorWatchTick);
+    }
+
+    /** Foreground task change while QS is open: sample compositor color mode immediately. */
+    synchronized void kickColorWatch() {
+        if (!colorWatching || colorInFlight || !visible) return;
+        main().removeCallbacks(colorWatchTick);
+        main().post(colorWatchTick);
+    }
+
+    private void sampleColorAsync() {
+        final Context context;
+        final int generation;
+        final long started;
+        synchronized (this) {
+            if (!colorWatching || colorInFlight) return;
+            View v = host.get();
+            if (!visible || !enabled.getAsBoolean() || v == null || !v.isAttachedToWindow()) {
+                stopColorWatch("ineligible");
+                return;
+            }
+            context = v.getContext();
+            generation = colorWatchGeneration;
+            started = android.os.SystemClock.uptimeMillis();
+            colorInFlight = true;
+        }
+        colorWorker().execute(() -> {
+            int mode = P3DisplayProbe.activeColorMode(context);
+            main().post(() -> onColorSampled(generation, mode, started));
+        });
+    }
+
+    private void onColorSampled(int sampleGeneration, int mode, long sampleStarted) {
+        boolean reschedule;
+        synchronized (this) {
+            ShadeColorReconcile.Outcome outcome = ShadeColorReconcile.accept(
+                    colorWatching, sampleGeneration, colorWatchGeneration, mode, activeColorMode);
+            if (outcome == ShadeColorReconcile.Outcome.STALE) return;
+            colorInFlight = false;
+            if (outcome == ShadeColorReconcile.Outcome.UNKNOWN) {
+                if (!colorUnknown && Probe.trace) {
+                    Probe.log("QS_CENTRAL_COLOR_UNKNOWN", "kept=" + activeColorMode
+                            + " generation=" + sampleGeneration);
+                }
+                colorUnknown = true;
+            } else {
+                colorUnknown = false;
+                int previous = activeColorMode;
+                activeColorMode = ShadeColorReconcile.next(outcome, mode, previous);
+                boolean modeChanged = outcome == ShadeColorReconcile.Outcome.CHANGED;
+                reconcileCentralChroma(modeChanged ? "colorWatch" : "colorSync", modeChanged);
+            }
+            reschedule = colorWatching && visible && enabled.getAsBoolean();
+            if (!reschedule) stopColorWatch("ineligible");
+        }
+        if (reschedule) {
+            long now = android.os.SystemClock.uptimeMillis();
+            main().postDelayed(colorWatchTick, Math.max(ShadeColorReconcile.MIN_GAP_MS,
+                    ShadeColorReconcile.INTERVAL_MS - (now - sampleStarted)));
+        }
+    }
+
+    private QsCentralChroma resolveCentralChroma() {
+        float[] measured = backdropRgb.apply(centralUnderScratch);
+        int fillArgb = containerFill.getAsInt();
+        return QsCentralChroma.resolve(
+                Tuning.get().edgePremulMode,
+                P3DisplayProbe.edgeCompatEnabled(),
+                activeColorMode,
+                displayHdrRatio,
+                measured,
+                fillArgb,
+                QsCapsuleOptics.hdrProgramAvailable());
+    }
+
+    private void reconcileCentralChroma(String phase, boolean forceLog) {
+        QsCentralChroma next = resolveCentralChroma();
+        boolean routeChanged = lastCentralRoute == null || !next.sameRouteAs(lastCentralRoute);
+        boolean staleNode = false;
+        boolean suppressedCenter = false;
+        for (Edge e : nodes.values()) {
+            if (e.centralGrid && e.centralGridRegionSuppressed) suppressedCenter = true;
+            if (!e.chromaEligible) continue;
+            if (e.lastCentralDrawnChroma == null || !next.sameRenderingAs(e.lastCentralDrawnChroma)) {
+                staleNode = true;
+            }
+        }
+        if (!routeChanged && !staleNode && !forceLog) return;
+        lastCentralRoute = next;
+        int invalidated = staleNode || routeChanged ? invalidateChromaNodes() : 0;
+        if (routeChanged || forceLog || invalidated > 0) {
+            Probe.log("QS_CENTRAL_CHROMA_ROUTE", "session=" + coverage.session()
+                    + " phase=" + phase
+                    + " mode=" + next.colorMode
+                    + " chroma=" + next.chroma
+                    + " edge=" + next.edge
+                    + " program=" + next.programName()
+                    + " blend=" + next.edge.blendName()
+                    + " composition=" + next.edge.composition
+                    + " hdrRatio=" + String.format(Locale.ROOT, "%.2f", next.displayHdrRatio)
+                    + " exposure=" + next.programGain
+                    + " p3Compat=" + next.p3Compat
+                    + " under=" + String.format(Locale.ROOT, "%.3f/%.3f/%.3f", next.underR, next.underG, next.underB)
+                    + " measuredUnder=" + next.measuredUnder
+                    + " centerRegionSuppressed=" + suppressedCenter
+                    + " invalidated=" + invalidated);
+        }
+    }
+
+    private int invalidateChromaNodes() {
+        int n = 0;
+        if (invalidateDraw == null) return 0;
+        for (Map.Entry<Object, Edge> entry : new ArrayList<>(nodes.entrySet())) {
+            if (entry.getKey() == null || entry.getValue() == null || !entry.getValue().chromaEligible) continue;
+            try { invalidateDraw.invoke(null, entry.getKey()); n++; }
+            catch (ReflectiveOperationException | RuntimeException e) {
+                invalidateDraw = null;
+                Probe.error("QS_EDGE_REDRAW_FAILED", e);
+                break;
+            }
+        }
+        return n;
     }
 
     private float sceneGain() {
@@ -1445,25 +1711,78 @@ final class QuickSettingsEdgeLight {
             radius = effective;
             boolean media = !usesCompositor(e.spec.token.role);
             int agslMode = frame == null ? 0 : frame.diagnosticMask & (QsLayerIsolation.AGSL_PROOF | QsLayerIsolation.AGSL_LEGACY);
+            boolean alignPopup = e.popupOutline != null && e.popupOutline.get() != null;
+            boolean centralGrid = QsLayerIsolation.isCentralGrid(e.spec.token.role, alignPopup, w + 2f * out);
+            boolean chromaEligible = QsLayerIsolation.isChromaContainer(e.spec.token.role, alignPopup);
+            QsCentralChroma containerChroma = null;
+            boolean centerSuppressed = false;
+            boolean bridgeActive = false;
+            synchronized (this) {
+                e.centralGrid = centralGrid;
+                e.chromaEligible = chromaEligible;
+                if (chromaEligible && agslMode == 0) {
+                    containerChroma = resolveCentralChroma();
+                    centerSuppressed = e.centralGridRegionSuppressed;
+                    bridgeActive = e.bridge != null;
+                }
+            }
+            boolean lightNow = lightScene.getAsBoolean();
+            float gainNow = sceneGain();
             boolean success = o.draw(node, (android.graphics.Canvas) raw, x, y, w, h, radius,
-                    density, lightScene.getAsBoolean(), rimOnlyOverlay, media, sceneGain(), 1f, agslMode);
+                    density, lightNow, rimOnlyOverlay, media, gainNow, 1f, agslMode, containerChroma);
             if (frame != null && frame.diagnosticMask != 0)
-                frame.opticsParameters = o.diagnosticUniforms(w, h, radius, density, lightScene.getAsBoolean(), sceneGain())
+                frame.opticsParameters = o.diagnosticUniforms(w, h, radius, density, lightNow, gainNow)
                         + " order=" + (rimOnlyOverlay ? "after-node-rim" : "drawContent");
             if (frame != null && frame.node == node) frame.opticsDrawn = success;
             boolean first = !e.spec.token.drawn;
             result(e.spec.token, success, success ? "agsl" : "shader-or-size");
+            if (success && containerChroma != null) {
+                long session = coverage.session();
+                boolean logRoute;
+                synchronized (this) {
+                    logRoute = e.lastCentralDrawnSession != session
+                            || e.lastCentralDrawnChroma == null
+                            || !containerChroma.sameRouteAs(e.lastCentralDrawnChroma)
+                            || e.lastCentralDrawnLight != lightNow;
+                    e.lastCentralDrawnChroma = containerChroma;
+                    e.lastCentralDrawnLight = lightNow;
+                    e.lastCentralDrawnSession = session;
+                    lastCentralRoute = containerChroma;
+                }
+                if (logRoute && (centralGrid || Probe.trace)) {
+                    Probe.log(centralGrid ? "QS_CENTRAL_OPTICS_DRAWN" : "QS_CONTAINER_OPTICS_DRAWN",
+                            "session=" + session
+                            + " id=" + e.spec.token.id
+                            + " w=" + w + " h=" + h + " radius=" + radius
+                            + " mode=" + containerChroma.colorMode
+                            + " chroma=" + containerChroma.chroma
+                            + " edge=" + containerChroma.edge
+                            + " program=" + containerChroma.programName()
+                            + " blend=" + containerChroma.edge.blendName()
+                            + " composition=" + containerChroma.edge.composition
+                            + " hdrRatio=" + String.format(Locale.ROOT, "%.2f", containerChroma.displayHdrRatio)
+                            + " exposure=" + containerChroma.programGain
+                            + " p3Compat=" + containerChroma.p3Compat
+                            + " under=" + String.format(Locale.ROOT, "%.3f/%.3f/%.3f",
+                                    containerChroma.underR, containerChroma.underG, containerChroma.underB)
+                            + " measuredUnder=" + containerChroma.measuredUnder
+                            + " centerRegionSuppressed=" + centerSuppressed
+                            + " centerBridgeActive=" + bridgeActive
+                            + " light=" + lightNow
+                            + " " + o.diagnosticUniforms(w, h, radius, density, lightNow, gainNow));
+                }
+            }
             if (success && first && Probe.trace) Probe.log("QS_OPTICS_DRAWN", "session=" + coverage.session()
                     + " id=" + e.spec.token.id + " role=" + e.spec.token.role + " w=" + w + " h=" + h
                     + " radius=" + radius + " hardware=true layer="
                     + (rimOnlyOverlay ? "after-node-rim" : "drawContent")
-                    + " light=" + lightScene.getAsBoolean());
+                    + " light=" + lightNow);
             if (success && first && Probe.trace) {
                 io.github.igorcv88.oneuiliquidglass.glass.Tuning tuning = io.github.igorcv88.oneuiliquidglass.glass.Tuning.get();
                 Probe.log("QS_EDGE_LAYER_STACK", "session="+coverage.session()+" id="+e.spec.token.id
                         +" role="+e.spec.token.role+" composeOutline=true agsl="+success
                         +" compositor="+usesCompositor(e.spec.token.role)+" fallbackOverlay="+rimOnlyOverlay
-                        +" lightScene="+lightScene.getAsBoolean()+" qsGlint="+tuning.qsGlint
+                        +" lightScene="+lightNow+" qsGlint="+tuning.qsGlint
                         +" liveSheen="+tuning.liveSheen+" outline="+tuning.lightOutline);
             }
             if (success && first && media) Probe.log("QS_MEDIA_EDGE_DRAWN", "session=" + coverage.session()
@@ -1661,7 +1980,11 @@ final class QuickSettingsEdgeLight {
 
     private synchronized void detached(View v) {
         cancelSettled(v);
+        unregisterHdrListener();
         closeRegions("detach"); hostGeneration++;
+        activeColorMode = -1;
+        displayHdrRatio = 1f;
+        lastCentralRoute = null;
         suppressed = false;
         shown = false; lastExpansion = -1f; edgeFade = 0f;
         observe(false);
@@ -1673,6 +1996,8 @@ final class QuickSettingsEdgeLight {
 
     private void unwatch(View v) {
         cancelSettled(v);
+        unregisterHdrListener();
+        stopColorWatch("unwatch");
         if (observed != null && observed.isAlive() && preDraw != null)
             observed.removeOnPreDrawListener(preDraw);
         observed = null;

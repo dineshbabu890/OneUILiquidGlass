@@ -2,6 +2,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- ConfigProvider verifies the clock editor (Dressroom) before its clock-only, read-only snapshot. -->
     <queries>
+        <package android:name="com.samsung.android.app.aodservice" />
         <package android:name="com.samsung.android.app.dressroom" />
         <package android:name="com.samsung.android.sidegesturepad" />
         <package android:name="com.google.android.packageinstaller" />

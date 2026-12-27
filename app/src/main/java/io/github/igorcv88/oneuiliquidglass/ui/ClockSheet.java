@@ -364,19 +364,70 @@ final class ClockSheet extends Sheet {
         };
     }
 
+    private long installedAodVersion() {
+        try {
+            return activity.getPackageManager()
+                    .getPackageInfo(io.github.igorcv88.oneuiliquidglass.clock.ClockContract.AOD, 0)
+                    .getLongVersionCode();
+        } catch (android.content.pm.PackageManager.NameNotFoundException | RuntimeException e) {
+            return -1L;
+        }
+    }
+
     private String routeText(android.content.SharedPreferences status) {
+        String bindingState = status.getString(io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.BINDING, null);
+        long reportedAod = status.getLong(io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.AOD_VERSION, -1L);
+        long installedAod = installedAodVersion();
+        long reportedAt = status.getLong(io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.AT, 0L);
+        long generation = status.getLong(io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.GENERATION, 0L);
+        boolean confirmedDraw = status.getBoolean(io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.CONFIRMED_DRAW, false);
+        String reason = status.getString(io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.REASON, "none");
+        String capabilities = status.getString(io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.CAPABILITIES, "none");
+        String supported = status.getString(io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.SUPPORTED_VERSIONS,
+                io.github.igorcv88.oneuiliquidglass.clock.ClockContract.supportedAodVersionsText());
         String tier = status.getString(io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.TIER, null);
-        if (tier == null) return activity.getString(R.string.clock_route_none);
-        String geometry = status.getString(io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.GEOMETRY, "none");
-        String g = activity.getString("exact".equals(geometry) ? R.string.clock_geometry_exact
-                : "provisional".equals(geometry) ? R.string.clock_geometry_provisional : R.string.clock_geometry_none);
-        boolean texture = status.getBoolean(io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.REFRACTION, false);
-        String text = activity.getString(R.string.clock_route_state, tierName(tier) + " ("
-                        + status.getString(io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.ROUTE, "") + ")",
-                activity.getString(texture ? R.string.clock_route_texture : R.string.clock_route_no_texture), g);
+
+        String kind = io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.classify(
+                bindingState, reportedAod, installedAod, confirmedDraw, reportedAt);
+        StringBuilder out = new StringBuilder();
+        long effectiveAod = installedAod > 0L ? installedAod : reportedAod;
+        String aodLabel = effectiveAod > 0L ? String.valueOf(effectiveAod) : "?";
+        int compatRes = effectiveAod <= 0L ? R.string.clock_status_compat_unknown
+                : (io.github.igorcv88.oneuiliquidglass.clock.ClockContract.supportsAodVersion(effectiveAod)
+                        ? R.string.clock_status_compat_ok : R.string.clock_status_compat_unsupported);
+        out.append(activity.getString(R.string.clock_status_aod_line, aodLabel, supported,
+                activity.getString(compatRes)));
+
+        switch (kind) {
+            case "missing" -> out.append("\n").append(activity.getString(R.string.clock_route_none));
+            case "stale" -> out.append("\n").append(activity.getString(R.string.clock_status_stale,
+                    String.valueOf(reportedAod), String.valueOf(installedAod)));
+            case "fallback" -> out.append("\n").append(activity.getString(R.string.clock_status_fallback, reason));
+            case "disconnected" -> out.append("\n").append(activity.getString(R.string.clock_status_disconnected, reason));
+            case "bound_unconfirmed" -> out.append("\n").append(activity.getString(R.string.clock_status_bound_unconfirmed,
+                    generation, reason));
+            case "confirmed" -> {
+                String geometry = status.getString(io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.GEOMETRY, "none");
+                String g = activity.getString("exact".equals(geometry) ? R.string.clock_geometry_exact
+                        : "provisional".equals(geometry) ? R.string.clock_geometry_provisional : R.string.clock_geometry_none);
+                boolean texture = status.getBoolean(io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.REFRACTION, false);
+                String routeName = status.getString(io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.ROUTE, "");
+                out.append("\n").append(activity.getString(R.string.clock_route_state,
+                        tierName(tier == null ? "native" : tier) + " (" + routeName + ")",
+                        activity.getString(texture ? R.string.clock_route_texture : R.string.clock_route_no_texture), g));
+            }
+            default -> out.append("\n").append(activity.getString(R.string.clock_route_none));
+        }
+
+        if (!"missing".equals(kind) && !"none".equals(capabilities)) {
+            out.append("\n").append(activity.getString(R.string.clock_status_capabilities, capabilities));
+        }
         String failure = status.getString(io.github.igorcv88.oneuiliquidglass.clock.ClockStatus.FAILURE, "none");
-        if (!"none".equals(failure)) text += "\n" + activity.getString(R.string.clock_route_failure, failure);
-        return text;
+        if (!"none".equals(failure)) {
+            out.append("\n").append(activity.getString(R.string.clock_route_failure, failure));
+        }
+        out.append("\n").append(activity.getString(R.string.clock_status_scope_note));
+        return out.toString();
     }
 
     private void flagRow(LinearLayout container, AppModel m, ControlState st, String key, int label, int description) {

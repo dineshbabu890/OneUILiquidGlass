@@ -153,8 +153,16 @@ public final class QuickSettingsHooks {
                         // On a cold/expired first frame UNKNOWN must not mean full-strength
                         // white optics. Hold the safe light-scene gain until classification.
                         && QuickSettingsHooks.this.backdrop.tone() != io.github.igorcv88.oneuiliquidglass.glass.QsScene.Tone.DARK_SCENE,
-                () -> QuickSettingsHooks.this.style.lightOptics);
-        BackdropEvents.add(() -> QuickSettingsHooks.this.backdrop.event());
+                () -> QuickSettingsHooks.this.style.lightOptics,
+                out -> QuickSettingsHooks.this.backdrop == null ? null : QuickSettingsHooks.this.backdrop.backdropRgb(out),
+                () -> QuickSettingsHooks.this.backdrop == null ? QuickSettingsGlass.CLEAR
+                        : QuickSettingsGlass.fill(QuickSettingsGlass.Kind.CONTAINER, QuickSettingsGlass.CLEAR,
+                                QuickSettingsHooks.this.backdrop.tone(), QuickSettingsHooks.this.style,
+                                QuickSettingsHooks.this.backdrop.ink(false)));
+        BackdropEvents.add(() -> {
+            QuickSettingsHooks.this.backdrop.event();
+            edge.kickColorWatch();
+        });
         // The QsBackdrop callbacks use the disc hook. Assign this final field first so Java's
         // definite-assignment check accepts the callbacks, even in an SDK-free CI build.
         this.discBackground = new QsDiscBackgroundHooks(loader, this::enabled, () -> style,

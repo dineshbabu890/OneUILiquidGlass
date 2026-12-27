@@ -1,5 +1,6 @@
 package io.github.igorcv88.oneuiliquidglass.hooks;
 
+import android.graphics.BlendMode;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
@@ -9,6 +10,8 @@ import java.util.WeakHashMap;
 import io.github.igorcv88.oneuiliquidglass.diagnostics.Probe;
 import io.github.igorcv88.oneuiliquidglass.glass.GlassSpec;
 import io.github.igorcv88.oneuiliquidglass.glass.LiquidGlassShader;
+import io.github.igorcv88.oneuiliquidglass.glass.MaterialResolver;
+import io.github.igorcv88.oneuiliquidglass.glass.QsCentralChroma;
 import io.github.igorcv88.oneuiliquidglass.glass.Tuning;
 
 /**
@@ -26,9 +29,16 @@ import io.github.igorcv88.oneuiliquidglass.glass.Tuning;
  * needs no compositor. Over a light scene the light style applies, as on light notification glass:
  * a bright bent contour and a stronger thickness shadow. One shader per node (uniforms are
  * snapshotted per draw). A shader that cannot be built leaves the uniform rim (QS_OPTICS_FAILED).
+ *
+ * <p>For the central grid container (whose SF Profile 3 region is suppressed by PR #252), an
+ * optional {@link QsCentralChroma} route selects {@link LiquidGlassShader#HDR_EDGE_SOURCE} in
+ * Display P3 SDR (exposure 1.0) and HDR (linear-light exposure via {@link LiquidGlassShader#hdrEdgeGain}),
+ * preserving bit-identical {@link LiquidGlassShader#SOURCE} mode 0 in sRGB SDR and on all other
+ * QS surfaces.</p>
  */
 public final class QsCapsuleOptics {
     private static volatile boolean broken;
+    private static volatile boolean hdrProgramFailed;
     /** Runs once, on the main thread, when the optics stop: the full rim comes back. */
     private volatile Runnable failed = () -> {};
     void onFailure(Runnable r) { failed = r == null ? () -> {} : r; }
@@ -64,24 +74,79 @@ public final class QsCapsuleOptics {
 
     private static final class ShaderState {
         final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final RuntimeShader sourceShader;
+        RuntimeShader hdrShader;
         Tuning tuning;
         float width, height, radius, density, lightGain, hairGain;
         boolean light, media;
+        QsCentralChroma lastChroma;
+        boolean usedHdrProgram;
 
         final int diagnostic;
         ShaderState(int diagnostic) {
             this.diagnostic = diagnostic;
-            paint.setShader(diagnostic == 0 ? new RuntimeShader(LiquidGlassShader.SOURCE)
-                    : new RuntimeShader(diagnosticSource(diagnostic)));
+            this.sourceShader = diagnostic == 0 ? new RuntimeShader(LiquidGlassShader.SOURCE)
+                    : new RuntimeShader(diagnosticSource(diagnostic));
+            paint.setShader(sourceShader);
+        }
+
+        private RuntimeShader ensureHdrShader() {
+            if (hdrProgramFailed) return null;
+            if (hdrShader != null) return hdrShader;
+            try {
+                hdrShader = new RuntimeShader(LiquidGlassShader.HDR_EDGE_SOURCE);
+                return hdrShader;
+            } catch (RuntimeException | LinkageError e) {
+                hdrProgramFailed = true;
+                Probe.error("QS_CENTRAL_HDR_SHADER_FAILED", e);
+                return null;
+            }
         }
 
         void apply(GlassSpec spec, Tuning next, float w, float h, float r, float d,
-                boolean lit, boolean artwork, float gain, float hair) {
-            if (diagnostic != QsLayerIsolation.AGSL_LEGACY && tuning == next && width == w && height == h && radius == r && density == d
-                    && light == lit && media == artwork && lightGain == gain && hairGain == hair) return;
-            RuntimeShader shader = (RuntimeShader) paint.getShader();
+                boolean lit, boolean artwork, float gain, float hair, QsCentralChroma chroma) {
+            boolean wantProgram = diagnostic == 0 && chroma != null && chroma.edge.program();
+            RuntimeShader activeHdr = wantProgram ? ensureHdrShader() : null;
+            boolean useHdr = activeHdr != null;
+            QsCentralChroma effectiveChroma = chroma;
+            if (wantProgram && !useHdr) {
+                // HDR_EDGE_SOURCE failed to compile: fall back to SOURCE with MaterialResolver SDR route.
+                effectiveChroma = QsCentralChroma.resolve(next.edgePremulMode, chroma.p3Compat,
+                        chroma.colorMode, chroma.displayHdrRatio,
+                        chroma.measuredUnder ? new float[]{chroma.underR, chroma.underG, chroma.underB} : null,
+                        0, false);
+            }
+            boolean sameChroma = effectiveChroma == null
+                    ? lastChroma == null
+                    : effectiveChroma.sameRenderingAs(lastChroma);
+            if (diagnostic != QsLayerIsolation.AGSL_LEGACY && tuning == next && width == w && height == h
+                    && radius == r && density == d && light == lit && media == artwork
+                    && lightGain == gain && hairGain == hair && sameChroma && usedHdrProgram == useHdr) {
+                return;
+            }
+            RuntimeShader shader = useHdr ? activeHdr : sourceShader;
+            paint.setShader(shader);
             uniforms(shader, spec, next, w, h, r, d, lit, artwork, gain);
             if (hair != 1f) shader.setFloatUniform("hairGain", hair);
+            if (diagnostic == 0) {
+                if (useHdr) {
+                    paint.setBlendMode(BlendMode.SRC_OVER);
+                    shader.setFloatUniform("hdrLightGain", effectiveChroma.programGain);
+                    shader.setFloatUniform("bodyLight", 0f, 0f, 0f);
+                    shader.setFloatUniform("bodyUnder", effectiveChroma.underR, effectiveChroma.underG, effectiveChroma.underB);
+                } else if (effectiveChroma != null) {
+                    MaterialResolver.Edge route = effectiveChroma.edge;
+                    paint.setBlendMode(route.plus ? BlendMode.PLUS : BlendMode.SRC_OVER);
+                    shader.setFloatUniform("edgePremulSafe", route.premulSafe ? 1f : 0f);
+                    shader.setFloatUniform("edgeBrightness", route.brightness);
+                    shader.setFloatUniform("brightShade", 0f);
+                    shader.setFloatUniform("brightShadeUnder", 0f, 0f, 0f);
+                    shader.setFloatUniform("bodyLight", 0f, 0f, 0f);
+                    shader.setFloatUniform("bodyUnder", effectiveChroma.underR, effectiveChroma.underG, effectiveChroma.underB);
+                } else {
+                    paint.setBlendMode(BlendMode.SRC_OVER);
+                }
+            }
             tuning = next;
             width = w;
             height = h;
@@ -91,12 +156,17 @@ public final class QsCapsuleOptics {
             media = artwork;
             lightGain = gain;
             hairGain = hair;
+            lastChroma = effectiveChroma;
+            usedHdrProgram = useHdr;
         }
     }
 
 
     /** Whether the optics draw (otherwise the Compose rim alone marks the capsule). */
     static boolean available() { return !broken; }
+
+    /** Whether the shared premultiplied HDR_EDGE_SOURCE program is available on this device. */
+    static boolean hdrProgramAvailable() { return !hdrProgramFailed; }
 
     /**
      * {@code w x h}: the inner box (px), {@code radius} its corner radius, {@code light}: the
@@ -135,6 +205,13 @@ public final class QsCapsuleOptics {
     boolean draw(Object node, Canvas canvas, float x, float y, float w, float h, float radius,
             float density, boolean light, boolean rimOnlyOverlay, boolean media, float lightGain,
             float hairGain, int diagnostic) {
+        return draw(node, canvas, x, y, w, h, radius, density, light, rimOnlyOverlay, media,
+                lightGain, hairGain, diagnostic, null);
+    }
+
+    boolean draw(Object node, Canvas canvas, float x, float y, float w, float h, float radius,
+            float density, boolean light, boolean rimOnlyOverlay, boolean media, float lightGain,
+            float hairGain, int diagnostic, QsCentralChroma chroma) {
         if (broken || !canvas.isHardwareAccelerated() || !(w > 2f) || !(h > 2f)) return false;
         try {
             ShaderState state;
@@ -149,7 +226,7 @@ public final class QsCapsuleOptics {
                     }
                 }
             }
-            state.apply(spec, Tuning.get(), w, h, radius, density, light, media, lightGain, hairGain);
+            state.apply(spec, Tuning.get(), w, h, radius, density, light, media, lightGain, hairGain, chroma);
             int save = canvas.save();
             try {
                 canvas.translate(x, y);

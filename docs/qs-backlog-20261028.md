@@ -1,5 +1,29 @@
 # Pendências OneUILiquidGlass, a partir do main pós-PR #83
 
+## Atualização — 26/12/2026: P0 — QS Central Grid (recuperação óptica em Display P3 e HDR)
+
+- 🔧 **Causa raiz confirmada em código (`QsCapsuleOptics`):** com a região SF Profile 3 da grade central (`1344` px em retrato DZIF) suprimida pelo PR #252 para eliminar o clarão de expansão, a grade central depende 100% do AGSL (`QsCapsuleOptics`). Ele desenhava apenas `LiquidGlassShader.SOURCE` com `edgePremulSafe=0` (RGB aditivo acima de alpha), que a composição Display P3 e HDR recorta/esmaga, além de não acompanhar mudanças de `activeColorMode` ou razão HDR/SDR com o QS aberto.
+- 🔧 **Implementação restrita à grade central (`QsCentralChroma`, `QsCapsuleOptics`, `QuickSettingsEdgeLight`, `QsBackdrop`):**
+  - Preserva integralmente a supressão da região central problemática do PR #252 (`skipCenter`, sem alteração no SurfaceFlinger).
+  - Reutiliza `MaterialResolver` e o programa pré-multiplicado compartilhado `LiquidGlassShader.HDR_EDGE_SOURCE` em Display P3 SDR (exposição `1.0`, composição exata sobre `bodyUnder` medido em `QsBackdrop` ou `DEFAULT_UNDER = 1/3`) e HDR (exposição em luz linear `LiquidGlassShader.hdrEdgeGain`, proporcional a `√ratio` com ombro no lado oposto).
+  - Mantém `SOURCE` modo 0 inalterado em sRGB SDR e em todas as demais superfícies QS aprovadas (cápsulas superiores, sliders, player de mídia, pop-ups).
+  - Monitoramento cromático em tempo real enquanto o QS está aberto (`P3DisplayProbe.activeColorMode` na cadência `ShadeColorReconcile` de 33 ms + `BackdropEvents` kick + `Display.registerHdrSdrRatioChangedListener` na API 34+) com invalidação seletiva apenas do nó da grade central (`invalidateCentralGridNodes`).
+  - Instrumentação: `QS_CENTRAL_CHROMA_ROUTE` e `QS_CENTRAL_OPTICS_DRAWN` (rota cromática efetiva, programa AGSL, exposição, `under`, parâmetros ópticos e estado `centerRegionSuppressed`).
+  - **Refração espacial real:** ausente na grade central enquanto a região SF Profile 3 permanecer suprimida (0 px de deslocamento de backdrop no caminho APK-only). A recuperação é estritamente de iluminação óptica, bisel, contorno, Fresnel e profundidade pré-multiplicada/HDR.
+- ✅ **Validação física e merge do PR #257 (`5936336`, Galaxy S25 Ultra DZIF, PID `20921`):** grade central aprovada como padrão em sRGB SDR (`mode=7`, `program=SOURCE`) e Display P3 SDR (`mode=9`, `program=HDR_EDGE_SOURCE`, `exposure=1.0`, `measuredUnder=true`, `centerRegionSuppressed=true`, `centerBridgeActive=false`), incluindo transição automática `mode=9 -> mode=7` em wallpapers rotativos da lockscreen.
+- 🔧 **Cápsulas de container QS (Wi-Fi, Bluetooth, Quick Share, Home) em P3/HDR:** rota `HDR_EDGE_SOURCE` e reconciliação dinâmica estendidas para todos os containers QS não-popup (`QsLayerIsolation.isChromaContainer`), preservando sliders (`slider`), player de mídia (`media-active`/`media-empty`) e pop-ups intocados, bem como `skipCenter` restrito à grade central. Instrumentação `QS_CONTAINER_OPTICS_DRAWN`.
+- ☐ **Validação física pendente (novo PR):** simetria direcional Wi-Fi/Bluetooth e cápsulas Quick Share/Home em Display P3 SDR e HDR real (`hdrRatio > 1.01`), troca de espaço de cor em Instagram com QS aberto e confirmação de ausência de regressão em sliders, mídia e notificações.
+
+## Atualização — 26/12/2026: Relógio da lockscreen (AOD `8.9.68.10` / `896810000`)
+
+- 🔧 **P0.1 Compatibilidade dual AOD (`896703000` + `896810000`):** admissão explícita por `ClockContract.AodVersionProfile` na SystemUI e no Dressroom; versões desconhecidas e fábrica (`896590000`) mantidas em fallback OEM.
+- 🔧 **P0.2 Preflight, diagnóstico e rollback transacional:** eliminados retornos silenciosos em `ClockHooks`, preflight obrigatório antes do registro de hooks, rollback integral em falha parcial e isolamento por capacidade opcional.
+- 🔧 **P0.3 Lifecycle e recuperação:** suporte a desconexão, reconexão no mesmo `ClassLoader`, substituição de `ClassLoader` com `dispose()` da geração anterior sem duplicação de hooks e proteção `ownsClockBody() -> canDrawGlass()` contra supressão de blur OEM sem caminho válido de desenho.
+- 🔧 **P1 Observabilidade no painel (`ClockSheet` / `ClockStatus`):** versão do AOD, compatibilidade por capacidade, motivo de fallback, diferenciação de relatório ausente/obsoleto/vinculado sem draw/confirmado, isolado da SystemUI frente ao Dressroom.
+- ✅ **Validação física no Galaxy S25 Ultra (DZIF, AOD `8.9.68.10`, sem downgrade):** aprovada pelo dono no PR #256 (`00fda3758a`).
+- 🔧 **Review P2 (cleanup de `ViewTreeObserver` em `Binding.dispose()`):** listeners de pré-desenho e attach removidos no descarte da geração antiga e callbacks inativos bloqueados de alterar `LockLayout`.
+- ☐ **Validação física em AOD `8.9.67.3` (`896703000`):** coberta em host por fixtures de contrato/lifecycle; sem reteste físico no aparelho atual (não fazer downgrade).
+
 ## Checklist vigente — 30/10/2026, após merge do PR #111
 
 Fonte: checklist acumulado neste documento, lista consolidada do PR #95 e

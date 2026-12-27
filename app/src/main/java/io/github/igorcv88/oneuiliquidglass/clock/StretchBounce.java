@@ -37,31 +37,35 @@ final class StretchBounce {
     static final String SPRING = "aod.nr0";
     static final String FONT_DATA = "com.samsung.android.clockpack.plugins.clock.ClockFontData";
 
+    private static ClassLoader boundLoader;
+    private static ClockHooks.HookHandle hook;
     private static Field animator;
-    private static boolean installed;
 
     /** Whether a just-started spring is ended at once. */
     static boolean skip(boolean glass, boolean running) {
         return glass && running;
     }
 
-    static synchronized void install(ClassLoader loader) {
-        if (installed) return;
-        String step = SPRING;
+    static synchronized String install(ClassLoader loader, ClockContract.AodVersionProfile profile) {
+        if (loader == null || profile == null) return "fallback:nullLoader";
+        if (boundLoader == loader && hook != null) return "ok";
+        dispose(boundLoader);
+        String springName = profile.springClass();
+        String step = springName;
         try {
-            Class<?> spring = Class.forName(SPRING, false, loader);
+            Class<?> spring = ClockContract.owned(loader, springName);
             step = FONT_DATA;
-            Class<?> data = Class.forName(FONT_DATA, false, loader);
-            step = SPRING + "#i:AnimatorSet";
-            animator = ClockContract.field(spring, "i", AnimatorSet.class);
-            step = SPRING + "#e(ClockFontData,List):void";
+            Class<?> data = ClockContract.api(loader, FONT_DATA);
+            step = springName + "#i:AnimatorSet";
+            Field animField = ClockContract.field(spring, "i", AnimatorSet.class);
+            step = springName + "#e(ClockFontData,List):void";
             Method start = ClockContract.method(spring, "e", void.class, data, List.class);
-            XposedBridge.hookMethod(start, new XC_MethodHook() {
+            ClockHooks.HookHandle installedHook = ClockHooks.hookMethod(start, () -> new XC_MethodHook() {
                 @Override protected void afterHookedMethod(MethodHookParam p) {
-                    if (p.hasThrowable()) return;
+                    if (p.hasThrowable() || !ClockHooks.loaderActive(loader)) return;
                     fontHeights(p.args[0]);
                     try {
-                        AnimatorSet set = (AnimatorSet) animator.get(p.thisObject);
+                        AnimatorSet set = (AnimatorSet) animField.get(p.thisObject);
                         boolean running = set != null && set.isRunning();
                         if (!skip(ClockHooks.enabled(ProductFlags.CLOCK_GLASS), running)) return;
                         set.end();
@@ -71,12 +75,31 @@ final class StretchBounce {
                     }
                 }
             });
-            installed = true;
-            ClockHooks.event("CLOCK_STRETCH_BOUNCE", "installed at=" + SPRING + "#e");
+            boundLoader = loader;
+            animator = animField;
+            hook = installedHook;
+            heights = null;
+            ClockHooks.event("CLOCK_STRETCH_BOUNCE", "installed at=" + springName + "#e");
+            return "ok";
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             ClockHooks.event("CLOCK_STRETCH_BOUNCE", "unavailable " + e.getClass().getSimpleName() + " at=" + step
                     + " detail=" + e.getMessage());
+            return "fallback:" + step;
         }
+    }
+
+    static synchronized void dispose(ClassLoader loader) {
+        if (loader == null || boundLoader != loader) return;
+        if (hook != null) {
+            try {
+                hook.unhook();
+            } catch (RuntimeException ignored) {
+            }
+            hook = null;
+        }
+        boundLoader = null;
+        animator = null;
+        heights = null;
     }
 
     private static Method heights;
@@ -85,7 +108,9 @@ final class StretchBounce {
     private static void fontHeights(Object data) {
         try {
             if (data == null) return;
-            if (heights == null) heights = data.getClass().getMethod("getFontHeights");
+            if (heights == null || heights.getDeclaringClass() != data.getClass()) {
+                heights = data.getClass().getMethod("getFontHeights");
+            }
             Object h = heights.invoke(data);
             if (h instanceof List<?> list) ClockHooks.depthApplied(list);
         } catch (ReflectiveOperationException | RuntimeException ignored) {

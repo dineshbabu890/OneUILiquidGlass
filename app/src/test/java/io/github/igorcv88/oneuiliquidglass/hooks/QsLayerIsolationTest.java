@@ -51,6 +51,28 @@ public class QsLayerIsolationTest {
         assertEquals(32, q.gridDiagnostic("container", false, 480, 1080, 201));
     }
 
+    @Test public void isCentralGridTargetsOnlyNonPopupCentralContainer() {
+        assertTrue(QsLayerIsolation.isCentralGrid("container", false, 1344f));
+        assertTrue(QsLayerIsolation.isCentralGrid("container", false, 1341f));
+        assertTrue(QsLayerIsolation.isCentralGrid("container", false, 1347f));
+        assertFalse(QsLayerIsolation.isCentralGrid("container", true, 1344f));
+        assertFalse(QsLayerIsolation.isCentralGrid("container", false, 660f));
+        assertFalse(QsLayerIsolation.isCentralGrid("slider", false, 1344f));
+        assertFalse(QsLayerIsolation.isCentralGrid("media-active", false, 1344f));
+        assertFalse(QsLayerIsolation.isCentralGrid("media-empty", false, 1344f));
+        assertFalse(QsLayerIsolation.isCentralGrid("brightness-detail", false, 1344f));
+    }
+
+    @Test public void isChromaContainerIncludesQsContainersAndExcludesApprovedProtectedSurfaces() {
+        assertTrue(QsLayerIsolation.isChromaContainer("container", false));
+        assertFalse(QsLayerIsolation.isChromaContainer("container", true));
+        assertFalse(QsLayerIsolation.isChromaContainer("slider", false));
+        assertFalse(QsLayerIsolation.isChromaContainer("media-active", false));
+        assertFalse(QsLayerIsolation.isChromaContainer("media-empty", false));
+        assertFalse(QsLayerIsolation.isChromaContainer("brightness-detail", false));
+        assertFalse(QsLayerIsolation.isChromaContainer("popup-detail", false));
+    }
+
     @Test public void gridIsolationDoesNotAffectPopupOrProtectedSurfaces() {
         QsLayerIsolation isolation = new QsLayerIsolation();
         assertNull(isolation.arm("container@1312x1372:96", 200));

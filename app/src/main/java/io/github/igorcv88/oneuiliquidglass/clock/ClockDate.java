@@ -165,14 +165,14 @@ final class ClockDate {
      * Hooks Samsung's configuration points: the TextView setters (filtered to tracked date views,
      * main thread) and the clock's inflation. Unhooked as a whole if any part fails.
      */
-    static synchronized void install(Class<?> abs, java.util.function.BooleanSupplier on,
+    static synchronized String install(Class<?> abs, java.util.function.BooleanSupplier on,
             java.util.function.Consumer<View> ownerInflated) {
         on(on);
         if (!intercepting) installSetters();
-        if (INFLATE_HOOKED.containsKey(abs)) return;
+        if (INFLATE_HOOKS.containsKey(abs)) return "ok";
         try {
-            de.robv.android.xposed.XposedBridge.hookMethod(
-                    ClockContract.method(abs, "onFinishInflate", void.class), new de.robv.android.xposed.XC_MethodHook() {
+            ClockHooks.HookHandle hook = ClockHooks.hookMethod(
+                    ClockContract.method(abs, "onFinishInflate", void.class), () -> new de.robv.android.xposed.XC_MethodHook() {
                 @Override protected void afterHookedMethod(MethodHookParam p) {
                     if (p.hasThrowable() || !mainThread()) return;
                     try {
@@ -184,13 +184,26 @@ final class ClockDate {
                     }
                 }
             });
-            INFLATE_HOOKED.put(abs, Boolean.TRUE);
+            INFLATE_HOOKS.put(abs, hook);
+            return intercepting ? "ok" : "partial:noSetters";
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             ClockHooks.trace("CLOCK_DATE", "install", "inflate=unavailable reason=" + e.getClass().getSimpleName());
+            return "fallback:AbsClockView#onFinishInflate";
         }
     }
 
-    private static final Map<Class<?>, Boolean> INFLATE_HOOKED = new WeakHashMap<>();
+    static synchronized void disposeInflate(Class<?> abs) {
+        if (abs == null) return;
+        ClockHooks.HookHandle hook = INFLATE_HOOKS.remove(abs);
+        if (hook != null) {
+            try {
+                hook.unhook();
+            } catch (RuntimeException ignored) {
+            }
+        }
+    }
+
+    private static final Map<Class<?>, ClockHooks.HookHandle> INFLATE_HOOKS = new WeakHashMap<>();
     private static volatile java.util.function.BooleanSupplier enabled = () -> false;
 
     private static void on(java.util.function.BooleanSupplier on) {
@@ -199,25 +212,25 @@ final class ClockDate {
 
     /** Process-wide, once: the TextView setters, filtered to tracked date views on the main thread. */
     private static void installSetters() {
-        java.util.List<de.robv.android.xposed.XC_MethodHook.Unhook> hooks = new java.util.ArrayList<>();
+        java.util.List<ClockHooks.HookHandle> hooks = new java.util.ArrayList<>();
         try {
-            hooks.add(de.robv.android.xposed.XposedBridge.hookMethod(
-                    TextView.class.getDeclaredMethod("setTextColor", int.class), new de.robv.android.xposed.XC_MethodHook() {
+            hooks.add(ClockHooks.hookMethod(
+                    TextView.class.getDeclaredMethod("setTextColor", int.class), () -> new de.robv.android.xposed.XC_MethodHook() {
                 @Override protected void beforeHookedMethod(MethodHookParam p) {
                     if (mainThread() && tracked(p.thisObject)) p.args[0] = textColor((TextView) p.thisObject, (int) p.args[0]);
                 }
             }));
-            hooks.add(de.robv.android.xposed.XposedBridge.hookMethod(
+            hooks.add(ClockHooks.hookMethod(
                     TextView.class.getDeclaredMethod("setTextColor", android.content.res.ColorStateList.class),
-                    new de.robv.android.xposed.XC_MethodHook() {
+                    () -> new de.robv.android.xposed.XC_MethodHook() {
                 @Override protected void beforeHookedMethod(MethodHookParam p) {
                     if (mainThread() && tracked(p.thisObject)) {
                         p.args[0] = textColor((TextView) p.thisObject, (android.content.res.ColorStateList) p.args[0]);
                     }
                 }
             }));
-            hooks.add(de.robv.android.xposed.XposedBridge.hookMethod(
-                    TextView.class.getDeclaredMethod("setTypeface", Typeface.class), new de.robv.android.xposed.XC_MethodHook() {
+            hooks.add(ClockHooks.hookMethod(
+                    TextView.class.getDeclaredMethod("setTypeface", Typeface.class), () -> new de.robv.android.xposed.XC_MethodHook() {
                 @Override protected void beforeHookedMethod(MethodHookParam p) {
                     if (mainThread() && tracked(p.thisObject)) p.args[0] = typeface((TextView) p.thisObject, (Typeface) p.args[0]);
                 }
@@ -225,7 +238,7 @@ final class ClockDate {
             intercepting = true;
             ClockHooks.trace("CLOCK_DATE", "install", "setters=hooked");
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-            for (de.robv.android.xposed.XC_MethodHook.Unhook h : hooks) h.unhook();
+            for (ClockHooks.HookHandle h : hooks) h.unhook();
             intercepting = false;
             ClockHooks.trace("CLOCK_DATE", "install", "setters=unavailable reason=" + e.getClass().getSimpleName());
         }

@@ -591,6 +591,16 @@
     <string name="clock_route_no_texture">no wallpaper texture</string>
     <string name="clock_route_failure">Last failure: %1$s</string>
     <string name="clock_route_no_refraction">Route %1$s draws no refraction: Refraction has no visible effect until a texture route (A or D) is back.</string>
+    <string name="clock_status_aod_line">AOD %1$s (supported: %2$s) · %3$s</string>
+    <string name="clock_status_compat_ok">version admitted</string>
+    <string name="clock_status_compat_unsupported">unsupported (OEM fallback)</string>
+    <string name="clock_status_compat_unknown">version unavailable</string>
+    <string name="clock_status_stale">Stale SystemUI report (reported AOD %1$s, installed %2$s). Lock and unlock to refresh.</string>
+    <string name="clock_status_fallback">OEM fallback active · reason: %1$s</string>
+    <string name="clock_status_disconnected">AOD plugin disconnected · reason: %1$s</string>
+    <string name="clock_status_bound_unconfirmed">Plugin bound (gen %1$d, %2$s) · waiting for confirmed lockscreen draw</string>
+    <string name="clock_status_capabilities">Capabilities: %1$s</string>
+    <string name="clock_status_scope_note">Scope: SystemUI lockscreen only (Dressroom editor runs in an isolated process).</string>
     <string name="clock_geometry_exact">exact</string>
     <string name="clock_geometry_provisional">provisional</string>
     <string name="clock_geometry_none">not measured</string>
