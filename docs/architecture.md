@@ -810,6 +810,17 @@ A layout-only refinement, independent of the glass: in expanded notifications th
   - **Bug 2: the measured gap was negative.** The header view is 180 px tall (it spans the icon), so its bottom sits below the title. `HEADER_GAP_MEASURE` now measures from the bottom of `notification_top_line`.
 - **Diagnostics.** With `debug.oulg.trace=1`, each newly resolved expanded child logs `HEADER_GAP_TREE`, one line per view with class, id, visibility, top, height, top margin and top padding. Use it when the outcome is `structure`, `noHeader` or `noTitle`. Each outcome change also logs `HEADER_GAP_MEASURE` after the next layout: the bottom of the header and the top of the title in window coordinates, `gapPx` between them, and the title's line count.
 
+## Card shape: height and radius (2026-12-28)
+
+`CardHeightHooks` raises short cards to `debug.oulg.cardminheight` dp (default 80, 0 native, at most 120). `CardRadiusHooks` lowers `RoundableState.maxRadius` to `debug.oulg.cardradius` dp (default 27, 0 native); outline, clip and `mCornerRadii` derive from it, and the glass and tag from `mCornerRadii`. Samsung's radius is half of the 216 px card, which was a capsule. Height alone needed 312 px for the same proportion and was rejected on the device. The policy is in `CardHeight`.
+
+- **Order.** It is the outermost hook on `NotificationContentView.onMeasure`. Its before step puts the native padding and text line back, so the firmware measures its own layout under its own caps; its after step raises the children and the content view in the same measure. Row, background and blur region take their height from there.
+- **Text.** The collapsed platform template holds the whole string but draws one line of fixed height. The text takes up to three lines when they fit; a template that clips them keeps its native line (`lines=refused`).
+- **Padding.** What is still missing to the minimum is split above and below the content root, so the native layout moves as one block.
+- **Expansion.** SystemUI compares collapsed and expanded heights and drops the expand button when they are equal. A pair that differed natively keeps a difference of at least 2.5 dp (or the native one, if smaller).
+- **Not touched.** Group children, group summaries, and rows whose state cannot be read.
+- **Evidence.** The template structure is AOSP's; Samsung's collapsed layout was not dumped. `CARD_HEIGHT_PASS` logs the native and raised heights.
+
 ## LSPosed-only mode (2026-10-24)
 
 **Context.** The user's device now runs without the KernelSU module and without any metamodule: integrity and Wallet are kept, and `/system` stays untouched. With the APK alone the cards flickered, changed colour at random, and the content behind a pop-up trailed motion (the clock on the launcher lagged a home-screen swipe, then caught up).

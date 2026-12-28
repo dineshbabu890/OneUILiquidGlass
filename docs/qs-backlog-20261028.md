@@ -1,5 +1,15 @@
 # Pendências OneUILiquidGlass, a partir do main pós-PR #83
 
+## Atualização — 28/12/2026: geometria dos cartões de notificação (`cardminheight`)
+
+- 🔧 **Causa:** o raio da Samsung é constante (~107 px); com 216 px de altura o cartão simples vira cápsula, enquanto o cartão com ação (~320 px) mantém laterais retas.
+- ❌ (28/12, Galaxy) Só altura, 104 dp (312 px) com o raio nativo: rejeitada pelo dono, cartões grandes demais. O mecanismo funcionou: altura aplicada, conteúdo centralizado e texto recolhido em duas linhas.
+- 🔧 **Raio** `debug.oulg.cardradius` (27 dp = 81 px; 0 nativo), pelo raio máximo do `RoundableState` (`CardRadiusHooks`), de onde saem contorno, recorte e fundo. ☐ Presença da classe no firmware sem prova; ver `CARD_RADIUS` no log.
+- 🔧 **Altura mínima** `debug.oulg.cardminheight` (80 dp = 240 px; 0 restaura o nativo), aplicada na medida de `NotificationContentView` (`CardHeightHooks`). Raio/altura 0,34, a proporção da referência do dono. A sobra vira margem igual em cima e embaixo.
+- 🔧 **Texto recolhido** do template padrão ocupa até 3 linhas em vez de uma; se o template cortar as linhas extras, a linha nativa é mantida (`CARD_HEIGHT_PASS lines=refused`).
+- 🔧 Vale para central, bloqueio e pop-up. Grupos (resumo e filhos) e layouts personalizados sem o texto padrão mantêm a disposição nativa; o mínimo só não se aplica a grupos.
+- ☐ **Validação física:** cartões de uma e de várias linhas, expandir/recolher, arrastar, chegada de pop-up, quantidade de cartões no bloqueio e região de blur acompanhando a altura.
+
 ## Atualização — 28/12/2026: InstallerX, folha Miuix e blur do cartão
 
 - ✅ (28/12, APK `8395e32`, tema escuro, etapa de preparação) **Vidro na folha de instalação Miuix (`IxSheet`, `IxMaterial`):** a superfície da folha é um `drawRect` opaco com cantos recortados depois por shader; os ganchos só cobriam `drawRoundRect`/`drawPath`, por isso ela ficava nativa. Agora é reconhecida pela geometria e recebe a mesma região do diálogo Material (lente `ix`), película, tinta de texto e ícones, e escurecimento do sistema no lugar do próprio.

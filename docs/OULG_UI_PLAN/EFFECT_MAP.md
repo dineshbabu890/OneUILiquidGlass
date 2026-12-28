@@ -87,7 +87,7 @@ D-REFR: "Refração" principal = multiplicador global; "Refração da borda" = f
 
 ## 7. Comportamento (por superfície, recolhido)
 
-`popuplock`, `hufadecut` (#205 aprovado; -1 herda), `headergap`, `kgwinblur`, `shadeblur`, `shadelocal`, `shadescaleveil`, `orphandraw`, `shadefadecut`, `headertone`. São opções de funcionamento, não intensidade estética.
+`popuplock`, `hufadecut` (#205 aprovado; -1 herda), `headergap`, `cardminheight`, `cardradius`, `kgwinblur`, `shadeblur`, `shadelocal`, `shadescaleveil`, `orphandraw`, `shadefadecut`, `headertone`. São opções de funcionamento, não intensidade estética.
 
 ## 8. Técnico e diagnóstico
 

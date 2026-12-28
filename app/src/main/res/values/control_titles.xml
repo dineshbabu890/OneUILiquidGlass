@@ -11,6 +11,7 @@
     <string name="control_title_1a9d1f6ff979">Dynamic light reach</string>
     <string name="control_title_64202c3c0b38">Suppression reach</string>
     <string name="control_title_f328df3c4a08">Common veil\'s reach</string>
+    <string name="control_title_7a00ec765598">Minimum card height</string>
     <string name="control_title_dda782810a2f">Suppression samples</string>
     <string name="control_title_9cbee42ce9d4">Lock screen samples</string>
     <string name="control_title_e8d1e327dbeb">Pop-up samples</string>
@@ -188,6 +189,7 @@
     <string name="control_title_67ece31d5b8e">Contour prism</string>
     <string name="control_title_0f2fb98bb549">Contrast protection</string>
     <string name="control_title_a8ebe8225ed9">Readability protection</string>
+    <string name="control_title_5bd0172b8ab8">Card corner radius</string>
     <string name="control_title_026dacd8a19a">Lock screen ramp</string>
     <string name="control_title_9d05336f2639">Pop-up ramp</string>
     <string name="control_title_02158a0292f3">Highlight</string>

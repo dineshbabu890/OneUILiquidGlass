@@ -326,6 +326,14 @@
     "Adjusts the space between the header and title of expanded notifications.",
     "Ajusta o espaço entre o cabeçalho e o título das notificações expandidas."
   ],
+  "cardradius": [
+    "Sets how round notification corners are; lower is squarer. 0 keeps the original corners. Takes effect after SystemUI restarts.",
+    "Define o arredondamento dos cantos das notificações; menor é mais reto. 0 mantém os cantos originais. Vale após reiniciar o SystemUI."
+  ],
+  "cardminheight": [
+    "Gives short notifications at least this height, so they are not capsules, and lets the collapsed text use up to 3 lines. 0 keeps the original layout.",
+    "Dá às notificações curtas ao menos esta altura, para não virarem cápsula, e deixa o texto recolhido ocupar até 3 linhas. 0 mantém o layout original."
+  ],
   "shadefadecut": [
     "Sets the opacity below which card blur is removed while the shade closes.",
     "Define a opacidade abaixo da qual o desfoque do cartão é removido ao fechar a central."

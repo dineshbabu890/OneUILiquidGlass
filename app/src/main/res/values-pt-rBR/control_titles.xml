@@ -11,6 +11,7 @@
     <string name="control_title_1a9d1f6ff979">Alcance da luz dinâmica</string>
     <string name="control_title_64202c3c0b38">Alcance da supressão</string>
     <string name="control_title_f328df3c4a08">Alcance do véu comum</string>
+    <string name="control_title_7a00ec765598">Altura mínima dos cartões</string>
     <string name="control_title_dda782810a2f">Amostras da supressão</string>
     <string name="control_title_9cbee42ce9d4">Amostras do bloqueio</string>
     <string name="control_title_e8d1e327dbeb">Amostras do pop-up</string>
@@ -188,6 +189,7 @@
     <string name="control_title_67ece31d5b8e">Prisma do contorno</string>
     <string name="control_title_0f2fb98bb549">Proteção de contraste</string>
     <string name="control_title_a8ebe8225ed9">Proteção de legibilidade</string>
+    <string name="control_title_5bd0172b8ab8">Raio dos cantos dos cartões</string>
     <string name="control_title_026dacd8a19a">Rampa do bloqueio</string>
     <string name="control_title_9d05336f2639">Rampa do pop-up</string>
     <string name="control_title_02158a0292f3">Reflexo</string>

@@ -508,6 +508,17 @@ public final class Tuning {
      * the glass. A change shows at the next measure of each notification.
      */
     public final float headerGap;
+    /**
+     * Minimum height in dp of a notification card (debug.oulg.cardminheight, default 80, 0 native, at
+     * most 120), so single-row cards are not capsules;
+     * above 0 the collapsed text may also take three lines. Layout only, applied at the next measure.
+     */
+    public final float cardMinHeight;
+    /**
+     * Corner radius in dp of notification cards (debug.oulg.cardradius, default 27, 0 native). The
+     * hook uses at least 16 dp: a radius of 42 px or less carries no compositor tag, so no lens.
+     */
+    public final float cardRadius;
     /** Energy policy (docs/OULG_UI_PLAN/ENERGY_POLICY.md): 0 never pauses the glass, 1 pauses it below the limit. */
     public final int energyMode;
     /** Battery percent at or below which the glass pauses, 5-50. */
@@ -702,6 +713,8 @@ public final class Tuning {
         sfQsStruct = compiledQsStruct(prop("sf.clear", ""));
         shadeStructPanel = number("shadestructpanel", 1f) >= 1f;
         headerGap = clamp(number("headergap", 7f), 0f, 8f);
+        cardRadius = clamp(number("cardradius", 27f), 0f, 36f);
+        cardMinHeight = clamp(number("cardminheight", 80f), 0f, 120f);
         energyMode = Math.round(clamp(number("energymode", 0f), 0f, 1f));
         energyThreshold = Math.round(clamp(number("energythreshold", 20f), 5f, 50f));
         energyHysteresis = Math.round(clamp(number("energyhysteresis", 5f), 2f, 15f));

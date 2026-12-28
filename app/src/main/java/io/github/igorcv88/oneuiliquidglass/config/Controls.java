@@ -670,6 +670,14 @@ public final class Controls {
                 .help("Espaço extra entre o cabeçalho e o título de notificações expandidas. 0"
                         + " é o espaçamento original.")
                 .show(FAITH, Channel.HEADER_GAP));
+        put(c("cardradius", "Raio dos cantos dos cartões").fmt(Format.DP).in(BEHAVIOR, ADV).all()
+                .help("Define o arredondamento dos cantos das notificações; menor é mais reto. 0 mantém os"
+                        + " cantos originais. Vale após reiniciar o SystemUI.")
+                .show(BEHAV, Channel.NONE));
+        put(c("cardminheight", "Altura mínima dos cartões").fmt(Format.DP).in(BEHAVIOR, ADV).all()
+                .help("Dá às notificações curtas ao menos esta altura, para não virarem cápsula, e deixa"
+                        + " o texto recolhido ocupar até 3 linhas. 0 mantém o layout original.")
+                .show(BEHAV, Channel.NONE));
         put(c("shadefadecut", "Corte do desfoque ao sumir").fmt(Format.PERCENT_1)
                 .in(BEHAVIOR, ADV).on(SH)
                 .help("Abaixo desta opacidade o desfoque do cartão é removido de uma vez,"

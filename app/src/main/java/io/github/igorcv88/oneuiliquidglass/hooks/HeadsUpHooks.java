@@ -1706,6 +1706,8 @@ public final class HeadsUpHooks {
             }
         };
         for (String n : new String[]{"cancelAppearDrawing", "cancelAppearAnimation"}) hook(rowClass, n, exitCancel);
+        CardRadiusHooks.install(loader, () -> enabled);
+        new CardHeightHooks(loader, rowClass, () -> enabled).install();
         new HeaderGapHooks(loader, rowClass, () -> enabled).install();
         // QS is an independent opt-in surface: no notification-state or drawing hooks are shared.
         quickSettings = new QuickSettingsHooks(loader, () -> enabled, this::resolveConfig);

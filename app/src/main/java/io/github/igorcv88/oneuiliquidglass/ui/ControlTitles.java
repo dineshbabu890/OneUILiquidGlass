@@ -19,6 +19,7 @@ final class ControlTitles {
             case "Alcance da luz dinâmica": return R.string.control_title_1a9d1f6ff979;
             case "Alcance da supressão": return R.string.control_title_64202c3c0b38;
             case "Alcance do véu comum": return R.string.control_title_f328df3c4a08;
+            case "Altura mínima dos cartões": return R.string.control_title_7a00ec765598;
             case "Amostras da supressão": return R.string.control_title_dda782810a2f;
             case "Amostras do bloqueio": return R.string.control_title_9cbee42ce9d4;
             case "Amostras do pop-up": return R.string.control_title_e8d1e327dbeb;
@@ -196,6 +197,7 @@ final class ControlTitles {
             case "Prisma do contorno": return R.string.control_title_67ece31d5b8e;
             case "Proteção de contraste": return R.string.control_title_0f2fb98bb549;
             case "Proteção de legibilidade": return R.string.control_title_a8ebe8225ed9;
+            case "Raio dos cantos dos cartões": return R.string.control_title_5bd0172b8ab8;
             case "Rampa do bloqueio": return R.string.control_title_026dacd8a19a;
             case "Rampa do pop-up": return R.string.control_title_9d05336f2639;
             case "Reflexo": return R.string.control_title_02158a0292f3;

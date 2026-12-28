@@ -130,6 +130,8 @@ O interruptor `sfrefract` **não comprova** que o binário nativo foi carregado:
 | `panelnativegray` | 0 | booleano | Preserva o ajuste cinza nativo da Samsung no painel quando ligado; desligado por padrão |
 | `panelcolor` | 00000000 | RGBA hexadecimal | Tinta RGBA adicional sobre o fundo da janela da central, independente das notificações |
 | `headergap` | 7 | 0–8 dp | Espaço extra entre cabeçalho e título expandido; 0 nativo |
+| `cardradius` | 27 | 0–36 dp | Raio dos cantos dos cartões de notificação (mínimo efetivo 16); 0 nativo |
+| `cardminheight` | 80 | 0–120 dp | Altura mínima dos cartões de notificação, com até 3 linhas de texto no recolhido; 0 nativo |
 | `mediaart` | 0.50 | 0–1 | Opacidade da capa de mídia sobre o vidro na central e no cartão de mídia das atividades ao vivo (interface: 50–100%; valores anteriores de 5–49% continuam aceitos); 0 restaura a capa nativa |
 
 Observar que as propriedades `lightglass` e `shadelightglass` se aplicam a superfícies distintas. Não unificar os sliders. Os nomes `kgrim` (Java) e `sf.kgrim` (compositor) são **parâmetros diferentes**.

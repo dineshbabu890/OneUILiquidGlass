@@ -2,6 +2,8 @@
 <resources>
     <string name="control_description_backdrop">Seleciona a origem do fundo usada fora da lente dinâmica.</string>
     <string name="control_description_blur">Controla o desfoque aplicado ao fundo capturado por inteiro.</string>
+    <string name="control_description_cardminheight">Dá às notificações curtas ao menos esta altura, para não virarem cápsula, e deixa o texto recolhido ocupar até 3 linhas. 0 mantém o layout original.</string>
+    <string name="control_description_cardradius">Define o arredondamento dos cantos das notificações; menor é mais reto. 0 mantém os cantos originais. Vale após reiniciar o SystemUI.</string>
     <string name="control_description_disp">Ajusta a diferença de deslocamento entre vermelho e azul na imagem capturada.</string>
     <string name="control_description_edgepremul">O padrão 0 mantém a borda original fora de Display P3. Notificações em Display P3 usam automaticamente o modo aditivo 3 com luz RGB 1,5x; desative com debug.oulg.p3edgecompat=0. Modos manuais de diagnóstico: 1 usa mistura normal premultiplicada; 2 soma a 1x; 3 a 1,5x; 4 a 1,4x. Valores salvos são preservados.</string>
     <string name="control_description_energycharging">Enquanto o aparelho carrega, o vidro continua ativo mesmo com bateria baixa.</string>
