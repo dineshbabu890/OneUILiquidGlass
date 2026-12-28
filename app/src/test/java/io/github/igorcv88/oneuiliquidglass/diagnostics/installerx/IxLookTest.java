@@ -121,24 +121,14 @@ public class IxLookTest {
         return Math.round(v / step) * step;
     }
 
-    @Test public void cardOverCarriesTheOuterBlurInQuadrature() {
-        assertEquals(16, IxLook.cardOver(16, 0));
-        assertEquals(50, IxLook.cardOver(30, 40));
-        assertEquals(10, IxLook.cardOver(0, 4));
-        assertEquals(150, IxLook.cardOver(150, 150));
-    }
-
-    @Test public void cardRegionComposesInQuadratureAndKeepsTheLensFloor() {
-        // No outer blur: the card's own value, floored at 10 with the lens.
-        assertEquals(24, IxLook.cardRegion(24, 0, true));
-        assertEquals(10, IxLook.cardRegion(4, 0, true));
-        assertEquals(4, IxLook.cardRegion(4, 0, false));
-        // 24 over a 24 px outer blur needs no more: the floor keeps the lens alive.
-        assertEquals(10, IxLook.cardRegion(24, 24, true));
-        assertEquals(0, IxLook.cardRegion(24, 24, false));
-        // 50 over 30: sqrt(2500 - 900) = 40.
-        assertEquals(40, IxLook.cardRegion(50, 30, true));
-        // Outer blur above the card's: nothing to add.
-        assertEquals(10, IxLook.cardRegion(16, 60, true));
+    /** The region covers the outer blur instead of adding to it: only the card's value and the lens floor count. */
+    @Test public void cardRegionIsTheCardsOwnBlur() {
+        assertEquals(24, IxLook.cardRegion(24));
+        assertEquals(16, IxLook.cardRegion(16));
+        assertEquals(10, IxLook.cardRegion(4));
+        assertEquals(10, IxLook.cardRegion(0));
+        assertEquals(150, IxLook.cardRegion(400));
+        // The outer blur changes nothing in the card.
+        assertTrue(new IxLook(0.4f, 32, 16, 60, true, true).toString().contains(" region=16 "));
     }
 }

@@ -41,8 +41,9 @@ android {
         unitTests.includeAndroidResources = true
         unitTests.all {
             // Robolectric resolves instrumented Android jars separately from Gradle repositories.
-            // Use the canonical Maven Central endpoint when repo1 rate-limits shared runners.
-            systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
+            // Google's mirror of Maven Central: both repo1 and repo.maven.apache.org answer 429 to
+            // shared runners, which fails every Robolectric test.
+            systemProperty 'robolectric.dependency.repo.url', 'https://maven-central.storage-download.googleapis.com/maven2'
             // Keep the failed assertion's message and cause in the Actions console as well as
             // the HTML report (the runner's local report is unavailable after a failed release).
             testLogging {

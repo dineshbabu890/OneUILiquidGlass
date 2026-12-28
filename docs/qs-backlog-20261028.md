@@ -1,5 +1,15 @@
 # Pendências OneUILiquidGlass, a partir do main pós-PR #83
 
+## Atualização — 28/12/2026: InstallerX, folha Miuix e blur do cartão
+
+- ✅ (28/12, APK `8395e32`, tema escuro, etapa de preparação) **Vidro na folha de instalação Miuix (`IxSheet`, `IxMaterial`):** a superfície da folha é um `drawRect` opaco com cantos recortados depois por shader; os ganchos só cobriam `drawRoundRect`/`drawPath`, por isso ela ficava nativa. Agora é reconhecida pela geometria e recebe a mesma região do diálogo Material (lente `ix`), película, tinta de texto e ícones, e escurecimento do sistema no lugar do próprio.
+- 🔧 **Blur excessivo no cartão Material (`IxLook`, `IxWindows`):** a região do cartão somava o blur externo ao seu (`cardOver`, em quadratura) e o blur-behind do app desfocava antes o fundo que ela amostra. O cartão usa só `ix.blur`; o blur externo é desenhado pela camada do diálogo.
+- 🔧 **Botões da folha Miuix gravados no vidro (`IxMaterial.action/engrave`):** mesmo padrão do diálogo Material, sem preenchimento e com as linhas divisórias dele. ❌ Em `8bc394a` só apareciam gravados após um toque (duas cópias da linha durante o fade entre etapas); corrigido depois, ☐ sem nova prova.
+- 🔧 **Selos da folha Miuix na tinta do vidro (`IxSheet.badgeText`):** pedido do dono após a captura de 28/12, em que "Identical"/"Xposed" sumiam sobre o verde. Avisos em vermelho de erro mantêm a cor.
+- 🔧 **Animações do InstallerX em 1x (`IxMotion`):** a escala reduzida do sistema (0,33x) não vale mais dentro do app.
+- ☐ **Prova física:** folha Miuix (botões e divisórias em cada etapa, claro/escuro, abrir, arrastar, fechar, troca de etapa), cartão Material com `ix.blur` padrão, faixa preta no topo da tela, lente `ix` desligada.
+- ☐ **Fora desta mudança:** diálogos secundários e pop-ups Miuix seguem nativos.
+
 ## Atualização — 26/12/2026: P0 — QS Central Grid (recuperação óptica em Display P3 e HDR)
 
 - 🔧 **Causa raiz confirmada em código (`QsCapsuleOptics`):** com a região SF Profile 3 da grade central (`1344` px em retrato DZIF) suprimida pelo PR #252 para eliminar o clarão de expansão, a grade central depende 100% do AGSL (`QsCapsuleOptics`). Ele desenhava apenas `LiquidGlassShader.SOURCE` com `edgePremulSafe=0` (RGB aditivo acima de alpha), que a composição Display P3 e HDR recorta/esmaga, além de não acompanhar mudanças de `activeColorMode` ou razão HDR/SDR com o QS aberto.

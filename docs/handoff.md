@@ -2,6 +2,20 @@
 
 > Regras permanentes para agentes: [`AGENTS.md`](../AGENTS.md). Este arquivo é histórico datado; em conflito, vale o `AGENTS.md` e o código atual.
 
+## Continuidade prioritária — 28/12/2026: InstallerX, folha Miuix e blur do cartão
+
+- **Relato (capturas do dono):** o modal de instalação Miuix fica opaco; o Material recebe vidro, mas com blur que esconde refração e dispersão.
+- **Causa, Miuix (lida em código, Miuix 0.9.3/0.9.4 e Compose 1.12.1):** `squircleSurface` pinta um `drawRect` opaco num nó `drawWithCache` e recorta os cantos com `DstIn`. Não há `BackgroundNode`, retângulo arredondado nem raio na chamada, que eram os únicos sinais observados. O escurecimento é um retângulo da própria janela.
+- **Causa, Material (código mais medição):** `IxLook.cardOver` dava à região `sqrt(blur² + outblur²)`, contra a descrição do próprio controle. Medida na captura: sigma ≈ 46 px no cartão, descontada a ampliação, contra ≈ 28 px fora. O blur-behind do app é uma segunda contribuição possível; os valores de `ix.*` ativos na captura não são conhecidos.
+- **Implementado (🔧):**
+  - `IxSheet` (regras puras, testadas) e `IxMaterial.rect/plate`: a folha é achada pela geometria, sem símbolo, e usa uma região que continua abaixo da tela, para que cantos inferiores e chanfro não apareçam. Cartões neutros viram película. Os botões do grupo inferior seguem o diálogo Material, a pedido do dono (28/12): sem preenchimento, rótulo na tinta do vidro a 70% (38% desabilitado) e as mesmas linhas divisórias; rótulo colorido sobre fundo neutro (Desinstalar) mantém a cor. O `ProgressButton` segue nativo.
+  - `IxWindows.overlay`: o `WindowManager` recebe uma cópia dos atributos (sem blur-behind enquanto a camada do diálogo desenha o externo; com o dim da folha). O objeto do app não é escrito.
+  - `IxLook.cardRegion` = `ix.blur` limitado a 10..150.
+  - Janela alargada: barras do sistema transparentes. A faixa preta de 128 px na captura Material é atribuída ao fundo da barra de status por inferência.
+- **Animação (🔧, `IxMotion`):** o dono usa 0,33x no sistema e o Compose aplica essa escala a todo o InstallerX (mola de 380 ms da folha em ~125 ms). Só a leitura feita pelo processo do InstallerX passa a 1x; 0 (animações desligadas) e escalas ≥ 1 ficam como estão. Vale para todas as telas do app; as animações de janela do sistema não mudam.
+- **Limites:** diálogos secundários e pop-ups Miuix seguem nativos; o dim da folha não acompanha arraste nem fechamento; sem a lente `ix` vale o caminho AGSL de borda.
+- **Prova física (28/12, captura e log do dono, APK `8395e32`, InstallerX 26.09):** ✅ vidro na folha Miuix em tema escuro (`IX_SHEET found=1`, `failed=false`). ❌ Botões gravados: `actions=0`. A regra de grupo do Material exige que o pai envolva os botões com folga de 8 dp, e a linha do Miuix tem 24 dp de padding; agora vale a linha mais baixa do conteúdo (`IxSheet.actionRow`, 🔧). Em `8bc394a` (log do dono) os botões são reconhecidos (`actions` 4 a 48), mas ❌ só ficam gravados depois de um toque: o `AnimatedContent` do InstallerX compõe a etapa que sai já com o conteúdo novo, e a regra escolhia a linha da cópia que some. Agora cada conteúdo sobreposto tem a sua linha (`IxSheet.alternates`), as divisórias seguem o que fica, e a checagem periódica refaz um botão gravado com fundo (`restored=` no `IX_FINAL`) (🔧, ☐ no Galaxy). `IX_MOTION system=0.35 used=1`: leitura trocada; ☐ velocidade ainda não avaliada pelo dono. ☐ Demais itens do backlog. Sem mudança em `sfhook/`: não exige recompilar a lente.
+
 ## Continuidade prioritária — 26/12/2026: compatibilidade do relógio com AOD 8.9.68.10 (`896810000`), lifecycle e observabilidade
 
 - **Incidente:** em 26/12/2026, após atualização automática do Samsung Always On Display (`com.samsung.android.app.aodservice`) pela Galaxy Store de `8.9.67.3` (`896703000`) para `8.9.68.10` (`896810000`), o relógio da lockscreen perdeu completamente o Liquid Glass (voltando ao preenchimento nativo OEM), enquanto notificações permaneceram com vidro.

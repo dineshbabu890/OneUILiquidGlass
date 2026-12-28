@@ -5,7 +5,8 @@ final class IxSurface {
     static boolean operation(String owner) {
         return "com.rosan.installer.ui.activity.InstallerActivity".equals(owner)
                 || "com.rosan.installer.ui.activity.UninstallerActivity".equals(owner)
-                || "com.rosan.installer.ui.activity.SessionConfirmActivity".equals(owner);
+                || "com.rosan.installer.ui.activity.SessionConfirmActivity".equals(owner)
+                || "com.rosan.installer.ui.activity.UnarchiveActivity".equals(owner);
     }
 
     static String role(String kind, int depth, float w, float h, int host, float d, float r, boolean path) {

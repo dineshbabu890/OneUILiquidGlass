@@ -124,6 +124,7 @@ public final class IxProbe {
             IxWindows.install();
             IxDraw.install();
             if (IxGate.glass) {
+                IxMotion.install();
                 IxComposeHost.install(loader);
                 IxActions.install(loader);
                 IxIcon.install();

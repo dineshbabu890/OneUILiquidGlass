@@ -342,14 +342,14 @@ Política voluntária de energia lida pelo `EnergyGovernor` no SystemUI. Padrão
 
 ## InstallerX — diálogo de operação
 
-Parâmetros próprios do diálogo de operação do InstallerX; nenhum é compartilhado com outra superfície. `ix.*` é lido pelo processo do InstallerX a cada diálogo (ao vivo); `sf.ix*` é compilado pelo compositor (exige reiniciar o userspace). A lente do compositor só marca o diálogo quando `debug.oulg.sf.clear` publica `ix:1`.
+Parâmetros próprios do diálogo de operação do InstallerX (diálogo Material e folha Miuix); nenhum é compartilhado com outra superfície. `ix.*` é lido pelo processo do InstallerX a cada diálogo (ao vivo); `sf.ix*` é compilado pelo compositor (exige reiniciar o userspace). A lente do compositor só marca o diálogo quando `debug.oulg.sf.clear` publica `ix:1`.
 
 | Chave | Padrão | Descrição |
 | --- | --- | --- |
 | `ix.dim` | 0.40 | Diálogo do InstallerX: escurecimento do sistema atrás do diálogo (0–1: 0 nenhum, 1 preto; substitui o valor pedido pelo app; ao vivo) |
 | `ix.tint` | 32 | Diálogo do InstallerX: alpha da película escura da própria superfície sobre o vidro (0–255; ao vivo) |
-| `ix.blur` | 16 | Diálogo do InstallerX: blur do cartão em px com a lente do compositor; a região recebe sqrt(blur² − blur externo²), no mínimo 10 (0–150; ao vivo) |
-| `ix.outblur` | 0 | Diálogo do InstallerX: blur do sistema atrás do diálogo, fora do cartão, em px (0–150; 0 = nenhum; ao vivo) |
+| `ix.blur` | 16 | Diálogo do InstallerX: blur do cartão em px com a lente do compositor, independente do blur externo, no mínimo 10 (0–150; ao vivo) |
+| `ix.outblur` | 0 | Diálogo do InstallerX: blur do sistema atrás do diálogo, fora do cartão, em px (0–150; 0 = o que o app pedir; ao vivo) |
 | `sf.ix` | 0 | Diálogo do InstallerX: compila a lente de superfície inteira do compositor (0–1; exige reiniciar o userspace) |
 | `sf.ixlens` | 0.25 | Diálogo do InstallerX: ampliação do fundo em toda a superfície (domo, 0–0.6; exige reiniciar o userspace) |
 | `sf.ixamp` | 0.30 | Diálogo do InstallerX: deslocamento do corte na borda (0–0.5, limitado a (0.75 − lente) / 1.5; exige reiniciar o userspace) |
