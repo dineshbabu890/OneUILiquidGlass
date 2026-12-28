@@ -1,5 +1,18 @@
 # Pendências OneUILiquidGlass, a partir do main pós-PR #83
 
+## Atualização — 28/12/2026: cor saturada presa nos cartões da central de notificações
+
+- **Evidência:** vídeo do dono (gravação a 120 fps): app laranja fechado com a central aberta; o fundo já é o app escuro e os cartões seguem com luz laranja por ~0,7 s antes de desbotar. Relato adicional: às vezes a cor nunca sai; frequente na Pasta Segura (usuário 150).
+- **Causas encontradas no código (`ShadePerceptualPolicy.track`, `CaptureHub`, `HeadsUpHooks`):**
+  - a base óptica era comparada só por luminância (`mean`/`p90`): laranja e cinza de mesma luma eram "a mesma leitura" e a cor não saía até fechar a central;
+  - fundo que muda a cada captura (vídeo, rolagem) reiniciava o candidato indefinidamente e mantinha a primeira cor;
+  - captura indisponível (conteúdo seguro ou falha) mantinha a última cor sem limite;
+  - cinco falhas seguidas de captura desligavam a captura até reiniciar a SystemUI.
+- 🔧 **Correção (APK-only):** croma entra na comparação; confirmação em 90 ms (ainda duas capturas consistentes) após troca de tarefa ou quando a cor sumiu do fundo, com transição de 120 ms; limite de 900 ms para fundo que nunca se repete; captura recusada solta a cor para neutro (mantém luminância e tinta do texto), na hora se a recusa for por conteúdo seguro, e uma troca de tarefa com a central aberta retoma a captura sem esperar os 3 s; falhas passam a pausar a captura (3 s a 60 s) em vez de desligá-la.
+- ✅ **Validação física (PR #259):** o dono confirmou no Galaxy a cor presa como resolvida e testada. Um teste anterior no mesmo dia tinha falhado ("segue com a mesma superfície"); a correção não mudou entre os dois, e sem log não se sabe por quê (módulo antigo ainda carregado é uma possibilidade).
+- **Sem prova por log:** que a janela do app da Pasta Segura seja recusada como conteúdo seguro continua inferência. Se a cor voltar a prender, conferir `MODULE_IDENTITY` e `CAPTURE_SECURE`/`CAPTURE_PAUSED`/`CAPTURE_FAILED`.
+- **Limite conhecido:** com captura recusada o cartão fica neutro e a tinta do texto continua a da última leitura válida.
+
 ## Atualização — 28/12/2026: geometria dos cartões de notificação (`cardminheight`)
 
 - 🔧 **Causa:** o raio da Samsung é constante (~107 px); com 216 px de altura o cartão simples vira cápsula, enquanto o cartão com ação (~320 px) mantém laterais retas.

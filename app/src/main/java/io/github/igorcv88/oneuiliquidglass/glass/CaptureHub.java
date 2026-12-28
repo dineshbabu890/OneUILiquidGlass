@@ -38,7 +38,6 @@ public final class CaptureHub {
     public static final float SCALE = 0.5f;
     private static final int MARGIN_PX = 80;
     private static final long TIMEOUT_MS = 500;
-    private static final int MAX_CONSECUTIVE_FAILURES = 5;
     private static final long SECURE_BACKOFF_MS = 3000;
     private static final long IDLE_POLL_MS = 33;
 
@@ -93,8 +92,14 @@ public final class CaptureHub {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final List<WeakReference<Client>> clients = new ArrayList<>();
     private static Handler worker;
-    private static boolean ticking, inFlight, disabled;
+    private static boolean ticking, inFlight;
     private static long secureUntil;
+    /**
+     * Captures stop until then after CaptureScheduler.MAX_CONSECUTIVE_FAILURES. It used to be for the life of the
+     * process: five refused captures in a row (one app or profile is enough) froze every surface on
+     * its last colour until SystemUI restarted.
+     */
+    private static long failedUntil;
     private static int consecutiveFailures;
     private static final Stats stats = new Stats("ALL");
     private static final Stats[] classStats = {
@@ -114,12 +119,18 @@ public final class CaptureHub {
 
     /** Whether new clients should sample a capture right now. */
     public static boolean available() {
-        return !disabled && SystemClock.uptimeMillis() >= secureUntil && CaptureApi.get() != null;
+        return SystemClock.uptimeMillis() >= Math.max(secureUntil, failedUntil) && CaptureApi.get() != null;
     }
+
+    /** Whether the last capture was refused for secure content, within its backoff. */
+    public static boolean secureRefused() { return SystemClock.uptimeMillis() < secureUntil; }
+    /** Another task came to the front: what was secure may be gone, so the next capture need not wait. Main thread. */
+    public static void retrySecure() { secureUntil = 0; }
 
     /** Diagnostic only: explain a rejected one-shot request, without changing capture policy. */
     static String unavailableReason() {
-        if (disabled) return "disabledAfterFailures";
+        long paused = failedUntil - SystemClock.uptimeMillis();
+        if (paused > 0) return "failureBackoff remainingMs=" + paused;
         long remaining = secureUntil - SystemClock.uptimeMillis();
         if (remaining > 0) return "secureBackoff remainingMs=" + remaining;
         return CaptureApi.get() == null ? "captureApiMissing" : "available";
@@ -437,9 +448,11 @@ public final class CaptureHub {
             return;
         }
         if (frame == null) {
-            if (++consecutiveFailures >= MAX_CONSECUTIVE_FAILURES && !disabled) {
-                disabled = true;
-                Probe.log("CAPTURE_DISABLED", "consecutiveFailures=" + consecutiveFailures + " lastError=" + error);
+            long pause = CaptureScheduler.failureBackoff(++consecutiveFailures);
+            if (pause > 0) {
+                failedUntil = SystemClock.uptimeMillis() + pause;
+                Probe.log("CAPTURE_PAUSED", "consecutiveFailures=" + consecutiveFailures + " backoffMs=" + pause
+                        + " lastError=" + error);
                 notifyUnavailable();
             }
             return;

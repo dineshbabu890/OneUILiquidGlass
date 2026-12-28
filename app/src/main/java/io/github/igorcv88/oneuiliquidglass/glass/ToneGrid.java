@@ -159,6 +159,8 @@ public final class ToneGrid {
         }
     }
 
+    /** The same luminance with no colour ({@link #wholeColor} false), as evidence dated {@code at}. */
+    public ToneGrid withoutColor(long at) { return new ToneGrid(top, band, mean, p90, null, cells, generation, at); }
     /** The same capture adopted by shade opening {@code g} (a pre-open capture). */
     public ToneGrid forGeneration(int g) { return new ToneGrid(top, band, mean, p90, rgb, cells, g, takenAt); }
     /** Screen y below the last band. */

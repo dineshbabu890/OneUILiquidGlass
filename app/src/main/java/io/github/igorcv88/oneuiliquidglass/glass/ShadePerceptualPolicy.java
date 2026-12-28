@@ -182,11 +182,53 @@ public final class ShadePerceptualPolicy {
      * candidate. Off, the weight changes only with an accepted revision (reweigh) or never (#233).
      */
     private boolean trackOptics;
-    public void trackOptics(boolean on) { trackOptics = on; if (!on) opticalSince = -1; }
+    public void trackOptics(boolean on) { trackOptics = on; if (!on) opticalSince = opticalOffSince = -1; }
     static final float OPTICAL_WEIGHT_BAND = .05f, OPTICAL_ENDPOINT_BAND = .005f, OPTICAL_LUMA_BAND = .03f;
     static final long OPTICAL_CONFIRM_MS = 300;
+    /**
+     * The basis is a colour, not only a luma: a saturated orange (luma .54) and a mid grey are the same
+     * reading to OPTICAL_LUMA_BAND, so the cards kept the orange light over the grey for the whole
+     * opening. Largest per-channel change of the chroma (channel less luma) taken as the same colour.
+     */
+    static final float OPTICAL_CHROMA_BAND = .06f;
+    /** Colourfulness (largest less smallest channel) the backdrop must lose to count as a drained tint. */
+    static final float OPTICAL_DRAIN = .20f;
+    /**
+     * Confirmation (two consistent captures this far apart) right after a task event, or when the drawn
+     * tint has drained from the backdrop: there the old light is visibly wrong. A single transient
+     * frame still applies nothing.
+     */
+    static final long OPTICAL_FAST_CONFIRM_MS = 90;
+    /** How long after a task event its captures take the fast confirmation (the app transition included). */
+    static final long OPTICAL_TASK_MS = 1000;
+    /**
+     * A backdrop that never repeats itself (video, scrolling) restarted the candidate on every capture
+     * and held the first colour for good. Off the drawn basis for this long, the newest capture applies.
+     */
+    static final long OPTICAL_MAX_WAIT_MS = 900;
     private Sample opticalBasis, opticalCandidate;
     private long opticalSince = -1;
+    /** Capture time from which every sample has differed from the drawn basis (-1: none). */
+    private long opticalOffSince = -1;
+    private long opticalTaskAt = Long.MIN_VALUE / 2;
+    private boolean opticalFast;
+    /** A task event at {@code at} (uptime): captures taken after it confirm sooner. */
+    public void taskChanged(long at) { opticalTaskAt = at; }
+    /** Whether the last optical change was confirmed on the fast path (its easing is shorter too). */
+    public boolean opticsFast() { return opticalFast; }
+    /**
+     * The drawn basis no longer has evidence (captures refused since the backdrop changed): forgets it,
+     * so that any later capture is a change to confirm, even one equal to the forgotten basis. Returns
+     * whether there was one to forget. Does nothing with tracking off (nothing would restore it).
+     */
+    public boolean releaseOptics() {
+        if (!trackOptics || opticalBasis == null) return false;
+        opticalBasis = null; opticalCandidate = null; opticalSince = opticalOffSince = -1;
+        opticalFast = false;
+        opticsNote = "released";
+        opticalRevision++;
+        return true;
+    }
     private int opticalRevision;
     private String opticsNote = "none";
     /** Incremented whenever the optical state (weight and basis) changes outside an accept. */
@@ -202,7 +244,22 @@ public final class ShadePerceptualPolicy {
         return Math.abs(ideal - weight) > band;
     }
     private static boolean basisDiffers(Sample a, Sample b) {
-        return a == null || Math.abs(a.mean - b.mean) > OPTICAL_LUMA_BAND || Math.abs(a.bright - b.bright) > OPTICAL_LUMA_BAND;
+        return a == null || Math.abs(a.mean - b.mean) > OPTICAL_LUMA_BAND || Math.abs(a.bright - b.bright) > OPTICAL_LUMA_BAND
+                || chromaDistance(a, b) > OPTICAL_CHROMA_BAND;
+    }
+    private static float chromaDistance(Sample a, Sample b) {
+        float la = BodyLift.luma(a.r, a.g, a.b), lb = BodyLift.luma(b.r, b.g, b.b);
+        return Math.max(Math.abs((a.r - la) - (b.r - lb)),
+                Math.max(Math.abs((a.g - la) - (b.g - lb)), Math.abs((a.b - la) - (b.b - lb))));
+    }
+    private static float colourfulness(Sample s) {
+        return Math.max(s.r, Math.max(s.g, s.b)) - Math.min(s.r, Math.min(s.g, s.b));
+    }
+    /** Whether {@code first} and {@code next} may confirm on the fast path. */
+    private boolean fast(Sample first, Sample next) {
+        // Both captures after the event: one requested before it shows the old app.
+        if (first.captured >= opticalTaskAt && next.captured - opticalTaskAt <= OPTICAL_TASK_MS) return true;
+        return opticalBasis != null && colourfulness(opticalBasis) - colourfulness(next) > OPTICAL_DRAIN;
     }
     /** The optical step for a fresh valid sample; returns whether the optical state changed. */
     private boolean track(Sample next) {
@@ -210,20 +267,23 @@ public final class ShadePerceptualPolicy {
         float ideal = BodyLift.adaptiveWeight(next.mean, next.bright);
         if (!weightDiffers(ideal, bodyWeight) && !basisDiffers(opticalBasis, next)) {
             opticsNote = opticalSince >= 0 ? "suppressed:returned" : "steady";
-            opticalSince = -1; opticalCandidate = null;
+            opticalSince = opticalOffSince = -1; opticalCandidate = null;
             return false;
         }
-        if (opticalSince < 0 || opticalCandidate == null
+        if (opticalOffSince < 0) opticalOffSince = next.captured;
+        boolean overdue = next.captured - opticalOffSince >= OPTICAL_MAX_WAIT_MS;
+        if (!overdue && (opticalSince < 0 || opticalCandidate == null
                 || weightDiffers(ideal, BodyLift.adaptiveWeight(opticalCandidate.mean, opticalCandidate.bright))
-                || basisDiffers(opticalCandidate, next)) {
+                || basisDiffers(opticalCandidate, next))) {
             opticsNote = opticalSince < 0 ? "candidate" : "candidate:restart";
             opticalCandidate = next; opticalSince = next.captured;
             return false;
         }
-        if (next.captured - opticalSince < OPTICAL_CONFIRM_MS) { opticsNote = "candidate:waiting"; return false; }
+        boolean quick = !overdue && fast(opticalCandidate, next);
+        if (!overdue && next.captured - opticalSince < (quick ? OPTICAL_FAST_CONFIRM_MS : OPTICAL_CONFIRM_MS)) { opticsNote = "candidate:waiting"; return false; }
         opticsNote = String.format(java.util.Locale.ROOT, "applied:%.3f>%.3f", bodyWeight, ideal);
-        bodyWeight = ideal; opticalBasis = next;
-        opticalSince = -1; opticalCandidate = null;
+        bodyWeight = ideal; opticalBasis = next; opticalFast = quick;
+        opticalSince = opticalOffSince = -1; opticalCandidate = null;
         opticalRevision++;
         return true;
     }
@@ -287,7 +347,7 @@ public final class ShadePerceptualPolicy {
         pendingSeverity = 0f;
         last = null;
         bodyWeight = BodyLift.adaptiveWeight(sample.mean, sample.bright);
-        opticalBasis = sample; opticalCandidate = null; opticalSince = -1; opticsNote = "start";
+        opticalBasis = sample; opticalCandidate = null; opticalSince = opticalOffSince = -1; opticalFast = false; opticsNote = "start";
         baseline = model == null || sample == null || !sample.valid() ? 0f : Math.max(0f, drawnDeficit(sample, material, model, bodyWeight));
     }
 
@@ -534,7 +594,7 @@ public final class ShadePerceptualPolicy {
             baseline = Math.max(0f, drawnDeficit(next, accepted, model, bodyWeight));
             opticalBasis = next;
         }
-        opticalSince = -1; opticalCandidate = null;
+        opticalSince = opticalOffSince = -1; opticalCandidate = null;
         last = new Trace(next.captured, next.mean, next.bright, next.mean, deficit, baseline, "accept", reason,
                 "confirmed", pendingMs, confirm, from, accepted.style() + "/" + Integer.toHexString(accepted.veil));
         return accepted;

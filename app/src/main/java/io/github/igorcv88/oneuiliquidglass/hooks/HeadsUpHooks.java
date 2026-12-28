@@ -2356,8 +2356,10 @@ public final class HeadsUpHooks {
         // R5e edge addendum: the open shade samples at once too; its watcher still covers a
         // switch that comes later or inside the same app.
         kickShadeColor();
+        shadePolicy.taskChanged(BackdropEvents.lastChange());
         // Final round of PR 233: the unlocked shade samples at once too (gen 94 of the device log
         // ignored every task change while its backdrop alternated under a fixed material).
+        if (Boolean.TRUE.equals(shadeExpanded)) CaptureHub.retrySecure();
         if (Boolean.TRUE.equals(shadeExpanded) && shadeGrid != null && resampleCancel == null) {
             main.removeCallbacks(resample);
             resampleShade();
@@ -2421,12 +2423,20 @@ public final class HeadsUpHooks {
             // No capture possible (secure content, capture unavailable): no loop for this opening.
             if (grid == null) {
                 Probe.log("SHADE_RESAMPLE", "generation=" + generation + " state=unavailable");
-                if (!locked) scheduleResample(ShadePerceptualPolicy.SAMPLE_MS);
+                if (!locked) {
+                    releaseShadeOptics();
+                    scheduleResample(ShadePerceptualPolicy.SAMPLE_MS);
+                }
                 return;
             }
             long now = android.os.SystemClock.uptimeMillis();
             try { if (grid.takenAt >= shadeGrid.takenAt) offerGrid(grid, now - requested); }
-            catch (RuntimeException | LinkageError e) { Probe.error("SHADE_RESAMPLE_FAILED", e); return; }
+            catch (RuntimeException | LinkageError e) {
+                // One failed update must not end the loop: the cards would keep this backdrop until closed.
+                Probe.error("SHADE_RESAMPLE_FAILED", e);
+                scheduleResample(RESAMPLE_MS);
+                return;
+            }
             boolean pending = sceneGate.pending() || headerInk.pending() || shadeHeaderGate.pending();
             long idle = locked ? resampleInterval(now) : unlockedResampleInterval(now);
             scheduleResample(locked && pending ? Math.max(CONFIRM_MS, Math.min(idle, sceneGate.pending() ? sceneGate.confirmIn(now) : CONFIRM_MS)) : idle);
@@ -3078,12 +3088,44 @@ public final class HeadsUpHooks {
      * screen. The palette, the rows and the foreground are not touched.
      */
     private void applyShadeOptics(ToneGrid grid) {
+        shadeOpticsQuick = shadePolicy.opticsFast();
+        try { applyShadeOpticsNow(grid); } finally { shadeOpticsQuick = false; }
+    }
+    /** Set while a fast-confirmed optical change is handed to the cards: it eases over BodyRamp.OPENING_MS. */
+    private boolean shadeOpticsQuick;
+    /** How long a backdrop reading stands without a new capture while captures are refused. */
+    static final long OPTICS_UNSEEN_MS = 1000;
+    /**
+     * Whether the last capture seen no longer speaks for the screen: a later one was refused as secure
+     * (the content did change: an app's splash is the system's and is captured, its own window is
+     * not), a task came after it, or it aged out.
+     */
+    static boolean opticsUnseen(boolean secureRefused, long lastSeen, long foregroundAt, long now) {
+        return secureRefused || foregroundAt > lastSeen || now - lastSeen >= OPTICS_UNSEEN_MS;
+    }
+    /**
+     * The backdrop cannot be captured any more (secure content, e.g. an app of a profile whose policy
+     * forbids it; capture failures): the cards kept the last colour until the shade closed. They keep
+     * the last luminance, so the ink does not move without evidence, and ease to a neutral light. The
+     * next capture that lands is a change to confirm again.
+     */
+    private void releaseShadeOptics() {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (shadeGrid == null || shadeGrid.generation != shadeOpens
+                || !opticsUnseen(CaptureHub.secureRefused(), shadePolicy.lastSeen(), BackdropEvents.foregroundChangedAt(), now)
+                || !shadePolicy.releaseOptics()) return;
+        ToneGrid last = shadeOpticsGrid != null && shadeOpticsGrid.generation == shadeOpens ? shadeOpticsGrid : shadeGrid;
+        applyShadeOptics(last.withoutColor(now));
+    }
+    private void applyShadeOpticsNow(ToneGrid grid) {
         appliedOpticalRevision = shadePolicy.opticalRevision();
         shadeOpticsGrid = grid;
         int cards = 0, hidden = 0;
         for (State st : stateSnapshot()) {
             int r = st.applyOptics(grid);
             if (r > 0) cards++; else if (r == 0) hidden++;
+            // Not toned yet in this opening: its next draw reads shadeOpticsGrid, so it needs one.
+            else if (st.glass != null) st.invalidate();
         }
         long now = android.os.SystemClock.uptimeMillis();
         float[] rgb = new float[3];
@@ -5006,7 +5048,7 @@ public final class HeadsUpHooks {
             // Round R2: the ramp's visibility is this card's real state, not the drawable's last draw.
             String hidden = bodyVisibleReason();
             float ramp = glass.setBodyLift(lift, lift > 0f || (shade && bodyMeasured) ? bodyBackdrop : null, bodyBright,
-                    !lightGlass, tn.shadeCap, opening, hidden == null);
+                    !lightGlass, tn.shadeCap, opening || shadeOpticsQuick, hidden == null);
             // The premultiplied routes compensate the light against this card's measured backdrop
             // (MaterialResolver.exactLight); unmeasured, they assume DEFAULT_UNDER.
             glass.setMeasuredUnder(shade && bodyMeasured ? bodyBackdrop : null);
@@ -5024,7 +5066,7 @@ public final class HeadsUpHooks {
                         + " backdrop=" + fmt3(bodyBackdrop[0]) + "/" + fmt3(bodyBackdrop[1]) + "/" + fmt3(bodyBackdrop[2])
                         + " mean=" + fmt3(bodyMeanLuma) + " p90=" + fmt3(bodyBright) + " y=" + toneXy[1]
                         + " lightText=" + !lightGlass + " cap=" + fmt3(tn.shadeCap)
-                        + " phase=" + (textOnly ? "text" : ramp == 0f ? (opening ? "opening-now" : "prepare") : opening ? "opening-ease" : "later-ease")
+                        + " phase=" + (textOnly ? "text" : ramp == 0f ? (opening ? "opening-now" : "prepare") : opening ? "opening-ease" : shadeOpticsQuick ? "quick-ease" : "later-ease")
                         + " rampMs=" + (textOnly ? -1 : Math.round(ramp)) + " shownLight=" + String.format(java.util.Locale.ROOT, "%.4f", glass.bodyLightLuma())
                         + " visible=" + (hidden == null ? "yes" : hidden) + " up=" + now);
             }
