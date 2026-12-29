@@ -13,7 +13,7 @@ for line in text.splitlines():
  if key=='sf.clear': default=''; domain='readonly'; desc='Último programa compilado: modos Clear Glass e clareamentos efetivos (hu:<modo>,kg:<modo>,hl:<lift>,kl:<lift>,o:<optics>,t:<trace>; só hu/kg = biblioteca anterior à rodada 8); ausente = desconhecido, não confirma ativação.'
  rows[key]=(default,domain,desc or domain)
 READONLY=('sf.optics','sf.clear')
-assert len(rows)==289,len(rows)
+assert len(rows)==291,len(rows)
 # Literal bounds follow Tuning; native limits are deliberately conservative UI limits, not C clamps.
 bools=set('lockedshadetone livelens shadeblur sfrefract liveblur kgwinblur kgsharedoptics pillglass textswap headertone icontone popuptone popuplock hupolicy shadelightadapt orphandraw shadelocal panelnativegray perf trace sf.norewrite sf.kgfixedrim qs.tilelight qs.tiledark qs.hideoffdiscs'.split())
 ints=set('qs.edgeblur rimhz hz hzkg tint lensmaxage lenssettle lenstransition liveradius liveshaderadius semradius semradiuslens semalpha kgblurpath shadeblurpath hublurpath kgblurradius pillblur kgoptics huoptics livedarkalpha livedarkfill kgdarkalpha kgdarkfill shadescaleveil panelblurcap sf.taps sf.kgtaps edgepremul'.split())
@@ -76,6 +76,8 @@ titles.update({'shadediffuse':'Difusão da borda','shadediffreach':'Alcance da d
 titles['qs.hideoffdiscs']='Discos desligados sem fundo'
 titles['lockedshadetone']='Tom adaptativo sobre o bloqueio'
 titles['shadebodylift']='Brilho do corpo'
+titles['cardradius']='Raio dos cantos dos cartões'
+titles['cardminheight']='Altura mínima dos cartões'
 titles['mediaart']='Opacidade da capa de mídia'
 titles['kgsharedoptics']='Óptica da Now Bar (comparação)'
 titles.update({'panelblurcap':'Limite de desfoque do fundo','panelnativegray':'Véu cinza da Samsung','panelcolor':'Cor do fundo da central',
@@ -135,7 +137,7 @@ for key,(default,domain,desc) in rows.items():
  if key.startswith('sf.hc'): scope='headsup'
  if key.startswith('sf.kc'): scope='keyguard'
  if key.startswith('sf.sr') or key in ('sf.shaderefract','shaderefract','shaderefractradius','shadecardradius','shaderefractdiag','shadeveilshare'): scope='shade'
- unit='px' if key.endswith('diffreach') else 'ms' if 'ms' in domain else 'Hz' if 'Hz' in domain else 'px' if 'px' in domain or sf and ('core' in key) else 'dp' if key=='headergap' else 'rad' if key=='sf.kgtilt' else ''
+ unit='px' if key.endswith('diffreach') else 'ms' if 'ms' in domain else 'Hz' if 'Hz' in domain else 'px' if 'px' in domain or sf and ('core' in key) else 'dp' if key in ('headergap','cardminheight','cardradius') else 'rad' if key=='sf.kgtilt' else ''
  advanced=sf or group in ('Captura','Diagnóstico') or key in ('semcurve','semshape','kgblurpath','shadeblurpath','hublurpath','kgwinblur','huoptics','kgsharedoptics')
  title=titles.get(key, desc.split(': ',1)[-1].split(';')[0])
  dependency='sfrefract=1' if sf or key in ('qs.edgeblur','sflens','kglens','kgoptics','huoptics','kgsharedoptics','semradiuslens') else 'liveblur=1;sfrefract=0;backdrop=auto' if key in ('livelens','liveradius','liveshaderadius','liveoptics','livesheen','liveglint','shadeglint','liverim','kgrim','kgglint','livedarkalpha','livedarkfill','kgdarkalpha','kgdarkfill') else 'backdrop=capture|hybrid|grid' if key in ('profile','lens','refract','ior','disp','blur','sat','hz','hzkg') else ''

@@ -229,10 +229,12 @@ public final class MaterialResolver {
                 alpha = Math.max(alpha, (edgeRgb[i] + light[i] - u * a) / (1f - u));
             }
         }
+        // Alpha 1 already takes the whole under colour away: more would add light the edge never had.
+        alpha = Math.min(alpha, 1f);
         for (int i = 0; i < 3; i++) {
             float u = Math.min(0.95f, Math.max(0f, under[i]));
             outLight[i] = max > 0f ? light[i] + u * (alpha - a) : light[i];
         }
-        return Math.min(alpha, 1f);
+        return alpha;
     }
 }

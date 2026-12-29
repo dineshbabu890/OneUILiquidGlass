@@ -285,7 +285,7 @@ public final class LiveGlass {
         s.waiting = false;
         LiveGlassDrawable glass = new LiveGlassDrawable(bg, radii, color, s.surface.spec, v.getResources().getDisplayMetrics().density);
         // The live card's outer contour at the heads-up pop-up's gain (parity audit 17/11).
-        if (s.surface == LiveSurface.CARD) { glass.setEdgeLineGain(cardLineGain()); glass.setEdgeLineBase(cardLineBase()); }
+        if (s.surface == LiveSurface.CARD) { glass.setCardContour(true); glass.setEdgeLineGain(cardLineGain()); glass.setEdgeLineBase(cardLineBase()); }
         glass.setRenderProbe(s.surface.name());
         // Bind only a weak host identity for the optional bounded stackprobe draw timeline.
         // No additional hook, draw operation or visual state is installed.

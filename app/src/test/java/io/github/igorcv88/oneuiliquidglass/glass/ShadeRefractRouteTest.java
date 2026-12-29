@@ -140,9 +140,9 @@ public class ShadeRefractRouteTest {
         assertFalse(Tuning.compiledShadeRim("rm:10"));
     }
 
-    @Test public void theAutomaticRegionIsThePanelsOnTheNativePath() throws Exception {
+    @Test public void theAutomaticRegionIsTheLeastOverThePanelsBlurOnTheNativePath() throws Exception {
         Tuning nat = tuning(config("sf.clear", "o:28,sr:1,rf:0"));
-        assertEquals(40, SemBlurBridge.shadeRegionRadius(nat, 40));
+        assertEquals("not the panel's radius: the card blurs the panel's image again", 10, SemBlurBridge.shadeRegionRadius(nat, 40));
         assertEquals("never into the crossfade", 10, SemBlurBridge.shadeRegionRadius(nat, 6));
         assertEquals("no settled panel", 12, SemBlurBridge.shadeRegionRadius(nat, -1));
         Tuning disc = tuning(config("sf.clear", "o:28,sr:1,rf:1"));
@@ -151,14 +151,14 @@ public class ShadeRefractRouteTest {
         assertEquals(24, SemBlurBridge.shadeRegionRadius(fixed, 40));
     }
 
-    /** R5d: the R5c collection (panel 50, manual 20) is reported as a mismatch; automatic matches at 50. */
+    /** R5d: the R5c collection (panel 50, manual 20) is reported as a mismatch; automatic is 10 at any panel. */
     @Test public void theRadiiStateReportsTheR5cMismatch() throws Exception {
         Tuning manual = tuning(config("sf.clear", "o:29,sr:1,rf:0", "shaderefractradius", "20", "panelblurcap", "50"));
         assertEquals(20, SemBlurBridge.shadeRegionRadius(manual, 50));
         assertEquals("manual", SemBlurBridge.radiiState(manual, 20, 50));
         Tuning auto = tuning(config("sf.clear", "o:29,sr:1,rf:0", "panelblurcap", "50"));
-        assertEquals(50, SemBlurBridge.shadeRegionRadius(auto, 50));
-        assertEquals("matched", SemBlurBridge.radiiState(auto, 50, 50));
+        assertEquals(10, SemBlurBridge.shadeRegionRadius(auto, 50));
+        assertEquals("automatic", SemBlurBridge.radiiState(auto, 10, 50));
         assertEquals("matched", SemBlurBridge.radiiState(auto, 46, 46));
         assertEquals("unsettled", SemBlurBridge.radiiState(auto, 12, -1));
         assertEquals("a manual value equal to the panel matches", "matched", SemBlurBridge.radiiState(manual, 20, 20));
@@ -167,16 +167,16 @@ public class ShadeRefractRouteTest {
 
     /**
      * PR 235 R5e: the R5d device ran the app's saved 20 px under a 50 px panel again. With the structure
-     * operator compiled (st:1) the card takes the settled panel's radius whatever the saved manual value,
+     * operator compiled (st:1) and shadecardradius -1 the card takes the settled panel's radius whatever the saved manual value,
      * which stays saved and applies again without the operator; disc and an unsettled panel are unchanged.
      */
     @Test public void theStructureOperatorMatchesTheCardToThePanel() throws Exception {
         String st = "o:29,t:3,sr:1,rf:0,rm:1,st:1";
-        Tuning saved20 = tuning(config("sf.clear", st, "shaderefractradius", "20", "panelblurcap", "50"));
+        Tuning saved20 = tuning(config("sf.clear", st, "shaderefractradius", "20", "panelblurcap", "50", "shadecardradius", "-1"));
         assertEquals(20, saved20.shadeRefractRadius);
         assertEquals(50, SemBlurBridge.shadeRegionRadius(saved20, 50));
         assertEquals("matched-structure", SemBlurBridge.radiiState(saved20, 50, 50));
-        Tuning auto = tuning(config("sf.clear", st, "panelblurcap", "50"));
+        Tuning auto = tuning(config("sf.clear", st, "panelblurcap", "50", "shadecardradius", "-1"));
         assertEquals(50, SemBlurBridge.shadeRegionRadius(auto, 50));
         assertEquals("matched", SemBlurBridge.radiiState(auto, 50, 50));
         assertEquals("unsettled panel: the saved value", 20, SemBlurBridge.shadeRegionRadius(saved20, -1));
@@ -189,14 +189,15 @@ public class ShadeRefractRouteTest {
 
     /**
      * PR 236 follow-up: under the structure operator shadecardradius sets the card's own radius (the
-     * card blurs the panel's image again); -1 (default) keeps the matched rule. Without the operator or
+     * card blurs the panel's image again); 10 is the default, -1 the matched rule. Without the operator or
      * on the disc it changes nothing. Out-of-range values are clamped to 10-60.
      */
     @Test public void theCardRadiusIsTheCardsOwnUnderTheStructureOperator() throws Exception {
         String st = "o:29,t:3,sr:1,rf:0,rm:1,st:1";
         Tuning def = tuning(config("sf.clear", st, "panelblurcap", "50"));
-        assertEquals(0, def.shadeCardRadius);
-        assertEquals(50, SemBlurBridge.shadeRegionRadius(def, 50));
+        assertEquals(10, def.shadeCardRadius);
+        assertEquals(10, SemBlurBridge.shadeRegionRadius(def, 50));
+        assertEquals(1.02, SemBlurBridge.cascadeSigmaRatio(50, 10), .005);
         Tuning ten = tuning(config("sf.clear", st, "panelblurcap", "50", "shadecardradius", "10", "shaderefractradius", "20"));
         assertEquals(10, SemBlurBridge.shadeRegionRadius(ten, 50));
         assertEquals("card", SemBlurBridge.radiiState(ten, 10, 50));
@@ -208,8 +209,8 @@ public class ShadeRefractRouteTest {
         assertEquals(60, tuning(config("shadecardradius", "99")).shadeCardRadius);
         assertEquals(0, tuning(config("shadecardradius", "-1")).shadeCardRadius);
         assertEquals(0, tuning(config("shadecardradius", "NaN")).shadeCardRadius);
-        Tuning noStruct = tuning(config("sf.clear", "o:29,t:3,sr:1,rf:0,rm:1,st:0", "shadecardradius", "10"));
-        assertEquals(50, SemBlurBridge.shadeRegionRadius(noStruct, 50));
+        Tuning noStruct = tuning(config("sf.clear", "o:29,t:3,sr:1,rf:0,rm:1,st:0", "shadecardradius", "30"));
+        assertEquals(10, SemBlurBridge.shadeRegionRadius(noStruct, 50));
         Tuning disc = tuning(config("sf.clear", "o:29,t:3,sr:1,rf:1,st:1", "shadecardradius", "10"));
         assertEquals(SemBlurBridge.SHADE_DISC_REGION, SemBlurBridge.shadeRegionRadius(disc, 50));
     }

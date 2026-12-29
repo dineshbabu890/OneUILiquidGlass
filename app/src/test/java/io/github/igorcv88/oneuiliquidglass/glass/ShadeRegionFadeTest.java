@@ -52,7 +52,7 @@ public class ShadeRegionFadeTest {
 
     private static void route(String regionFade) throws Exception {
         config("sfrefract", "1", "shaderefract", "1", "semradius", "0", "kgblurpath", "1", "shadeblurpath", "1",
-                "panelblurcap", "34", "shaderegionfade", regionFade, "sf.clear", CLEAR);
+                "panelblurcap", "34", "shaderefractradius", "34", "shaderegionfade", regionFade, "sf.clear", CLEAR);
     }
 
     @Before public void setUp() throws Exception {

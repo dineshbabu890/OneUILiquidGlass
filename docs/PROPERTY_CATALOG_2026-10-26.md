@@ -101,9 +101,9 @@ O interruptor `sfrefract` **não comprova** que o binário nativo foi carregado:
 | `shadelinebase` | 0 | 0–0.40 | Central de notificações: brilho basal da linha externa Java, uniforme e independente da direção da luz |
 | `shadediffuse` | 0.10 | 0–0.30 | Central de notificações sem lente na central: difusão da luz da borda Java para dentro do vidro, mais forte no lado iluminado |
 | `shadediffreach` | 48 | 4–48 px | Central de notificações sem lente na central: alcance (px) da difusão da borda Java |
-| `shadebodylift` | 0.25 | 0–2 | Central de notificações (bloqueada e desbloqueada): brilho do corpo, máximo da curva do sf.kclift sobre o corpo medido do cartão, adaptativo à luminância local do fundo (média e p90 da faixa do cartão), sem alterar a opacidade |
+| `shadebodylift` | 0.25 | 0–2 | Central de notificações (sobre o bloqueio com a lente ativa, vale o clareamento do bloqueio): brilho do corpo, máximo da curva do sf.kclift sobre o corpo medido do cartão, adaptativo à luminância local do fundo (média e p90 da faixa do cartão), sem alterar a opacidade |
 | `textswap` | 1 | booleano | Troca cor do texto em material claro/escuro oposto ao tema |
-| `headertone` | 0 | booleano | Ajusta relógio/data/operadora da central ao fundo |
+| `headertone` | 1 | booleano | Ajusta relógio/data/operadora/ícones de status da central ao fundo |
 | `icontone` | 1 | booleano | Ajusta ícone monocromático da notificação ao texto |
 | `iconmode` | 1 | inteiro 0–3 | 0 desliga, 1 trata sistema e serviços, 2 também aplicativos com ícone original verificado, 3 força todos os ícones de aplicativo elegíveis |
 | `iconcardsize` | 0.76 | 0.40–1 | Tamanho do desenho dentro do slot das notificações (pop-up, bloqueio e central) |
@@ -123,13 +123,15 @@ O interruptor `sfrefract` **não comprova** que o binário nativo foi carregado:
 | `shadescaleveil` | 115 | inteiro 0–255 | Véu de fallback quando shade card é escalado |
 | `shadelocal` | 0 | booleano | Mede a faixa de cada card no lugar do fundo inteiro |
 | `lockedshadetone` | 1 | booleano | Central sobre o bloqueio: os cartões usam o mesmo tom medido da central desbloqueada, a partir do próprio fundo (0 restaura o material nativo) |
-| `paneldim` | 0.08 | 0–0.4 | Escurecimento do painel sobre app claro, no tema escuro |
+| `paneldim` | 0 | 0–0.4 | Escurecimento fixo mínimo do fundo da central; acima dele, `ShadeNeedDim` acrescenta só o que falta quando a troca da tinta não resolve |
 | `shadehdr` | 1 | 0/1 | R5: com HDR na tela, o modelo de contraste da central considera o escurecimento SDR (1/hdrSdrRatio); ao vivo |
 | `paneldimramp` | 240 | inteiro 0–600 ms | R5: entrada do escurecimento do painel após a decisão (smoothstep); 0 = degrau anterior; ao vivo |
 | `panelblurcap` | 70 | inteiro -1–400 px | Limite do raio de desfoque do fundo da central; -1 mantém o raio nativo da Samsung |
 | `panelnativegray` | 0 | booleano | Preserva o ajuste cinza nativo da Samsung no painel quando ligado; desligado por padrão |
 | `panelcolor` | 00000000 | RGBA hexadecimal | Tinta RGBA adicional sobre o fundo da janela da central, independente das notificações |
 | `headergap` | 7 | 0–8 dp | Espaço extra entre cabeçalho e título expandido; 0 nativo |
+| `cardradius` | 28.5 | 0–36 dp | Raio dos cantos dos cartões de notificação (mínimo efetivo 16); 0 nativo |
+| `cardminheight` | 80 | 0–120 dp | Altura mínima dos cartões de notificação, com até 3 linhas de texto no recolhido; 0 nativo |
 | `mediaart` | 0.50 | 0–1 | Opacidade da capa de mídia sobre o vidro na central e no cartão de mídia das atividades ao vivo (interface: 50–100%; valores anteriores de 5–49% continuam aceitos); 0 restaura a capa nativa |
 
 Observar que as propriedades `lightglass` e `shadelightglass` se aplicam a superfícies distintas. Não unificar os sliders. Os nomes `kgrim` (Java) e `sf.kgrim` (compositor) são **parâmetros diferentes**.
@@ -234,12 +236,12 @@ Observar que as propriedades `lightglass` e `shadelightglass` se aplicam a super
 | `sf.kccool` | 0.50 | Clear Glass bloqueio: matiz fria, mesmo significado de `sf.kgcool` (0–2) |
 | `sf.kcdisp` | 0 | Clear Glass bloqueio: dispersão RGB cromática apenas na borda curva (0–0.3; 0 = nada emitido; exige reiniciar o userspace) |
 | `shaderefract` | 0 | Central desbloqueada: refração do compositor nos cartões (experimental; só com sf.clear sr:1) |
-| `shaderefractradius` | 0 | Central desbloqueada refrativa: raio da região de blur em px (0–40; 0 = automático: no filtro nativo o raio do painel, no filtro de disco 12; 1–9 sobem para 10, abaixo de 10 o RenderEngine mistura a imagem nítida) |
-| `shadecardradius` | -1 | Central desbloqueada refrativa com a supressão de estruturas compilada (sf.clear st:1): raio da região de blur de cada cartão em px (-1–60; -1 = igual ao painel; abaixo de 10 sobe para 10). O cartão desfoca de novo a imagem já desfocada do painel; ao vivo |
+| `shaderefractradius` | 0 | Central desbloqueada refrativa: raio da região de blur em px (0–40; 0 = automático: no filtro nativo 10 sobre o blur do painel, no filtro de disco 12; 1–9 sobem para 10, abaixo de 10 o RenderEngine mistura a imagem nítida) |
+| `shadecardradius` | 10 | Central desbloqueada refrativa com a supressão de estruturas compilada (sf.clear st:1): raio da região de blur de cada cartão em px (-1–60; -1 = igual ao painel; abaixo de 10 sobe para 10). O cartão desfoca de novo a imagem já desfocada do painel; ao vivo |
 | `shaderefractdiag` | 0 | Central desbloqueada refrativa: modo diagnóstico reversível (cartões refrativos mostram banda, grade da textura amostrada e deslocamento; só com sf.clear o≥27 e sf.srdiag=1) |
 | `sf.shaderefract` | 0 | Central desbloqueada: perfil 2 como material refrativo (0 desligado, GLSL idêntico ao optics 25; 1 ligado) |
-| `sf.srband` | 0.60 | Central refrativa: largura da banda de refração (fração do raio do canto, 0.42–1) |
-| `sf.sramp` | 0.30 | Central refrativa: amplitude da refração da borda (0–0.5, limitada a (0.75 − corpo)/1.5) |
+| `sf.srband` | 1.0 | Central refrativa: largura da banda de refração (fração do raio do canto, 0.42–1) |
+| `sf.sramp` | 0.45 | Central refrativa: amplitude da refração da borda (0–0.5, limitada a (0.75 − corpo)/1.5) |
 | `sf.srbody` | 0.03 | Central refrativa: refração do corpo, domo paraxial (0–0.15) |
 | `sf.sredge` | 24 | Central refrativa: blur adicional no contorno em px (0–64, no máximo o do miolo) |
 | `sf.srcore` | 44 | Central refrativa: blur adicional depois da banda em px (0–64) |
@@ -255,12 +257,12 @@ Observar que as propriedades `lightglass` e `shadelightglass` se aplicam a super
 | `sf.srclear` | 0 | Central refrativa: reutiliza o mesmo menisco, blur e material Clear Glass da tela de bloqueio (oulg_clear1) nos cartões da central desbloqueada (0–1; 0 = desligado; exige reiniciar o userspace) |
 | `sf.qsclear` | 0 | Central de controle: reutiliza o mesmo menisco, blur e material Clear Glass da tela de bloqueio (oulg_clear1) nas cápsulas e controles rápidos (0–1; 0 = desligado; exige reiniciar o userspace) |
 | `sf.srdiag` | 0 | Central refrativa: compila a visualização diagnóstica (0 = ausente de todo programa, nenhuma tag a seleciona; 1 = presente, selecionada por shaderefractdiag; exige reiniciar o userspace) |
-| `sf.srstruct` | 0 | Central refrativa: supressão de estruturas no blur do painel e dos cartões (R5; 0–1; 0 = nada emitido, GLSL idêntico ao optics 29; R5e: luma em direção à média de um contexto amplo (três anéis), na mesma proporção no núcleo e nas bordas de uma estrutura; croma mantida; só com sf.shaderefract 1 e filtragem nativa; exige reiniciar o userspace) |
+| `sf.srstruct` | 0 | Central refrativa: supressão de estruturas no blur do painel, que os cartões mostram já tratado (R5; 0–1; 0 = nada emitido, GLSL idêntico ao optics 29; R5e: luma em direção à média de um contexto amplo (três anéis), na mesma proporção no núcleo e nas bordas de uma estrutura; croma mantida; só com sf.shaderefract 1 e filtragem nativa; exige reiniciar o userspace) |
 | `sf.srstructreach` | 96 | Central refrativa: alcance da supressão de estruturas em px de tela (R5e: anel do meio; anéis em metade, 1 e 2 vezes; 16–96; exige reiniciar o userspace) |
 | `sf.srstructlo` | 0.08 | Central refrativa: contraste relativo do pixel com o contexto a partir do qual a supressão é plena (R5e; 0,02–0,3; exige reiniciar o userspace) |
 | `sf.srstructtaps` | 8 | Central refrativa: leituras extras por pixel da supressão de estruturas (R5e; 4, 6, 8 ou 12; padrão 8, aprovado na R5e; exige reiniciar o userspace) |
 | `sf.srstructdiag` | 0 | Central refrativa: diagnóstico compilado da supressão de estruturas (R5; 1 = vermelho peso, azul painel identificado; exige reiniciar o userspace) |
-| `shadestructpanel` | 1 | Central desbloqueada: a supressão de estruturas também no blur do painel, com o Quick Settings recolhido (R5; ao vivo; só com sf.clear st:1; 0 = só os cartões) |
+| `shadestructpanel` | 1 | Central desbloqueada: a supressão de estruturas também no blur do painel, com o Quick Settings recolhido (R5; ao vivo; só com sf.clear st:1; 0 = a supressão não atua) |
 | `shadesample` | 250 | inteiro 100–900 ms | Central desbloqueada aberta: intervalo entre leituras do fundo enquanto nada está pendente (detecção). Não altera as confirmações (300/900/1800 ms); 900 = cadência do #233. Experimento da rodada R2 |
 | `shadebodyneutralgain` | 1 | 0–2 | Central desbloqueada: ganho do brilho do corpo sobre fundo neutro (preto, cinza, branco), multiplicando o clareamento do corpo; 1 = aparência R2 idêntica. Rodada R3 |
 | `shadebodychromagain` | 1 | 0–2 | Central desbloqueada: ganho do brilho do corpo sobre fundo colorido (croma relativa contínua da cor amostrada); 1 = aparência R2 idêntica. Rodada R3 |
@@ -350,14 +352,14 @@ Política voluntária de energia lida pelo `EnergyGovernor` no SystemUI. Padrão
 
 ## InstallerX — diálogo de operação
 
-Parâmetros próprios do diálogo de operação do InstallerX; nenhum é compartilhado com outra superfície. `ix.*` é lido pelo processo do InstallerX a cada diálogo (ao vivo); `sf.ix*` é compilado pelo compositor (exige reiniciar o userspace). A lente do compositor só marca o diálogo quando `debug.oulg.sf.clear` publica `ix:1`.
+Parâmetros próprios do diálogo de operação do InstallerX (diálogo Material e folha Miuix); nenhum é compartilhado com outra superfície. `ix.*` é lido pelo processo do InstallerX a cada diálogo (ao vivo); `sf.ix*` é compilado pelo compositor (exige reiniciar o userspace). A lente do compositor só marca o diálogo quando `debug.oulg.sf.clear` publica `ix:1`.
 
 | Chave | Padrão | Descrição |
 | --- | --- | --- |
 | `ix.dim` | 0.40 | Diálogo do InstallerX: escurecimento do sistema atrás do diálogo (0–1: 0 nenhum, 1 preto; substitui o valor pedido pelo app; ao vivo) |
 | `ix.tint` | 32 | Diálogo do InstallerX: alpha da película escura da própria superfície sobre o vidro (0–255; ao vivo) |
-| `ix.blur` | 16 | Diálogo do InstallerX: blur do cartão em px com a lente do compositor; a região recebe sqrt(blur² − blur externo²), no mínimo 10 (0–150; ao vivo) |
-| `ix.outblur` | 0 | Diálogo do InstallerX: blur do sistema atrás do diálogo, fora do cartão, em px (0–150; 0 = nenhum; ao vivo) |
+| `ix.blur` | 16 | Diálogo do InstallerX: blur do cartão em px com a lente do compositor, independente do blur externo, no mínimo 10 (0–150; ao vivo) |
+| `ix.outblur` | 0 | Diálogo do InstallerX: blur do sistema atrás do diálogo, fora do cartão, em px (0–150; 0 = o que o app pedir; ao vivo) |
 | `sf.ix` | 0 | Diálogo do InstallerX: compila a lente de superfície inteira do compositor (0–1; exige reiniciar o userspace) |
 | `sf.ixlens` | 0.25 | Diálogo do InstallerX: ampliação do fundo em toda a superfície (domo, 0–0.6; exige reiniciar o userspace) |
 | `sf.ixamp` | 0.30 | Diálogo do InstallerX: deslocamento do corte na borda (0–0.5, limitado a (0.75 − lente) / 1.5; exige reiniciar o userspace) |

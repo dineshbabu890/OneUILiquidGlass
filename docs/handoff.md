@@ -2,6 +2,50 @@
 
 > Regras permanentes para agentes: [`AGENTS.md`](../AGENTS.md). Este arquivo é histórico datado; em conflito, vale o `AGENTS.md` e o código atual.
 
+## Continuidade prioritária — 28/12/2026: central desbloqueada, refração visível e escurecimento só no painel
+
+- **Relato (capturas do dono):** véu cinza em todos os cartões da central, refração invisível, bordas apagadas.
+- **Causa do véu (código mais medição):** no laranja, painel 237/120/58 → campo de contraste por cartão (joelho em L 0,16) 210/105/50 → 4 % de preto do APK = 202/101/48, o valor da captura. O campo só roda na rota refrativa, portanto a refração já estava ativa.
+- **Causa da refração invisível:** deslocamento de ~19–22 px sob dois desfoques em cascata; o raio "igual ao do painel" dá ao cartão 1,4× o blur do painel (`shade-card-radius.md`).
+- **Decisões do dono (28/12):** nenhum escurecimento próprio nas notificações; primeiro troca a cor do texto; o fundo só escurece quando a troca não resolve; o contraste é medido na área das notificações, não na central inteira; `paneldim` em 0 significa só esse último caso.
+- **Implementado (🔧):**
+  - Optics 32 (lente v0.69.0): `sf.srband` 1,0 e `sf.sramp` 0,45 por padrão; `shadecardradius` e o raio automático em 10 px. Curvas do shader inalteradas.
+  - `ShadeInkPolicy.RESCUE`: com o texto nativo a 2,0:1 ou menos em alguma notificação e a outra tinta a 3:1 ou mais em todas, troca a tinta. A cena da regra anterior passa a ser a área da pilha; a memória entre aberturas segue comparando a tela inteira.
+  - `ShadeNeedDim`: se nenhuma tinta única resolve, preto no painel até o texto branco chegar a ~3:1 na notificação que mais precisa. O cartão refrativo repete o mesmo nível, porque sua região substitui a cor do painel; sem isso ficaria mais claro que o fundo e ilegível. Some conforme o QS ocupa o painel. Uma amostra isolada não o liga; mudanças levam 450 ms.
+  - `RegionalTone.FIELD_DIM` não é mais enviado; o preto de 4 % saiu dos cartões refrativos (mídia mantida).
+- **Limites:** cena mista (notificações sobre branco e sobre preto ao mesmo tempo) ainda escurece o painel inteiro, porque a tinta é uma só. Valores salvos vencem os novos padrões.
+- **Não atribuído:** o contorno duplo.
+- **Segunda captura (28/12, `o:32 st:1`, `paneldim` 0, blur próprio 0):** ❌ resta um borrão acinzentado. Duas capturas com o mesmo fundo e a pilha deslocada ~62 px (de 923) dão o mesmo pixel com e sem cartão: +19/+15/+13 nos tons escuros, ~0 nos claros; o melhor ajuste é um borrão de σ ≈ 70 px mais uma luz constante de ~+17.
+  - A supressão de estruturas rodava duas vezes: no painel e de novo no cartão, que lê a imagem do painel. Optics 33 (lente v0.70.0): só no painel.
+  - `shadebodylift` soma uma cor única, da média da tela inteira, em todo cartão; em 0,25 a conta dá +14 a +17. Os cartões refrativos da central desbloqueada não a recebem mais; bloqueio e mídia mantidos.
+  - A divisão exata entre as duas parcelas é inferência do ajuste, não medida isolada.
+- ✅ **Contraste adaptativo** (troca de tinta e escurecimento) aprovado pelo dono no Galaxy (28/12).
+- **Linha grossa em fundo claro (28/12):** no branco o limite da luz da borda era um corte (`min`), que achatava o pico num platô de 9–12 px; no laranja uniforme ele quase não atuava (dependia de p90 acima da média) e a soma saturava em amarelo. 🔧 A luz agora é multiplicada pelo espaço livre de cada canal, com peso só pela média (`brightEdge`: 0 até 0,45, 1 em 0,55), e a faixa angular ao lado da linha cai 80 %. Fundo médio ou escuro: borda igual.
+- ✅ **Corpo dos cartões** (optics 33, sem brilho do corpo) aprovado pelo dono no Galaxy (28/12).
+- ❌ **Linha grossa, primeira tentativa:** sem efeito no Galaxy; a atribuição acima (corte `min`, soma saturada) estava errada ou incompleta, e a correção só valia na rota PLUS.
+- **Causa da linha grossa (código mais render):** nas rotas pré-multiplicadas (`HDR_EDGE_SOURCE`, `SOURCE` com luz de corpo, `MaterialResolver.exactLight`), a cobertura `A = (E − U·a)/(1 − U)` não parava em 1 antes de somar `U·(A − a)` à luz; só o alfa final era cortado. Com o vermelho do fundo em 0,93, uma luz de 0,25 dava A = 3,6 e branco puro. O shader real, renderizado no host sobre 238/121/58, repete a captura: flancos amarelos e platô 255/255/255. A rota usada no aparelho é inferida por essa assinatura, não lida de um log.
+- **🔧 Correção (só APK):** A limitado a 1. `brightEdge` passa a valer em todas as rotas, com o fundo suavizado de cada desenho. No render, o laranja passa de branco para 243/163/119 no pico; fundo escuro idêntico. Sobre branco o contorno do app quase some; resta a borda do compositor (`sf.srrim`).
+- **Alcance:** o limite de A vale também para bloqueio, pop-ups e QS, que usam o mesmo programa; só muda pixels em que A passava de 1 (fundo claro ou saturado).
+- **Hora, data e ícones brancos no branco (28/12):** com "Ajustar relógio e data" ligado, só a operadora ficou preta no Galaxy.
+  - Árvore do Galaxy: hora e data visíveis são `TextView` (`header_clock`, `header_date`) dentro de `qs_frame`; os ícones ficam em `shade_header_system_icons`, com a bateria em Compose.
+  - Causa (inferência): `findViewById` devolve só a primeira View com o id, e há um irmão invisível antes do cabeçalho. A operadora tem outro pai. O log enviado foi gravado sem `HEADER_INK`, portanto não prova a cópia.
+  - 🔧 O controlador pinta todas as Views com o id e mede só as visíveis; os ícones são invertidos por matriz de cor no pai, preservando o croma. Limites do cabeçalho do QS (0,75/0,65) sobre o painel já escurecido. `headertone` 1 por padrão; valor salvo vence. O rodapé fica só com `Foreground`.
+- **☐ Sem prova física:** a segunda correção da linha; hora, data e ícones.
+
+## Continuidade prioritária — 28/12/2026: InstallerX, folha Miuix e blur do cartão
+
+- **Relato (capturas do dono):** o modal de instalação Miuix fica opaco; o Material recebe vidro, mas com blur que esconde refração e dispersão.
+- **Causa, Miuix (lida em código, Miuix 0.9.3/0.9.4 e Compose 1.12.1):** `squircleSurface` pinta um `drawRect` opaco num nó `drawWithCache` e recorta os cantos com `DstIn`. Não há `BackgroundNode`, retângulo arredondado nem raio na chamada, que eram os únicos sinais observados. O escurecimento é um retângulo da própria janela.
+- **Causa, Material (código mais medição):** `IxLook.cardOver` dava à região `sqrt(blur² + outblur²)`, contra a descrição do próprio controle. Medida na captura: sigma ≈ 46 px no cartão, descontada a ampliação, contra ≈ 28 px fora. O blur-behind do app é uma segunda contribuição possível; os valores de `ix.*` ativos na captura não são conhecidos.
+- **Implementado (🔧):**
+  - `IxSheet` (regras puras, testadas) e `IxMaterial.rect/plate`: a folha é achada pela geometria, sem símbolo, e usa uma região que continua abaixo da tela, para que cantos inferiores e chanfro não apareçam. Cartões neutros viram película. Os botões do grupo inferior seguem o diálogo Material, a pedido do dono (28/12): sem preenchimento, rótulo na tinta do vidro a 70% (38% desabilitado) e as mesmas linhas divisórias; rótulo colorido sobre fundo neutro (Desinstalar) mantém a cor. O `ProgressButton` segue nativo.
+  - `IxWindows.overlay`: o `WindowManager` recebe uma cópia dos atributos (sem blur-behind enquanto a camada do diálogo desenha o externo; com o dim da folha). O objeto do app não é escrito.
+  - `IxLook.cardRegion` = `ix.blur` limitado a 10..150.
+  - Janela alargada: barras do sistema transparentes. A faixa preta de 128 px na captura Material é atribuída ao fundo da barra de status por inferência.
+- **Animação (🔧, `IxMotion`):** o dono usa 0,33x no sistema e o Compose aplica essa escala a todo o InstallerX (mola de 380 ms da folha em ~125 ms). Só a leitura feita pelo processo do InstallerX passa a 1x; 0 (animações desligadas) e escalas ≥ 1 ficam como estão. Vale para todas as telas do app; as animações de janela do sistema não mudam.
+- **Limites:** diálogos secundários e pop-ups Miuix seguem nativos; o dim da folha não acompanha arraste nem fechamento; sem a lente `ix` vale o caminho AGSL de borda.
+- **Prova física (28/12, captura e log do dono, APK `8395e32`, InstallerX 26.09):** ✅ vidro na folha Miuix em tema escuro (`IX_SHEET found=1`, `failed=false`). ❌ Botões gravados: `actions=0`. A regra de grupo do Material exige que o pai envolva os botões com folga de 8 dp, e a linha do Miuix tem 24 dp de padding; agora vale a linha mais baixa do conteúdo (`IxSheet.actionRow`, 🔧). Em `8bc394a` (log do dono) os botões são reconhecidos (`actions` 4 a 48), mas ❌ só ficam gravados depois de um toque: o `AnimatedContent` do InstallerX compõe a etapa que sai já com o conteúdo novo, e a regra escolhia a linha da cópia que some. Agora cada conteúdo sobreposto tem a sua linha (`IxSheet.alternates`), as divisórias seguem o que fica, e a checagem periódica refaz um botão gravado com fundo (`restored=` no `IX_FINAL`) (🔧, ☐ no Galaxy). `IX_MOTION system=0.35 used=1`: leitura trocada; ☐ velocidade ainda não avaliada pelo dono. ☐ Demais itens do backlog. Sem mudança em `sfhook/`: não exige recompilar a lente.
+
 ## Continuidade prioritária — 26/12/2026: compatibilidade do relógio com AOD 8.9.68.10 (`896810000`), lifecycle e observabilidade
 
 - **Incidente:** em 26/12/2026, após atualização automática do Samsung Always On Display (`com.samsung.android.app.aodservice`) pela Galaxy Store de `8.9.67.3` (`896703000`) para `8.9.68.10` (`896810000`), o relógio da lockscreen perdeu completamente o Liquid Glass (voltando ao preenchimento nativo OEM), enquanto notificações permaneceram com vidro.

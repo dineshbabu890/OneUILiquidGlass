@@ -14,13 +14,11 @@ package io.github.igorcv88.oneuiliquidglass.diagnostics.installerx;
  *   <li>{@code ix.tint}: alpha (0..255) of the dialog's own surface colour over the glass, default 32.
  *   Lower lets more of the backdrop through; no white is added.</li>
  *   <li>{@code ix.blur}: the card's own blur in px (0..150, default 16) while the compositor compiled
- *   the dialog lens ({@code debug.oulg.sf.clear} ix:1). The card's backdrop already carries the blur
- *   behind ({@code ix.outblur}), and two blurs compose as sqrt(a^2 + b^2), so the region gets
- *   sqrt(blur^2 - outblur^2): the card shows its own value, not the sum, whenever blur >= outblur.
- *   The region never goes below 10 px (below it RenderEngine crossfades the sharp image and the lens
- *   is not drawn), so the card is at least sqrt(outblur^2 + 100).</li>
- *   <li>{@code ix.outblur}: the system blur behind the dialog in px (0..150, default 0 = none), on
- *   the dim layer: everything outside the card.</li>
+ *   the dialog lens ({@code debug.oulg.sf.clear} ix:1). Independent of the
+ *   outer blur (see {@link #cardRegion}). The region never goes below 10 px (below it RenderEngine
+ *   crossfades the sharp image and the lens is not drawn).</li>
+ *   <li>{@code ix.outblur}: the blur outside the card in px (0..150, default 0: the app's own
+ *   blur-behind, if it asks for one), drawn by the dialog's layer.</li>
  *   <li>{@code debug.oulg.ix.lens} (property only): without the dialog lens, the profile-3 edge
  *   region's strength: empty or {@code high} k = 1.108 where the tag can carry it, {@code base} 0.65.</li>
  * </ul>
@@ -126,24 +124,13 @@ final class IxLook {
     }
 
     /**
-     * The region radius that gives the card `card` px of blur over a backdrop already blurred by
-     * `out` px: sqrt(card^2 - out^2) (Gaussian blurs compose in quadrature), 0 when out already
-     * exceeds it; with the lens at least {@link #MIN_BLUR}.
+     * The card's region radius: its own blur, at least {@link #MIN_BLUR}. The region samples the
+     * backdrop from before the dialog's outer blur (one snapshot per layer) and is drawn over it, so
+     * nothing of the outer blur belongs in it: adding it (sqrt(card^2 + out^2)) kept
+     * the card blurrier than the screen around it and hid the refraction.
      */
-    static int cardRegion(int card, int out, boolean lens) {
-        double r = Math.sqrt(Math.max(0.0, (double) card * card - (double) out * out));
-        int i = (int) Math.round(r);
-        return lens ? Math.max(MIN_BLUR, i) : i;
-    }
-
-    /**
-     * The card region over the outer blur: the region samples the backdrop before the outer blur
-     * (one snapshot per layer), so it carries both, sqrt(card^2 + out^2), within the blur limit;
-     * with the lens at least {@link #MIN_BLUR}.
-     */
-    static int cardOver(int card, int out) {
-        int i = (int) Math.round(Math.hypot(card, out));
-        return Math.max(MIN_BLUR, Math.min(MAX_BLUR, i));
+    static int cardRegion(int card) {
+        return Math.max(MIN_BLUR, Math.min(MAX_BLUR, card));
     }
 
     static boolean highLens(String v) { return !"base".equals(v); }
@@ -182,7 +169,7 @@ final class IxLook {
 
     @Override public String toString() {
         return "dim=" + (Float.isNaN(dim) ? "native" : IxFormat.f(dim)) + " tint=" + tint + " blur=" + blur
-                + " outblur=" + outBlur + " region=" + cardRegion(blur, outBlur, ix)
+                + " outblur=" + outBlur + " region=" + (ix ? cardRegion(blur) : 0)
                 + " lens=" + (ix ? "ix" : highLens ? "high" : "base");
     }
 }

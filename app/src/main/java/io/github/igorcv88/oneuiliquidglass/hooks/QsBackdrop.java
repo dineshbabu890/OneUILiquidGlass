@@ -176,6 +176,9 @@ final class QsBackdrop {
     /** The QS expansion while the panel is open, -1 while closed (WP4: read by the shade loop). */
     private static volatile double heldExpansion = -1;
 
+    /** How much of the panel is Quick Settings, 0-1 (0 while closed or unknown). */
+    static float qsShare() { return (float) Math.max(0, Math.min(1, heldExpansion)); }
+
     /** QS alone holds the screen: the shade under it is hidden (WP4, HANDOFF §5 item 3). */
     static boolean qsOnly() { return qsOnly(heldExpansion); }
 

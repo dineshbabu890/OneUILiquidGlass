@@ -15,10 +15,10 @@ import static org.junit.Assert.*;
 
 @RunWith(RobolectricTestRunner.class) @Config(sdk=34)
 public class HeaderToneControllerTest {
-    Activity activity;LinearLayout root;Map<String,TextView> targets;HeaderToneController ink;
+    Activity activity;LinearLayout root;Map<String,android.view.View> targets;HeaderToneController ink;
     @Before public void setup(){activity=Robolectric.buildActivity(Activity.class).setup().get();
         root=new LinearLayout(activity);activity.setContentView(root);targets=new HashMap<>();
-        ink=new HeaderToneController((host,name)->targets.get(name));}
+        ink=new HeaderToneController((host,name)->targets.containsKey(name)?Collections.singletonList(targets.get(name)):Collections.emptyList());}
     @After public void close(){ink.clear();activity.finish();}
     private TextView add(String id,int color){TextView t=new TextView(activity);t.setTextColor(color);root.addView(t);targets.put(id,t);return t;}
     private void draw(){root.getViewTreeObserver().dispatchOnPreDraw();}
@@ -64,17 +64,17 @@ public class HeaderToneControllerTest {
     /** A weak change (near the boundary): one contrary sample is not enough; the confirming one moves the ink. */
     @Test public void realBackdropChangeIsConfirmedThenAnimatedBothWays() throws Exception {
         TextView clock=add("header_clock",0xffffffff);root.layout(0,0,500,400);clock.layout(0,0,100,50);
-        ink.update(root,grid(.7f,.7f,1));assertEquals(0xff1d1d1d,clock.getCurrentTextColor());
-        idle(500);ink.update(root,grid(.4f,.4f,1));assertEquals("unconfirmed",0xff1d1d1d,clock.getCurrentTextColor());
-        idle(200);ink.update(root,grid(.4f,.4f,1));
+        ink.update(root,grid(.77f,.77f,1));assertEquals(0xff1d1d1d,clock.getCurrentTextColor());
+        idle(500);ink.update(root,grid(.63f,.63f,1));assertEquals("unconfirmed",0xff1d1d1d,clock.getCurrentTextColor());
+        idle(200);ink.update(root,grid(.63f,.63f,1));
         // Confirmed: a transition from the colour on screen, not a jump.
         assertTrue(InkAnimator.running(clock));assertEquals(0xff1d1d1d,clock.getCurrentTextColor());
         idle(400);assertFalse(InkAnimator.running(clock));assertEquals(0xffffffff,clock.getCurrentTextColor());
         // Noise: a single weak light reading between dark ones changes nothing.
-        idle(500);ink.update(root,grid(.7f,.7f,1));idle(200);ink.update(root,grid(.4f,.4f,1));idle(400);
+        idle(500);ink.update(root,grid(.77f,.77f,1));idle(200);ink.update(root,grid(.63f,.63f,1));idle(400);
         assertEquals(0xffffffff,clock.getCurrentTextColor());
         // And back to light.
-        idle(500);ink.update(root,grid(.7f,.7f,1));idle(200);ink.update(root,grid(.7f,.7f,1));idle(400);
+        idle(500);ink.update(root,grid(.77f,.77f,1));idle(200);ink.update(root,grid(.77f,.77f,1));idle(400);
         assertEquals(0xff1d1d1d,clock.getCurrentTextColor());
     }
     @Test public void invalidUnlaidOutAndMissingSamplesLeaveNativeInk() throws Exception {
@@ -127,5 +127,68 @@ public class HeaderToneControllerTest {
         assertEquals(0xffeeeeee,date.getCurrentTextColor());
         idle(1600);
         assertEquals(0xffeeeeee,date.getCurrentTextColor());
+    }
+    /** The status icons (ImageViews and a Compose battery) follow the labels and go back to native. */
+    @Test public void statusIconsInvertWithTheLabelsAndAreRestored() throws Exception {
+        TextView carrier=add("shade_carrier_text",0xffffffff);android.view.View bar=bar();
+        root.layout(0,0,500,400);carrier.layout(0,0,100,50);
+        ink.update(root,grid(1,1,1));
+        assertEquals(0xff1d1d1d,carrier.getCurrentTextColor());assertEquals(HeaderToneController.Icons.INVERTED,icons().shown());
+        idle(500);ink.update(root,grid(0,0,1));idle(400);
+        assertEquals(HeaderToneController.Icons.NATIVE,icons().shown());
+        idle(500);ink.update(root,grid(1,1,1));idle(400);
+        HeaderToneController.Icons held=icons();assertEquals(HeaderToneController.Icons.INVERTED,held.shown());
+        ink.clear();assertEquals(HeaderToneController.Icons.NATIVE,held.shown());assertNull(icons());assertSame(bar,targets.get("shade_header_system_icons"));
+    }
+    /** A header Samsung already draws dark (light theme) is not inverted on white, only on a dark scene. */
+    @Test public void nativeDarkIconsAreInvertedOnlyOverADarkScene() throws Exception {
+        TextView carrier=add("shade_carrier_text",0xff111111);bar();
+        root.layout(0,0,500,400);carrier.layout(0,0,100,50);
+        ink.update(root,grid(1,1,1));assertEquals(HeaderToneController.Icons.NATIVE,icons().shown());
+        ink.clear();ink.update(root,grid(0,0,2));assertEquals(HeaderToneController.Icons.INVERTED,icons().shown());
+    }
+    /** White to the dark ink, black to white; a green battery stays green. */
+    @Test public void iconMatrixSwapsLightAndDarkAndKeepsChroma(){
+        float[] m=HeaderToneController.Icons.matrix(1f);
+        for(float c:apply(m,255,255,255))assertEquals(29,c,.6f);
+        for(float c:apply(m,0,0,0))assertEquals(255,c,.6f);
+        float[] green=apply(m,40,200,80);assertEquals(160,green[1]-green[0],.6f);assertTrue(green[1]>green[2]);
+        assertArrayEquals(new float[]{40,200,80},apply(HeaderToneController.Icons.matrix(0f),40,200,80),.01f);
+    }
+    /** A saturated orange (luma .6) keeps white; a panel dim that darkens white keeps it too. */
+    @Test public void whiteStaysWhereItReads() throws Exception {
+        TextView clock=add("header_clock",0xffffffff);root.layout(0,0,500,400);clock.layout(0,0,100,50);
+        ink.update(root,grid(.6f,.6f,1));assertEquals(0xffffffff,clock.getCurrentTextColor());
+        ink.clear();ink.update(root,grid(1,1,2),.42f);assertEquals(0xffffffff,clock.getCurrentTextColor());
+    }
+    private android.view.View bar(){android.view.View v=new FrameLayout(activity);root.addView(v);targets.put("shade_header_system_icons",v);return v;}
+    private HeaderToneController.Icons icons() throws Exception {
+        java.lang.reflect.Field f=HeaderToneController.class.getDeclaredField("icons");f.setAccessible(true);
+        List<?> l=(List<?>)f.get(ink);
+        return l.isEmpty()?null:(HeaderToneController.Icons)l.get(0);
+    }
+    private static float[] apply(float[] m,float r,float g,float b){
+        float[] out=new float[3];
+        for(int i=0;i<3;i++)out[i]=m[i*5]*r+m[i*5+1]*g+m[i*5+2]*b+m[i*5+4];
+        return out;
+    }
+    /** The device's panel: a hidden header comes first in the tree, with the ids of the drawn one. */
+    @Test public void theDrawnClockIsInkedNotOnlyTheHiddenCopyBeforeIt() throws Exception {
+        final int id=0x7f990001,rows=0x7f990002;
+        TextView hidden=add("a",0xffffffff),drawn=add("b",0xffffffff);hidden.setId(id);drawn.setId(id);
+        FrameLayout stack=new FrameLayout(activity);stack.setId(rows);root.addView(stack);
+        TextView inRow=new TextView(activity);inRow.setId(id);stack.addView(inRow);
+        hidden.setVisibility(android.view.View.GONE);
+        assertSame(hidden,root.findViewById(id));
+        HeaderToneController real=new HeaderToneController((host,name)->{
+            List<android.view.View> l=new ArrayList<>();
+            if(name.equals("header_clock"))HeaderToneController.collect(host,id,rows,l);
+            return l;
+        });
+        root.layout(0,0,500,400);hidden.layout(0,200,100,250);drawn.layout(0,0,100,50);
+        // White only behind the drawn clock: the hidden copy's place does not vote.
+        real.update(root,grid(1,0,1));
+        assertEquals(0xff1d1d1d,drawn.getCurrentTextColor());assertEquals(0,inRow.getCurrentTextColor()&0xffffff);
+        real.clear();assertEquals(0xffffffff,drawn.getCurrentTextColor());
     }
 }

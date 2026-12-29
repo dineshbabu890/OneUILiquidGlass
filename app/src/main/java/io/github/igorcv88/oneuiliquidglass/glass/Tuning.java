@@ -384,7 +384,7 @@ public final class Tuning {
     public final int shadeScaleVeil;
     /** Each shade card measures its own band (debug.oulg.shadelocal=1) instead of the whole screen. */
     public final boolean shadeLocal;
-    /** Black over the shade window's blur over a light app in the dark theme (debug.oulg.paneldim, alpha 0-0.4). */
+    /** Fixed minimum of black over the shade window's blur (debug.oulg.paneldim, alpha 0-0.4); ShadeNeedDim adds what light text needs. */
     public final float panelDim;
     /**
      * PR 235 R5 (debug.oulg.paneldimramp, ms, default 240, live): the panel dim's onset after the
@@ -418,6 +418,10 @@ public final class Tuning {
      * Below 9 the compositor's profile-1 lighting is not assumed: the edge shader keeps its own.
      */
     public final int sfOptics;
+    /** The compositor lens' blur disc on a resting lock-screen card, px (LockedPullBlur). */
+    public final float kgDisc;
+    /** The light the compositor's lock-screen material puts on a card's body (LockedPullBody). */
+    public final LockedPullBody kgBody;
     /**
      * Unlocked-shade refraction, experimental (debug.oulg.shaderefract, default off): unlocked Notification
      * Shade cards carry profile 2 with a blur region of {@link #shadeRefractRadius} px, which a
@@ -428,7 +432,7 @@ public final class Tuning {
     /**
      * Region blur radius of a refracted shade card (debug.oulg.shaderefractradius, 0 or 10-40, live).
      * 0 (default, optics 28): automatic, see {@link SemBlurBridge#shadeRegionRadius}: the native path
-     * (sf.srfilter 0) takes the panel's own settled radius, the disc path (sf.srfilter 1) 12 px. 1-9 is
+     * (sf.srfilter 0) takes 10 px over the already blurred panel, the disc path (sf.srfilter 1) 12 px. 1-9 is
      * raised to 10: at 10 px or more RenderEngine draws one blurred texture, which the rewrite refracts,
      * instead of its crossfade with the sharp input.
      */
@@ -436,7 +440,7 @@ public final class Tuning {
     /**
      * PR 236 follow-up (debug.oulg.shadecardradius, live): a refracting card's own region radius while
      * the structure operator is compiled (st:1, native filter). Negative: the panel's settled radius,
-     * as R5e (-1, the default). 0-60: that radius, never below 10. The card's region blurs an image that already holds the panel's blur
+     * as R5e (the default until 28/12/2026). 0-60: that radius, never below 10 (10, the default). The card's region blurs an image that already holds the panel's blur
      * (A3: sigma_eff^2 = sigma_panel^2 + sigma_card^2), so the matched radius gives the card about 1.4x
      * the panel's sigma; 10 is the radius closest to the panel's own blur.
      */
@@ -524,6 +528,17 @@ public final class Tuning {
      * the glass. A change shows at the next measure of each notification.
      */
     public final float headerGap;
+    /**
+     * Minimum height in dp of a notification card (debug.oulg.cardminheight, default 80, 0 native, at
+     * most 120), so single-row cards are not capsules;
+     * above 0 the collapsed text may also take three lines. Layout only, applied at the next measure.
+     */
+    public final float cardMinHeight;
+    /**
+     * Corner radius in dp of notification cards (debug.oulg.cardradius, default 28.5, 0 native). The
+     * hook uses at least 16 dp: a radius of 42 px or less carries no compositor tag, so no lens.
+     */
+    public final float cardRadius;
     /** Energy policy (docs/OULG_UI_PLAN/ENERGY_POLICY.md): 0 never pauses the glass, 1 pauses it below the limit. */
     public final int energyMode;
     /** Battery percent at or below which the glass pauses, 5-50. */
@@ -659,7 +674,7 @@ public final class Tuning {
         kgRim = clamp(number("kgrim", 2f), 0f, 4f);
         kgGlint = clamp(number("kgglint", 0.10f), 0f, 1f);
         textSwap = number("textswap", 1f) >= 1f;
-        headerTone = number("headertone", 0f) >= 1f;
+        headerTone = number("headertone", 1f) >= 1f;
         iconTone = number("icontone", 1f) >= 1f;
         iconMode = io.github.igorcv88.oneuiliquidglass.config.NotificationIconPolicy.mode(number("iconmode", 1f));
         notificationIconScale = clamp(number("iconcardsize", .76f), .40f, 1f);
@@ -686,7 +701,7 @@ public final class Tuning {
         shadeSampleMs = Math.round(Math.max(100f, Math.min(900f, number("shadesample", 250f))));
         orphanDraw = number("orphandraw", 1f) >= 1f;
         shadeLocal = number("shadelocal", 0f) >= 1f;
-        panelDim = clamp(number("paneldim", 0.08f), 0f, 0.4f);
+        panelDim = clamp(number("paneldim", 0f), 0f, 0.4f);
         shadeHdr = number("shadehdr", 1f) >= 1f;
         panelDimRampMs = Math.round(finiteClamp(number("paneldimramp", DimRamp.DEFAULT_MS), 0f, DimRamp.MAX_MS, DimRamp.DEFAULT_MS));
         panelBlurCap = Math.round(clamp(number("panelblurcap", 70f), -1f, 400f));
@@ -701,9 +716,20 @@ public final class Tuning {
         qsGlint = clamp(number("qs.glint", 0f), 0f, 1f);
         shadeScaleVeil = Math.round(Math.max(0f, Math.min(255f, number("shadescaleveil", 115f))));
         sfOptics = Math.round(clamp(number("sf.optics", 0f), 0f, 1000f));
+        boolean kgClear = LockedPullBlur.clear((int) number("sf.kgclear", 0f), kgLens >= 0f ? kgLens : sfLens);
+        kgBody = !sfRefract || sfOptics <= 0 ? LockedPullBody.none() : kgClear
+                ? LockedPullBody.clear(finiteClamp(number("sf.kcveil", 0.04f), 0f, 0.2f, 0.04f), finiteClamp(number("sf.kclevel", 0.85f), 0.1f, 0.85f, 0.85f),
+                        finiteClamp(number("sf.kcknee", 0f), 0f, 0.6f, 0f), finiteClamp(number("sf.kcdim", 0f), 0f, 0.3f, 0f),
+                        finiteClamp(number("sf.kclift", 0f), 0f, 2f, 0f))
+                : LockedPullBody.base(finiteClamp(number("sf.kgflat", 0.50f), 0f, 1f, 0.50f), finiteClamp(number("sf.kgflatcap", 0.22f), 0f, 1f, 0.22f),
+                        finiteClamp(number("sf.kglevel", 0.85f), 0f, 1f, 0.85f), finiteClamp(number("sf.kgtone", 0f), 0f, 1f, 0f),
+                        finiteClamp(number("sf.kgcoredim", 0f), 0f, 1f, 0f));
+        kgDisc = LockedPullBlur.disc(sfRefract && sfOptics > 0, kgClear,
+                finiteClamp(number("sf.kccore", 24f), 0f, 48f, 24f), finiteClamp(number("sf.kgcore", 80f), 0f, 128f, 80f),
+                finiteClamp(number("sf.kgcorecap", 48f), 0f, 128f, 48f), finiteClamp(number("sf.kgblur", 1f), 0f, 2f, 1f));
         shadeRefract = number("shaderefract", 0f) >= 1f;
         shadeRefractRadius = refractRadius(number("shaderefractradius", 0f));
-        shadeCardRadius = cardRadius(number("shadecardradius", -1f));
+        shadeCardRadius = cardRadius(number("shadecardradius", 10f));
         shadeRefractDiag = number("shaderefractdiag", 0f) >= 1f;
         sfShadeDim = finiteClamp(number("sf.srdim", 0.08f), 0f, 0.3f, 0.08f);
         String sfClearState = prop("sf.clear", "");
@@ -729,6 +755,8 @@ public final class Tuning {
         sfQsStruct = compiledQsStruct(sfClearState);
         shadeStructPanel = number("shadestructpanel", 1f) >= 1f;
         headerGap = clamp(number("headergap", 7f), 0f, 8f);
+        cardRadius = clamp(number("cardradius", 28.5f), 0f, 36f);
+        cardMinHeight = clamp(number("cardminheight", 80f), 0f, 120f);
         energyMode = Math.round(clamp(number("energymode", 0f), 0f, 1f));
         energyThreshold = Math.round(clamp(number("energythreshold", 20f), 5f, 50f));
         energyHysteresis = Math.round(clamp(number("energyhysteresis", 5f), 2f, 15f));
@@ -846,7 +874,7 @@ public final class Tuning {
         return "backdrop=" + backdrop + " profile=" + profile + " lens=" + lens + " rimhz=" + rimHz + " rimblur=" + rimBlur
                 + " refract=" + refract + " ior=" + ior + " blur=" + blur + " sat=" + saturation
                 + " disp=" + dispersion + " hz=" + hz + " hzkg=" + keyguardHz + " tint=" + tintAlpha
-                + " semradius=" + semRadius + " semradiuslens=" + semRadiusLens + " sflens=" + sfLens + " semcurve=" + semCurve + " semalpha=" + semAlpha + " semshape=" + semShape + " shadeblur=" + shadeBlur + " sfrefract=" + sfRefract + " live=" + live + " liveradius=" + liveRadius + " liveshaderadius=" + liveShadeRadius + " liveoptics=" + liveOptics + " livesheen=" + liveSheen + " liveglint=" + liveGlint + " shadeglint=" + shadeGlint + " livelens=" + liveLens + " lensmaxage=" + lensMaxAge + " lenssettle=" + lensSettle + " lensgate=" + lensGate + " lenstransition=" + lensTransition + " kgblurpath=" + kgBlurPath + " shadeblurpath=" + shadeBlurPath + " hublurpath=" + huBlurPath + " shadefadecut=" + shadeFadeCut + " hufadecut=" + huFadeCut + " kgblurradius=" + kgBlurRadius + " pillglass=" + pillGlass + " pillblur=" + pillBlur + " kgoptics=" + kgOptics + " huoptics=" + huOptics + " kglens=" + kgLens + " shadetone=" + shadeTone + " shadeveil=" + shadeVeil + " shadeadaptive=" + shadeAdaptive + " shadecap=" + shadeCap + " shadelift=" + shadeLift + " veilmax=" + veilMax + " shadeveilshare=" + shadeVeilShare + " stylelo=" + styleLo + " stylehi=" + styleHi + " lightglass=" + lightGlass + " lighttone=" + Integer.toHexString(lightTone) + " lightedge=" + lightEdge + " lightoutline=" + lightOutline + " shadelightglass=" + shadeLightGlass + " shadedarkglass=" + shadeDarkGlass + " livedarkalpha=" + liveDarkAlpha + " livedarkfill=" + liveDarkFill + " liverim=" + liveRim + " kgdarkalpha=" + kgDarkAlpha + " kgdarkfill=" + kgDarkFill + " kgrim=" + kgRim + " kgglint=" + kgGlint + " textswap=" + textSwap + " headertone=" + headerTone + " icontone=" + iconTone + " popuptone=" + popupTone + " popuplock=" + popupLock + " orphandraw=" + orphanDraw + " shadescaleveil=" + shadeScaleVeil + " shadelocal=" + shadeLocal + " paneldim=" + panelDim + " paneldimramp=" + panelDimRampMs + " shadehdr=" + shadeHdr + " panelblurcap=" + panelBlurCap + " panelnativegray=" + panelNativeGray + " panelcolor=" + Integer.toHexString(panelColor) + " sfoptics=" + sfOptics + " shaderefract=" + shadeRefract + " shaderefractradius=" + shadeRefractRadius + " shadecardradius=" + shadeCardRadius + " sfshadefilter=" + sfShadeFilter + " sfshaderim=" + sfShadeRim + " shaderefractdiag=" + shadeRefractDiag + " sfshaderefract=" + sfShadeRefract + " kgwinblur=" + kgWinBlur + " headergap=" + headerGap + " perf=" + perf + " trace=" + trace + " mediaart=" + mediaArt + " qsmediaart=" + qsMediaArt + " edgepremul=" + edgePremulMode
+                + " semradius=" + semRadius + " semradiuslens=" + semRadiusLens + " sflens=" + sfLens + " semcurve=" + semCurve + " semalpha=" + semAlpha + " semshape=" + semShape + " shadeblur=" + shadeBlur + " sfrefract=" + sfRefract + " live=" + live + " liveradius=" + liveRadius + " liveshaderadius=" + liveShadeRadius + " liveoptics=" + liveOptics + " livesheen=" + liveSheen + " liveglint=" + liveGlint + " shadeglint=" + shadeGlint + " livelens=" + liveLens + " lensmaxage=" + lensMaxAge + " lenssettle=" + lensSettle + " lensgate=" + lensGate + " lenstransition=" + lensTransition + " kgblurpath=" + kgBlurPath + " shadeblurpath=" + shadeBlurPath + " hublurpath=" + huBlurPath + " shadefadecut=" + shadeFadeCut + " hufadecut=" + huFadeCut + " kgblurradius=" + kgBlurRadius + " pillglass=" + pillGlass + " pillblur=" + pillBlur + " kgoptics=" + kgOptics + " huoptics=" + huOptics + " kglens=" + kgLens + " shadetone=" + shadeTone + " shadeveil=" + shadeVeil + " shadeadaptive=" + shadeAdaptive + " shadecap=" + shadeCap + " shadelift=" + shadeLift + " veilmax=" + veilMax + " shadeveilshare=" + shadeVeilShare + " stylelo=" + styleLo + " stylehi=" + styleHi + " lightglass=" + lightGlass + " lighttone=" + Integer.toHexString(lightTone) + " lightedge=" + lightEdge + " lightoutline=" + lightOutline + " shadelightglass=" + shadeLightGlass + " shadedarkglass=" + shadeDarkGlass + " livedarkalpha=" + liveDarkAlpha + " livedarkfill=" + liveDarkFill + " liverim=" + liveRim + " kgdarkalpha=" + kgDarkAlpha + " kgdarkfill=" + kgDarkFill + " kgrim=" + kgRim + " kgglint=" + kgGlint + " textswap=" + textSwap + " headertone=" + headerTone + " icontone=" + iconTone + " popuptone=" + popupTone + " popuplock=" + popupLock + " orphandraw=" + orphanDraw + " shadescaleveil=" + shadeScaleVeil + " shadelocal=" + shadeLocal + " paneldim=" + panelDim + " paneldimramp=" + panelDimRampMs + " shadehdr=" + shadeHdr + " panelblurcap=" + panelBlurCap + " panelnativegray=" + panelNativeGray + " panelcolor=" + Integer.toHexString(panelColor) + " sfoptics=" + sfOptics + " kgdisc=" + kgDisc + " shaderefract=" + shadeRefract + " shaderefractradius=" + shadeRefractRadius + " shadecardradius=" + shadeCardRadius + " sfshadefilter=" + sfShadeFilter + " sfshaderim=" + sfShadeRim + " shaderefractdiag=" + shadeRefractDiag + " sfshaderefract=" + sfShadeRefract + " kgwinblur=" + kgWinBlur + " headergap=" + headerGap + " cardminheight=" + cardMinHeight + " cardradius=" + cardRadius + " perf=" + perf + " trace=" + trace + " mediaart=" + mediaArt + " qsmediaart=" + qsMediaArt + " edgepremul=" + edgePremulMode
                 + " iconmode=" + iconMode + " iconcardsize=" + notificationIconScale
                 + " statusiconsize=" + statusIconScale + " statusmaxicons=" + statusMaxIcons
                 + " iconinkmode=" + notificationIconInkMode + " statusinkmode=" + statusIconInkMode

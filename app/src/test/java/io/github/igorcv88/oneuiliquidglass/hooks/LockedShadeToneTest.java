@@ -6,6 +6,7 @@ import static org.junit.Assert.assertTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Paths;
+import io.github.igorcv88.oneuiliquidglass.glass.MaterialResolver;
 import org.junit.Test;
 
 /** The locked shade's tone routing (LockedShadeTone) and what a locked opening may touch. */
@@ -88,16 +89,24 @@ public class LockedShadeToneTest {
     @Test public void theCardDecisionsReadTheSurfaceBar() throws Exception {
         String src = new String(Files.readAllBytes(Paths.get(
                 "src/main/java/io/github/igorcv88/oneuiliquidglass/hooks/HeadsUpHooks.java")), "UTF-8");
-        assertTrue(src.contains("MaterialResolver.surface(surfaceBar(), pill, isHeadsUp(), shadeExpanded)"));
-        assertTrue(src.contains("MaterialResolver.p3Compat(surfaceBar(), pill, p3Enabled, mode)"));
-        assertTrue(src.contains("MaterialResolver.hdrRatio(surfaceBar(), pill, ratio)"));
-        assertTrue(src.contains("MaterialResolver.backdropSurface(surfaceBar(), pill, shadeExpanded,"));
+        assertTrue(src.contains("MaterialResolver.surface(cardBar(), pill, isHeadsUp(), shadeExpanded)"));
+        assertTrue(src.contains("MaterialResolver.p3Compat(cardBar(), pill, p3Enabled, mode)"));
+        assertTrue(src.contains("MaterialResolver.hdrRatio(cardBar(), pill, ratio)"));
+        assertTrue(src.contains("MaterialResolver.backdropSurface(cardBar(), pill, shadeExpanded,"));
+        assertTrue("one bar for the whole card", src.contains("LockedShadeTone.heldBar(holdsLock(), surfaceBar())"));
         assertTrue(src.contains("Eligibility.keyguardOptics(sb,"));
         assertTrue(src.contains("Eligibility.lens(sb, shadeExpanded, keyguard)"));
         assertTrue(src.contains("setPanelEngaged(LockedShadeTone.engagedRadius(panelOwnRadius));"));
         assertTrue(src.contains("if (t.shadeAdaptive && lockedShadeOpening()) { shadeTone(v); return; }"));
         // The panel's blur info itself is never withheld from SystemUI (R10 broke the clock that way).
         assertFalse(src.contains("p.args[0] = routePanelBlur("));
+    }
+
+    @Test public void onlyTheOpenShadeTeachesThePanelsFullRadius() {
+        assertTrue(LockedShadeTone.restsOpen(LOCKED, 47));
+        assertFalse("a pull held or let go half way", LockedShadeTone.restsOpen(KEYGUARD, 37));
+        assertFalse(LockedShadeTone.restsOpen(LOCKED, 0));
+        assertFalse(LockedShadeTone.restsOpen(SHADE, 47));
     }
 
     @Test public void barChangesUnderAnOpenShade() {
@@ -128,8 +137,8 @@ public class LockedShadeToneTest {
         assertTrue(src.contains("if (quickSettings != null && lockedOpenings != shadeOpens) quickSettings.shadeBackdrop(whole,"));
         // Round 11: the header and the panel dim follow the unlocked shade.
         assertTrue(src.contains("        headerTone(grid);\n"));
-        // PR239 WP3: on the ink-only route the unlocked text polarity never turns the dim on.
-        assertTrue(src.contains("            panelDim(shadeConfigEnabled() && Tuning.get().textSwap && shadeSwap() && (lockedOpening || !inkRoute()));"));
+        // On the ink-only route the unlocked panel follows the text's need, never the polarity's swap.
+        assertTrue(src.contains("        if (!lockedOpening && inkRoute()) needDim(inkEvidence(grid, new float[2]), \"legibility\".equals(state));"));
         assertFalse(src.contains("if (!lockedOpening) headerTone(grid);"));
         // Locked: the opening is marked locked before anything is adopted, takes the clock's
         // measurement of the wallpaper shown now (scene-checked), then its own capture, and returns
@@ -153,5 +162,36 @@ public class LockedShadeToneTest {
         org.junit.Assert.assertEquals(1f, LockedShadeTone.bodyWeight(0.95f, true), 0f);
         org.junit.Assert.assertEquals(0f, LockedShadeTone.bodyWeight(Float.NaN, true), 0f);
         org.junit.Assert.assertEquals(0f, LockedShadeTone.bodyWeight(0f, true), 0f);
+    }
+
+    /** 28/12/2026: the card keeps one material from the lock screen to the open shade over it. */
+    @Test public void lockCardIsHeldThroughThePullAndTheOpenShade() {
+        assertTrue(LockedShadeTone.holdsLock(true, false, false, true, true, false, true));
+        assertFalse("rest or unlocked", LockedShadeTone.holdsLock(false, false, false, true, true, false, true));
+        assertFalse("pill", LockedShadeTone.holdsLock(true, true, false, true, true, false, true));
+        assertFalse("media player", LockedShadeTone.holdsLock(true, false, true, true, true, false, true));
+        assertFalse("lock screen glass off", LockedShadeTone.holdsLock(true, false, false, false, true, false, true));
+        assertFalse("lock screen lens off", LockedShadeTone.holdsLock(true, false, false, true, false, false, true));
+        assertFalse("live mode", LockedShadeTone.holdsLock(true, false, false, true, true, true, true));
+        assertFalse("no compositor lens", LockedShadeTone.holdsLock(true, false, false, true, true, false, false));
+    }
+
+    /** Every resolver gives a held card what the card at rest gets, at both bars and for a stale row flag. */
+    @Test public void heldCardResolvesAsTheCardAtRest() {
+        Integer rest = Eligibility.BAR_KEYGUARD;
+        for (Boolean row : new Boolean[]{true, false, null}) {
+            Integer bar = LockedShadeTone.heldBar(true, Eligibility.BAR_SHADE);
+            Boolean kg = LockedShadeTone.heldRow(true, row, true);
+            for (Boolean hu : new Boolean[]{true, false}) {
+                assertEquals(MaterialResolver.surface(rest, false, hu, true), MaterialResolver.surface(bar, false, hu, true));
+                assertEquals(MaterialResolver.p3Compat(rest, false, true, 9), MaterialResolver.p3Compat(bar, false, true, 9));
+                assertTrue(Eligibility.keyguardOptics(bar, hu, true));
+            }
+            assertEquals(MaterialResolver.Surface.KEYGUARD, MaterialResolver.backdropSurface(bar, false, true, kg));
+            assertTrue(Eligibility.lens(bar, true, kg));
+            assertFalse(Eligibility.sharedBackdrop(true, kg, bar));
+        }
+        assertEquals(Integer.valueOf(Eligibility.BAR_SHADE), LockedShadeTone.heldBar(false, Eligibility.BAR_SHADE));
+        assertEquals(Boolean.FALSE, LockedShadeTone.heldRow(false, true, true));
     }
 }

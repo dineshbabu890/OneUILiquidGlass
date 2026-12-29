@@ -30,11 +30,27 @@ public final class GlassDrawable extends Drawable {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint brightBoundary = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private float shadeBrightEdge;
-    public void setShadeBrightEdge(float value) {
-        if (shadeBrightEdge == value) return;
-        shadeBrightEdge = value;
+    private float brightEdgeCap;
+    /**
+     * The unlocked shade's edge over a bright backdrop: shadecap turns it on, 0 off (every other
+     * surface). How much of it applies follows this card's eased backdrop at each draw (brightEdge), on
+     * every edge route, not only PLUS.
+     */
+    public void setShadeBrightEdge(float cap) {
+        if (brightEdgeCap == cap) return;
+        brightEdgeCap = cap;
         invalidateSelf();
+    }
+    private final float[] brightUnder = new float[3];
+    /** This draw's share of the bright-backdrop edge (0-1); fills brightUnder with the body it adds to. */
+    private float brightEdge() {
+        if (!(brightEdgeCap > 0f)) return 0f;
+        if (bodyRamp.known()) bodyRamp.backdrop(android.os.SystemClock.uptimeMillis(), brightUnder);
+        else if (hasMeasuredUnder) System.arraycopy(measuredUnder, 0, brightUnder, 0, 3);
+        else return 0f;
+        float share = ShadePerceptualPolicy.brightEdge(BodyLift.luma(brightUnder[0], brightUnder[1], brightUnder[2]), brightEdgeCap);
+        BodyLift.body(brightUnder, bodyLayers, brightUnder);
+        return share;
     }
 
     private final Path clip = new Path();
@@ -143,6 +159,15 @@ public final class GlassDrawable extends Drawable {
     public void setNotificationLineBase(float base) {
         if (notificationLineBase != base) { notificationLineBase = base; invalidateSelf(); }
     }
+    /**
+     * The contour of notification cards: the hairline thin and on the outline itself (off: ~5 px
+     * inside) and continuous corners ({@link CornerCurve}).
+     */
+    private boolean cardContour;
+    public void setCardContour(boolean outer) {
+        if (cardContour != outer) { cardContour = outer; invalidateSelf(); }
+    }
+    boolean cardContourForTest() { return cardContour; }
     float notificationLineBaseForTest() { return notificationLineBase; }
     /** Edge diffusion of the Java edge (gain 0: none): only untagged shade cards use it. */
     private float diffuseGain, diffuseReach = 16f;
@@ -305,6 +330,31 @@ public final class GlassDrawable extends Drawable {
         bodyLayers[1] = bodyFill;
         BodyLift.body(underBackdrop, bodyLayers, underBody);
     }
+    private long lockBodyAt = -1;
+    private final int[] lockLayers = new int[2];
+    /** The fill a lock-screen card draws in this theme; the shade's refractive cards draw none of their own. */
+    private int lockFill;
+    public void setLockFill(int fill) { if (lockFill != fill) { lockFill = fill; invalidateSelf(); } }
+    /**
+     * The shade over the lock screen: its cards carry the lock screen's body light (LockedPullBody), and
+     * lose it over BodyRamp.LATER_MS when the phone unlocks under the open shade. Returns whether that
+     * fade is running.
+     */
+    private boolean lockedBodyLight(long now, float[] next) {
+        if (!(backdrop instanceof BackgroundBlurBridge)) return false;
+        BackgroundBlurBridge bridge = (BackgroundBlurBridge) backdrop;
+        // The held lens lights the card itself; the light is only due when an unlock takes that lens away.
+        if (bridge.lockHeld()) { lockBodyAt = now; return false; }
+        boolean locked = bridge.lockedBody();
+        if (locked) lockBodyAt = now;
+        // Back on the lock screen the compositor lights the card: nothing is left here.
+        else if (lockBodyAt < 0 || keyguardSurface || bridge.lens()) { lockBodyAt = -1; return false; }
+        float weight = locked ? 1f : LockedPullBody.fade(now - lockBodyAt, BodyRamp.LATER_MS);
+        if (weight <= 0f) { lockBodyAt = -1; return false; }
+        lockLayers[0] = bridge.lockTint(); lockLayers[1] = lockFill;
+        Tuning.get().kgBody.blend(underBackdrop, lockLayers, underBody, weight, next);
+        return !locked;
+    }
     private boolean bodyReported;
     /** This draw's body light: the eased measured inputs under the colours drawn now (veil, fill). */
     private void updateBodyLight(int bodyFill) {
@@ -327,6 +377,7 @@ public final class GlassDrawable extends Drawable {
                 BodyLift.limitHighlights(next, BodyLift.luma(bodyGrey[0], bodyGrey[1], bodyGrey[2]));
             }
         }
+        if (lockedBodyLight(now, next)) easing = true;
         System.arraycopy(next, 0, bodyLight, 0, 3);
         if (easing) { if (bodyInvalidator != null) bodyInvalidator.run(); else invalidateSelf(); }
         else if (!bodyReported && Probe.trace) {
@@ -453,7 +504,7 @@ public final class GlassDrawable extends Drawable {
         int save = canvas.save();
         try {
             Rect bounds = getBounds(); rect.set(bounds);
-            clip.reset(); clip.addRoundRect(rect, radii, Path.Direction.CW);
+            clip.reset(); clip.addRoundRect(rect, clipRadii(), Path.Direction.CW);
             canvas.clipPath(clip);
             if (refract != null && backdrop instanceof SampledBackdrop && drawSampled(canvas, bounds)) {
                 if (backdrop instanceof HybridBackdrop) {
@@ -493,11 +544,14 @@ public final class GlassDrawable extends Drawable {
             if (!drawHdrEdge(canvas, bounds) && shader != null && !compositorLit) {
                 edgeUniforms(shader, bounds);
                 canvas.drawRect(rect, paint);
-                if (shadeBrightEdge > 0f && edgeRoute(false).plus) {
+                // Only over a near-white body, where an added line has almost nothing left to show with.
+                float white = Math.min(1f, Math.max(0f, (BodyLift.luma(underBody[0], underBody[1], underBody[2]) - .70f) / .15f));
+                float shadeBrightEdge = brightEdge();
+                if (shadeBrightEdge * white > 0f && edgeRoute(false).plus) {
                     brightBoundary.setStyle(Paint.Style.STROKE);
                     brightBoundary.setStrokeWidth(GlassSpec.hairPx(spec.hairDp, density));
                     brightBoundary.setColor(0xff202020);
-                    brightBoundary.setAlpha(Math.min(255, Math.round(alpha * shadeBrightEdge * .085f * edgeChromaFactor())));
+                    brightBoundary.setAlpha(Math.min(255, Math.round(alpha * shadeBrightEdge * white * .085f * edgeChromaFactor())));
                     canvas.drawPath(clip, brightBoundary);
                 }
                 if (!reportedEdgeDraw && Probe.trace) {
@@ -602,7 +656,7 @@ public final class GlassDrawable extends Drawable {
         try {
             rect.set(bounds);
             clip.reset();
-            clip.addRoundRect(rect, radii, Path.Direction.CW);
+            clip.addRoundRect(rect, clipRadii(), Path.Direction.CW);
             canvas.clipPath(clip);
             opticsOnly = true;
             try { edgeUniforms(shader, bounds, directionalCornerWrap); }
@@ -615,6 +669,14 @@ public final class GlassDrawable extends Drawable {
             paint.setShader(null);
             return false;
         } finally { canvas.restoreToCount(save); }
+    }
+
+    private final float[] smoothExtent = new float[4], smoothExponent = new float[4], smoothClip = new float[8];
+    /** The clip stays a plain round rect (cheap in Skia); the shader's own coverage draws the curve inside it. */
+    private float[] clipRadii() {
+        if (!cardContour) return radii;
+        for (int i = 0; i < 8; i++) smoothClip[i] = radii[i] * CornerCurve.CLIP;
+        return smoothClip;
     }
 
     private void drawPressed(Canvas canvas) {
@@ -637,6 +699,14 @@ public final class GlassDrawable extends Drawable {
         s.setFloatUniform("size", (float) bounds.width(), (float) bounds.height());
         s.setFloatUniform("origin", (float) bounds.left, (float) bounds.top);
         s.setFloatUniform("corners", radii[0], radii[2], radii[4], radii[6]);
+        float half = Math.min(bounds.width(), bounds.height()) / 2f;
+        for (int i = 0; i < 4; i++) {
+            float r = Math.min(radii[2 * i], half);
+            smoothExtent[i] = cardContour ? CornerCurve.extent(r, half) : 0f;
+            smoothExponent[i] = CornerCurve.exponent(r, smoothExtent[i]);
+        }
+        s.setFloatUniform("smoothExtent", smoothExtent);
+        s.setFloatUniform("smoothExponent", smoothExponent);
         s.setFloatUniform("bevel", GlassSpec.bevelPx(spec.rimDp, density, bounds.width(), bounds.height()));
         s.setFloatUniform("hair", GlassSpec.hairPx(spec.hairDp, density));
         s.setFloatUniform("fringe", spec.fringe);
@@ -653,8 +723,6 @@ public final class GlassDrawable extends Drawable {
         if (s == shader) {
             s.setFloatUniform("edgePremulSafe", route.premulSafe ? 1f : 0f);
             s.setFloatUniform("edgeBrightness", route.brightness);
-            s.setFloatUniform("brightShade", route.plus ? shadeBrightEdge : 0f);
-            s.setFloatUniform("brightShadeUnder", underBody[0], underBody[1], underBody[2]);
             // Mode 2 preserves additive highlights without relying on invalid RGB/alpha.
             // This affects only the edge paint, not the whole display or blur layers.
             paint.setBlendMode(route.plus
@@ -665,10 +733,16 @@ public final class GlassDrawable extends Drawable {
         float edgeGain = edgeChromaFactor();
         s.setFloatUniform("notificationLineGain", notificationLineGain * edgeGain);
         s.setFloatUniform("notificationLineBase", notificationLineBase * edgeGain);
-        float bright = s == shader && route.plus ? shadeBrightEdge : 0f;
+        s.setFloatUniform("edgeLineOuter", cardContour ? 1f : 0f);
+        float bright = s == shader || s == hdrShader ? brightEdge() : 0f;
+        if (s == shader || s == hdrShader) {
+            s.setFloatUniform("brightShade", bright);
+            s.setFloatUniform("brightShadeUnder", brightUnder[0], brightUnder[1], brightUnder[2]);
+        }
         s.setFloatUniform("diffuseGain", diffuseGain * (1f - .75f * bright) * edgeGain);
         s.setFloatUniform("diffuseReach", diffuseReach * (1f - .5f * bright));
-        s.setFloatUniform("decor", edgeEnabled ? (live ? t.liveOptics : 1f) : 0f);
+        // The angular band beside the line thickened it over the top left third on a bright backdrop.
+        s.setFloatUniform("decor", edgeEnabled ? (live ? t.liveOptics : 1f - .8f * bright) : 0f);
         s.setFloatUniform("live", edgeModelUniform(live, directionalCornerWrap));
         s.setFloatUniform("sheen", edgeEnabled && live ? t.liveSheen : 0f);
         // Match the approved Control Center rim: no duplicate opposed arc.

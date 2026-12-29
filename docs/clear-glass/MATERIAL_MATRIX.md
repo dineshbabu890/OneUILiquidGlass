@@ -50,6 +50,7 @@ Gerada por `MaterialMatrixTest` a partir de `Controls` e `GlassMaterial`. Não e
 | `sf.hcscrimmax` | Escurecimento nas áreas claras | Pop-up | Cor e contraste · advanced | clear | não | sim |
 | `sf.hclift` | Clareamento | Pop-up | Cor e contraste · standard | clear | não | sim |
 | `sf.hchlneutral` | Neutralidade dos realces | Pop-up | Cor e contraste · standard | clear | não | sim |
+| `sf.hcdisp` | Dispersão cromática da borda | Pop-up | Cor e contraste · advanced | clear | não | sim |
 | `sf.hcneutral` | Neutralização antiga (legado) | Pop-up | Cor e contraste · advanced | clear | não | sim |
 | `sf.kcfold` | Menisco | Bloqueio | Bordas e reflexos · standard | clear | não | sim |
 | `sf.kcband` | Largura da borda curva | Bloqueio | Bordas e reflexos · advanced | clear | não | sim |
@@ -66,6 +67,7 @@ Gerada por `MaterialMatrixTest` a partir de `Controls` e `GlassMaterial`. Não e
 | `sf.kcdim` | Escurecimento do vidro | Bloqueio | Cor e contraste · advanced | clear | não | sim |
 | `sf.kcknee` | Compressão de realces | Bloqueio | Cor e contraste · advanced | clear | não | sim |
 | `sf.kccool` | Tom frio do vidro | Bloqueio | Cor e contraste · advanced | clear | não | sim |
+| `sf.kcdisp` | Dispersão cromática da borda | Bloqueio | Cor e contraste · advanced | clear | não | sim |
 
 ## Comuns do compositor que continuam valendo no Transparente
 

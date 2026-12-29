@@ -77,7 +77,13 @@ final class IxDraw {
                     catch (Throwable t) { IxLog.line("IX_HOOK", "text=" + m + " error=" + t.getClass().getSimpleName()); }
                     continue;
                 }
-                if (IxGate.glass && !m.getName().equals("drawRoundRect") && !m.getName().equals("drawPath")) continue;
+                if (IxGate.glass && !m.getName().equals("drawRoundRect") && !m.getName().equals("drawPath")
+                        && !m.getName().equals("drawRect") && !m.getName().equals("drawBitmap")) continue;
+                if (IxGate.glass && m.getName().equals("drawBitmap")) {
+                    try { XposedBridge.hookMethod(m, ICON); text++; }
+                    catch (Throwable t) { IxLog.line("IX_HOOK", "icon=" + m + " error=" + t.getClass().getSimpleName()); }
+                    continue;
+                }
                 boolean draw = DRAW_OPS.contains(m.getName()), clipOp = CLIP_OPS.contains(m.getName());
                 if (!draw && !clipOp) continue;
                 try { XposedBridge.hookMethod(m, OP); canvas++; }
@@ -152,7 +158,17 @@ final class IxDraw {
             }
             if (IxGate.validation) IxLog.line("IX_OUTLINE_ABI", "outline=" + names.status(IxProbe.BACKGROUND_NODE + ".drawOutline") + " using=" + using);
         }
-        if (m == null) return;
+        if (IxGate.glass && background && names.status(IxProbe.BACKGROUND_NODE + ".drawOutline").equals("kept")) {
+            // Rectangular fills (the Miuix sheet's overscroll strip) have their own method there.
+            Method rect = names.methodOf(c.getClassLoader(), x -> x.getDeclaringClass() == c
+                    && x.getReturnType() == void.class && !Modifier.isStatic(x.getModifiers())
+                    && x.getParameterTypes().length == 1, IxProbe.BACKGROUND_NODE + ".drawRect");
+            if (rect != null) hookDraw(c, rect, false);
+        }
+        if (m != null) hookDraw(c, m, background);
+    }
+
+    private static void hookDraw(Class<?> c, Method m, boolean background) {
         synchronized (HOOKED_DRAW) {
             if (!HOOKED_DRAW.add(m)) return;
         }
@@ -250,10 +266,14 @@ final class IxDraw {
             IxWindows.Win w = current;
             if (w == null || !"dialog".equals(w.kind) || w.material == null) return;
             int ink = w.material.textInk();
-            if (ink == IxInk.UNKNOWN) return;
             Paint paint = paint(p.args);
             if (paint == null || paint.getShader() != null) return;
-            int native_ = paint.getColor(), inked = IxInk.text(ink, native_);
+            int native_ = paint.getColor();
+            Integer action = w.material.actionText(drawNodes, native_);
+            if (action == null && ink == IxInk.UNKNOWN) return;
+            if (action == null && w.material.keepsColours(drawNodes)) { textKept++; return; }
+            int inked = action != null ? action
+                    : w.material.badge(paint) ? IxSheet.badgeText(ink, native_) : IxInk.text(ink, native_);
             if (inked == native_) { textKept++; return; }
             p.setObjectExtra("ixTextColor", native_);
             paint.setColor(inked);
@@ -266,6 +286,32 @@ final class IxDraw {
             if (c == null) return;
             Paint paint = paint(p.args);
             if (paint != null) paint.setColor((Integer) c);
+        }
+    };
+
+    /**
+     * The Miuix sheet's icons (close, back, settings) in the same ink as its text: Compose draws a
+     * vector as a cached bitmap under a SRC_IN tint, which is swapped for this one call. Untinted
+     * bitmaps (the app's icon) are IxIcon's; other windows are left alone.
+     */
+    private static final XC_MethodHook ICON = new XC_MethodHook() {
+        @Override protected void beforeHookedMethod(MethodHookParam p) {
+            if (Looper.myLooper() != Looper.getMainLooper()) return;
+            IxWindows.Win w = current;
+            if (w == null || !w.material.sheet()) return;
+            Paint paint = paint(p.args);
+            if (paint == null || !(paint.getColorFilter() instanceof android.graphics.BlendModeColorFilter)) return;
+            android.graphics.BlendModeColorFilter f = (android.graphics.BlendModeColorFilter) paint.getColorFilter();
+            if (f.getMode() != android.graphics.BlendMode.SRC_IN || w.material.keepsColours(drawNodes)) return;
+            int inked = IxInk.text(w.material.textInk(), f.getColor());
+            if (inked == f.getColor()) return;
+            p.setObjectExtra("ixIconFilter", f);
+            paint.setColorFilter(new android.graphics.BlendModeColorFilter(inked, android.graphics.BlendMode.SRC_IN));
+        }
+        @Override protected void afterHookedMethod(MethodHookParam p) {
+            Object f = p.getObjectExtra("ixIconFilter");
+            Paint paint = f == null ? null : paint(p.args);
+            if (paint != null) paint.setColorFilter((android.graphics.ColorFilter) f);
         }
     };
 

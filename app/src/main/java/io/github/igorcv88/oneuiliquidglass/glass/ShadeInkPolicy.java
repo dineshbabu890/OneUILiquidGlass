@@ -398,8 +398,46 @@ public final class ShadeInkPolicy {
         }
     }
 
-    /** The admission of {@code other} against {@code nat} (see {@link #CATASTROPHIC}). */
+    /**
+     * 28/12/2026 (owner): the text's colour is the first answer and the panel's dim only the last
+     * (ShadeNeedDim). Where the native main text of some notification is at or below this contrast,
+     * i.e. where the dim would start, the other ink is taken if it reads (&ge; {@link #SEVERE}) on
+     * every notification. Judged on the cards alone, never on the rest of the shade.
+     */
+    public static final float RESCUE = 2.0f;
+    /** Slack of a rescue already applied: kept until the native ink reads or the other fails by this much. */
+    private static final float RESCUE_SLACK = 0.25f;
+
+    static boolean rescues(List<Card> cards, Ink nat, Ink other, float slack) {
+        Candidate n = evaluate(cards, nat), o = evaluate(cards, other);
+        if (!(n.coverage >= MIN_COVERAGE)) return false;
+        boolean needed = false;
+        for (int i = 0; i < cards.size(); i++) {
+            CardResult a = n.cards.get(i), b = o.cards.get(i);
+            if (!a.known) continue;
+            // The whole-capture stand-in (key 0) is not a notification.
+            if (a.key == 0 || !(b.main() >= SEVERE - slack)) return false;
+            needed |= a.main() <= RESCUE + slack;
+        }
+        return needed;
+    }
+
+    /** Whether {@code ink}'s main text does not read ({@link #RESCUE}) on some notification. */
+    static boolean unreadable(List<Card> cards, Ink ink) {
+        for (CardResult r : evaluate(cards, ink).cards) if (r.known() && r.key() != 0 && r.main() <= RESCUE) return true;
+        return false;
+    }
+
+    /** The admission of {@code other} against {@code nat} (see {@link #CATASTROPHIC} and {@link #RESCUE}). */
     public static Admission admission(List<Card> cards, Ink nat, Ink other, Scene scene) {
+        Admission a = strictAdmission(cards, nat, other, scene);
+        if (a.admitted || cards == null || !rescues(cards, nat, other, 0f)
+                || !rescues(perturbed(cards, -ROBUST_LSTAR), nat, other, RESCUE_SLACK)
+                || !rescues(perturbed(cards, ROBUST_LSTAR), nat, other, RESCUE_SLACK)) return a;
+        return new Admission(true, "rescue", a.sceneShare, a.catastrophicShare, a.nativeDeficit, a.otherDeficit);
+    }
+
+    private static Admission strictAdmission(List<Card> cards, Ink nat, Ink other, Scene scene) {
         Admission a = admit(cards, nat, other, scene, SCENE_SHARE, ADMIT_SHARE);
         if (!a.admitted) return a;
         for (float d : new float[]{-ROBUST_LSTAR, ROBUST_LSTAR}) {
@@ -426,7 +464,9 @@ public final class ShadeInkPolicy {
 
     /** Whether a held {@code other} ink is still admissible in the weaker sense of {@link #HOLD_SCENE_SHARE}. */
     public static Admission holdable(List<Card> cards, Ink nat, Ink other, Scene scene) {
-        return admit(cards, nat, other, scene, HOLD_SCENE_SHARE, 1e-6f);
+        Admission a = admit(cards, nat, other, scene, HOLD_SCENE_SHARE, 1e-6f);
+        if (a.admitted || cards == null || !rescues(cards, nat, other, RESCUE_SLACK)) return a;
+        return new Admission(true, "rescue", a.sceneShare, a.catastrophicShare, a.nativeDeficit, a.otherDeficit);
     }
 
     static Admission admit(List<Card> cards, Ink nat, Ink other, Scene scene, float sceneMin, float catMin) {
@@ -466,7 +506,7 @@ public final class ShadeInkPolicy {
         else if (nat.coverage < MIN_COVERAGE) { a = Admission.no("insufficient"); reason = "insufficient"; }
         else {
             a = admission(cards, nativeLight ? light : dark, nativeLight ? dark : light, scene);
-            reason = a.admitted ? "admit" : "native:" + a.why;
+            reason = !a.admitted ? "native:" + a.why : "rescue".equals(a.why) ? "rescue" : "admit";
         }
         boolean pick = a.admitted != nativeLight;
         Candidate c = pick ? l : d;

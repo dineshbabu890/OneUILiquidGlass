@@ -51,6 +51,39 @@ public final class Eligibility {
         return scaled || (fading && !(locked && waking));
     }
 
+    /**
+     * Whether a scaled row gives up its compositor region: a group's child drawn as a sliver under the
+     * collapsed group (0.92 x 1.0) and, outside the shade, any other row squeezed on one axis. A row
+     * scaled alike on both axes keeps it: the touch feedback (0.99) took the whole lens away, blur,
+     * refraction, body light and lit edge, for as long as the finger was down (28/12/2026 captures). So does
+     * a group's child off the shade: the card a collapsed group shows on the lock screen is its first child.
+     */
+    public static boolean suspendScaled(boolean groupChild, Integer surfaceBar, float sx, float sy) {
+        if (Math.abs(sx - 1f) <= 0.005f && Math.abs(sy - 1f) <= 0.005f) return false;
+        if (surfaceBar != null && surfaceBar == BAR_SHADE) return groupChild;
+        return Math.abs(sx - sy) > 0.005f;
+    }
+
+    /**
+     * The share of its lens a group's child shows while the group opens from the lock screen: 0 as a sliver
+     * under the card above, whole once half of it is out. {@code top} and {@code aboveBottom} are in the
+     * group's coordinates; {@code clipBottom} is what the group still cuts from it (a region is not cut).
+     */
+    public static float childExposure(float top, float height, float clipBottom, float aboveBottom) {
+        if (!(height > 0f)) return 1f;
+        float shown = (height - Math.max(0f, clipBottom) - Math.max(0f, aboveBottom - top)) / height;
+        return Math.max(0f, Math.min(1f, (shown - 0.125f) / 0.375f));
+    }
+
+    /**
+     * Whether a card of the expanded shade takes its blur from the drawable. A heads-up over an app keeps
+     * the Samsung path; over the lock screen its card is already on the drawable, and changing path when
+     * the pull begins rebuilt the material under the finger.
+     */
+    public static boolean shadeDrawable(Integer surfaceBar, Boolean expanded, boolean headsUp, boolean overLock) {
+        return surfaceBar != null && surfaceBar == BAR_SHADE && Boolean.TRUE.equals(expanded) && (!headsUp || overLock);
+    }
+
     public static boolean locked(Integer state) {
         return state != null && (state == BAR_KEYGUARD || state == BAR_SHADE_LOCKED);
     }

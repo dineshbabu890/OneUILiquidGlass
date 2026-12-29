@@ -11,6 +11,7 @@
     <string name="control_title_1a9d1f6ff979">Dynamic light reach</string>
     <string name="control_title_64202c3c0b38">Suppression reach</string>
     <string name="control_title_f328df3c4a08">Common veil\'s reach</string>
+    <string name="control_title_7a00ec765598">Minimum card height</string>
     <string name="control_title_dda782810a2f">Suppression samples</string>
     <string name="control_title_9cbee42ce9d4">Lock screen samples</string>
     <string name="control_title_e8d1e327dbeb">Pop-up samples</string>
@@ -27,6 +28,7 @@
     <string name="control_title_fe0c016c9945">Additive edge (P3 compatibility)</string>
     <string name="control_title_6e66817a4666">Edge over colourful backgrounds</string>
     <string name="control_title_afaf92def85d">Edge over neutral backgrounds</string>
+    <string name="control_title_4adf693cc680">Angular edge gleam</string>
     <string name="control_title_591efde78abf">Basal line brightness</string>
     <string name="control_title_65415d4c502d">Body brightness</string>
     <string name="control_title_9bb4558fb973">Body brightness on revisions</string>
@@ -37,11 +39,14 @@
     <string name="control_title_6953361f458b">Top sheen</string>
     <string name="control_title_0fd6485cb487">Detection cadence</string>
     <string name="control_title_2e1203abba9d">Brightening</string>
+    <string name="control_title_228e0b30cca6">Lockscreen Clear Glass in shade</string>
+    <string name="control_title_42b1a2cb5def">Lockscreen Clear Glass in Quick Settings</string>
     <string name="control_title_f7324c1f3dc3">Dim compensation</string>
     <string name="control_title_d4ce8bbac89b">Highlight compression</string>
     <string name="control_title_9c77baea15a5">Highlight suppression</string>
     <string name="control_title_e84d573deaa6">Body continuity with the panel</string>
     <string name="control_title_4e1de10ed349">Outline</string>
+    <string name="control_title_98fd68764ddd">Adaptive outer lip</string>
     <string name="control_title_34c73e681838">Fixed rim (comparison)</string>
     <string name="control_title_dbb84076451b">Luminous contour</string>
     <string name="control_title_f6b5fd505d01">Light glass outline</string>
@@ -100,6 +105,7 @@
     <string name="control_title_a331f7423850">Adaptive tile discs on light background</string>
     <string name="control_title_a71859c61189">Transparent off tile discs</string>
     <string name="control_title_e65caff58714">Chromatic dispersion</string>
+    <string name="control_title_f0ce0cf22110">Edge chromatic dispersion</string>
     <string name="control_title_92ce433b8f48">Color dispersion</string>
     <string name="control_title_961bf6780412">Dim onset</string>
     <string name="control_title_c738b653c021">Center darkening</string>
@@ -188,12 +194,14 @@
     <string name="control_title_67ece31d5b8e">Contour prism</string>
     <string name="control_title_0f2fb98bb549">Contrast protection</string>
     <string name="control_title_a8ebe8225ed9">Readability protection</string>
+    <string name="control_title_5bd0172b8ab8">Card corner radius</string>
     <string name="control_title_026dacd8a19a">Lock screen ramp</string>
     <string name="control_title_9d05336f2639">Pop-up ramp</string>
     <string name="control_title_02158a0292f3">Highlight</string>
     <string name="control_title_d8cf30be342a">Edge reflection</string>
     <string name="control_title_65567bcd59e7">Rim reflection</string>
     <string name="control_title_da7b2a0279cd">Extra capsule highlight</string>
+    <string name="control_title_d9f9a99345a0">Color-aware glint</string>
     <string name="control_title_6bd11abbf6ae">Edge refraction</string>
     <string name="control_title_aecfbcfc899f">Full lens refraction</string>
     <string name="control_title_2b4b1681d963">Diffuse center refraction</string>

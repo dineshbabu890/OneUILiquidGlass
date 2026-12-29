@@ -64,6 +64,7 @@ final class ControlOptions {
             case "Grade de teste": return R.string.control_option_9a216516ec5f;
             case "Híbrida": return R.string.control_option_31d64f897e37;
             case "Identifica os programas reescritos pela lente": return R.string.control_option_7fa186bd9a0b;
+            case "Igual ao bloqueio": return R.string.control_option_a787b7ac578c;
             case "Igual ao desfoque geral": return R.string.control_option_e723a958ac2a;
             case "Igual ao painel": return R.string.control_option_3a39d8f6e4dc;
             case "Igual ao pop-up": return R.string.control_option_3e59ff2f3f00;
@@ -78,6 +79,7 @@ final class ControlOptions {
             case "Luminância da borda": return R.string.control_option_18f5e7ca18f6;
             case "Mais seguro, some com mais frequência": return R.string.control_option_580a7b605fb0;
             case "Mantém a cor automática atual do sistema": return R.string.control_option_d0d686e5e4d9;
+            case "Mantém o brilho de borda padrão das cápsulas": return R.string.control_option_5b60575389d0;
             case "Mantém os ícones como o sistema os desenhou": return R.string.control_option_b6339a07c37d;
             case "Mapa de tons da lente": return R.string.control_option_26f136eba6ff;
             case "Mapa verde da luz local na borda do bloqueio": return R.string.control_option_d08dd5f2deae;
@@ -117,6 +119,7 @@ final class ControlOptions {
             case "Região inteira já no primeiro quadro": return R.string.control_option_326b1b817735;
             case "Remove mais estrutura; formas grandes ficam mais suaves": return R.string.control_option_d28c21104d9d;
             case "Renderização normal, sem tinta diagnóstica": return R.string.control_option_f1b4503c73c7;
+            case "Reutiliza exatamente o menisco, blur e material do bloqueio": return R.string.control_option_c2d0d407e2aa;
             case "Segue o esmaecimento do cartão": return R.string.control_option_929dc216ba9a;
             case "Sem amostragem": return R.string.control_option_b21f94257814;
             case "Sem forma": return R.string.control_option_787bedf67271;
@@ -135,6 +138,7 @@ final class ControlOptions {
             case "Ultra": return R.string.control_option_50050d5b621c;
             case "Uma cor para todos os fundos": return R.string.control_option_fa23538ab231;
             case "Uma leitura do blur do próprio painel": return R.string.control_option_addbf1db699d;
+            case "Usa o caminho próprio da central": return R.string.control_option_c5e400374dbf;
             case "Vermelho = peso da supressão; azul = painel identificado": return R.string.control_option_f863e80cb04c;
             case "Vidro padrão sem captura": return R.string.control_option_d20532b2986d;
             case "Véu fixo": return R.string.control_option_d7f8ab68ea2b;

@@ -57,9 +57,6 @@ final class IxWindows {
         java.lang.ref.WeakReference<Window> window;
         /** The app's dim before lowerDim changed it; NaN while unchanged. Main thread. */
         float originalDim = Float.NaN;
-        /** The app's blur-behind (flag, radius) before ix.outblur changed it; -1 while unchanged. */
-        int originalBlurRadius = -1;
-        boolean originalBlurFlag;
         final IxMaterial material = new IxMaterial(this);
 
         /**
@@ -123,6 +120,8 @@ final class IxWindows {
             contentBox.set(xy[0] + content.getPaddingLeft(), xy[1] + content.getPaddingTop(),
                     xy[0] + content.getWidth() - content.getPaddingRight(), xy[1] + content.getHeight() - content.getPaddingBottom());
             wide = true;
+            // The Miuix sheet's window already covers the display.
+            if (frame.equals(d)) { IxLog.line("IX_WIDE", "w=" + id + " already display=" + d.toShortString()); return; }
             content.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
                 @Override public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
                     if (removed || corrections >= 4) { v.removeOnLayoutChangeListener(this); return; }
@@ -151,6 +150,11 @@ final class IxWindows {
             a.gravity = android.view.Gravity.TOP | android.view.Gravity.START;
             a.setFitInsetsTypes(0);
             a.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+            // The window now reaches under the system bars: its decor must not paint their (black)
+            // backgrounds over the outer blur.
+            wd.setStatusBarColor(0);
+            wd.setNavigationBarColor(0);
+            wd.setNavigationBarContrastEnforced(false);
             wd.setAttributes(a);
             IxLog.line("IX_WIDE", "w=" + id + " frame=" + frame.toShortString() + " display=" + d.toShortString()
                     + " content=" + contentBox.toShortString());
@@ -163,22 +167,74 @@ final class IxWindows {
             return !frame.contains(Math.round(x) + xy[0], Math.round(y) + xy[1]);
         }
 
-        @android.annotation.TargetApi(31)
-        private void blurBehind(Window wd, int outBlur) {
-            WindowManager.LayoutParams a = wd.getAttributes();
-            boolean dims = (a.flags & WindowManager.LayoutParams.FLAG_DIM_BEHIND) != 0;
-            boolean flag = (a.flags & WindowManager.LayoutParams.FLAG_BLUR_BEHIND) != 0;
-            int radius = a.getBlurBehindRadius();
-            boolean cross = wd.getWindowManager() != null && wd.getWindowManager().isCrossWindowBlurEnabled();
-            boolean apply = dims && outBlur > 0 && (!flag || radius != outBlur);
-            IxLog.line("IX_LOOK", "w=" + id + " outblur=" + (flag ? radius : 0) + "->" + (apply ? outBlur : "kept")
-                    + " dims=" + (dims ? 1 : 0) + " crossWindowBlur=" + (cross ? 1 : 0));
-            if (!apply) return;
-            if (originalBlurRadius < 0) { originalBlurRadius = radius; originalBlurFlag = flag; }
-            wd.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
-            WindowManager.LayoutParams b = wd.getAttributes();
-            b.setBlurBehindRadius(outBlur);
-            wd.setAttributes(b);
+        /** The app's own blur-behind radius (WindowBlurEffect), as it last asked for it; 0 when none. */
+        int appBlur;
+        /** The system dim that stands for the Miuix sheet's own; NaN while the sheet is native. */
+        float sheetDim = Float.NaN;
+
+        void readAppBlur(WindowManager.LayoutParams a) {
+            if (Build.VERSION.SDK_INT < 31) return;
+            int now = (a.flags & WindowManager.LayoutParams.FLAG_BLUR_BEHIND) != 0 ? a.getBlurBehindRadius() : 0;
+            if (now == appBlur) return;
+            appBlur = now;
+            MAIN.post(() -> {
+                try {
+                    if (removed || !material.ownsOuter()) return;
+                    Window wd = window == null ? null : window.get();
+                    if (appBlur > 0 && !wide && wd != null) { // asked for after the first glass frame
+                        widen(wd);
+                        wd.setAttributes(wd.getAttributes());
+                    }
+                    material.refreshOuter();
+                } catch (RuntimeException | LinkageError e) { IxLog.error("IX_LOOK_FAILED", e); }
+            });
+        }
+
+        /** The outer blur of this window: ix.outblur, else what the app asks for behind its dialog. */
+        int outerRadius(IxLook look) {
+            return !look.ix ? 0 : look.outBlur > 0 ? look.outBlur : Math.min(IxLook.MAX_BLUR, appBlur);
+        }
+
+        /**
+         * What the window manager gets instead of the app's attributes, or null when they stand. The
+         * app's object is never written, so its later updates and its own reads stay consistent.
+         * <ul><li>blur-behind: it blurs the image the card's region then samples, so the card could
+         * never be sharper than it; while the same blur is drawn by the dialog's layer it is
+         * left out here;</li>
+         * <li>dim: the sheet's, see {@link #sheetDim}.</li></ul>
+         */
+        WindowManager.LayoutParams overlay(WindowManager.LayoutParams app) {
+            boolean blur = Build.VERSION.SDK_INT >= 31 && wide && material.ownsOuter()
+                    && (app.flags & WindowManager.LayoutParams.FLAG_BLUR_BEHIND) != 0;
+            boolean dim = !Float.isNaN(sheetDim);
+            if (!blur && !dim) return null;
+            WindowManager.LayoutParams a = new WindowManager.LayoutParams();
+            a.copyFrom(app);
+            if (blur) {
+                a.flags &= ~WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
+                a.setBlurBehindRadius(0);
+            }
+            if (dim) {
+                a.flags |= WindowManager.LayoutParams.FLAG_DIM_BEHIND;
+                a.dimAmount = sheetDim;
+            }
+            return a;
+        }
+
+        /** The Miuix sheet became glass: the system's dim and the outer blur replace its own. */
+        void sheetDim(float dim, int outBlur) {
+            Window wd = window == null ? null : window.get();
+            if (wd == null || removed) { IxLog.line("IX_LOOK", "w=" + id + " dim=skip reason=no-window"); return; }
+            MAIN.post(() -> {
+                try {
+                    if (removed) return;
+                    sheetDim = dim;
+                    if (outBlur > 0 && Build.VERSION.SDK_INT >= 31) widen(wd);
+                    wd.setAttributes(wd.getAttributes());
+                    material.refreshOuter();
+                    IxLog.line("IX_LOOK", "w=" + id + " sheet=1 dim=" + IxFormat.f(dim) + " outblur=" + outBlur + " appBlur=" + appBlur);
+                } catch (RuntimeException | LinkageError e) { IxLog.error("IX_LOOK_FAILED", e); }
+            });
         }
 
         /** Gives the app's own dim back (validation: switching to the native phase). */
@@ -188,13 +244,8 @@ final class IxWindows {
             MAIN.post(() -> {
                 try {
                     if (removed) return;
-                    if (Build.VERSION.SDK_INT >= 31 && originalBlurRadius >= 0) {
-                        if (!originalBlurFlag) wd.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
-                        WindowManager.LayoutParams b = wd.getAttributes();
-                        b.setBlurBehindRadius(originalBlurRadius);
-                        wd.setAttributes(b);
-                        originalBlurRadius = -1;
-                    }
+                    sheetDim = Float.NaN;
+                    wd.setAttributes(wd.getAttributes()); // overlay() no longer applies
                     if (Float.isNaN(originalDim)) return;
                     IxLog.line("IX_LOOK", "w=" + id + " dim=restore->" + IxFormat.f(originalDim));
                     wd.setDimAmount(originalDim);
@@ -274,6 +325,7 @@ final class IxWindows {
             if (IxGate.glass) {
                 IxDraw.beginWindow(this, false);
                 material.start();
+                material.discoverSheet();
                 MAIN.postAtFrontOfQueue(() -> { if (IxDraw.current == this) IxDraw.endFrame(); });
                 return;
             }
@@ -454,6 +506,16 @@ final class IxWindows {
     };
 
     private static final XC_MethodHook UPDATE = new XC_MethodHook() {
+        @Override protected void beforeHookedMethod(MethodHookParam p) {
+            Win w = WINDOWS.get(p.args[0]);
+            if (w == null || !(p.args[1] instanceof WindowManager.LayoutParams)) return;
+            try {
+                WindowManager.LayoutParams app = (WindowManager.LayoutParams) p.args[1];
+                w.readAppBlur(app);
+                WindowManager.LayoutParams ours = w.overlay(app);
+                if (ours != null) p.args[1] = ours;
+            } catch (RuntimeException | LinkageError e) { IxLog.error("IX_WINDOW_FAILED", e); }
+        }
         @Override protected void afterHookedMethod(MethodHookParam p) {
             if (p.hasThrowable() || !IxGate.probe()) return;
             Win w = WINDOWS.get(p.args[0]);
@@ -526,6 +588,7 @@ final class IxWindows {
         w.lastParams = lp instanceof WindowManager.LayoutParams ? params((WindowManager.LayoutParams) lp) : "params=" + lp;
         IxLog.line("IX_WINDOW", "w=" + w.id + " event=add kind=" + w.kind + " root=" + root.getClass().getName()
                 + " dialog=" + DIALOGS.get(root) + " " + w.lastParams + " crossWindowBlur=" + crossWindowBlur(root.getContext()));
+        if (lp instanceof WindowManager.LayoutParams) w.readAppBlur((WindowManager.LayoutParams) lp);
         root.addOnAttachStateChangeListener(w);
         if (root.isAttachedToWindow()) w.attach();
         if (IxGate.glass && "dialog".equals(w.kind)) {

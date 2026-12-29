@@ -115,9 +115,285 @@ final class IxMaterial {
         }
     };
 
+    // ------------------------------------------------------------------ Miuix sheet (IxSheet)
+
+    /** The plate of this window is the Miuix sheet. */
+    private boolean sheet;
+    private int sheetFill, scrims, sheetSearches;
+    private boolean sheetSeen;
+    /** Actions the periodic check found recorded with their fill. */
+    private int restored;
+    /** The sheet's own dim at its strongest, for ix.dim = native. */
+    private float scrimDim;
+    /** Draw nodes of the sheet whose fill stays the app's: what they hold keeps its colours too. */
+    private final Set<Object> kept = Collections.newSetFromMap(new WeakHashMap<>());
+    private final Rect clip = new Rect();
+
+    /** Draw nodes of the sheet's actions, whose fill is left out: {accent fill, enabled}. */
+    private final java.util.Map<Object, boolean[]> engraved = new WeakHashMap<>();
+    /** Their layout nodes, the only ones the sheet's separators divide. */
+    private final Set<Object> engravedNodes = Collections.newSetFromMap(new WeakHashMap<>());
+    /** Action-shaped surfaces last recorded with their fill, because a lower one was there. */
+    private final Set<Object> plainNodes = Collections.newSetFromMap(new WeakHashMap<>());
+    private float[] sheetLines = new float[0];
+
+    /** The label colour of the action being drawn, or null when the draw is not in one. */
+    Integer actionText(Iterable<Object> drawing, int argb) {
+        if (engraved.isEmpty() || !sheet()) return null;
+        for (Object n : drawing) {
+            boolean[] s = engraved.get(n);
+            if (s != null) return IxSheet.actionText(textInk(), sheetFill, argb, s[0], s[1]);
+        }
+        return null;
+    }
+
+    /** Whether this text is a badge's label: small and coloured, on the sheet. */
+    boolean badge(Paint text) {
+        // The app's accent can sit right at IxInk's neutral limit (48 on the device), hence half of it.
+        return sheet() && IxSheet.chroma(text.getColor()) >= IxInk.CHROMA / 2
+                && text.getTextSize() <= 1 + android.util.TypedValue.applyDimension(
+                        android.util.TypedValue.COMPLEX_UNIT_SP, IxSheet.BADGE_SP, win.root.getResources().getDisplayMetrics());
+    }
+
+    /**
+     * Whether this surface is one of the sheet's actions: the shape of the Material dialog's, in the
+     * sheet's bottom row (IxSheet.actionRow). Rows and cards elsewhere keep their film.
+     */
+    private boolean action(ComposeAbi a, Object ln, float w, float h, float d) {
+        if (!clickable(a, ln) || !IxSurface.action(w, h, lastWidth, d)) return false;
+        List<Object> nodes = new ArrayList<>();
+        for (int i : IxSheet.actionRow(sheetActions(a, layout, plateCoord(a), lastWidth, d, nodes)))
+            if (nodes.get(i) == ln) return true;
+        plainNodes.add(ln);
+        return false;
+    }
+
+    /** The action-shaped clickables of the sheet; nodes receives their layout nodes, in the same order. */
+    private List<IxSheet.Action> sheetActions(ComposeAbi a, Object container, Object coord, float w, float d, List<Object> nodes) {
+        List<IxSheet.Action> actions = new ArrayList<>();
+        collectActions(a, container, coord, w, d, nodes, new ArrayList<>());
+        long origin = offset(a, coord);
+        for (Object n : nodes) {
+            ArrayList<Object> path = new ArrayList<>();
+            for (Object p = n; p != null && p != container && path.size() < 64; p = a.parent(p)) path.add(0, p);
+            int[][] boxes = new int[path.size()][];
+            for (int i = 0; i < boxes.length; i++) {
+                Object outer = a.outer(path.get(i));
+                long at = offset(a, outer);
+                int[] size = a.size(outer);
+                int x = (int) (at >> 32) - (int) (origin >> 32), y = (int) at - (int) origin;
+                boxes[i] = new int[]{x, y, x + size[0], y + size[1]};
+            }
+            actions.add(new IxSheet.Action(path.toArray(), boxes));
+        }
+        return actions;
+    }
+
+    private Object plateCoord(ComposeAbi a) { return a.modCoordinator(target); }
+
+    /** The separators of the sheet's engraved actions, as they are laid out now. */
+    private float[] sheetLines(ComposeAbi a, Object container, Object coord, float w, float d) {
+        List<Object> nodes = new ArrayList<>();
+        List<int[]> rects = new ArrayList<>();
+        List<IxSheet.Action> actions = sheetActions(a, container, coord, w, d, nodes);
+        for (int i : IxSheet.topRow(actions)) if (engravedNodes.contains(nodes.get(i))) rects.add(actions.get(i).rect());
+        return IxSurface.separators(rects.toArray(new int[0][]), d, w);
+    }
+
+    /**
+     * The plate is recorded before the actions on it, and a step of the sheet can change them without
+     * re-recording it: redraws it when its separators are not those of the current actions, or when
+     * an action recorded with its fill is in the bottom row now.
+     */
+    private void checkActions() {
+        if (!sheet() || win.removed || target == null || layout == null) return;
+        try {
+            for (IxTree tree : win.trees) {
+                Object coord = plateCoord(tree.abi);
+                if (coord == null || tree.abi.coordinatorNode(coord) != layout) continue;
+                float d = win.root.getResources().getDisplayMetrics().density;
+                boolean stale = !Arrays.equals(sheetLines, sheetLines(tree.abi, layout, coord, lastWidth, d));
+                if (!plainNodes.isEmpty()) {
+                    List<Object> nodes = new ArrayList<>();
+                    for (int i : IxSheet.actionRow(sheetActions(tree.abi, layout, coord, lastWidth, d, nodes)))
+                        if (plainNodes.remove(nodes.get(i))) { stale = true; restored++; }
+                }
+                if (stale) redraw();
+                return;
+            }
+        } catch (RuntimeException | LinkageError e) { fail(e); }
+    }
+
+    boolean sheet() { return sheet && glassed && !failed && !phase.equals("native"); }
+
+    /** Whether a surface on the draw stack kept its own fill (and so the colours over it). */
+    boolean keepsColours(Iterable<Object> drawing) {
+        if (kept.isEmpty()) return false;
+        for (Object n : drawing) if (kept.contains(n)) return true;
+        return false;
+    }
+
+    /**
+     * Finds the sheet in a newly shown window and hooks the draw classes of its surface and dim, by
+     * structure (a draw modifier whose box has the sheet's or the host's geometry), so an obfuscated
+     * build needs no symbol for them. Runs before the first frame records; retried a few times.
+     */
+    void discoverSheet() {
+        if (sheetSeen || sheetSearches >= 10 || !"dialog".equals(win.kind) || !IxSurface.operation(win.owner)) return;
+        for (IxTree tree : win.trees) {
+            sheetSearches++;
+            ComposeAbi a = tree.abi;
+            int hw = tree.view.getWidth(), hh = tree.view.getHeight();
+            float d = tree.view.getResources().getDisplayMetrics().density;
+            Object root = tree.root();
+            if (root == null) continue;
+            List<Class<?>> found = new ArrayList<>();
+            boolean surface = false;
+            ArrayDeque<Object> q = new ArrayDeque<>();
+            q.add(root);
+            for (int i = 0; !q.isEmpty() && i < 96; i++) {
+                Object n = q.remove();
+                for (Object m : a.modifiers(n)) {
+                    if (ComposeAbi.drawMethod(m.getClass()) == null) continue;
+                    Object c = a.modCoordinator(m);
+                    if (c == null) continue;
+                    int[] s = a.size(c);
+                    long at = offset(a, c);
+                    boolean plate = IxSheet.surface((int) (at >> 32), (int) at, s[0], s[1], hw, hh, d);
+                    if (plate || s[0] == hw && s[1] == hh) found.add(m.getClass());
+                    surface |= plate;
+                }
+                q.addAll(a.children(n));
+            }
+            if (!surface) continue;
+            sheetSeen = true;
+            for (Class<?> c : found) IxDraw.watchDrawClass(c);
+            IxLog.line("IX_SHEET", "w=" + win.id + " found=1 host=" + hw + "x" + hh + " classes=" + found.size());
+        }
+    }
+
+    /** A plain rect of the window: the Miuix sheet's dim, its surface, or a surface on it. */
+    private boolean rect(Object node, Canvas canvas, Object[] args, Paint paint) throws ReflectiveOperationException {
+        if (!sheetSeen || !"dialog".equals(win.kind) || !started || failed || win.removed || !ready
+                || phase.equals("native") || paint.getStyle() != Paint.Style.FILL || paint.getShader() != null
+                || !IxSurface.operation(win.owner)) return false;
+        float w = (float) args[2], h = (float) args[3];
+        if ((float) args[0] != 0 || (float) args[1] != 0 || !(w > 0) || !(h > 0)) return false;
+        float d = win.root.getResources().getDisplayMetrics().density, r = IxSheet.CORNER_DP * d;
+        if (QuickSettingsGlass.edgeTag(r) < 0) return false;
+        int color = paint.getColor();
+        for (IxTree tree : win.trees) {
+            ComposeAbi a = tree.abi;
+            Object coord = a.modCoordinator(node), ln = a.coordinatorNode(coord);
+            if (ln == null) continue;
+            int[] size = IxComposeHost.size(coord, a);
+            if (Math.abs(size[0] - w) > 1 || Math.abs(size[1] - h) > 1) continue;
+            Object root = ln;
+            for (int i = 0; a.parent(root) != null && i < 64; i++) root = a.parent(root);
+            if (root != tree.root()) continue;
+            int hw = tree.view.getWidth(), hh = tree.view.getHeight();
+            if (IxSheet.scrim(w, h, hw, hh, color)) {
+                // The lens undoes a dim under the window (sf.ixundim); one inside the window would
+                // instead lie over the glass. The system's dim replaces it once the sheet is glass.
+                scrimDim = Math.max(scrimDim, Color.alpha(color) / 255f);
+                return sheet() || ++scrims <= 3;
+            }
+            if (paint.getAlpha() < 224) return false;
+            if (node == target) return plate(node, canvas, paint, a, coord, ln, w, h, r, d);
+            boolean inside = layout != null && descendant(a, ln, layout);
+            if (!inside) {
+                long at = offset(a, coord);
+                if (IxSheet.surface((int) (at >> 32), (int) at, w, h, hw, hh, d))
+                    return plate(node, canvas, paint, a, coord, ln, w, h, r, d);
+                if (sheet() && IxSheet.overscroll(w, h, lastWidth, d, color, sheetFill)) {
+                    // Its first dp lies under the sheet, which carries its own tint.
+                    tint.setColor(color);
+                    tint.setAlpha(look.tint);
+                    canvas.drawRect(0, d, w, h, tint);
+                    return true;
+                }
+                return false;
+            }
+            if (!sheet()) return false;
+            if (action(a, ln, w, h, d)) {
+                // As the Material dialog's: no fill, the label on the glass, the plate's separators.
+                kept.remove(node);
+                engraved.put(node, new boolean[]{!IxSheet.neutral(color, sheetFill), !disabledClick(a, ln)});
+                engravedNodes.add(ln);
+                plainNodes.remove(ln);
+                buttons++;
+                win.root.post(this::checkActions);
+                return true;
+            }
+            engraved.remove(node);
+            engravedNodes.remove(ln);
+            if (!IxSheet.neutral(color, sheetFill)) { kept.add(node); return false; }
+            kept.remove(node);
+            tint.setColor(IxSheet.film(ink, sheetFill, clickable(a, ln)));
+            canvas.drawRect(0, 0, w, h, tint);
+            return true;
+        }
+        return false;
+    }
+
+    private boolean plate(Object node, Canvas canvas, Paint paint, ComposeAbi a, Object coord, Object ln,
+            float w, float h, float r, float d) throws ReflectiveOperationException {
+        if (target != node) {
+            if (target != null) drop();
+            owners++;
+            reports = 0;
+            target = node;
+        }
+        layout = ln;
+        lastWidth = Math.round(w);
+        lastHeight = Math.round(h);
+        containerRadius = r;
+        sheetFill = paint.getColor();
+        fillLuma = IxSheet.luma(sheetFill);
+        if (look == null) look = IxLook.read();
+        boolean lens = look.ix && IxLook.ixTag(r) > 0;
+        int below = IxSheet.below(r, d);
+        // A sheet over 2048 px is painted in bands, each under its own clip: one region, with the first.
+        boolean first = !canvas.getClipBounds(clip) || clip.top <= 0;
+        bounds.set(0, 0, lastWidth, lastHeight + below);
+        if (first && !phase.equals("veil")) regions(canvas, r, lens);
+        tint.setColor(sheetFill);
+        tint.setAlpha(look.tint);
+        canvas.drawRect(0, 0, w, h, tint);
+        if (phase.equals("optic") && !lens) {
+            int save = canvas.save();
+            try {
+                canvas.clipRect(0, 0, w, h);
+                if (!optics.draw(node, canvas, 0, 0, w, h + below, r, d, fillLuma > .6f)) { drop(); return false; }
+            } finally { canvas.restoreToCount(save); }
+        }
+        fills++;
+        sheet = true;
+        sheetLines = sheetLines(a, ln, coord, w, d);
+        engrave(canvas, sheetLines, sheetFill, d);
+        if (!dimmed) {
+            dimmed = true;
+            win.sheetDim(Float.isNaN(look.dim) ? scrimDim : look.dim, win.outerRadius(look));
+        }
+        if (!glassed) { glassed = true; startRefresh(); }
+        if (!asked) {
+            asked = true;
+            // askEarly guessed a centred dialog; the sheet's place is known now, and still empty.
+            askBackdrop(a, coord, w, h, 0);
+            askBackdrop(a, coord, w, h, COMPOSITE_AT);
+        }
+        if (IxGate.validation && reports++ < 24)
+            IxLog.line("IX_MATERIAL", "w=" + win.id + " role=miuixSheet phase=" + phase + " size=" + w + "x" + h + " r=" + r
+                    + " below=" + below + " look=" + look + " lens=" + lens + " first=" + first);
+        return true;
+    }
+
     boolean draw(Object node, Canvas canvas, Object[] args, Paint paint) throws ReflectiveOperationException {
+        if (args.length == 5 && args[0] instanceof Float) return rect(node, canvas, args, paint);
         if (!"dialog".equals(win.kind) || !started || failed || win.removed || paint.getStyle() != Paint.Style.FILL || paint.getAlpha() < 224
                 || paint.getShader() != null) return false;
+        if (args.length == 2 && !(args[0] instanceof Path)) return false; // drawRect(RectF or Rect, Paint)
+        if (sheet) return false; // the Miuix sheet's surfaces are rects (rect below)
         if (!IxComposeHost.installer(win.root) && !IxSurface.operation(win.owner)) return false;
         Path path = null;
         float r;
@@ -207,7 +483,7 @@ final class IxMaterial {
             // The dialog's own compositor lens (sf.clear ix:1): one tagged region over the whole
             // surface; the compositor then owns the refraction and the edge light.
             boolean lens = !local && look.ix && IxLook.ixTag(r) > 0;
-            if (!local && !phase.equals("veil")) regions(canvas, r, lens, node, a, coord, w, h);
+            if (!local && !phase.equals("veil")) regions(canvas, r, lens);
             tint.setColor(paint.getColor());
             if (dialog) { int f = paint.getColor(); fillLuma = (0.2126f*Color.red(f) + 0.7152f*Color.green(f) + 0.0722f*Color.blue(f)) / 255f; }
             tint.setAlpha(local ? 172 : look.tint);
@@ -225,7 +501,7 @@ final class IxMaterial {
             } finally { canvas.restoreToCount(save); }
             if (dialog) {
                 fills++;
-                if (!dimmed && !local) { dimmed = true; win.lowerDim(look.dim, look.outBlur); }
+                if (!dimmed && !local) { dimmed = true; win.lowerDim(look.dim, win.outerRadius(look)); }
                 if (!local && !glassed) { glassed = true; startRefresh(); }
                 else if (!local) glassed = true;
                 if (!asked && !local) { asked = true; askBackdrop(a, coord, w, h, COMPOSITE_AT); }
@@ -249,6 +525,10 @@ final class IxMaterial {
         if (IxGate.validation && reports < 24)
             IxLog.line("IX_SEPARATORS","w="+win.id+" actions="+group.size()+" lines="+lines.length/4
                     +" first="+(lines.length >= 4 ? (int) lines[1] + "@" + (int) lines[0] + "-" + (int) lines[2] : "-"));
+        engrave(canvas, lines, fill, d);
+    }
+
+    private void engrave(Canvas canvas, float[] lines, int fill, float d) {
         if (lines.length == 0) return;
         separator.setColor(IxInk.separator(ink, fill));
         separator.setStrokeWidth(Math.max(1f, d*.45f));
@@ -256,14 +536,8 @@ final class IxMaterial {
         canvas.drawLines(lines, separator);
     }
 
-    /**
-     * Clickable action-shaped nodes under the plate, restricted to the one group that tightly wraps
-     * the lowest action (the dialog's button column): list rows or chips elsewhere in the content are
-     * never mistaken for actions. Rects are relative to the plate's draw origin.
-     */
-    private List<int[]> actionGroup(ComposeAbi a, Object container, Object coord, float w, float d) {
-        List<Object> nodes = new ArrayList<>();
-        List<int[]> rects = new ArrayList<>();
+    /** Clickable action-shaped nodes under the plate, with their rects relative to its draw origin. */
+    private void collectActions(ComposeAbi a, Object container, Object coord, float w, float d, List<Object> nodes, List<int[]> rects) {
         long origin = offset(a, coord);
         ArrayDeque<Object> q = new ArrayDeque<>(a.children(container));
         for (int i = 0; !q.isEmpty() && i < 600; i++) {
@@ -279,6 +553,18 @@ final class IxMaterial {
             }
             q.addAll(a.children(n));
         }
+    }
+
+    /**
+     * Clickable action-shaped nodes under the plate, restricted to the one group that tightly wraps
+     * the lowest action (the dialog's button column): list rows or chips elsewhere in the content are
+     * never mistaken for actions. Rects are relative to the plate's draw origin.
+     */
+    private List<int[]> actionGroup(ComposeAbi a, Object container, Object coord, float w, float d) {
+        List<Object> nodes = new ArrayList<>();
+        List<int[]> rects = new ArrayList<>();
+        long origin = offset(a, coord);
+        collectActions(a, container, coord, w, d, nodes, rects);
         if (rects.isEmpty()) return Collections.emptyList();
         int last = 0;
         for (int i = 1; i < rects.size(); i++) if (rects.get(i)[3] > rects.get(last)[3]) last = i;
@@ -328,7 +614,7 @@ final class IxMaterial {
                 IxLog.line("IX_BACKDROP", "w=" + win.id + " skipped removed=" + win.removed + " failed=" + failed + " at=" + delay);
                 return;
             }
-            send(rect, false, "at=" + delay);
+            send(rect, delay == 0, "at=" + delay);
         }, delay);
     }
 
@@ -415,6 +701,7 @@ final class IxMaterial {
                 refreshes++;
                 sent = -1; // re-send the blur region with the next draw
                 win.root.invalidate();
+                checkActions();
                 long age = android.os.SystemClock.uptimeMillis() - start;
                 win.root.postDelayed(this, age < REFRESH_SETTLE ? REFRESH_FAST : REFRESH_SLOW);
             }
@@ -488,13 +775,18 @@ final class IxMaterial {
 
     private static boolean clickable(ComposeAbi a, Object ln) { return clickNode(a,ln)!=null; }
 
-    private static boolean enabledClick(ComposeAbi a, Object ln) {
+    private static boolean enabledClick(ComposeAbi a, Object ln) { return Boolean.TRUE.equals(clickState(a, ln)); }
+
+    /** Proven disabled: a build whose field is not found reads as enabled. */
+    private static boolean disabledClick(ComposeAbi a, Object ln) { return Boolean.FALSE.equals(clickState(a, ln)); }
+
+    private static Boolean clickState(ComposeAbi a, Object ln) {
         Object click=clickNode(a,ln);
-        if (click==null) return false;
+        if (click==null) return null;
         try {
             Field enabled=IxNames.current.fieldOf(click.getClass().getClassLoader(), CLICKABLE_ENABLED);
-            return enabled != null && enabled.getDeclaringClass().isInstance(click) && enabled.getBoolean(click);
-        } catch (ReflectiveOperationException | RuntimeException ignored) { return false; }
+            return enabled != null && enabled.getDeclaringClass().isInstance(click) ? enabled.getBoolean(click) : null;
+        } catch (ReflectiveOperationException | RuntimeException ignored) { return null; }
     }
 
     // Unequal sheet corners are emitted as a convex Path. Recover tangent distances at each
@@ -520,18 +812,17 @@ final class IxMaterial {
         return true;
     }
 
-    private void regions(Canvas c, float radius, boolean lens, Object node, ComposeAbi a, Object coord, float w, float h) throws ReflectiveOperationException {
+    private void regions(Canvas c, float radius, boolean lens) throws ReflectiveOperationException {
         if (body == null) body = BackgroundBlurBridge.create(win.root);
         if (lens) {
             if (edge != null) { edge.release(); edge = null; sent = -1; }
             // The outer blur is the layer's background blur, drawn before every region; the card's
-            // region samples the same backdrop (one snapshot per layer), so its radius carries
-            // both: the card's blur adds to the outer one in quadrature (IxLook.cardOver).
-            boolean outer = look.outBlur > 0 && win.wide && outer();
-            if (!outer && outerSurface != null) clearOuter();
-            int region = outer ? IxLook.cardOver(look.blur, look.outBlur) : IxLook.cardRegion(look.blur, 0, true);
+            // region samples the backdrop from before it (one snapshot per layer) and covers it, so
+            // the card's blur is the region's alone, whatever the outer one is.
+            boolean outer = refreshOuter();
+            int region = IxLook.cardRegion(look.blur);
             if (sentBlur != region && IxGate.probe())
-                IxLog.line("IX_BLUR", "w=" + win.id + " card=" + look.blur + " outer=" + look.outBlur
+                IxLog.line("IX_BLUR", "w=" + win.id + " card=" + look.blur + " outer=" + win.outerRadius(look)
                         + " outerDrawn=" + (outer ? 1 : 0) + " wide=" + (win.wide ? 1 : 0) + " region=" + region);
             if (sent != radius || sentBlur != region) {
                 Arrays.fill(corners, IxLook.ixTag(radius));
@@ -569,19 +860,31 @@ final class IxMaterial {
     private int outerW = -1, outerH = -1;
     private boolean outerFailed;
 
-    private boolean outer() {
+    /** Whether the outer blur is this window's own (so the app's blur-behind must not run under the card). */
+    boolean ownsOuter() {
+        return glassed && !failed && !outerFailed && !phase.equals("native") && look != null && look.ix;
+    }
+
+    /** Applies, updates or removes the outer blur; whether one is drawn. */
+    boolean refreshOuter() {
+        if (look != null && win.outerRadius(look) > 0 && win.wide && !failed && !win.removed && outer(win.outerRadius(look))) return true;
+        if (outerSurface != null) clearOuter();
+        return false;
+    }
+
+    private boolean outer(int radius) {
         if (outerFailed) return false;
         try {
             Object vri = win.root.getClass().getMethod("getViewRootImpl").invoke(win.root);
             Object sc = vri == null ? null : vri.getClass().getMethod("getSurfaceControl").invoke(vri);
             if (sc == null || !(Boolean) sc.getClass().getMethod("isValid").invoke(sc)) return false;
             int rw = win.root.getWidth(), rh = win.root.getHeight();
-            if (sc != outerSurface || outerSent != look.outBlur || rw != outerW || rh != outerH) {
-                backgroundBlur(sc, look.outBlur);
-                IxLog.line("IX_BLUR", "w=" + win.id + " outer=layer radius=" + look.outBlur + " window=" + rw + "x" + rh
+            if (sc != outerSurface || outerSent != radius || rw != outerW || rh != outerH) {
+                backgroundBlur(sc, radius);
+                IxLog.line("IX_BLUR", "w=" + win.id + " outer=layer radius=" + radius + " window=" + rw + "x" + rh
                         + (sc != outerSurface ? " surface=new" : ""));
                 outerSurface = sc;
-                outerSent = look.outBlur;
+                outerSent = radius;
                 outerW = rw;
                 outerH = rh;
             }
@@ -621,10 +924,12 @@ final class IxMaterial {
         sentBlur = -1;
     }
 
-    void fail(Throwable e) { failed = true; IxLog.error("IX_MATERIAL_FAILED", e); close(); }
+    void fail(Throwable e) { failed = true; IxLog.error("IX_MATERIAL_FAILED", e); close();
+        if (sheet) { win.restoreDim(); win.root.post(this::redraw); } // the sheet's own dim and fill come back
+    }
     void close() {
         if (IxGate.glass) IxLog.line("IX_FINAL","w="+win.id+" owners="+owners+" fills="+fills
-                +" last="+lastWidth+"x"+lastHeight+" ln="+IxFormat.id(layout)+" actions="+buttons
+                +" last="+lastWidth+"x"+lastHeight+" ln="+IxFormat.id(layout)+" restored="+restored+" actions="+buttons
                 +" overlays="+covered+" refreshes="+refreshes+" failed="+failed);
         win.root.removeCallbacks(poll);
         drop();

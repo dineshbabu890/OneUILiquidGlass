@@ -405,22 +405,22 @@ public final class SemBlurBridge implements Backdrop {
     /** The disc path's region radius when shaderefractradius is automatic (optics 27's default). */
     static final int SHADE_DISC_REGION = 12;
     /**
-     * The blur-region radius of a refracting card. shaderefractradius > 0: that value (10-40). Automatic
-     * (0): on the native path (sf.srfilter 0) the panel's settled radius, so the card samples the same
-     * blurred image as the panel around it (equal filtering by construction, and RenderEngine can draw
-     * both from one blur of the layer), never below 10 (RenderEngine's crossfade); the disc path keeps
-     * 12 px plus its compositor disc. panelRadius -1 (no settled panel; the card is then not admitted
-     * anyway) falls back to 12.
+     * The blur-region radius of a refracting card. The region blurs the panel's image, already blurred,
+     * again (sigma_eff^2 = sigma_panel^2 + sigma_card^2: A3, and the device profiles in
+     * docs/shade-card-radius.md), so the panel's own radius gave the card 1.4x the panel's blur and
+     * buried the refraction under it. Automatic is therefore the least radius RenderEngine draws without
+     * its crossfade: SHADE_NATIVE_REGION. shaderefractradius > 0 wins without the structure operator,
+     * shadecardradius with it (negative: the panel's settled radius). The disc path keeps 12 px plus its
+     * compositor disc, also the fallback without a settled panel (the card is then not admitted anyway).
      */
+    static final int SHADE_NATIVE_REGION = 10;
     static int shadeRegionRadius(Tuning t, int panelRadius) {
-        // PR 235 R5e: with the structure operator compiled (sf.clear st:1, native path) the panel and the
-        // cards run one operator on one image, so a card's region takes the settled panel's radius. The
-        // saved manual radius is kept, not rewritten; it applies again once the operator is not compiled.
-        // shadecardradius > 0 sets the card's own radius instead (the card blurs the panel's image again).
+        // Structure operator compiled (sf.clear st:1, native path): shadecardradius governs and a saved
+        // shaderefractradius waits, unchanged, until the operator is not compiled.
         if (structureMatches(t, panelRadius)) return t.shadeCardRadius > 0 ? t.shadeCardRadius : Math.max(10, panelRadius);
         if (t.shadeRefractRadius > 0) return t.shadeRefractRadius;
         if (t.sfShadeFilter != 0 || panelRadius <= 0) return SHADE_DISC_REGION;
-        return Math.max(10, panelRadius);
+        return SHADE_NATIVE_REGION;
     }
     /**
      * PR 235 R5d: whether a refracting card samples the panel's own blurred image. The R5c collection ran
@@ -430,7 +430,8 @@ public final class SemBlurBridge implements Backdrop {
      * the panel, colour patches 1.5x sharper). Returns "matched" (same radius as the settled panel on the
      * native path), "manual" (a manual radius that differs: reported, never overridden), "card"
      * (shadecardradius under the structure operator, chosen on purpose), "disc"
-     * (sf.srfilter 1: the compositor's disc, a different filter by design) or "unsettled" (no settled panel).
+     * (sf.srfilter 1: the compositor's disc, a different filter by design), "automatic" (SHADE_NATIVE_REGION
+     * over the panel's blur) or "unsettled" (no settled panel).
      */
     static String radiiState(Tuning t, int regionPx, int panelRadius) {
         if (t.sfShadeFilter != 0) return "disc";
@@ -441,7 +442,7 @@ public final class SemBlurBridge implements Backdrop {
         if (regionPx == Math.max(10, panelRadius))
             return structureMatches(t, panelRadius) && t.shadeRefractRadius > 0 && t.shadeRefractRadius != regionPx
                     ? "matched-structure" : "matched";
-        return t.shadeRefractRadius > 0 ? "manual" : "unsettled";
+        return t.shadeRefractRadius > 0 ? "manual" : regionPx == SHADE_NATIVE_REGION ? "automatic" : "unsettled";
     }
 
     /**

@@ -182,9 +182,8 @@ public class ShadeRefractA2Test {
     }
 
     @Test public void theCardGainMatchesThePanelDimOnlyWhenDimmed() throws Exception {
-        // The compositor applies 1 - srdim only at level 1; srdim's default equals paneldim's.
+        // The compositor applies 1 - srdim only at level 1.
         Tuning t = on();
-        assertEquals(t.panelDim, t.sfShadeDim, 0f);
         int plain = decodeLevel(SemBlurBridge.shadeTag(108f, SemBlurBridge.shadeLevel(t, false)));
         int dim = decodeLevel(SemBlurBridge.shadeTag(108f, SemBlurBridge.shadeLevel(t, true)));
         assertEquals(0, plain);

@@ -141,4 +141,35 @@ public final class EligibilityTest {
         assertTrue("pull-up fade long after wake", Eligibility.untagMotion(false, true, true, false));
         assertFalse("still", Eligibility.untagMotion(false, false, false, false));
     }
+
+    /** 28/12/2026: a touched lock-screen card (0.99 on both axes) lost its whole compositor lens. */
+    @Test public void touchedCardKeepsItsRegion() {
+        for (Integer bar : new Integer[]{Eligibility.BAR_KEYGUARD, Eligibility.BAR_SHADE_LOCKED, Eligibility.BAR_SHADE})
+            for (float s = 1f; s > 0.9f; s -= 0.001f) assertFalse(bar + " " + s, Eligibility.suspendScaled(false, bar, s, s));
+        assertTrue("group sliver", Eligibility.suspendScaled(true, Eligibility.BAR_KEYGUARD, 0.92f, 1f));
+        assertFalse("a group's touched card", Eligibility.suspendScaled(true, Eligibility.BAR_KEYGUARD, 0.98f, 0.98f));
+        assertTrue("scaled group child", Eligibility.suspendScaled(true, Eligibility.BAR_SHADE, 0.92f, 0.92f));
+        assertTrue("squeezed row", Eligibility.suspendScaled(false, Eligibility.BAR_KEYGUARD, 0.92f, 1f));
+        assertFalse("shade closing", Eligibility.suspendScaled(false, Eligibility.BAR_SHADE, 0.92f, 1f));
+        assertFalse("child at rest", Eligibility.suspendScaled(true, Eligibility.BAR_KEYGUARD, 1f, 1f));
+    }
+
+    /** Rows of the 28/12/2026 recording's log: the glass grows with the child, with no step at the release. */
+    @Test public void groupChildLensGrowsAsItComesOut() {
+        assertEquals("sliver at rest", 0f, Eligibility.childExposure(15, 240, 0, 240), 0f);
+        assertEquals("front card", 1f, Eligibility.childExposure(0, 240, 0, Float.NEGATIVE_INFINITY), 0f);
+        float before = Eligibility.childExposure(97, 240, 0, 263), after = Eligibility.childExposure(99, 240, 0, 264);
+        assertEquals(before, after, 0.02f);
+        assertTrue(before > 0.4f && before < 0.6f);
+        assertTrue("cut by the group", Eligibility.childExposure(359, 240, 202, 337) < 0.1f);
+        assertEquals("open", 1f, Eligibility.childExposure(355, 240, 0, 337), 0f);
+    }
+
+    @Test public void arrivingCardKeepsItsBlurPathThroughThePull() {
+        assertTrue(Eligibility.shadeDrawable(Eligibility.BAR_SHADE, true, true, true));
+        assertFalse("over an app", Eligibility.shadeDrawable(Eligibility.BAR_SHADE, true, true, false));
+        assertTrue(Eligibility.shadeDrawable(Eligibility.BAR_SHADE, true, false, false));
+        assertFalse("closed", Eligibility.shadeDrawable(Eligibility.BAR_SHADE, false, false, false));
+        assertFalse(Eligibility.shadeDrawable(Eligibility.BAR_KEYGUARD, true, false, false));
+    }
 }

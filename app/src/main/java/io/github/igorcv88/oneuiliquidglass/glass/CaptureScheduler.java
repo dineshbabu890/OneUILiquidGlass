@@ -141,4 +141,12 @@ public final class CaptureScheduler {
             return true;
         }
     }
+
+    static final int MAX_CONSECUTIVE_FAILURES = 5;
+    static final long FAILURE_BACKOFF_MS = 3000, FAILURE_BACKOFF_MAX_MS = 60_000;
+    /** The pause after {@code failures} consecutive failures (0: none yet); each further one doubles it, up to the cap. */
+    static long failureBackoff(int failures) {
+        int over = failures - MAX_CONSECUTIVE_FAILURES;
+        return over < 0 ? 0 : Math.min(FAILURE_BACKOFF_MAX_MS, FAILURE_BACKOFF_MS << Math.min(over, 5));
+    }
 }

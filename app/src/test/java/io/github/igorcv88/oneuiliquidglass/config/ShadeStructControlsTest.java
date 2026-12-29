@@ -74,7 +74,7 @@ public final class ShadeStructControlsTest {
     /** PR 236 follow-up: the card's own radius is live under the operator, placed with the shade blur, default -1. */
     @Test public void theCardsOwnRadiusIsLiveUnderTheOperator() {
         assertNotNull(Controls.get("shadecardradius"));
-        assertEquals("-1", SettingsRegistry.get("shadecardradius").defaultValue);
+        assertEquals("10", SettingsRegistry.get("shadecardradius").defaultValue);
         assertEquals(Applicability.Kind.INACTIVE, rules(CLEAR_ST).rule("shadecardradius").kind);
         assertEquals(Applicability.Kind.NEEDS_RESTART, rules(null, "shaderefract", "1").rule("shadecardradius").kind);
         Applicability.Result noStruct = rules(CLEAR29, "shaderefract", "1").rule("shadecardradius");

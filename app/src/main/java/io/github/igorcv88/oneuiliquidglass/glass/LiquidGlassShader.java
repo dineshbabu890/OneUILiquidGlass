@@ -32,6 +32,13 @@ package io.github.igorcv88.oneuiliquidglass.glass;
  * direction and the reflections keep their values. 0 (the default) leaves the output unchanged
  * to the bit. It works over black: nothing here samples the backdrop.</p>
  *
+ * <p>edgeLineOuter = 1 (notification cards, not the media player) puts edge()'s hairline on the
+ * outline as one thin neutral line; 0, the default and every other surface, leaves it where it was.
+ * liveEdge() already draws its contour there.</p>
+ *
+ * <p>smoothExtent / smoothExponent give those same cards continuous corners ({@link CornerCurve});
+ * extent 0, the default, keeps the circular ones.</p>
+ *
  * <p>diffuseGain / diffuseReach spread the edge light inward, as a thin slab carries light entering
  * at its outline: an added cool light that is diffuseGain at the outline and falls as
  * (1 - depth / reach)^2 to 0 at the reach (slope 0 there, so no step), stronger where the outline
@@ -68,6 +75,8 @@ public final class LiquidGlassShader {
         uniform float2 size;
         uniform float2 origin;
         uniform float4 corners;
+        uniform float4 smoothExtent;
+        uniform float4 smoothExponent;
         uniform float bevel;
         uniform float hair;
         uniform float fringe;
@@ -77,6 +86,7 @@ public final class LiquidGlassShader {
         uniform float hairGain;
         uniform float notificationLineGain;
         uniform float notificationLineBase;
+        uniform float edgeLineOuter;
         uniform float diffuseGain;
         uniform float diffuseReach;
         uniform float decor;
@@ -92,7 +102,26 @@ public final class LiquidGlassShader {
             float2 q = abs(p) - hs + r;
             return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
         }
+        // Continuous corner (CornerCurve): the superellipse's level over its gradient, a distance to
+        // first order near the outline and exact along the straight sides.
+        float smoothBox(float2 p, float2 hs, float e, float n) {
+            float2 raw = abs(p) - hs + e;
+            float2 q = max(raw, 0.0);
+            float m = max(q.x, q.y);
+            if (m <= 0.0) {
+                return max(raw.x, raw.y) - e;
+            }
+            float level = m * pow(1.0 + pow(min(q.x, q.y) / m, n), 1.0 / n);
+            float2 g = float2(pow(q.x / level, n - 1.0), pow(q.y / level, n - 1.0));
+            return (level - e) / length(g);
+        }
         float field(float2 p, float2 hs) {
+            float e = p.y < 0.0 ? (p.x < 0.0 ? smoothExtent.x : smoothExtent.y)
+                                : (p.x < 0.0 ? smoothExtent.w : smoothExtent.z);
+            if (e > 0.0) {
+                return smoothBox(p, hs, e, p.y < 0.0 ? (p.x < 0.0 ? smoothExponent.x : smoothExponent.y)
+                                                     : (p.x < 0.0 ? smoothExponent.w : smoothExponent.z));
+            }
             float r = p.y < 0.0 ? (p.x < 0.0 ? corners.x : corners.y)
                                 : (p.x < 0.0 ? corners.w : corners.z);
             return roundedBox(p, hs, clamp(r, 0.0, min(hs.x, hs.y)));
@@ -198,6 +227,14 @@ public final class LiquidGlassShader {
             line *= clamp(1.0 - abs(d + reach + sep) / (reach + sep), 0.0, 1.0);
             float lo = min(line.r, min(line.g, line.b));
             line = mix(float3(lo), line, 0.55) * 0.86;
+            if (edgeLineOuter > 0.5) {
+                // Notification cards: one thin line on the outline itself (liveEdge's profile). The
+                // line above peaks ~5 px inside; with the rim or diffusion that starts at the outline
+                // it read as two nested borders 13 px wide (device, 28/12/2026). 0.68, not 0.86: that
+                // rim is brightest here, so the sum keeps the old line's peak.
+                float s = max(hw * 0.75, 1.1);
+                line = float3(0.68 * exp(-(depth * depth) / (2.0 * s * s)));
+            }
             float lineGain = (0.70 + 0.22 * max(facing, 0.0)) * mix(1.0, runs, 0.35)
                     * (1.0 - 0.30 * under * under) * 0.60;
 
@@ -247,7 +284,10 @@ public final class LiquidGlassShader {
             }
             if (brightShade > 0.0) {
                 float3 margin = 1.0 - clamp(brightShadeUnder + bodyLight, 0.0, 1.0);
-                optics.rgb = half3(mix(float3(optics.rgb), min(float3(optics.rgb), margin * 0.55), brightShade));
+                // Scaled into what each channel has left, never cut at it: a cut turned the thin
+                // line's peak into a flat band 9-12 px wide over white, and added light clipped to
+                // yellow over orange (28/12/2026 captures).
+                optics.rgb = half3(mix(float3(optics.rgb), float3(optics.rgb) * margin * 0.90, brightShade));
             }
             if (edgePremulSafe > 0.5) {
                 // Diagnostic: preserve RGB light but satisfy premultiplied RGBA (rgb <= alpha).
@@ -263,7 +303,7 @@ public final class LiquidGlassShader {
                 float a = float(optics.a);
                 float3 under = clamp(bodyUnder, 0.0, 0.95);
                 float3 fixedA = (float3(optics.rgb) + light - under * a) / (1.0 - under);
-                float coverA = max(a, max(max(fixedA.r, fixedA.g), fixedA.b));
+                float coverA = min(max(a, max(max(fixedA.r, fixedA.g), fixedA.b)), 1.0);
                 optics.rgb = half3(min(float3(optics.rgb) + light + under * (coverA - a), float3(1.0)));
                 optics.a = half(min(coverA, 1.0));
                 return optics;
@@ -304,6 +344,8 @@ public final class LiquidGlassShader {
      */
     public static final String HDR_EDGE_SOURCE = COMMON + """
         uniform float hdrLightGain;
+        uniform float brightShade;
+        uniform float3 brightShadeUnder;
         uniform float3 bodyLight;
         uniform float3 bodyUnder;
         half4 main(float2 coord) {
@@ -348,16 +390,22 @@ public final class LiquidGlassShader {
             // Edge, diffusion and body brightness, all in SDR terms (the diffusion veil screened back
             // after the exposure, the body light added as in SOURCE).
             float3 sdr = lit + spread * (1.0 - lit);
+            if (brightShade > 0.0) {
+                // As in SOURCE: the line keeps its thin profile over a bright backdrop.
+                float3 margin = 1.0 - clamp(brightShadeUnder + bodyLight, 0.0, 1.0);
+                sdr = mix(sdr, sdr * margin * 0.90, brightShade);
+            }
             float3 light = (sdr + bodyLight) * cover;
             // Premultiplied and exact (MaterialResolver.exactLight): alpha covers every light it
             // carries (rgb <= alpha, valid in every colour mode), and the light is raised by what
             // that alpha takes from the colour under it, U (A - a), so the screen gains what the
             // additive sRGB route adds over that colour: A = max(a, (E - U a) / (1 - U)) per
-            // channel, rgb = E + U (A - a).
+            // channel, rgb = E + U (A - a). A stops at 1 before it raises the light: over a bright under
+            // colour (U near 1) it reached 3-4, and U (A - a) turned a faint line into a wide white one.
             float a = absorption * cover;
             float3 under = clamp(bodyUnder, 0.0, 0.95);
             float3 fixedA = (light - under * a) / (1.0 - under);
-            float coverA = max(a, max(max(fixedA.r, fixedA.g), fixedA.b));
+            float coverA = min(max(a, max(max(fixedA.r, fixedA.g), fixedA.b)), 1.0);
             return half4(half3(min(light + under * (coverA - a), float3(1.0))), half(min(coverA, 1.0)));
         }
         """;

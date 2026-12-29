@@ -26,7 +26,7 @@ public class SfBuildIdentityContractTest {
     }
 
     @Test public void opticsVersionIsBumped() throws Exception {
-        assertTrue(read("sfhook/refract.h").contains("#define OULG_OPTICS_VERSION \"31\""));
+        assertTrue(read("sfhook/refract.h").contains("#define OULG_OPTICS_VERSION \"33\""));
     }
 
     @Test public void buildIdentityIsAnnouncedAtLoadOutsideTheTraceGate() throws Exception {
@@ -58,7 +58,7 @@ public class SfBuildIdentityContractTest {
         assertTrue(c.contains("oulg_hu_material_on(c) && c->lift[0] > 0.0f"));
         assertTrue(c.contains("oulg_clear_on(c, 1) && c->lift[1] > 0.0f"));
         String r = read("sfhook/refract.h");
-        assertTrue(r.contains("if (oulg_clear_on(cl, 1)) { if (!oulg_clear_lens("));
+        assertTrue(r.contains("if (oulg_kc_lib_on(cl)) { if (!oulg_clear_lens("));
         assertTrue(r.contains("(cl->lift[1] <= 0.0f || oulg_append(out, cap, at, OULG_FS_LIFT_FMT"));
         // Worst case fits a property value (91 chars).
         assertTrue("hu:2,kg:2,hl:2.000,kl:2.000,o:25,t:2".length() < 92);
@@ -78,7 +78,7 @@ public class SfBuildIdentityContractTest {
         assertTrue(b.contains("SRC_ID=\"$(cat oulg_sf.c refract.h struct.h relocs.h health.h | sha256sum | cut -c 1-12)\""));
         assertTrue(b.contains("echo \"src_id=$SRC_ID\""));
         String v = read("sfhook/live/version.prop");
-        assertTrue(v.contains("version=v0.68.0") && v.contains("versionCode=72"));
+        assertTrue(v.contains("version=v0.72.0") && v.contains("versionCode=76"));
         String h = read("sfhook/live/oulg-live.sh");
         assertTrue(h.contains("out sf_build_current \"$build_current\""));
         assertTrue(h.contains("*\" pid=$p start=$start \"*) build_current=1"));

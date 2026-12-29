@@ -93,4 +93,17 @@ public final class LiquidGlassShaderAlphaTest {
             assertTrue(a >= c[3] && a >= 0f && a <= 1f);
         }
     }
+
+    /** Off, the hairline keeps its place; on, it is one neutral line on the outline, in every program. */
+    @Test public void outerEdgeLineIsOptInAndSharedByEveryProgram() {
+        for (String source : new String[]{LiquidGlassShader.SOURCE, LiquidGlassShader.HDR_EDGE_SOURCE,
+                LiquidGlassShader.REFRACT_SOURCE}) {
+            assertTrue(source.contains("uniform float edgeLineOuter;"));
+            int inner = source.indexOf("line = mix(float3(lo), line, 0.55) * 0.86;");
+            int outer = source.indexOf("if (edgeLineOuter > 0.5) {");
+            int gain = source.indexOf("float lineGain =");
+            assertTrue(inner > 0 && inner < outer && outer < gain);
+            assertTrue(source.substring(outer, gain).contains("exp(-(depth * depth)"));
+        }
+    }
 }

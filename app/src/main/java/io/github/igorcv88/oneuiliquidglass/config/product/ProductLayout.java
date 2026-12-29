@@ -89,7 +89,7 @@ public final class ProductLayout {
                 new Group("light", R.string.group_light, "popuplinegain", "popuplinebase", "lightoutline"),
                 new Group("color", R.string.group_color, "lighttone"),
                 new Group("tone", R.string.group_tone, "veilmax", "stylelo", "stylehi", "shadecap", "shadelift"));
-        BEHAVIOR.put(Controls.Surface.HEADSUP, Collections.unmodifiableList(Arrays.asList("popuplock", "hupolicy", "hufadecut", "headergap")));
+        BEHAVIOR.put(Controls.Surface.HEADSUP, Collections.unmodifiableList(Arrays.asList("popuplock", "hupolicy", "hufadecut", "headergap", "cardminheight", "cardradius")));
         main(Controls.Surface.KEYGUARD, Route.STANDARD, "kgblurradius", "kgdarkfill", "lightglass", "kgrim", "kgglint");
         details(Controls.Surface.KEYGUARD, Route.STANDARD,
                 new Group("blur", R.string.group_blur, "pillglass", "pillblur"),
@@ -127,7 +127,7 @@ public final class ProductLayout {
                 new Group("light", R.string.group_light, "kglinegain", "kglinebase"),
                 new Group("color", R.string.group_color, "lighttone"),
                 new Group("tone", R.string.group_tone, "stylelo", "stylehi"));
-        BEHAVIOR.put(Controls.Surface.KEYGUARD, Collections.unmodifiableList(Arrays.asList("kgwinblur", "headergap")));
+        BEHAVIOR.put(Controls.Surface.KEYGUARD, Collections.unmodifiableList(Arrays.asList("kgwinblur", "headergap", "cardminheight", "cardradius")));
         main(Controls.Surface.SHADE, Route.STANDARD, "liveshaderadius", "shadelightglass", "shadedarkglass", "shadebodylift", "shadeglint", "panelblurcap");
         details(Controls.Surface.SHADE, Route.STANDARD,
                 new Group("light", R.string.group_light, "shadebodyneutralgain", "shadebodychromagain", "shadelinegain", "shadelinebase", "shadeedgeneutralgain", "shadeedgechromagain", "shadediffuse", "shadediffreach", "lightoutline", "lightedge", "liveoptics", "livesheen"),
@@ -164,11 +164,11 @@ public final class ProductLayout {
                 new Group("light", R.string.group_light, "shadebodyneutralgain", "shadebodychromagain", "shadelinegain", "shadelinebase", "shadeedgeneutralgain", "shadeedgechromagain", "shadediffuse", "shadediffreach", "lightoutline"),
                 new Group("color", R.string.group_color, "lighttone", "panelcolor", "panelnativegray"),
                 new Group("tone", R.string.group_tone, "mediaart", "paneldim", "shadetone", "lockedshadetone", "textswap", "veilmax", "stylelo", "stylehi", "shadecap", "shadelift"));
-        BEHAVIOR.put(Controls.Surface.SHADE, Collections.unmodifiableList(Arrays.asList("shadeblur", "shadelocal", "shadelightadapt", "shadeinkprefer", "shadesample", "shadescaleveil", "orphandraw", "shadefadecut", "shaderegionfade", "headertone", "headergap")));
+        BEHAVIOR.put(Controls.Surface.SHADE, Collections.unmodifiableList(Arrays.asList("shadeblur", "shadelocal", "shadelightadapt", "shadeinkprefer", "shadesample", "shadescaleveil", "orphandraw", "shadefadecut", "shaderegionfade", "headertone", "headergap", "cardminheight", "cardradius")));
         dest(Destination.BEHAVIOR,
-                "headergap", "headertone", "hufadecut", "hupolicy", "kgwinblur", "orphandraw",
-                "popuplock", "shadeblur", "shadefadecut", "shadeinkprefer", "shadelightadapt", "shadelocal",
-                "shaderegionfade", "shadesample", "shadescaleveil");
+                "cardminheight", "cardradius", "headergap", "headertone", "hufadecut", "hupolicy",
+                "kgwinblur", "orphandraw", "popuplock", "shadeblur", "shadefadecut", "shadeinkprefer",
+                "shadelightadapt", "shadelocal", "shaderegionfade", "shadesample", "shadescaleveil");
         dest(Destination.DETAIL,
                 "kgdarkalpha", "kglinebase", "kglinegain", "lightedge", "lightoutline", "lighttone",
                 "livedarkalpha", "liveoptics", "livesheen", "lockedshadetone", "mediaart", "panelcolor",

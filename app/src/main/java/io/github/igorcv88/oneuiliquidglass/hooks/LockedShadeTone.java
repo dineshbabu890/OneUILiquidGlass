@@ -35,6 +35,37 @@ final class LockedShadeTone {
         return bar == Eligibility.BAR_KEYGUARD && panelEngaged;
     }
 
+    /**
+     * Whether a card stays the lock screen's while the shade is pulled and open over the lock screen: one
+     * material from rest to open. Handing it to the shade's changed blur, refraction, body light and edge
+     * in one frame, and the app cannot reproduce the compositor's light, which is per pixel (28/12/2026
+     * captures: +10 codes over dark water, -6 over a light shirt, a wider lit edge). The region blurs the
+     * panel's image again, so the panel's own blur still builds up under the lens.
+     *
+     * <p>Every decision of the card then reads the lock screen (heldBar, heldRow), so it is drawn exactly
+     * as at rest, whoever draws its edge: kgsharedoptics is on by default, and the compositor alone does
+     * not own it. The media player keeps its approved look.
+     */
+    static boolean holdsLock(boolean overLock, boolean pill, boolean mediaRow, boolean lockSurface, boolean lockLens,
+                             boolean live, boolean compositorLens) {
+        return overLock && !pill && !mediaRow && lockSurface && lockLens && !live && compositorLens;
+    }
+
+    /** The bar a card's material is resolved for: the lock screen's while held, else surfaceBar's. */
+    static Integer heldBar(boolean held, Integer surfaceBar) {
+        return held ? Integer.valueOf(Eligibility.BAR_KEYGUARD) : surfaceBar;
+    }
+
+    /** The row's keyguard flag as its material reads it. */
+    static Boolean heldRow(boolean held, Boolean rowFlag, boolean shadeSurfaceOverLock) {
+        return held ? Boolean.TRUE : rowKeyguard(rowFlag, shadeSurfaceOverLock);
+    }
+
+    /** The shade is open over the lock screen with its blur on, not a pull on its way (bar 1). */
+    static boolean restsOpen(Integer bar, int nativeRadius) {
+        return bar != null && bar == Eligibility.BAR_SHADE_LOCKED && engagedRadius(nativeRadius);
+    }
+
     /** As {@link #lockedOpening(Integer, Boolean, boolean, boolean)} without the pull (bar 2 only). */
     static boolean lockedOpening(Integer bar, Boolean expanded, boolean lockedTone) {
         return lockedOpening(bar, expanded, lockedTone, false);

@@ -19,6 +19,7 @@ final class ControlTitles {
             case "Alcance da luz dinâmica": return R.string.control_title_1a9d1f6ff979;
             case "Alcance da supressão": return R.string.control_title_64202c3c0b38;
             case "Alcance do véu comum": return R.string.control_title_f328df3c4a08;
+            case "Altura mínima dos cartões": return R.string.control_title_7a00ec765598;
             case "Amostras da supressão": return R.string.control_title_dda782810a2f;
             case "Amostras do bloqueio": return R.string.control_title_9cbee42ce9d4;
             case "Amostras do pop-up": return R.string.control_title_e8d1e327dbeb;
@@ -35,6 +36,7 @@ final class ControlTitles {
             case "Borda aditiva (compatibilidade P3)": return R.string.control_title_fe0c016c9945;
             case "Borda sobre fundo colorido": return R.string.control_title_6e66817a4666;
             case "Borda sobre fundo neutro": return R.string.control_title_afaf92def85d;
+            case "Brilho angular de borda": return R.string.control_title_4adf693cc680;
             case "Brilho basal da linha": return R.string.control_title_591efde78abf;
             case "Brilho do corpo": return R.string.control_title_65415d4c502d;
             case "Brilho do corpo nas revisões": return R.string.control_title_9bb4558fb973;
@@ -45,11 +47,14 @@ final class ControlTitles {
             case "Brilho no topo": return R.string.control_title_6953361f458b;
             case "Cadência de detecção": return R.string.control_title_0fd6485cb487;
             case "Clareamento": return R.string.control_title_2e1203abba9d;
+            case "Clear Glass do bloqueio na central": return R.string.control_title_228e0b30cca6;
+            case "Clear Glass do bloqueio nos controles": return R.string.control_title_42b1a2cb5def;
             case "Compensação do escurecimento": return R.string.control_title_f7324c1f3dc3;
             case "Compressão de realces": return R.string.control_title_d4ce8bbac89b;
             case "Contenção de brilho": return R.string.control_title_9c77baea15a5;
             case "Continuidade do corpo com o painel": return R.string.control_title_e84d573deaa6;
             case "Contorno": return R.string.control_title_4e1de10ed349;
+            case "Contorno externo adaptativo": return R.string.control_title_98fd68764ddd;
             case "Contorno fixo (comparação)": return R.string.control_title_34c73e681838;
             case "Contorno luminoso": return R.string.control_title_dbb84076451b;
             case "Contorno no vidro claro": return R.string.control_title_f6b5fd505d01;
@@ -108,6 +113,7 @@ final class ControlTitles {
             case "Discos adaptativos no fundo claro": return R.string.control_title_a331f7423850;
             case "Discos desligados sem fundo": return R.string.control_title_a71859c61189;
             case "Dispersão cromática": return R.string.control_title_e65caff58714;
+            case "Dispersão cromática da borda": return R.string.control_title_f0ce0cf22110;
             case "Dispersão de cor": return R.string.control_title_92ce433b8f48;
             case "Entrada do escurecimento": return R.string.control_title_961bf6780412;
             case "Escurecer o miolo": return R.string.control_title_c738b653c021;
@@ -196,12 +202,14 @@ final class ControlTitles {
             case "Prisma do contorno": return R.string.control_title_67ece31d5b8e;
             case "Proteção de contraste": return R.string.control_title_0f2fb98bb549;
             case "Proteção de legibilidade": return R.string.control_title_a8ebe8225ed9;
+            case "Raio dos cantos dos cartões": return R.string.control_title_5bd0172b8ab8;
             case "Rampa do bloqueio": return R.string.control_title_026dacd8a19a;
             case "Rampa do pop-up": return R.string.control_title_9d05336f2639;
             case "Reflexo": return R.string.control_title_02158a0292f3;
             case "Reflexo da borda": return R.string.control_title_d8cf30be342a;
             case "Reflexo do aro": return R.string.control_title_65567bcd59e7;
             case "Reflexo extra das cápsulas": return R.string.control_title_da7b2a0279cd;
+            case "Reflexo sensível à cor": return R.string.control_title_d9f9a99345a0;
             case "Refração da borda": return R.string.control_title_6bd11abbf6ae;
             case "Refração de toda a lente": return R.string.control_title_aecfbcfc899f;
             case "Refração difusa do miolo": return R.string.control_title_2b4b1681d963;

@@ -56,6 +56,7 @@
     <string name="control_option_9a216516ec5f">Test grid</string>
     <string name="control_option_31d64f897e37">Hybrid</string>
     <string name="control_option_7fa186bd9a0b">Identifies lens-rewritten shaders</string>
+    <string name="control_option_a787b7ac578c">Same as lockscreen</string>
     <string name="control_option_e723a958ac2a">Same as overall blur</string>
     <string name="control_option_3a39d8f6e4dc">Same as panel</string>
     <string name="control_option_3e59ff2f3f00">Same as pop-up</string>
@@ -70,6 +71,7 @@
     <string name="control_option_18f5e7ca18f6">Edge luminance</string>
     <string name="control_option_580a7b605fb0">Safer, but hides more often</string>
     <string name="control_option_d0d686e5e4d9">Preserves the current system-controlled color</string>
+    <string name="control_option_5b60575389d0">Keeps the default capsule edge light</string>
     <string name="control_option_b6339a07c37d">Keeps icons as the system draws them</string>
     <string name="control_option_26f136eba6ff">Lens tone map</string>
     <string name="control_option_d08dd5f2deae">Green map of local light along the lock screen edge</string>
@@ -109,6 +111,7 @@
     <string name="control_option_326b1b817735">Whole region from the first frame</string>
     <string name="control_option_d28c21104d9d">Removes more structure; large shapes get softer</string>
     <string name="control_option_f1b4503c73c7">Normal rendering without diagnostic tint</string>
+    <string name="control_option_c2d0d407e2aa">Reuses the exact lockscreen meniscus, blur and material</string>
     <string name="control_option_929dc216ba9a">Follows the card fade</string>
     <string name="control_option_b21f94257814">No sampling</string>
     <string name="control_option_787bedf67271">No shape</string>
@@ -127,6 +130,7 @@
     <string name="control_option_50050d5b621c">Ultra</string>
     <string name="control_option_fa23538ab231">One color for all backgrounds</string>
     <string name="control_option_addbf1db699d">One read of the panel\'s own blur</string>
+    <string name="control_option_c5e400374dbf">Uses the shade own path</string>
     <string name="control_option_f863e80cb04c">Red = suppression weight; blue = panel recognised</string>
     <string name="control_option_d20532b2986d">Standard glass without capture</string>
     <string name="control_option_d7f8ab68ea2b">Fixed veil</string>

@@ -56,6 +56,7 @@
     <string name="control_option_9a216516ec5f">Grade de teste</string>
     <string name="control_option_31d64f897e37">Híbrida</string>
     <string name="control_option_7fa186bd9a0b">Identifica os programas reescritos pela lente</string>
+    <string name="control_option_a787b7ac578c">Igual ao bloqueio</string>
     <string name="control_option_e723a958ac2a">Igual ao desfoque geral</string>
     <string name="control_option_3a39d8f6e4dc">Igual ao painel</string>
     <string name="control_option_3e59ff2f3f00">Igual ao pop-up</string>
@@ -70,6 +71,7 @@
     <string name="control_option_18f5e7ca18f6">Luminância da borda</string>
     <string name="control_option_580a7b605fb0">Mais seguro, some com mais frequência</string>
     <string name="control_option_d0d686e5e4d9">Mantém a cor automática atual do sistema</string>
+    <string name="control_option_5b60575389d0">Mantém o brilho de borda padrão das cápsulas</string>
     <string name="control_option_b6339a07c37d">Mantém os ícones como o sistema os desenhou</string>
     <string name="control_option_26f136eba6ff">Mapa de tons da lente</string>
     <string name="control_option_d08dd5f2deae">Mapa verde da luz local na borda do bloqueio</string>
@@ -109,6 +111,7 @@
     <string name="control_option_326b1b817735">Região inteira já no primeiro quadro</string>
     <string name="control_option_d28c21104d9d">Remove mais estrutura; formas grandes ficam mais suaves</string>
     <string name="control_option_f1b4503c73c7">Renderização normal, sem tinta diagnóstica</string>
+    <string name="control_option_c2d0d407e2aa">Reutiliza exatamente o menisco, blur e material do bloqueio</string>
     <string name="control_option_929dc216ba9a">Segue o esmaecimento do cartão</string>
     <string name="control_option_b21f94257814">Sem amostragem</string>
     <string name="control_option_787bedf67271">Sem forma</string>
@@ -127,6 +130,7 @@
     <string name="control_option_50050d5b621c">Ultra</string>
     <string name="control_option_fa23538ab231">Uma cor para todos os fundos</string>
     <string name="control_option_addbf1db699d">Uma leitura do blur do próprio painel</string>
+    <string name="control_option_c5e400374dbf">Usa o caminho próprio da central</string>
     <string name="control_option_f863e80cb04c">Vermelho = peso da supressão; azul = painel identificado</string>
     <string name="control_option_d20532b2986d">Vidro padrão sem captura</string>
     <string name="control_option_d7f8ab68ea2b">Véu fixo</string>
