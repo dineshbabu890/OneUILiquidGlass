@@ -96,6 +96,8 @@ int main(int argc, char **argv) {
         else if (!strcmp(kv, "srgleam")) clear.srgleam = v;
         else if (!strcmp(kv, "srclear")) clear.srclear = (int) v;
         else if (!strcmp(kv, "qsclear")) clear.qsclear = (int) v;
+        else if (!strcmp(kv, "kcpool")) clear.kcpool = v;
+        else if (!strcmp(kv, "srpool")) clear.srpool = v;
         else if (!strcmp(kv, "srdiag")) clear.sdiag = (int) v;
         else if (!strcmp(kv, "srstruct")) clear.sstruct = v; else if (!strcmp(kv, "srstructreach")) clear.sreach = v;
         else if (!strcmp(kv, "srstructlo")) clear.slo = v; else if (!strcmp(kv, "srstructtaps")) clear.staps = (int) v;

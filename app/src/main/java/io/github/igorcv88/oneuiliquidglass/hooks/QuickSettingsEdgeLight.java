@@ -827,7 +827,7 @@ final class QuickSettingsEdgeLight {
             // Temporary DZIF workaround (#252, 2026-12-18). Only grid-center:96 stopped
             // the expansion flash. Keeping just this region or removing its tag still flashed.
             // Preserve explicit A/B controls for investigating the 50 px panel + 12 px region.
-            boolean skipCenter = gridDiagnostic == 0 && centralGrid;
+            boolean skipCenter = !centerGlassEnabled && gridDiagnostic == 0 && centralGrid;
             if (skipCenter || (gridDiagnostic & QsLayerIsolation.GRID_NO_REGION) != 0) {
                 e.centralGridRegionSuppressed = centralGrid;
                 if (!skipCenter) logGridDraw(e, node, gridDiagnostic, left, top, right, bottom, -1f, 0);
@@ -1848,7 +1848,18 @@ final class QuickSettingsEdgeLight {
     private Method invalidateDraw;
 
     /** Panel opened: read debug.oulg.qslayers once; schedule the automatic return to normal. */
+    private volatile boolean centerGlassEnabled;
+    private static boolean readCenterGlass() {
+        try {
+            Class<?> props = Class.forName("android.os.SystemProperties");
+            Object v = props.getMethod("get", String.class, String.class).invoke(null, "debug.oulg.qscenterglass", "");
+            return "1".equals(v == null ? "" : String.valueOf(v).trim());
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            return false;
+        }
+    }
     private void armIsolation() {
+        centerGlassEnabled = readCenterGlass();
         long now = android.os.SystemClock.uptimeMillis();
         boolean was = isolation.active(now);
         String line = isolation.arm(QsLayerIsolation.read(), now);

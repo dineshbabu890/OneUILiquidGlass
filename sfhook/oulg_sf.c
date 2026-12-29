@@ -635,6 +635,8 @@ static void clear_params(struct oulg_clear *c) {
     c->srgleam = prop_float("debug.oulg.sf.srgleam", c->srgleam);
     c->srclear = (int) prop_float("debug.oulg.sf.srclear", 0.0f);
     c->qsclear = (int) prop_float("debug.oulg.sf.qsclear", 0.0f);
+    c->kcpool = prop_float("debug.oulg.sf.kcpool", c->kcpool);
+    c->srpool = prop_float("debug.oulg.sf.srpool", c->srpool);
     // PR 233 final round: .srdiag 1 compiles the shade diagnostic in (refract.h OULG_SHADE_DIAG); 0
     // (default) leaves it out of every program, so no tag can select it. Read at compile: restart.
     c->sdiag = (int) prop_float("debug.oulg.sf.srdiag", 0.0f);
@@ -739,7 +741,7 @@ static void announce_clear(const struct oulg_clear *c, const struct oulg_profile
         " kcmat=veil:%.3f,level:%.3f,dim:%.3f,knee:%.3f,sat:%.3f,cool:%.3f"
         " hcmat=fold:%.3f,cap:%.4f,sat:%.3f,scrim:%.3f,scrimmax:%.3f,adapt:%.3f,lift:%.3f,neutral:%.3f,kernel:%d,hlneutral:%.3f"
         " kcmen=fold:%.3f,cap:%.4f,lift:%.3f"
-        " edgeopt=hcdisp:%.3f,kcdisp:%.3f,srdisp:%.3f,srglint:%.3f,srlip:%.3f,srgleam:%.3f,srclear:%d,qsclear:%d",
+        " edgeopt=hcdisp:%.3f,kcdisp:%.3f,srdisp:%.3f,srglint:%.3f,srlip:%.3f,srgleam:%.3f,srclear:%d,qsclear:%d,kcpool:%.3f,srpool:%.3f",
         OULG_OPTICS_VERSION, state, c->mode[0], c->mode[1], rc == 0,
         (double) c->band[0], oulg_clear_acap(c, 0, p[0].refract), (double) c->body[0], (double) c->body2[0],
         (double) c->edge[0], (double) c->core[0], (double) c->blurexp[0], (double) p[0].refract, (double) p[0].blur,
@@ -748,7 +750,7 @@ static void announce_clear(const struct oulg_clear *c, const struct oulg_profile
         (double) c->veil, (double) c->level, (double) c->dim, (double) c->knee, (double) c->sat, (double) c->cool,
         (double) c->fold[0], oulg_meniscus_cap(c, 0, p[0].refract), (double) c->hsat, (double) c->scrim, (double) c->scrimmax, (double) c->adapt,
         (double) c->lift[0], (double) c->neutral, c->kernel, (double) c->hlneutral, (double) c->fold[1], oulg_meniscus_cap(c, 1, p[1].refract), (double) c->lift[1],
-        (double) c->disp[0], (double) c->disp[1], (double) c->srdisp, (double) c->srglint, (double) c->srlip, (double) c->srgleam, c->srclear, c->qsclear);
+        (double) c->disp[0], (double) c->disp[1], (double) c->srdisp, (double) c->srglint, (double) c->srlip, (double) c->srgleam, c->srclear, c->qsclear, (double) c->kcpool, (double) c->srpool);
     if (oulg_ix_on(c))
         __android_log_print(ANDROID_LOG_INFO, TAG,
             "IX_OPTICS version=%s lens=%.3f band=%.3f amp=%.4f disp=%.3f lift=%.3f sat=%.3f light=%.3f lwidth=%.1f"
