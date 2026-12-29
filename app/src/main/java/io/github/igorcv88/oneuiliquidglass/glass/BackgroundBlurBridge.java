@@ -394,6 +394,16 @@ public final class BackgroundBlurBridge implements Backdrop {
             if (refract && t.sfShadeField && !pill && !nowBar && RegionalTone.field(regionalGain)) {
                 tr = RegionalTone.encodeField(tl, regionalGain, true);
             }
+            if (useScaleStableProfile1(t, profile, refract, pill, nowBar, radii, boundsWidth, boundsShort)
+                    && tl > 42f && tl < 127.5f) {
+                float ratio = profile1ScaleRatio(SemBlurBridge.strength(1));
+                tr = tl * ratio;
+                br = tr;
+                bl = tl;
+                scaleStableTag = true;
+            } else {
+                scaleStableTag = false;
+            }
             boolean profileEncoded = false;
             if (nowBar && profile == 1 && t.sfOptics >= 15
                     && radii[0] == radii[2] && radii[0] == radii[4] && radii[0] == radii[6]) {
@@ -565,7 +575,23 @@ public final class BackgroundBlurBridge implements Backdrop {
     }
     public boolean scaled() { return scaled; }
     /** Local short side of the drawn bounds (0: not drawn yet) and the product of the ancestors' scales. */
+    static final int MIN_SCALE_STABLE_OPTICS = 34;
+    static float profile1ScaleRatio(float strength) {
+        float s = Math.max(0f, Math.min(1f, (strength - 0.1f) / 1.1f));
+        return 0.992f - 0.006f * s;
+    }
+    static boolean useScaleStableProfile1(Tuning t, int profile, boolean refract, boolean pill,
+                                          boolean nowBar, float[] radii, int width, int height) {
+        return t != null && t.sfOptics >= MIN_SCALE_STABLE_OPTICS
+                && profile == 1 && !refract && !pill && !nowBar
+                && radii != null && radii.length >= 7
+                && radii[0] == radii[2] && radii[2] == radii[4] && radii[4] == radii[6]
+                && width > 200 && height > 80;
+    }
+    private boolean scaleStableTag;
+    public boolean scaleStableTag() { return scaleStableTag; }
     private int boundsShort;
+    private int boundsWidth;
     private float ancestorScale = 1f;
     /** Whether the last build lowered the radius to keep the tag inside the scaled rectangle. */
     private boolean tagCapped;
@@ -676,12 +702,18 @@ public final class BackgroundBlurBridge implements Backdrop {
                     + " sentTLTRBLBR=" + java.util.Arrays.toString(geometrySent)
                     + " shortHalf=" + Math.min(bounds.width(), bounds.height()) * .5f);
         }
-        int shortSide = Math.min(bounds.width(), bounds.height());
-        if (shortSide != boundsShort) {
+        int width = bounds.width();
+        int shortSide = Math.min(width, bounds.height());
+        boolean sizeChanged = shortSide != boundsShort || width != boundsWidth;
+        if (sizeChanged) {
+            boolean gainedWide = (boundsWidth <= 200 || boundsShort <= 80) && width > 200 && shortSide > 80;
             boundsShort = shortSide;
+            boundsWidth = width;
             // The first draw of a card already scaled (the wake, a shade row opening at 0.73) learns its
-            // size here.
-            if (((lens && keyguard && !nowBar && lensMode) || shadeCandidate()) && built && !wakeParked && ancestorScale < 0.9995f) {
+            // size here; a wide profile-1 card also upgrades to the scale-invariant carrier on frame 1.
+            if (built && !wakeParked && (
+                    (((lens && keyguard && !nowBar && lensMode) || shadeCandidate()) && ancestorScale < 0.9995f)
+                    || (gainedWide && lensMode && !nowBar && !pill && !scaleStableTag && Tuning.get().sfOptics >= MIN_SCALE_STABLE_OPTICS))) {
                 try { update(lastPx, lastTint, lastRadii); }
                 catch (ReflectiveOperationException e) { Probe.error("BLUR_TAG_CAP_FAILED", e); }
             }

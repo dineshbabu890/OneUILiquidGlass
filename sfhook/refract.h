@@ -642,7 +642,7 @@ struct oulg_profile { float core; int taps; float ramp; float sat; float tone; f
 // 33: the structure operator runs on the panel only. A card's region blurs the image below it, the
 //     panel's blur with the operator already applied; the card's own pass pulled every dark area
 //     towards its context a second time, adding the same grey to R, G and B. srstruct 0: that of 32.
-#define OULG_OPTICS_VERSION "33"
+#define OULG_OPTICS_VERSION "34"
 static const struct oulg_profile OULG_PROFILES_DEFAULT[OULG_PROFILES] = {
     {OULG_CORE_DEFAULT, OULG_HU_TAPS_DEFAULT, OULG_HU_RAMP_DEFAULT, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 400.0f, 1.0f, 0.0f, 1.0f,
      OULG_HU_BLOOM_DEFAULT, 0.0f, 0.0f, OULG_HU_BODYLENS_DEFAULT, 1.0f, OULG_HU_EDGE_DEFAULT,
@@ -788,7 +788,7 @@ static char *oulg_rewrite_vertex_ix(const char *src, int full, int tonemap, int 
             "highp float oulg_rpx = oulg_r0.x * oulg_hs.x;\n"
             "highp float oulg_f = fract(oulg_rpx);\n"
             "highp vec2 oulg_d = abs(fract(oulg_hs * 2.0 + 0.5) - 0.5);\n"
-            "bool oulg_ok = oulg_rpx > 40.0 && oulg_d.x < 0.02 && oulg_d.y < 0.02;\n"
+            "bool oulg_ok = oulg_rpx > 40.0 && oulg_d.x < 0.08 && oulg_d.y < 0.08;\n"
             "voulg_tag = vec4(oulg_ok ? " OULG_DECODE("oulg_f", "0.54", "0.71", "0.55", "0.29", "0.46", "0.30", "0.04", "0.21", "0.05", "0.79", "0.96", "0.80") " : 0.0, oulg_rpx, oulg_hs);\n"
 #ifdef OULG_NOWBAR_MOTION
             // The selector is per vertex. The tag is uniform across the whole capsule,
@@ -834,6 +834,28 @@ static char *oulg_rewrite_vertex_ix(const char *src, int full, int tonemap, int 
                 "highp float oulg_rdir = floor(oulg_r_tr) - floor(oulg_r_tl);\n"
                 "voulg_rgain = 1.0;\n"
                 "if (oulg_gok && oulg_rdir > 0.5 && oulg_rk < 1.5) voulg_rgain = -1.0 - oulg_rk;\n");
+        }
+        // Optics 34: scale-invariant profile-1 carrier for wide cards (TL==BL, TR==BR=TL*ratio,
+        // ratio in [0.986, 0.992]). Runs after tonemap so bounce frames never drop or strobe.
+        if (s) {
+            s = oulg_insert_before(s, 1, "voulg_vp = vertexpos;\n",
+                tonemap
+                ? "highp float oulg_p1_tl = radii_x.x * oulg_hs.x;\n"
+                  "highp float oulg_p1_tr = radii_x.y * oulg_hs.x;\n"
+                  "highp float oulg_p1_rr = radii_x.y / max(radii_x.x, 0.0001);\n"
+                  "bool oulg_p1s = oulg_p1_tl > 36.0 && oulg_p1_tr > 36.0"
+                  " && oulg_hs.x > 100.0 && oulg_hs.y > 40.0"
+                  " && abs(radii_x.x - radii_x.w) < 0.0005 && abs(radii_x.y - radii_x.z) < 0.0005"
+                  " && oulg_p1_rr >= 0.9858 && oulg_p1_rr <= 0.9922;\n"
+                  "if (oulg_p1s) { voulg_tag = vec4(2.1 + 1.1 * clamp((0.992 - oulg_p1_rr) / 0.006, 0.0, 1.0), oulg_p1_tl, oulg_hs); voulg_rgain = 1.0; }\n"
+                : "highp float oulg_p1_tl = radii_x.x * oulg_hs.x;\n"
+                  "highp float oulg_p1_tr = radii_x.y * oulg_hs.x;\n"
+                  "highp float oulg_p1_rr = radii_x.y / max(radii_x.x, 0.0001);\n"
+                  "bool oulg_p1s = oulg_p1_tl > 36.0 && oulg_p1_tr > 36.0"
+                  " && oulg_hs.x > 100.0 && oulg_hs.y > 40.0"
+                  " && abs(radii_x.x - radii_x.w) < 0.0005 && abs(radii_x.y - radii_x.z) < 0.0005"
+                  " && oulg_p1_rr >= 0.9858 && oulg_p1_rr <= 0.9922;\n"
+                  "if (oulg_p1s) { voulg_tag = vec4(2.1 + 1.1 * clamp((0.992 - oulg_p1_rr) / 0.006, 0.0, 1.0), oulg_p1_tl, oulg_hs); }\n");
         }
         // The InstallerX dialog carrier (ixmode 1): r x.75 decodes to kp 9 (profile 4, k 1).
         if (ix && s) {
@@ -2500,9 +2522,9 @@ static char *oulg_rewrite_clip_cl(const char *src, int debug, const struct oulg_
         "bool oulg_qt = " OULG_QUICK_TOOLS_MATCH("oulg_fixed_hs.x", "oulg_fixed_hs.y", "oulg_raw_r") ";\n"
         "if (oulg_nb_ok) oulg_kp = " OULG_NOWBAR_K("oulg_nb") ";\n"
         "if (oulg_qt) { oulg_kp = " OULG_QUICK_TOOLS_K "; oulg_hs = oulg_fixed_hs; }\n"
-        "if (oulg_qt || (oulg_rph > 40.5 && oulg_kp > 0.0 && (oulg_nb_ok || (oulg_d.x < 0.02 && oulg_d.y < 0.02)))) {\n"
+        "if (oulg_qt || (oulg_rph > 40.5 && oulg_kp > 0.0 && (oulg_nb_ok || (oulg_d.x < 0.08 && oulg_d.y < 0.08)))) {\n"
 #else
-        "if (oulg_rph > 40.5 && oulg_kp > 0.0 && oulg_d.x < 0.02 && oulg_d.y < 0.02) {\n"
+        "if (oulg_rph > 40.5 && oulg_kp > 0.0 && oulg_d.x < 0.08 && oulg_d.y < 0.08) {\n"
 #endif
         "  oulg_on = 1.0;\n"
         "  oulg_dbg = %s;\n"

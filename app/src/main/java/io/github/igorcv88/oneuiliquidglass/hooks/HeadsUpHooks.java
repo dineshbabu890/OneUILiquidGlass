@@ -5835,7 +5835,12 @@ public final class HeadsUpHooks {
                     // R18: on the lock screen just after the display turns on, Samsung fades the cards
                     // in. Their region keeps its size, so the refraction tag stays: untagging made the
                     // blurred body show first and the edge/refraction 300 ms after the fade (R17c).
-                    if (Eligibility.untagMotion(Math.abs(sx - 1f) > 0.001f || Math.abs(sy - 1f) > 0.001f, a < 0.999f,
+                    boolean uniformBounce = Math.abs(sx - sy) <= 0.005f
+                            && Math.min(sx, sy) >= 0.85f && Math.max(sx, sy) <= 1.15f;
+                    boolean keepBounceTag = compBridge != null && compBridge.scaleStableTag() && uniformBounce;
+                    boolean scaledMotion = (Math.abs(sx - 1f) > 0.001f || Math.abs(sy - 1f) > 0.001f) && !keepBounceTag;
+                    boolean fadeMotion = a < 0.999f && !keepBounceTag;
+                    if (Eligibility.untagMotion(scaledMotion, fadeMotion,
                             Eligibility.locked(barState), now - displayOnAt < Eligibility.WAKE_FADE_MS)) {
                         lastMotion = now;
                         // One pending redraw, moved forward when it fires (settled): a remove and a
