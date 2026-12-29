@@ -1920,6 +1920,17 @@ public final class HeadsUpHooks {
                             // The shelf under a collapsed stack keeps SystemUI's own blur, which a white
                             // app behind turned white: it gets the shade legibility tag too.
                             String done = SemBlurBridge.tagForeign(p.args[0]);
+                            Tuning shelfT = Tuning.get();
+                            if (shelfT.panelBlurCap >= 0 && shelfT.panelBlurCap <= io.github.igorcv88.oneuiliquidglass.glass.TopFeatherGradient.MAX_PANEL_BLUR_PX) {
+                                Field rf = Reflect.field(p.args[0].getClass(), "mBlurRadius");
+                                if (rf != null && rf.getType() == int.class) {
+                                    try {
+                                        int cur = rf.getInt(p.args[0]);
+                                        int cap = shelfT.semRadius >= 10 ? shelfT.semRadius : 18;
+                                        if (cur > cap) rf.setInt(p.args[0], cap);
+                                    } catch (IllegalAccessException ignored) {}
+                                }
+                            }
                             if (shelfTagLogged.add(done.replaceAll("[0-9.]+", "#"))) Probe.log("SEM_BLUR_SHELF", "tag=" + done);
                             traceShelf(v);
                         }

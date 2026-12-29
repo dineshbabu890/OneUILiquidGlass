@@ -90,6 +90,7 @@ final class QuickSettingsEdgeLight {
     /** Background nodes currently drawing one of those elements (Modifier.Node: identity equals). */
     private final Map<Object, Edge> nodes = new WeakHashMap<>();
     private WeakReference<View> host = new WeakReference<>(null);
+    View currentHost() { return host.get(); }
     private Object adapter;
     private Method getSize, getDensity, drawContext, contextCanvas, toPx, flowValue;
     private Field nativeCanvas, topStart, expansionField;

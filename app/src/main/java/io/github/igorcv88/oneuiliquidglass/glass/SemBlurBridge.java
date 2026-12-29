@@ -540,9 +540,17 @@ public final class SemBlurBridge implements Backdrop {
                     out.append(f.getName()).append('=').append(r).append("->").append(t).append(' ');
                 } else {
                     float[] radii = (float[]) f.get(info);
-                    if (radii == null) continue;
-                    for (int i = 0; i < radii.length; i++) radii[i] = cornerTag(radii[i], 2);
-                    out.append(f.getName()).append("[]").append(' ');
+                    if (radii == null || radii.length == 0) continue;
+                    float maxR = 0f;
+                    for (float r : radii) if (Float.isFinite(r) && r > maxR) maxR = r;
+                    if (maxR > 0f) {
+                        float t = cornerTag(maxR, 2);
+                        java.util.Arrays.fill(radii, t);
+                        out.append(f.getName()).append("[]=").append(maxR).append("->").append(t).append(' ');
+                    } else {
+                        for (int i = 0; i < radii.length; i++) radii[i] = cornerTag(radii[i], 2);
+                        out.append(f.getName()).append("[]").append(' ');
+                    }
                 }
             }
             return out.toString().trim();

@@ -167,7 +167,8 @@ public final class QuickSettingsHooks {
         // definite-assignment check accepts the callbacks, even in an SDK-free CI build.
         this.discBackground = new QsDiscBackgroundHooks(loader, this::enabled, () -> style,
                 () -> QuickSettingsHooks.this.backdrop.tone(),
-                () -> QuickSettingsHooks.this.backdrop.ink(false), tileProbe::disc);
+                () -> QuickSettingsHooks.this.backdrop.ink(false), tileProbe::disc,
+                edge::currentHost);
         this.backdrop = new QsBackdrop(this::enabled, edge::expansion,
                 () -> {
                     // A full refresh also covers the crossfade's first frame: without this the
