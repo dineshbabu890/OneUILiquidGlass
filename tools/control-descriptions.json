@@ -327,8 +327,8 @@
     "Ajusta o espaço entre o cabeçalho e o título das notificações expandidas."
   ],
   "cardradius": [
-    "Sets how round notification corners are; lower is squarer. 0 keeps the original corners. Takes effect after SystemUI restarts.",
-    "Define o arredondamento dos cantos das notificações; menor é mais reto. 0 mantém os cantos originais. Vale após reiniciar o SystemUI."
+    "Sets how round notification corners are; lower is squarer. 0 keeps the original corners.",
+    "Define o arredondamento dos cantos das notificações; menor é mais reto. 0 mantém os cantos originais."
   ],
   "cardminheight": [
     "Gives short notifications at least this height, so they are not capsules, and lets the collapsed text use up to 3 lines. 0 keeps the original layout.",

@@ -3,7 +3,7 @@
     <string name="control_description_backdrop">Selects the background source used outside the dynamic lens.</string>
     <string name="control_description_blur">Controls blur applied to the full captured background.</string>
     <string name="control_description_cardminheight">Gives short notifications at least this height, so they are not capsules, and lets the collapsed text use up to 3 lines. 0 keeps the original layout.</string>
-    <string name="control_description_cardradius">Sets how round notification corners are; lower is squarer. 0 keeps the original corners. Takes effect after SystemUI restarts.</string>
+    <string name="control_description_cardradius">Sets how round notification corners are; lower is squarer. 0 keeps the original corners.</string>
     <string name="control_description_disp">Adjusts displacement between red and blue in the captured image.</string>
     <string name="control_description_edgepremul">Default mode 0 keeps the original edge outside Display P3. Notifications on Display P3 automatically use additive mode 3 with 1.5x RGB light; disable with debug.oulg.p3edgecompat=0. Manual diagnostic modes: 1 uses premultiplied normal blending; 2 adds light at 1.0x; 3 at 1.5x; 4 at 1.4x. Saved values are preserved.</string>
     <string name="control_description_energycharging">While the device charges, the glass stays active even on low battery.</string>

@@ -672,7 +672,7 @@ public final class Controls {
                 .show(FAITH, Channel.HEADER_GAP));
         put(c("cardradius", "Raio dos cantos dos cartões").fmt(Format.DP).in(BEHAVIOR, ADV).all()
                 .help("Define o arredondamento dos cantos das notificações; menor é mais reto. 0 mantém os"
-                        + " cantos originais. Vale após reiniciar o SystemUI.")
+                        + " cantos originais.")
                 .show(BEHAV, Channel.NONE));
         put(c("cardminheight", "Altura mínima dos cartões").fmt(Format.DP).in(BEHAVIOR, ADV).all()
                 .help("Dá às notificações curtas ao menos esta altura, para não virarem cápsula, e deixa"

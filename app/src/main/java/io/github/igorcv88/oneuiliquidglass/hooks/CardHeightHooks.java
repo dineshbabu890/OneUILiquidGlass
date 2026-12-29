@@ -7,6 +7,7 @@ import android.view.ViewParent;
 import android.widget.TextView;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.WeakHashMap;
@@ -27,7 +28,9 @@ import io.github.igorcv88.oneuiliquidglass.glass.Tuning;
  * It must be the outermost hook on onMeasure (HeaderGapHooks may measure again in its own after
  * step), hence the priority: its before step runs first and its after step last.
  *
- * Rows inside a group and group summaries keep their native heights: their container lays them out.
+ * Group children count: in an open "More notifications" each has its own card. A row joins its group
+ * without being measured again, so excluding them left raised and native cards side by side. Only a
+ * group summary keeps its native height: its container lays it out.
  */
 public final class CardHeightHooks {
     private static final String CONTENT = "com.android.systemui.statusbar.notification.row.NotificationContentView";
@@ -37,6 +40,9 @@ public final class CardHeightHooks {
     private final WeakHashMap<View, CardHeight.Ledger> ledgers = new WeakHashMap<>();
     private final WeakHashMap<View, Fill> fills = new WeakHashMap<>();
     private final Set<String> logged = new HashSet<>();
+    private final Set<String> groupLines = new HashSet<>();
+    /** Every content view measured so far, also while the module was off or not yet known to be on. */
+    private final WeakHashMap<View, Boolean> contents = new WeakHashMap<>();
     private int textId, columnId;
 
     /** The collapsed template's text line, held weakly: it is a descendant of the map's key. */
@@ -72,6 +78,13 @@ public final class CardHeightHooks {
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) { Probe.error("CARD_HEIGHT_INSTALL_FAILED", e); }
     }
 
+    /** Main thread. Measures the existing cards again under the current settings. */
+    int refresh() {
+        int asked = 0;
+        for (View v : new ArrayList<>(contents.keySet())) if (v != null) { v.requestLayout(); asked++; }
+        return asked;
+    }
+
     /** The native measure must see the native layout: its caps would otherwise squeeze the content. */
     void before(View content) {
         View collapsed = child(content, "mContractedChild");
@@ -87,12 +100,13 @@ public final class CardHeightHooks {
     }
 
     void after(View content, int heightSpec) throws ReflectiveOperationException {
+        contents.put(content, true);
         float density = content.getResources().getDisplayMetrics().density;
         int min = enabled.getAsBoolean() ? CardHeight.px(Tuning.get().cardMinHeight, density) : 0;
         if (min <= 0) { release(content); return; }
         View row = row(content);
         // Unknown structure (no row above, or a summary state that cannot be read) stays native.
-        if (row == null || groupChild(row)) { release(content); return; }
+        if (row == null) { release(content); return; }
         if (!Boolean.FALSE.equals(Reflect.bool(row, "isSummaryWithChildren", "mIsSummaryWithChildren"))) { release(content); return; }
         View contracted = child(content, "mContractedChild"), expanded = child(content, "mExpandedChild"), headsUp = child(content, "mHeadsUpChild");
         int c = height(contracted), e = height(expanded), h = height(headsUp);
@@ -111,6 +125,21 @@ public final class CardHeightHooks {
         String line = "minPx=" + min + " contracted=" + c + ">" + height(contracted) + " expanded=" + e + ">" + height(expanded)
                 + " headsUp=" + h + ">" + height(headsUp) + " lines=" + lines;
         if (logged.size() < 32 && logged.add(line)) Probe.log("CARD_HEIGHT_PASS", line);
+        if (groupLines.size() < 32 && row.getParent() instanceof View && inGroup(row)) row.post(() -> reportGroup(row, content));
+    }
+
+    private static boolean inGroup(View row) {
+        return row.getParent().getClass().getName().endsWith("NotificationChildrenContainer");
+    }
+
+    /** A group child's settled heights beside its group's, once each: whether the stack uses the raised one. */
+    private void reportGroup(View row, View content) {
+        if (!(row.getParent() instanceof View) || !inGroup(row)) return;
+        View group = row(row);
+        String line = "groupExpanded=" + Reflect.bool(row, "isGroupExpanded", "mChildrenExpanded") + " content=" + content.getHeight()
+                + " row=" + row.getHeight() + " rowActual=" + Reflect.read(row, "mActualHeight")
+                + " group=" + height(group) + " groupActual=" + Reflect.read(group, "mActualHeight");
+        if (groupLines.size() < 32 && groupLines.add(line)) Probe.log("CARD_HEIGHT_GROUP", line);
     }
 
     /** Lets the collapsed text wrap and measures the child at its new natural height, up to cap. */
@@ -243,9 +272,5 @@ public final class CardHeightHooks {
         for (ViewParent p = content.getParent(); p != null; p = p.getParent())
             if (rowClass != null && rowClass.isInstance(p)) return (View) p;
         return null;
-    }
-    private static boolean groupChild(View row) {
-        ViewParent p = row.getParent();
-        return p != null && p.getClass().getName().endsWith("NotificationChildrenContainer");
     }
 }

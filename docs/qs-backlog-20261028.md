@@ -17,10 +17,12 @@
 
 - 🔧 **Causa:** o raio da Samsung é constante (~107 px); com 216 px de altura o cartão simples vira cápsula, enquanto o cartão com ação (~320 px) mantém laterais retas.
 - ❌ (28/12, Galaxy) Só altura, 104 dp (312 px) com o raio nativo: rejeitada pelo dono, cartões grandes demais. O mecanismo funcionou: altura aplicada, conteúdo centralizado e texto recolhido em duas linhas.
-- 🔧 **Raio** `debug.oulg.cardradius` (27 dp = 81 px; 0 nativo), pelo raio máximo do `RoundableState` (`CardRadiusHooks`), de onde saem contorno, recorte e fundo. ☐ Presença da classe no firmware sem prova; ver `CARD_RADIUS` no log.
+- 🔧 **Raio** `debug.oulg.cardradius` (27 dp = 81 px; 0 nativo), pelo raio máximo do `RoundableState` (`CardRadiusHooks`), de onde saem contorno, recorte e fundo. ✅ Aplicado na central (28/12, Galaxy).
 - 🔧 **Altura mínima** `debug.oulg.cardminheight` (80 dp = 240 px; 0 restaura o nativo), aplicada na medida de `NotificationContentView` (`CardHeightHooks`). Raio/altura 0,34, a proporção da referência do dono. A sobra vira margem igual em cima e embaixo.
 - 🔧 **Texto recolhido** do template padrão ocupa até 3 linhas em vez de uma; se o template cortar as linhas extras, a linha nativa é mantida (`CARD_HEIGHT_PASS lines=refused`).
-- 🔧 Vale para central, bloqueio e pop-up. Grupos (resumo e filhos) e layouts personalizados sem o texto padrão mantêm a disposição nativa; o mínimo só não se aplica a grupos.
+- 🔧 Vale para central, bloqueio e pop-up. Layouts personalizados sem o texto padrão mantêm a disposição nativa; o mínimo não se aplica ao resumo de grupo.
+- 🔧 **Geometria original logo após reiniciar** (28/12, Galaxy): os primeiros cartões nascem antes de a configuração do módulo chegar. `refreshCardShape` reaplica raio e altura quando ela chega ou muda (`CARD_SHAPE_REFRESH`); os dois controles também passam a valer sem reiniciar o SystemUI. Teste de 28/12, 19:30 (`69ba8b5`): altura ✅, mas "Poweramp" e "LSPosed" ainda com o raio nativo. O laço chamava `applyRoundnessAndInvalidate` na `targetView`; no cabeçalho do cartão ela é uma view comum, a exceção abortava o laço e os cartões seguintes ficavam nativos. Agora usa o setter do próprio `RoundableState` e isola cada falha (`CARD_RADIUS_REFRESH`). ☐ Raio sem nova prova.
+- ✅ **"More notifications" aberto com alturas misturadas** (28/12, Galaxy: 216 e 240 px lado a lado): filhos de grupo estavam excluídos, mas só voltavam ao nativo quando medidos de novo. Agora recebem o mínimo. ✅ Alturas iguais no Galaxy com o grupo aberto (28/12, 19:30). ☐ Grupo fechado sem prova.
 - ☐ **Validação física:** cartões de uma e de várias linhas, expandir/recolher, arrastar, chegada de pop-up, quantidade de cartões no bloqueio e região de blur acompanhando a altura.
 
 ## Atualização — 28/12/2026: InstallerX, folha Miuix e blur do cartão

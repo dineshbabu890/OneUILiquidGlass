@@ -818,7 +818,8 @@ A layout-only refinement, independent of the glass: in expanded notifications th
 - **Text.** The collapsed platform template holds the whole string but draws one line of fixed height. The text takes up to three lines when they fit; a template that clips them keeps its native line (`lines=refused`).
 - **Padding.** What is still missing to the minimum is split above and below the content root, so the native layout moves as one block.
 - **Expansion.** SystemUI compares collapsed and expanded heights and drops the expand button when they are equal. A pair that differed natively keeps a difference of at least 2.5 dp (or the native one, if smaller).
-- **Not touched.** Group children, group summaries, and rows whose state cannot be read.
+- **Groups.** Children are raised like any card: in an open "More notifications" each has its own, and a row joins its group without a new measure, so excluding them mixed 216 and 240 px cards (device, 28/12). Group summaries and rows whose state cannot be read stay native.
+- **Timing.** The first cards after a SystemUI start exist before the module knows it is enabled. Native radii and measured content views are kept, and `refreshCardShape` applies the current settings to them when the configuration arrives or changes.
 - **Evidence.** The template structure is AOSP's; Samsung's collapsed layout was not dumped. `CARD_HEIGHT_PASS` logs the native and raised heights.
 
 ## LSPosed-only mode (2026-10-24)

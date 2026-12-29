@@ -1598,12 +1598,27 @@ public final class HeadsUpHooks {
             updateShadeGrid(grid, "shared-commit", light);
         });
     }
+    private CardRadiusHooks cardRadius;
+    private CardHeightHooks cardHeight;
+    private String cardShape;
+    /**
+     * Cards made before the configuration arrived (the first ones after SystemUI starts) or before a
+     * change have the shape of that moment: bring them to the current one.
+     */
+    private void refreshCardShape() {
+        Tuning t = Tuning.get();
+        String now = enabled + " height=" + t.cardMinHeight + " radius=" + t.cardRadius;
+        if (now.equals(cardShape) || cardRadius == null || cardHeight == null) return;
+        cardShape = now;
+        Probe.log("CARD_SHAPE_REFRESH", "enabled=" + now + " radii=" + cardRadius.refresh() + " measured=" + cardHeight.refresh());
+    }
     private void resolveConfig(android.content.Context context) {
         installWakeDisplay(context);
         io.github.igorcv88.oneuiliquidglass.config.ConfigClient.start(context, value -> {
             boolean shortcutPolicyChanged = enabled != value;
             enabled = value;
             if (shortcutPolicyChanged) shortcutBlur.refresh(value);
+            main.post(this::refreshCardShape);
             if (quickSettings != null) quickSettings.refresh();
             if (ongoing != null) ongoing.refresh();
             if (!shadeConfigEnabled()) { panelDim(false); restoreHeader(); orphanTone(); }
@@ -1706,8 +1721,10 @@ public final class HeadsUpHooks {
             }
         };
         for (String n : new String[]{"cancelAppearDrawing", "cancelAppearAnimation"}) hook(rowClass, n, exitCancel);
-        CardRadiusHooks.install(loader, () -> enabled);
-        new CardHeightHooks(loader, rowClass, () -> enabled).install();
+        cardRadius = new CardRadiusHooks(() -> enabled);
+        cardRadius.install(loader);
+        cardHeight = new CardHeightHooks(loader, rowClass, () -> enabled);
+        cardHeight.install();
         new HeaderGapHooks(loader, rowClass, () -> enabled).install();
         // QS is an independent opt-in surface: no notification-state or drawing hooks are shared.
         quickSettings = new QuickSettingsHooks(loader, () -> enabled, this::resolveConfig);
@@ -1739,6 +1756,7 @@ public final class HeadsUpHooks {
             // A saved panel knob also needs the last shade-window SemBlurInfo reasserted. Card
             // invalidation alone cannot update Samsung's own radius/colour adjustment.
             main.post(this::refreshPanelBlur);
+            main.post(this::refreshCardShape);
             // The diagnostic level of a refracting shade card (shaderefractdiag) is a live switch.
             main.post(this::shadePanelChanged);
             int visible = 0;
