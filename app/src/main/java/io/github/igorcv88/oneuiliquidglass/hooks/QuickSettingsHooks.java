@@ -168,7 +168,9 @@ public final class QuickSettingsHooks {
         this.discBackground = new QsDiscBackgroundHooks(loader, this::enabled, () -> style,
                 () -> QuickSettingsHooks.this.backdrop.tone(),
                 () -> QuickSettingsHooks.this.backdrop.ink(false), tileProbe::disc,
-                edge::currentHost);
+                edge::currentHost, edge::tileGlassAlpha);
+        edge.setTileGlassReleaser(this.discBackground::releaseAllGlass);
+        edge.setTileGlassFade(this.discBackground::syncGlassFade);
         this.backdrop = new QsBackdrop(this::enabled, edge::expansion,
                 () -> {
                     // A full refresh also covers the crossfade's first frame: without this the

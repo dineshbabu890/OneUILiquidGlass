@@ -713,10 +713,26 @@ final class QuickSettingsEdgeLight {
             diagnostic.event(QuickSettingsEdgeDiagnostics.Event.NODE_RELEASED, "");
     }
 
+    private Runnable tileGlassReleaser;
+    private java.util.function.Consumer<Float> tileGlassFade;
+    void setTileGlassReleaser(Runnable r) { tileGlassReleaser = r; }
+    void setTileGlassFade(java.util.function.Consumer<Float> c) { tileGlassFade = c; }
+
+    int tileGlassAlpha(Object node) {
+        if (!active() || suppressed) return 0;
+        View v = host.get();
+        if (v == null) return 0;
+        if (fadeHost.get() != v) fade();
+        if (edgeFade <= 0f) return 0;
+        return edgeAlpha(edgeFade * traversal.alpha(node));
+    }
+
     /** Runs on every pre-draw while inactive: no copy, and release() does not touch the map. */
     private void releaseAll() {
         for (Edge e : nodes.values()) if (e.bridge != null) e.release();
         clearPool();
+        Runnable r = tileGlassReleaser;
+        if (r != null) r.run();
     }
 
     /** Compositor edge light wanted and possible: the option, the compositor and its profile 3. */
@@ -1071,8 +1087,13 @@ final class QuickSettingsEdgeLight {
         else if (suppressed) {
             for (Edge e : nodes.values())
                 if (e.bridge != null && !QsDetailOwner.outer(e.spec.token.role)) e.release();
+            Runnable r = tileGlassReleaser;
+            if (r != null) r.run();
         }
-        else for (Map.Entry<Object, Edge> entry : nodes.entrySet()) {
+        else {
+            java.util.function.Consumer<Float> tf = tileGlassFade;
+            if (tf != null) tf.accept(f);
+            for (Map.Entry<Object, Edge> entry : nodes.entrySet()) {
             Edge e = entry.getValue();
             if (e.invalidTag) {
                 if (QsDetailOwner.outer(e.spec.token.role) && e.lastWidth > 0 && e.lastHeight > 0
@@ -1141,6 +1162,7 @@ final class QuickSettingsEdgeLight {
             } else if (submitted != surfaceAlpha) {
                 e.bridge.drawable.setAlpha(surfaceAlpha);
             }
+        }
         }
         observe(false);
     }
