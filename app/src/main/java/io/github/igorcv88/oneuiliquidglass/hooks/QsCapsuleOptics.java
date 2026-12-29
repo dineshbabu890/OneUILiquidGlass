@@ -290,6 +290,8 @@ public final class QsCapsuleOptics {
         s.setFloatUniform("size", w, h);
         s.setFloatUniform("origin", 0f, 0f);
         s.setFloatUniform("corners", r, r, r, r);
+        s.setFloatUniform("smoothExtent", 0f, 0f, 0f, 0f);
+        s.setFloatUniform("smoothExponent", 2f, 2f, 2f, 2f);
         s.setFloatUniform("bevel", GlassSpec.bevelPx(media ? 3f : spec.rimDp, density, w, h));
         s.setFloatUniform("hair", GlassSpec.hairPx(spec.hairDp, density));
         s.setFloatUniform("fringe", spec.fringe);
@@ -300,6 +302,7 @@ public final class QsCapsuleOptics {
         // This shader is shared with notifications; QS/Media must keep the neutral outer-line gain.
         s.setFloatUniform("notificationLineGain", 1f);
         s.setFloatUniform("notificationLineBase", 0f);
+        s.setFloatUniform("edgeLineOuter", 0f);
         s.setFloatUniform("diffuseGain", 0f);
         s.setFloatUniform("diffuseReach", 16f);
         s.setFloatUniform("decor", t.liveOptics);

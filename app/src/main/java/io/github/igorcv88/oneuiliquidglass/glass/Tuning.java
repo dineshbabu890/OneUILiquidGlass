@@ -515,7 +515,7 @@ public final class Tuning {
      */
     public final float cardMinHeight;
     /**
-     * Corner radius in dp of notification cards (debug.oulg.cardradius, default 27, 0 native). The
+     * Corner radius in dp of notification cards (debug.oulg.cardradius, default 28.5, 0 native). The
      * hook uses at least 16 dp: a radius of 42 px or less carries no compositor tag, so no lens.
      */
     public final float cardRadius;
@@ -713,7 +713,7 @@ public final class Tuning {
         sfQsStruct = compiledQsStruct(prop("sf.clear", ""));
         shadeStructPanel = number("shadestructpanel", 1f) >= 1f;
         headerGap = clamp(number("headergap", 7f), 0f, 8f);
-        cardRadius = clamp(number("cardradius", 27f), 0f, 36f);
+        cardRadius = clamp(number("cardradius", 28.5f), 0f, 36f);
         cardMinHeight = clamp(number("cardminheight", 80f), 0f, 120f);
         energyMode = Math.round(clamp(number("energymode", 0f), 0f, 1f));
         energyThreshold = Math.round(clamp(number("energythreshold", 20f), 5f, 50f));

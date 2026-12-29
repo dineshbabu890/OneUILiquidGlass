@@ -227,7 +227,7 @@ public class CardHeightTest {
         assertEquals(own, radius.admit(state, own), 0f);
         enabled = true;
         assertEquals(1, radius.refresh());
-        assertEquals(Math.round(27f * density), v.applied, 0f);
+        assertEquals(Math.round(28.5f * density), v.applied, 0f);
         assertEquals("nothing left to change", 0, radius.refresh());
         enabled = false;
         radius.refresh();
@@ -273,7 +273,7 @@ public class CardHeightTest {
         }
         enabled = true;
         radius.refresh();
-        float lowered = Math.round(27f * density);
+        float lowered = Math.round(28.5f * density);
         for (RoundView v : cards) assertEquals(lowered, v.applied, 0f);
         for (HeaderWrapper w : headers) assertEquals(lowered, w.applied, 0f);
         enabled = false;

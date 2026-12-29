@@ -159,6 +159,15 @@ public final class GlassDrawable extends Drawable {
     public void setNotificationLineBase(float base) {
         if (notificationLineBase != base) { notificationLineBase = base; invalidateSelf(); }
     }
+    /**
+     * The contour of notification cards: the hairline thin and on the outline itself (off: ~5 px
+     * inside) and continuous corners ({@link CornerCurve}).
+     */
+    private boolean cardContour;
+    public void setCardContour(boolean outer) {
+        if (cardContour != outer) { cardContour = outer; invalidateSelf(); }
+    }
+    boolean cardContourForTest() { return cardContour; }
     float notificationLineBaseForTest() { return notificationLineBase; }
     /** Edge diffusion of the Java edge (gain 0: none): only untagged shade cards use it. */
     private float diffuseGain, diffuseReach = 16f;
@@ -469,7 +478,7 @@ public final class GlassDrawable extends Drawable {
         int save = canvas.save();
         try {
             Rect bounds = getBounds(); rect.set(bounds);
-            clip.reset(); clip.addRoundRect(rect, radii, Path.Direction.CW);
+            clip.reset(); clip.addRoundRect(rect, clipRadii(), Path.Direction.CW);
             canvas.clipPath(clip);
             if (refract != null && backdrop instanceof SampledBackdrop && drawSampled(canvas, bounds)) {
                 if (backdrop instanceof HybridBackdrop) {
@@ -621,7 +630,7 @@ public final class GlassDrawable extends Drawable {
         try {
             rect.set(bounds);
             clip.reset();
-            clip.addRoundRect(rect, radii, Path.Direction.CW);
+            clip.addRoundRect(rect, clipRadii(), Path.Direction.CW);
             canvas.clipPath(clip);
             opticsOnly = true;
             try { edgeUniforms(shader, bounds, directionalCornerWrap); }
@@ -634,6 +643,14 @@ public final class GlassDrawable extends Drawable {
             paint.setShader(null);
             return false;
         } finally { canvas.restoreToCount(save); }
+    }
+
+    private final float[] smoothExtent = new float[4], smoothExponent = new float[4], smoothClip = new float[8];
+    /** The clip stays a plain round rect (cheap in Skia); the shader's own coverage draws the curve inside it. */
+    private float[] clipRadii() {
+        if (!cardContour) return radii;
+        for (int i = 0; i < 8; i++) smoothClip[i] = radii[i] * CornerCurve.CLIP;
+        return smoothClip;
     }
 
     private void drawPressed(Canvas canvas) {
@@ -656,6 +673,14 @@ public final class GlassDrawable extends Drawable {
         s.setFloatUniform("size", (float) bounds.width(), (float) bounds.height());
         s.setFloatUniform("origin", (float) bounds.left, (float) bounds.top);
         s.setFloatUniform("corners", radii[0], radii[2], radii[4], radii[6]);
+        float half = Math.min(bounds.width(), bounds.height()) / 2f;
+        for (int i = 0; i < 4; i++) {
+            float r = Math.min(radii[2 * i], half);
+            smoothExtent[i] = cardContour ? CornerCurve.extent(r, half) : 0f;
+            smoothExponent[i] = CornerCurve.exponent(r, smoothExtent[i]);
+        }
+        s.setFloatUniform("smoothExtent", smoothExtent);
+        s.setFloatUniform("smoothExponent", smoothExponent);
         s.setFloatUniform("bevel", GlassSpec.bevelPx(spec.rimDp, density, bounds.width(), bounds.height()));
         s.setFloatUniform("hair", GlassSpec.hairPx(spec.hairDp, density));
         s.setFloatUniform("fringe", spec.fringe);
@@ -682,6 +707,7 @@ public final class GlassDrawable extends Drawable {
         float edgeGain = edgeChromaFactor();
         s.setFloatUniform("notificationLineGain", notificationLineGain * edgeGain);
         s.setFloatUniform("notificationLineBase", notificationLineBase * edgeGain);
+        s.setFloatUniform("edgeLineOuter", cardContour ? 1f : 0f);
         float bright = s == shader || s == hdrShader ? brightEdge() : 0f;
         if (s == shader || s == hdrShader) {
             s.setFloatUniform("brightShade", bright);
