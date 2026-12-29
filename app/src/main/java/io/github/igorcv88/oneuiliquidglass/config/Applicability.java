@@ -249,14 +249,18 @@ public final class Applicability {
             case "headertone":
                 if (!on("textswap")) return inactive("Ative o texto adaptativo");
                 return adaptiveShade() ? ACTIVE : inactive("Use a proteção Adaptativa");
+            case "shadebodyneutralgain":
+            case "shadebodychromagain":
+                // HeadsUpHooks.noBodyLight: only the unlocked shade uses these gains.
+                if (lens && on("shaderefract") && on("sf.shaderefract"))
+                    return inactive("O vidro refrativo da central não recebe brilho do corpo");
+                return adaptiveShade() ? ACTIVE : inactive("Use a proteção Adaptativa");
             case "orphandraw":
             case "lockedshadetone":
             case "shadebodylift":
             case "shadelightadapt":
             case "shadeinkprefer":
             case "shadesample":
-            case "shadebodyneutralgain":
-            case "shadebodychromagain":
             case "shadelocal":
             case "paneldim":
             case "paneldimramp":

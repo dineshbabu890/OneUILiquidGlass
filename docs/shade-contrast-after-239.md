@@ -1,5 +1,8 @@
 # Unlocked Shade — CAMPO (tm:6)
 
+> 28/12/2026: with light text the dim command is no longer sent. The ink changes first
+> (`ShadeInkPolicy.RESCUE`), then the panel darkens (`ShadeNeedDim`). Only the lift for dark text remains.
+
 The physical R6 comparison approved the field on the unlocked notification Shade.
 Early acquisition, foreground opacity and the global polarity decision still use
 the same scene and text evidence. Only the global decision is remembered across

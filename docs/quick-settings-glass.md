@@ -459,6 +459,8 @@ Não foi alterado `sf.shadelight`, `paneldim`, `shadelightglass` ou o material d
 
 ### Cabeçalho e chevrons das notificações
 
+> 28/12/2026: a central desbloqueada mostra a hora numa `TextView` `header_clock` (árvore do Galaxy), não no Compose. Há mais de um relógio com esse id; ver `handoff.md`. O rodapé saiu deste controlador.
+
 `HeaderToneController` mantém as Views já identificadas: header_clock, header_date,
 shade_carrier_text, noti_setting e clear_all. Relógio, data e operadora formam um grupo com uma
 decisão; cada ação do rodapé tem a sua. A região medida vem da posição de **layout** (getTop na

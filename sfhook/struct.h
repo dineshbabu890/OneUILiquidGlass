@@ -1,4 +1,4 @@
-// PR 235 R5: structure suppression on the unlocked shade's blur (panel and refracting cards).
+// PR 235 R5: structure suppression on the unlocked shade's blur (the panel).
 // Included by refract.h; nothing here is emitted unless debug.oulg.sf.srstruct > 0, so with it at 0
 // every generated program is byte for byte the optics-29 text.
 //
@@ -27,15 +27,14 @@
 // Reads: 1 + N per covered pixel (12 by default: 13 against the native 1, the disc path's 36).
 //
 // Where it runs:
-//  - refracting shade cards (profile 2, native path, shaderefract 1 + srfilter 0): in oulg_shade, right
-//    after the read at the refracted coordinate, before the rim and the dim gain;
+//  - not in the refracting shade cards (optics 33). Up to optics 32 oulg_shade applied it too, on the
+//    assumption that card and panel read the same texture; the card's region blurs the panel's image
+//    (docs/shade-card-radius.md), which already carries the operator, so it ran twice;
 //  - the shade panel: the module tags the panel's own blur (its SemBlurInfo background corner radius)
 //    with OULG_STRUCT_PANEL_R only in the unlocked notification shade with Quick Settings collapsed. A
 //    draw of that program whose rounded rect has exactly that corner radius, whole-pixel sides and no
 //    profile tag sets oulg_sp; oulg_sample's untagged branch then applies the same operator. Profiles
 //    0-3 and every untagged draw (QS included) keep the plain texture() read.
-//  Both read the same blurred texture (the card regions run at the panel's radius), so at an equal
-//  screen position the two compute the same value: the cards continue the panel.
 #ifndef OULG_STRUCT_H
 #define OULG_STRUCT_H
 
@@ -56,8 +55,6 @@
     "oulg_sp = oulg_on < 0.5 && abs(oulg_rph - 44.75) < 0.03 && oulg_d.x < 0.02 && oulg_d.y < 0.02 ? 1.0 : 0.0;\n"
 #define OULG_STRUCT_PANEL_CLIP_QS \
     "oulg_sp = oulg_on < 0.5 && (abs(oulg_rph - 44.75) < 0.03 || abs(oulg_rph - 46.75) < 0.03) && oulg_d.x < 0.02 && oulg_d.y < 0.02 ? 1.0 : 0.0;\n"
-#define OULG_STRUCT_READ_AT "  mediump vec4 c = textureLod(s, uv, 0.0);\n"
-#define OULG_STRUCT_READ_TO "  mediump vec4 c = textureLod(s, uv, 0.0);\n  c = oulg_struct(s, uv, c);\n"
 #define OULG_STRUCT_SAMPLE_AT ": texture(s, uv);\n"
 #define OULG_STRUCT_SAMPLE_TO ": (oulg_sp > 0.5 ? oulg_struct(s, uv, texture(s, uv)) : texture(s, uv));\n"
 #define OULG_STRUCT_SAMPLE_BIAS_AT ": texture(s, uv, bias);\n"
@@ -92,8 +89,7 @@ static const double OULG_STRUCT_RING12[12][3] = {{0.461940, 0.191342, 1.0}, {-0.
 static int oulg_struct_taps_ok(int n) { return n == 4 || n == 6 || n == 8 || n == 12; }
 
 // Out of range: the defaults (off, 96 px, 0.08, 12 taps; R5e). The operator needs the refracting native
-// path (shaderefract 1, srfilter 0): elsewhere the cards would show the panel blur without it and
-// break the continuity, so it is not emitted.
+// path (shaderefract 1, srfilter 0): the material whose panel it belongs to.
 static void oulg_fix_struct(struct oulg_clear *c) {
     c->sstruct = oulg_in(c->sstruct, 0.0f, 1.0f, 0.0f);
     c->sreach = oulg_in(c->sreach, 16.0f, 96.0f, 96.0f);
@@ -134,20 +130,6 @@ static int oulg_struct_text(char *out, size_t cap, size_t *at, const struct oulg
     if (c->stdiag == 1 && !oulg_append(out, cap, at, "  return vec4(mix(c.rgb, vec3(w / %.4f, 0.0, oulg_sp) * c.a, 0.6), c.a);\n",
                                        (double) c->sstruct)) return 0;
     return oulg_append(out, cap, at, "%s", "  return c;\n}\n");
-}
-
-// Card side: the read of oulg_shade (native or rim body, just appended at out + from) goes through
-// the operator first.
-static int oulg_struct_patch_shade(char *out, size_t cap, size_t *at, size_t from) {
-    char *p = strstr(out + from, OULG_STRUCT_READ_AT);
-    if (!p || strstr(p + 1, OULG_STRUCT_READ_AT)) return 0;
-    size_t add = strlen(OULG_STRUCT_READ_TO) - strlen(OULG_STRUCT_READ_AT);
-    if (*at + add + 1 > cap) return 0;
-    size_t tail = *at - (size_t) (p - out) - strlen(OULG_STRUCT_READ_AT);
-    memmove(p + strlen(OULG_STRUCT_READ_TO), p + strlen(OULG_STRUCT_READ_AT), tail + 1);
-    memcpy(p, OULG_STRUCT_READ_TO, strlen(OULG_STRUCT_READ_TO));
-    *at += add;
-    return 1;
 }
 
 #endif

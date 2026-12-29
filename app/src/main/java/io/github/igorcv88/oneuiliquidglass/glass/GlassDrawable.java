@@ -30,11 +30,27 @@ public final class GlassDrawable extends Drawable {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint brightBoundary = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private float shadeBrightEdge;
-    public void setShadeBrightEdge(float value) {
-        if (shadeBrightEdge == value) return;
-        shadeBrightEdge = value;
+    private float brightEdgeCap;
+    /**
+     * The unlocked shade's edge over a bright backdrop: shadecap turns it on, 0 off (every other
+     * surface). How much of it applies follows this card's eased backdrop at each draw (brightEdge), on
+     * every edge route, not only PLUS.
+     */
+    public void setShadeBrightEdge(float cap) {
+        if (brightEdgeCap == cap) return;
+        brightEdgeCap = cap;
         invalidateSelf();
+    }
+    private final float[] brightUnder = new float[3];
+    /** This draw's share of the bright-backdrop edge (0-1); fills brightUnder with the body it adds to. */
+    private float brightEdge() {
+        if (!(brightEdgeCap > 0f)) return 0f;
+        if (bodyRamp.known()) bodyRamp.backdrop(android.os.SystemClock.uptimeMillis(), brightUnder);
+        else if (hasMeasuredUnder) System.arraycopy(measuredUnder, 0, brightUnder, 0, 3);
+        else return 0f;
+        float share = ShadePerceptualPolicy.brightEdge(BodyLift.luma(brightUnder[0], brightUnder[1], brightUnder[2]), brightEdgeCap);
+        BodyLift.body(brightUnder, bodyLayers, brightUnder);
+        return share;
     }
 
     private final Path clip = new Path();
@@ -493,11 +509,14 @@ public final class GlassDrawable extends Drawable {
             if (!drawHdrEdge(canvas, bounds) && shader != null && !compositorLit) {
                 edgeUniforms(shader, bounds);
                 canvas.drawRect(rect, paint);
-                if (shadeBrightEdge > 0f && edgeRoute(false).plus) {
+                // Only over a near-white body, where an added line has almost nothing left to show with.
+                float white = Math.min(1f, Math.max(0f, (BodyLift.luma(underBody[0], underBody[1], underBody[2]) - .70f) / .15f));
+                float shadeBrightEdge = brightEdge();
+                if (shadeBrightEdge * white > 0f && edgeRoute(false).plus) {
                     brightBoundary.setStyle(Paint.Style.STROKE);
                     brightBoundary.setStrokeWidth(GlassSpec.hairPx(spec.hairDp, density));
                     brightBoundary.setColor(0xff202020);
-                    brightBoundary.setAlpha(Math.min(255, Math.round(alpha * shadeBrightEdge * .085f * edgeChromaFactor())));
+                    brightBoundary.setAlpha(Math.min(255, Math.round(alpha * shadeBrightEdge * white * .085f * edgeChromaFactor())));
                     canvas.drawPath(clip, brightBoundary);
                 }
                 if (!reportedEdgeDraw && Probe.trace) {
@@ -653,8 +672,6 @@ public final class GlassDrawable extends Drawable {
         if (s == shader) {
             s.setFloatUniform("edgePremulSafe", route.premulSafe ? 1f : 0f);
             s.setFloatUniform("edgeBrightness", route.brightness);
-            s.setFloatUniform("brightShade", route.plus ? shadeBrightEdge : 0f);
-            s.setFloatUniform("brightShadeUnder", underBody[0], underBody[1], underBody[2]);
             // Mode 2 preserves additive highlights without relying on invalid RGB/alpha.
             // This affects only the edge paint, not the whole display or blur layers.
             paint.setBlendMode(route.plus
@@ -665,10 +682,15 @@ public final class GlassDrawable extends Drawable {
         float edgeGain = edgeChromaFactor();
         s.setFloatUniform("notificationLineGain", notificationLineGain * edgeGain);
         s.setFloatUniform("notificationLineBase", notificationLineBase * edgeGain);
-        float bright = s == shader && route.plus ? shadeBrightEdge : 0f;
+        float bright = s == shader || s == hdrShader ? brightEdge() : 0f;
+        if (s == shader || s == hdrShader) {
+            s.setFloatUniform("brightShade", bright);
+            s.setFloatUniform("brightShadeUnder", brightUnder[0], brightUnder[1], brightUnder[2]);
+        }
         s.setFloatUniform("diffuseGain", diffuseGain * (1f - .75f * bright) * edgeGain);
         s.setFloatUniform("diffuseReach", diffuseReach * (1f - .5f * bright));
-        s.setFloatUniform("decor", edgeEnabled ? (live ? t.liveOptics : 1f) : 0f);
+        // The angular band beside the line thickened it over the top left third on a bright backdrop.
+        s.setFloatUniform("decor", edgeEnabled ? (live ? t.liveOptics : 1f - .8f * bright) : 0f);
         s.setFloatUniform("live", edgeModelUniform(live, directionalCornerWrap));
         s.setFloatUniform("sheen", edgeEnabled && live ? t.liveSheen : 0f);
         // Match the approved Control Center rim: no duplicate opposed arc.

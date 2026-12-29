@@ -1,5 +1,7 @@
 # PR 235 R5: shade structure suppression (implementation)
 
+> 28/12/2026 (optics 33): the operator runs on the panel only; the cards read the panel already treated.
+
 Status: implemented, tested off-device. **Not physically validated.** Baseline: optics 29 at 3dd7c3ed.
 Starting points: `docs/shade-blur-feasibility-r4.md` and `tools/blur_feasibility_sim.py`.
 

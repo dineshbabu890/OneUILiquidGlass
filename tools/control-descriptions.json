@@ -155,8 +155,8 @@
     "Seleciona como os cartões da central protegem o contraste do texto."
   ],
   "paneldim": [
-    "Darkens the shade background over light apps in dark theme.",
-    "Escurece o fundo da central sobre aplicativos claros no tema escuro."
+    "Fixed darkening of the shade background under light text. At 0 the background darkens only when changing the text color is not enough to read every notification.",
+    "Escurecimento fixo do fundo da central com texto claro. Em 0, o fundo só escurece quando trocar a cor do texto não basta para ler todas as notificações."
   ],
   "paneldimramp": [
     "Time over which the shade panel's dim fades in after the opening's contrast decision, in ms. 0 applies it at once (previous behaviour).",
@@ -223,8 +223,8 @@
     "Define o limite de luminância para clarear o fundo sob texto escuro."
   ],
   "headertone": [
-    "Adapts the shade clock, date, and carrier text to the background.",
-    "Adapta o relógio, a data e a operadora da central ao fundo."
+    "Adapts the shade clock, date, carrier text, and status icons to the background.",
+    "Adapta o relógio, a data, a operadora e os ícones de status da central ao fundo."
   ],
   "icontone": [
     "Matches monochrome notification icons to the text color.",
@@ -247,8 +247,8 @@
     "Com a central aberta sobre a tela de bloqueio, os cartões medem o papel de parede e usam o mesmo tom da central desbloqueada (véu, vidro claro, contorno e texto). O relógio, o cabeçalho e a Central de controle não mudam. Desligado, volta ao material nativo."
   ],
   "shadebodylift": [
-    "Brightens the body of shade cards, locked and unlocked, with the same curve as sf.kclift on lock screen notifications: mid tones rise while black and white stay. The glass opacity is unchanged and the background keeps its variations. Adaptive: this is the maximum, used over dark and mid backgrounds (coloured ones too); it decreases progressively over bright backgrounds and spares bright regions of the background, and background changes ease in. Under light text the body stays below the luminance cap. Uses the background measured by adaptive contrast protection. Approved default: 0.25; 0 turns it off and restores the previous material.",
-    "Clareia o corpo dos cartões da central, bloqueada e desbloqueada, com a mesma curva do sf.kclift das notificações do bloqueio: os tons médios sobem, preto e branco ficam. A opacidade do vidro não muda e o fundo mantém suas variações. Adaptativo: é o máximo sobre fundos escuros e médios (inclusive coloridos), diminui progressivamente em fundos claros e preserva regiões claras do fundo; mudanças do fundo entram suavemente. Sob texto claro, o corpo não passa do teto de luminância. Usa o fundo medido pela proteção Adaptativa. Padrão aprovado: 0,25; 0 desliga e volta ao material anterior."
+    "Brightens the body of shade cards, locked and unlocked, with the same curve as sf.kclift on lock screen notifications: mid tones rise while black and white stay. The glass opacity is unchanged and the background keeps its variations. Adaptive: this is the maximum, used over dark and mid backgrounds (coloured ones too); it decreases progressively over bright backgrounds and spares bright regions of the background, and background changes ease in. Under light text the body stays below the luminance cap. Uses the background measured by adaptive contrast protection. Approved default: 0.25; 0 turns it off and restores the previous material. It does not act on the unlocked shade's refractive cards.",
+    "Clareia o corpo dos cartões da central, bloqueada e desbloqueada, com a mesma curva do sf.kclift das notificações do bloqueio: os tons médios sobem, preto e branco ficam. A opacidade do vidro não muda e o fundo mantém suas variações. Adaptativo: é o máximo sobre fundos escuros e médios (inclusive coloridos), diminui progressivamente em fundos claros e preserva regiões claras do fundo; mudanças do fundo entram suavemente. Sob texto claro, o corpo não passa do teto de luminância. Usa o fundo medido pela proteção Adaptativa. Padrão aprovado: 0,25; 0 desliga e volta ao material anterior. Não atua nos cartões refrativos da central desbloqueada."
   ],
   "popuplock": [
     "Stabilizes pop-up contrast by confirming background changes before switching tone.",
@@ -267,8 +267,8 @@
     "Com que frequência a central desbloqueada aberta lê o fundo enquanto nenhuma mudança está pendente (cadência de detecção), em ms. As confirmações são separadas e não mudam (300 ms para perda grave, 900 ms para moderada, 1800 ms para remover uma correção); uma cadência menor só percebe a mudança antes. 900 é a cadência do PR 233. Experimento da rodada R2. Ao vivo."
   ],
   "sf.srstruct": [
-    "Round R5e. Structure suppression on the unlocked shade's blur, for the panel and the refracting cards alike. Where the blurred backdrop still shows a large high-contrast structure (a clock, bars), the luma moves toward the mean of a broad context (three rings), by the same proportion in the structure's core and at its edges; the chroma left by the blur is kept, so colours stay where they are, and the panel radius does not change. 0 emits nothing (compositor identical to optics 29). Needs the refracting material with the native filter. Reference 0.6.",
-    "Rodada R5e. Supressão de estruturas no blur da central desbloqueada, igual para o painel e para os cartões refrativos. Onde o fundo desfocado ainda mostra uma estrutura grande de alto contraste (um relógio, faixas), o brilho vai para a média de um contexto amplo (três anéis), na mesma proporção no núcleo e nas bordas da estrutura; a croma deixada pelo blur é mantida, então as cores ficam onde estão, e o raio do painel não muda. 0 não emite nada (compositor idêntico ao optics 29). Exige o material refrativo com o filtro nativo. Referência 0,6."
+    "Round R5e. Structure suppression on the unlocked shade's panel blur; the refracting cards show the panel already treated. Where the blurred backdrop still shows a large high-contrast structure (a clock, bars), the luma moves toward the mean of a broad context (three rings), by the same proportion in the structure's core and at its edges; the chroma left by the blur is kept, so colours stay where they are, and the panel radius does not change. 0 emits nothing (compositor identical to optics 29). Needs the refracting material with the native filter. Reference 0.6.",
+    "Rodada R5e. Supressão de estruturas no blur do painel da central desbloqueada; os cartões refrativos mostram o painel já tratado. Onde o fundo desfocado ainda mostra uma estrutura grande de alto contraste (um relógio, faixas), o brilho vai para a média de um contexto amplo (três anéis), na mesma proporção no núcleo e nas bordas da estrutura; a croma deixada pelo blur é mantida, então as cores ficam onde estão, e o raio do painel não muda. 0 não emite nada (compositor idêntico ao optics 29). Exige o material refrativo com o filtro nativo. Referência 0,6."
   ],
   "sf.srstructreach": [
     "Round R5e. Radius in screen px of the middle ring of the context over which the structure suppression takes the mean; the other rings sit at half and twice it (16–96). Larger reaches larger structures. Reference 96.",
@@ -291,8 +291,8 @@
     "Com a supressão de estruturas compilada (sf.clear st:1), o raio de blur que cada cartão refrativo da central pede ao compositor. O cartão desfoca de novo a imagem já desfocada do painel: Igual ao painel dá cerca de 1,4× o desfoque do painel; 10 px fica mais perto do painel. Ao vivo."
   ],
   "shadestructpanel": [
-    "Round R5. With the structure suppression compiled (sf.clear st:1), the panel's own blur in the unlocked notification shade carries its tag too while Quick Settings is collapsed, so the panel around and between the cards gets the same treatment and stays continuous with them. Live. Off: cards only.",
-    "Rodada R5. Com a supressão de estruturas compilada (sf.clear st:1), o blur do próprio painel da central de notificações desbloqueada também recebe a marca enquanto o Quick Settings está recolhido, então o painel em volta e entre os cartões recebe o mesmo tratamento e continua com eles. Ao vivo. Desligado: só os cartões."
+    "Round R5. With the structure suppression compiled (sf.clear st:1), the panel's own blur in the unlocked notification shade carries its tag too while Quick Settings is collapsed, and the cards show the panel already treated. Live. Off: the suppression does not act.",
+    "Rodada R5. Com a supressão de estruturas compilada (sf.clear st:1), o blur do próprio painel da central de notificações desbloqueada também recebe a marca enquanto o Quick Settings está recolhido, e os cartões mostram o painel já tratado. Ao vivo. Desligado: a supressão não atua."
   ],
   "shaderegionfade": [
     "Round R4. A refracting unlocked-shade card's blur region follows the card's shown opacity (the ancestors' alpha and, while it leaves, its content's) instead of staying whole until the fade cut and vanishing in one frame; an admitted card also keeps its region while the panel's blur falls from its settle, at the share of that blur left, instead of dropping to the panel at once. Non-refracting regions keep the cut. Off: the previous behaviour. Live.",
@@ -835,7 +835,7 @@
   "energysurfaces": ["Which surfaces return to the native look when the policy pauses the glass.", "Quais superfícies voltam ao visual nativo quando a política suspende o vidro."],
   "energysaver": ["Off by default: the glass stays the same with Battery saver. Turn on to pause the glass while it is active.", "Desligado por padrão: o vidro continua igual com a Economia de bateria. Ligue para suspender o vidro enquanto ela estiver ativa."],
   "shaderefract": ["Experimental: unlocked Notification Shade cards refract the content behind them through the compositor. Applies only once the refractive shade material is compiled (sf.shaderefract).", "Experimental: os cartões da central desbloqueada refratam o conteúdo atrás deles pelo compositor. Só vale com o material refrativo da central compilado (sf.shaderefract)."],
-  "shaderefractradius": ["Blur radius each refracting shade card asks the compositor for. 0 is automatic: with the native filter the panel's own radius, with the disc filter 12 px. Below 10 px the compositor mixes in the sharp image and the refraction is not applied.", "Raio de blur que cada cartão refrativo da central pede ao compositor. 0 é automático: no filtro nativo, o mesmo raio do painel; no filtro de disco, 12 px. Abaixo de 10 px o compositor mistura a imagem nítida e a refração não é aplicada."],
+  "shaderefractradius": ["Blur radius each refracting shade card asks the compositor for. 0 is automatic: with the native filter 10 px over the panel's blur, with the disc filter 12 px. Below 10 px the compositor mixes in the sharp image and the refraction is not applied.", "Raio de blur que cada cartão refrativo da central pede ao compositor. 0 é automático: no filtro nativo, 10 px sobre o blur do painel; no filtro de disco, 12 px. Abaixo de 10 px o compositor mistura a imagem nítida e a refração não é aplicada."],
   "shaderefractdiag": ["Diagnostic, reversible: refracting shade cards show the outer band in red, a grid every 16 texels of the texture actually sampled in green (bent where the field displaces) and the displacement in blue. Proves the compositor field runs. Turn off after the check. Needs the compiled diagnostic (sf.srdiag).", "Diagnóstico, reversível: os cartões refrativos da central mostram a banda externa em vermelho, uma grade a cada 16 texels da textura realmente amostrada em verde (curvada onde o campo desloca) e o deslocamento em azul. Comprova que o campo do compositor executa. Desligue após a verificação. Exige o diagnóstico compilado (sf.srdiag)."],
   "sf.shaderefract": ["Compiles the refractive material for unlocked Notification Shade cards. Off, the compositor program is unchanged.", "Compila o material refrativo dos cartões da central desbloqueada. Desligado, o programa do compositor fica inalterado."],
   "sf.srband": ["How far the edge refraction reaches into shade cards, as a share of the corner radius.", "Quanto a refração da borda avança para dentro dos cartões da central, em fração do raio do canto."],

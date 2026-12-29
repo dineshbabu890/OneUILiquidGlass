@@ -384,7 +384,7 @@ public final class Tuning {
     public final int shadeScaleVeil;
     /** Each shade card measures its own band (debug.oulg.shadelocal=1) instead of the whole screen. */
     public final boolean shadeLocal;
-    /** Black over the shade window's blur over a light app in the dark theme (debug.oulg.paneldim, alpha 0-0.4). */
+    /** Fixed minimum of black over the shade window's blur (debug.oulg.paneldim, alpha 0-0.4); ShadeNeedDim adds what light text needs. */
     public final float panelDim;
     /**
      * PR 235 R5 (debug.oulg.paneldimramp, ms, default 240, live): the panel dim's onset after the
@@ -428,7 +428,7 @@ public final class Tuning {
     /**
      * Region blur radius of a refracted shade card (debug.oulg.shaderefractradius, 0 or 10-40, live).
      * 0 (default, optics 28): automatic, see {@link SemBlurBridge#shadeRegionRadius}: the native path
-     * (sf.srfilter 0) takes the panel's own settled radius, the disc path (sf.srfilter 1) 12 px. 1-9 is
+     * (sf.srfilter 0) takes 10 px over the already blurred panel, the disc path (sf.srfilter 1) 12 px. 1-9 is
      * raised to 10: at 10 px or more RenderEngine draws one blurred texture, which the rewrite refracts,
      * instead of its crossfade with the sharp input.
      */
@@ -436,7 +436,7 @@ public final class Tuning {
     /**
      * PR 236 follow-up (debug.oulg.shadecardradius, live): a refracting card's own region radius while
      * the structure operator is compiled (st:1, native filter). Negative: the panel's settled radius,
-     * as R5e (-1, the default). 0-60: that radius, never below 10. The card's region blurs an image that already holds the panel's blur
+     * as R5e (the default until 28/12/2026). 0-60: that radius, never below 10 (10, the default). The card's region blurs an image that already holds the panel's blur
      * (A3: sigma_eff^2 = sigma_panel^2 + sigma_card^2), so the matched radius gives the card about 1.4x
      * the panel's sigma; 10 is the radius closest to the panel's own blur.
      */
@@ -654,7 +654,7 @@ public final class Tuning {
         kgRim = clamp(number("kgrim", 2f), 0f, 4f);
         kgGlint = clamp(number("kgglint", 0.10f), 0f, 1f);
         textSwap = number("textswap", 1f) >= 1f;
-        headerTone = number("headertone", 0f) >= 1f;
+        headerTone = number("headertone", 1f) >= 1f;
         iconTone = number("icontone", 1f) >= 1f;
         iconMode = io.github.igorcv88.oneuiliquidglass.config.NotificationIconPolicy.mode(number("iconmode", 1f));
         notificationIconScale = clamp(number("iconcardsize", .76f), .40f, 1f);
@@ -681,7 +681,7 @@ public final class Tuning {
         shadeSampleMs = Math.round(Math.max(100f, Math.min(900f, number("shadesample", 250f))));
         orphanDraw = number("orphandraw", 1f) >= 1f;
         shadeLocal = number("shadelocal", 0f) >= 1f;
-        panelDim = clamp(number("paneldim", 0.08f), 0f, 0.4f);
+        panelDim = clamp(number("paneldim", 0f), 0f, 0.4f);
         shadeHdr = number("shadehdr", 1f) >= 1f;
         panelDimRampMs = Math.round(finiteClamp(number("paneldimramp", DimRamp.DEFAULT_MS), 0f, DimRamp.MAX_MS, DimRamp.DEFAULT_MS));
         panelBlurCap = Math.round(clamp(number("panelblurcap", 70f), -1f, 400f));
@@ -698,7 +698,7 @@ public final class Tuning {
         sfOptics = Math.round(clamp(number("sf.optics", 0f), 0f, 1000f));
         shadeRefract = number("shaderefract", 0f) >= 1f;
         shadeRefractRadius = refractRadius(number("shaderefractradius", 0f));
-        shadeCardRadius = cardRadius(number("shadecardradius", -1f));
+        shadeCardRadius = cardRadius(number("shadecardradius", 10f));
         shadeRefractDiag = number("shaderefractdiag", 0f) >= 1f;
         sfShadeDim = finiteClamp(number("sf.srdim", 0.08f), 0f, 0.3f, 0.08f);
         sfShadeRefract = compiledShadeRefract(prop("sf.clear", ""));

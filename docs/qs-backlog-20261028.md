@@ -1,5 +1,11 @@
 # Pendências OneUILiquidGlass, a partir do main pós-PR #83
 
+## Atualização — 28/12/2026: central desbloqueada, refração e contraste
+
+- 🔧 ☐ **Central desbloqueada: refração visível e escurecimento só no painel (28/12):** optics 32 (`srband` 1,0, `sramp` 0,45), cartão a 10 px, troca da tinta antes de escurecer (`ShadeInkPolicy.RESCUE`), escurecimento automático do painel como último recurso (`ShadeNeedDim`), medido sob o texto das notificações. Segunda captura ❌ (borrão acinzentado): optics 33 tira a segunda passada da supressão de estruturas nos cartões e o "Brilho do corpo" dos refrativos desbloqueados. ✅ Contraste adaptativo aprovado. ✅ Corpo aprovado. ❌ Primeira correção da linha grossa sem efeito ; 🔧 causa achada (cobertura do alfa passava de 1 em `exactLight`) e corrigida. Conferir no aparelho: fundo laranja, branco, preto e misto; abertura, fechamento e gesto lateral para o QS sem degrau de brilho entre cartão e painel.
+
+- 🔧 ☐ **Hora, data e ícones de status brancos no branco:** só a operadora acompanhava o fundo no Galaxy. O controlador passa a pintar todas as Views com o mesmo id e inverte os ícones; `headertone` 1 por padrão. A cópia invisível é inferida da árvore. Se a hora seguir branca, conferir `HEADER_INK id=header_clock shown=`.
+
 ## Atualização — 28/12/2026: cor saturada presa nos cartões da central de notificações
 
 - **Evidência:** vídeo do dono (gravação a 120 fps): app laranja fechado com a central aberta; o fundo já é o app escuro e os cartões seguem com luz laranja por ~0,7 s antes de desbotar. Relato adicional: às vezes a cor nunca sai; frequente na Pasta Segura (usuário 150).

@@ -68,6 +68,6 @@ public class ShadeRevisionTransitionTest {
 
     @Test public void thePanelDimIsHeldThroughARevision() throws Exception {
         String adopt = method(source(), "private void adoptGrid(ToneGrid grid, String state, boolean scene, Material accepted)");
-        assertTrue(adopt.contains("if (!\"legibility\".equals(state))\n            panelDim("));
+        assertTrue(adopt.contains("else if (!\"legibility\".equals(state)) {\n            dimByNeed = false;\n            panelDim("));
     }
 }

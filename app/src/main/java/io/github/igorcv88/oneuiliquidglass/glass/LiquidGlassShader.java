@@ -247,7 +247,10 @@ public final class LiquidGlassShader {
             }
             if (brightShade > 0.0) {
                 float3 margin = 1.0 - clamp(brightShadeUnder + bodyLight, 0.0, 1.0);
-                optics.rgb = half3(mix(float3(optics.rgb), min(float3(optics.rgb), margin * 0.55), brightShade));
+                // Scaled into what each channel has left, never cut at it: a cut turned the thin
+                // line's peak into a flat band 9-12 px wide over white, and added light clipped to
+                // yellow over orange (28/12/2026 captures).
+                optics.rgb = half3(mix(float3(optics.rgb), float3(optics.rgb) * margin * 0.90, brightShade));
             }
             if (edgePremulSafe > 0.5) {
                 // Diagnostic: preserve RGB light but satisfy premultiplied RGBA (rgb <= alpha).
@@ -263,7 +266,7 @@ public final class LiquidGlassShader {
                 float a = float(optics.a);
                 float3 under = clamp(bodyUnder, 0.0, 0.95);
                 float3 fixedA = (float3(optics.rgb) + light - under * a) / (1.0 - under);
-                float coverA = max(a, max(max(fixedA.r, fixedA.g), fixedA.b));
+                float coverA = min(max(a, max(max(fixedA.r, fixedA.g), fixedA.b)), 1.0);
                 optics.rgb = half3(min(float3(optics.rgb) + light + under * (coverA - a), float3(1.0)));
                 optics.a = half(min(coverA, 1.0));
                 return optics;
@@ -304,6 +307,8 @@ public final class LiquidGlassShader {
      */
     public static final String HDR_EDGE_SOURCE = COMMON + """
         uniform float hdrLightGain;
+        uniform float brightShade;
+        uniform float3 brightShadeUnder;
         uniform float3 bodyLight;
         uniform float3 bodyUnder;
         half4 main(float2 coord) {
@@ -348,16 +353,22 @@ public final class LiquidGlassShader {
             // Edge, diffusion and body brightness, all in SDR terms (the diffusion veil screened back
             // after the exposure, the body light added as in SOURCE).
             float3 sdr = lit + spread * (1.0 - lit);
+            if (brightShade > 0.0) {
+                // As in SOURCE: the line keeps its thin profile over a bright backdrop.
+                float3 margin = 1.0 - clamp(brightShadeUnder + bodyLight, 0.0, 1.0);
+                sdr = mix(sdr, sdr * margin * 0.90, brightShade);
+            }
             float3 light = (sdr + bodyLight) * cover;
             // Premultiplied and exact (MaterialResolver.exactLight): alpha covers every light it
             // carries (rgb <= alpha, valid in every colour mode), and the light is raised by what
             // that alpha takes from the colour under it, U (A - a), so the screen gains what the
             // additive sRGB route adds over that colour: A = max(a, (E - U a) / (1 - U)) per
-            // channel, rgb = E + U (A - a).
+            // channel, rgb = E + U (A - a). A stops at 1 before it raises the light: over a bright under
+            // colour (U near 1) it reached 3-4, and U (A - a) turned a faint line into a wide white one.
             float a = absorption * cover;
             float3 under = clamp(bodyUnder, 0.0, 0.95);
             float3 fixedA = (light - under * a) / (1.0 - under);
-            float coverA = max(a, max(max(fixedA.r, fixedA.g), fixedA.b));
+            float coverA = min(max(a, max(max(fixedA.r, fixedA.g), fixedA.b)), 1.0);
             return half4(half3(min(light + under * (coverA - a), float3(1.0))), half(min(coverA, 1.0)));
         }
         """;

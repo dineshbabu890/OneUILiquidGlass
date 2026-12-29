@@ -670,7 +670,7 @@ public final class HeadsUpHooks {
     }
 
     /** Stores the endorsed ink of the closing opening (none endorsed: the previous memory stays, ageing). */
-    /** PR240 R3: the whole-viewport lattice of the last ink decision or sample, as the policy's scene. */
+    /** The notifications' area of the last ink decision or sample, as the policy's scene. */
     private io.github.igorcv88.oneuiliquidglass.glass.ShadeInkPolicy.Scene inkScene;
 
     private void rememberInk() {
@@ -795,6 +795,13 @@ public final class HeadsUpHooks {
                 + " material=" + material.style() + "/" + Integer.toHexString(material.veil));
     }
 
+    /**
+     * The unlocked shade's refractive cards take no body light: one colour, from the whole screen's mean,
+     * added alike over every card. Over a dark area of a mixed backdrop it is a grey veil (28/12/2026
+     * captures: +15 to +20 codes on dark blue, none on the light areas).
+     */
+    private static boolean noBodyLight(Tuning t) { return t.shadeRefract && t.sfShadeRefract; }
+
     private ShadePerceptualPolicy.Model shadeModel() {
         Tuning t = Tuning.get();
         boolean lightInk = ShadeTone.lightText();
@@ -803,7 +810,7 @@ public final class HeadsUpHooks {
         if (t.semAlpha >= 0) tint = (t.semAlpha << 24) | (tint & 0x00ffffff);
         shadeHdrRatio = hdrSdrRatio();
         return new ShadePerceptualPolicy.Model(lightInk, tint, lightInk ? spec.shadeDarkFill : spec.shadeLightFill,
-                t.shadeCap, t.shadeLift, t.veilMax, t.shadeBodyLift, true, t.shadeBodyNeutralGain, t.shadeBodyChromaGain,
+                t.shadeCap, t.shadeLift, t.veilMax, !lockedShadeOpening() && noBodyLight(t) ? 0f : t.shadeBodyLift, true, t.shadeBodyNeutralGain, t.shadeBodyChromaGain,
                 t.shadeHdr ? ShadePerceptualPolicy.displayDim(shadeHdrRatio) : 1f);
     }
 
@@ -2232,7 +2239,9 @@ public final class HeadsUpHooks {
                                     inkUnits(cards), key, ShadeTone.lightText(), android.os.SystemClock.uptimeMillis());
                     inkMemoryNote = (memory.use() ? "use " : "skip ") + memory.why();
                     endorsedLattice = null; endorsedUnits = 0;
-                    inkScene = view.scene();
+                    // The scene the ink is judged on is the notifications' area; only the memory compares
+                    // the whole viewport.
+                    inkScene = baseline.scene();
                     // PR240 R3: the fresh decision from the native ink on this opening's scene; the
                     // memory can only keep an other ink that is still holdable here.
                     inkState.acquire(shadeOpens, cards, inks[0], inks[1], ShadeTone.lightText(), inkScene,
@@ -2314,7 +2323,6 @@ public final class HeadsUpHooks {
             }, 700);
         }
         for (State st : stateSnapshot()) st.invalidate();
-        headerTone(grid);
         orphanTone();
         View anchor = panelView == null ? null : panelView.get();
         int gen = shadeOpens;
@@ -2326,8 +2334,13 @@ public final class HeadsUpHooks {
         // only: switching the whole panel's colour mid-session is an unanimated jump (panelDim sets the
         // blur info once), and switching it off never took effect before SystemUI set its blur again.
         // PR239 WP3: on the ink-only route the text polarity never turns the panel dim on.
-        if (!"legibility".equals(state))
-            panelDim(shadeConfigEnabled() && Tuning.get().textSwap && shadeSwap() && (lockedOpening || !inkRoute()));
+        if (!lockedOpening && inkRoute()) needDim(inkEvidence(grid, new float[2]), "legibility".equals(state));
+        else if (!"legibility".equals(state)) {
+            dimByNeed = false;
+            panelDim(shadeConfigEnabled() && Tuning.get().textSwap && shadeSwap());
+        }
+        // After the dim: the header is judged over the panel as it will be shown.
+        headerTone(grid);
         scheduleResample(lockedOpening ? RESAMPLE_MS : unlockedResampleInterval(now));
     }
     /**
@@ -2528,13 +2541,14 @@ public final class HeadsUpHooks {
             setPanelEngaged(LockedShadeTone.engagedRadius(panelOwnRadius));
             Tuning tuning = Tuning.get();
             boolean shade = barState == Eligibility.BAR_SHADE || Boolean.TRUE.equals(shadeExpanded);
-            float dim = tuning.panelDim;
+            needDimQs = QsBackdrop.qsShare();
+            float dim = panelDimTarget();
             // R5e: while the cards leave a closing shade the panel's dim moves to the cards' level
             // (ShadeExitDim); at rest, and during the opening, exactly paneldim.
             float exitVisible = exitVisible();
             float panelDimNow = dimOpening != null && dimOpening.whole() && panelDim
-                    ? io.github.igorcv88.oneuiliquidglass.glass.ShadeExitDim.panelDim(dim, tuning.sfShadeDim,
-                            tuning.sfShadeDim > 0f, exitVisible) : dim;
+                    ? io.github.igorcv88.oneuiliquidglass.glass.ShadeExitDim.panelDim(dim, dimByNeed ? 0f : tuning.sfShadeDim,
+                            dimByNeed || tuning.sfShadeDim > 0f, exitVisible) : dim;
             int overlay = shade ? tuning.panelColor : 0;
             int color = overlay == 0 ? panelOwnColor : ShadeTone.overNative(overlay, panelOwnColor);
             // R5: the dim eases in from the decision (DimRamp), never as one step of the whole panel.
@@ -2545,6 +2559,9 @@ public final class HeadsUpHooks {
                     DimRamp.reveal(panelOwnRadius, nativeFullRadius()), tuning.panelDimRampMs) : 0f;
             int dimAlpha = io.github.igorcv88.oneuiliquidglass.glass.DimRamp.alpha(panelDimNow, dimLevel);
             panelExitAlpha = panelDimNow < dim ? dimAlpha : -1;
+            // The cards' own share of the need dim: at rest's level, since their row's fade already
+            // takes it away as they leave (ShadeExitDim brings the panel to a card without it).
+            needDimCards(dimByNeed ? DimRamp.alpha(dim, dimLevel) : 0);
             if (opening != null && opening.whole() && openingLoggedGen != shadeOpens) main.post(() -> logOpeningOptics("whole"));
             panelApplied = dimAlpha > 0 ? ShadeTone.overNative(dimAlpha << 24, color) : color;
             panelAppliedRadius = radius == null ? nativeRadius : shade
@@ -2558,7 +2575,7 @@ public final class HeadsUpHooks {
             // Stage A2: what a refracting shade card must match of this panel (its blur's progress and
             // the module's dim). Only the expanded unlocked shade counts.
             shadePanel(panelAppliedRadius, tuning.panelBlurCap,
-                    panelDim && dim > 0f && opening != null && opening.cardsDimmed(dimLevel) ? dim : 0f,
+                    !dimByNeed && panelDim && dim > 0f && opening != null && opening.cardsDimmed(dimLevel) ? dim : 0f,
                     barState == Eligibility.BAR_SHADE && Boolean.TRUE.equals(shadeExpanded));
             if (Probe.trace) {
                 String diag = "shade=" + shade + " bar=" + barState + " nativeRadius=" + panelOwnRadius + " appliedRadius=" + panelAppliedRadius
@@ -2835,6 +2852,7 @@ public final class HeadsUpHooks {
      * (dimRampFrame), and SystemUI's own blur calls meanwhile take the same level.
      */
     private void panelDim(boolean on) {
+        if (!on) dimByNeed = false;
         if (panelDim == on) return;
         panelDim = on;
         long now = android.os.SystemClock.uptimeMillis();
@@ -2842,13 +2860,13 @@ public final class HeadsUpHooks {
         panelDimStart = now;
         float reveal = DimRamp.reveal(panelOwnRadius, nativeFullRadius());
         dimOpening = on ? new DimRamp.Opening(now, reveal, openingDrawnGen == shadeOpens && shadeOpenAt != 0) : null;
-        Probe.log("PANEL_DIM", "on=" + on + " alpha=" + Tuning.get().panelDim + " rampMs=" + ramp
+        Probe.log("PANEL_DIM", "on=" + on + " alpha=" + panelDimTarget() + " rampMs=" + ramp
                 + " tFromOpen=" + (now - shadeOpenAt) + " nativeRadius=" + panelOwnRadius
                 + (on ? " reveal=" + round2(reveal) + " coupled=" + dimOpening.coupled + " cardDrawn=" + (openingDrawnGen == shadeOpens) : ""));
         View host = panelHost == null ? null : panelHost.get();
         // Turned off only by the closing shade, whose own blur calls restore the colour: setting the
         // last (fully open) blur again there would flash it back. A ramp in progress just stops.
-        if (!on) { stopDimRamp("off"); return; }
+        if (!on) { needDimCards = 0; stopDimRamp("off"); return; }
         if (host == null || panelInfo == null) return;
         if (ramp <= 0) {
             try { semSetBlurInfo(host, panelInfo); }
@@ -2900,7 +2918,8 @@ public final class HeadsUpHooks {
         int n = 0;
         for (State st : states) exitRows[n++] = st.exitRowAlpha(now);
         float v = io.github.igorcv88.oneuiliquidglass.glass.ShadeExitDim.frameVisible(exitVisibleLatched, exitRows, n);
-        if (Math.abs(v - exitVisibleLatched) < 0.5f / 255f) return;
+        boolean qsMoved = dimByNeed && Math.abs(QsBackdrop.qsShare() - needDimQs) > 0.01f;
+        if (Math.abs(v - exitVisibleLatched) < 0.5f / 255f && !qsMoved) return;
         exitVisibleLatched = v;
         exitReapplyNow();
     }
@@ -2998,7 +3017,7 @@ public final class HeadsUpHooks {
         boolean textOn=textFlag==null?t.textSwap:!"0".equals(textFlag);
         if(!shadeConfigEnabled()||!headerOn||!textOn){restoreHeader();return;}
         composeHeader(grid);
-        if(pv!=null)headerInk.update(pv.getRootView(),grid);
+        if(pv!=null)headerInk.update(pv.getRootView(),grid,!panelDim?0f:dimByNeed?needDim.target():t.panelDim);
     }
     /** Republish on a material/configuration decision, never just because another sample arrived. */
     private void updateShadeGrid(ToneGrid grid, String source, boolean light) {
@@ -3076,7 +3095,7 @@ public final class HeadsUpHooks {
                 && !(cards.size() == 1 && cards.get(0).key() == 0);
         io.github.igorcv88.oneuiliquidglass.glass.ShadeBackdropBaseline whole =
                 io.github.igorcv88.oneuiliquidglass.glass.ShadeBackdropBaseline.sample(grid, inkMemoryRect(grid));
-        inkScene = whole.scene();
+        inkScene = io.github.igorcv88.oneuiliquidglass.glass.ShadeBackdropBaseline.sample(grid, inkBaselineRect(grid)).scene();
         boolean changed = inkState.offer(shadeOpens, cards, inks[0], inks[1], grid.takenAt, lattice, inkScene,
                 reliable);
         if (reliable && !fieldReady) fieldReady = usableFieldEvidence();
@@ -3097,6 +3116,71 @@ public final class HeadsUpHooks {
         if (Probe.trace || inkState.switchPending()) logInk("SHADE_INK_SAMPLE", grid, false, source);
         if (shadePolicy.opticalRevision() != appliedOpticalRevision) applyShadeOptics(grid);
         else for (State st : stateSnapshot()) st.inkPass();
+        if (reliable && !inkState.switchPending()) needDim(cards, false);
+        // The header has its own band and decision: it follows every sample, not only a card change.
+        headerTone(grid);
+    }
+
+    /** This opening's panel dim follows the light text's need (needDim), not the fixed paneldim. */
+    private boolean dimByNeed;
+    private final io.github.igorcv88.oneuiliquidglass.glass.ShadeNeedDim needDim =
+            new io.github.igorcv88.oneuiliquidglass.glass.ShadeNeedDim();
+    /** The need dim's alpha on the panel now; a refracting card draws the same over its own region. */
+    private int needDimCards;
+    private float needDimQs;
+    /**
+     * Ink-only route, unlocked: the last resort, once the ink policy kept the light text (the dark one
+     * would not read on every notification). What that text needs under the notifications' own text
+     * ({@code cards}, inkEvidence) darkens the panel, never a card by itself. paneldim is
+     * the fixed minimum under it (0: only when needed). Dark text takes no black. {@code decided}: a
+     * polarity change, applied without waiting for a second sample.
+     */
+    private void needDim(List<io.github.igorcv88.oneuiliquidglass.glass.ShadeInkPolicy.Card> cards, boolean decided) {
+        Tuning t = Tuning.get();
+        boolean light = shadeConfigEnabled() && Boolean.TRUE.equals(inkState.lightInk());
+        float need = light && t.shadeExceptional && shadeHdrRatio <= 1f
+                ? io.github.igorcv88.oneuiliquidglass.glass.ShadeNeedDim.need(cards) : 0f;
+        float target = light ? Math.max(t.panelDim, need) : 0f;
+        long now = android.os.SystemClock.uptimeMillis();
+        float was = dimByNeed ? needDim.target() : 0f;
+        boolean fresh = !dimByNeed;
+        dimByNeed = true;
+        if (fresh) {
+            needDim.start(target);
+            if (target > 0f) panelDim(true);
+        } else {
+            boolean moved = decided || target < t.panelDim || needDim.target() < t.panelDim
+                    ? needDim.move(target, now) : needDim.offer(target, now);
+            if (moved && !panelDim) {
+                // The first dim of an opening that needed none: DimRamp eases it in.
+                needDim.start(target);
+                panelDim(true);
+            } else if (moved && !needDimRunning) {
+                needDimRunning = true;
+                android.view.Choreographer.getInstance().postFrameCallback(needDimFrame);
+            }
+        }
+        if (Probe.trace && was != needDim.target()) Probe.log("SHADE_NEED_DIM", "generation=" + shadeOpens + " cards=" + cards.size()
+                + " need=" + round2(need) + " min=" + t.panelDim + " from=" + round2(was) + " to=" + round2(needDim.target())
+                + " lightInk=" + light + " fresh=" + fresh);
+    }
+    private boolean needDimRunning;
+    private final android.view.Choreographer.FrameCallback needDimFrame = nanos -> {
+        needDimRunning = false;
+        if (!dimByNeed || !panelDim || !Boolean.TRUE.equals(shadeExpanded)) return;
+        exitReapplyNow();
+        if (!needDim.moving(android.os.SystemClock.uptimeMillis())) return;
+        needDimRunning = true;
+        android.view.Choreographer.getInstance().postFrameCallback(this.needDimFrame);
+    };
+    /** The panel's dim at rest now: the need's (gone where Quick Settings takes the panel) or paneldim. */
+    private float panelDimTarget() {
+        return dimByNeed ? needDim.value(android.os.SystemClock.uptimeMillis()) * (1f - needDimQs) : Tuning.get().panelDim;
+    }
+    private void needDimCards(int alpha) {
+        if (alpha == needDimCards) return;
+        needDimCards = alpha;
+        for (State st : stateSnapshot()) st.invalidate();
     }
 
     /**
@@ -3480,7 +3564,7 @@ public final class HeadsUpHooks {
                 + " firstDrawnT=" + (drawn ? openingDrawnAt - shadeOpenAt : -1)
                 + " firstSource=" + (drawn ? openingDrawnSource : "none") + " firstMaterial=" + (drawn ? openingDrawnStyle : "none")
                 + " commitBeforeDrawn=" + (decided && (!drawn || openingDecidedAt <= openingDrawnAt))
-                + " dimTarget=" + (panelDim ? DimRamp.alpha(Tuning.get().panelDim, 1f) : 0)
+                + " dimTarget=" + (panelDim ? DimRamp.alpha(panelDimTarget(), 1f) : 0)
                 + " dimAtDrawn=" + (drawn ? openingDrawnDimAlpha : -1)
                 + " revealAtDrawn=" + (drawn ? round2(openingDrawnReveal) : "na")
                 + " cardLevelAtDrawn=" + (drawn && openingDrawnCardsDimmed ? "dimmed" : "plain")
@@ -4386,8 +4470,9 @@ public final class HeadsUpHooks {
                     && toneOpen == shadeOpens && inkState.generation() == shadeOpens && !lockedShadeOpening()
                     && !mediaRow(r);
             Boolean light = inkState.lightInk();
-            float g = eligible && fieldReady && light != null && inkCorrectionAllowed() && shadeHdrRatio <= 1f
-                    ? (light ? RegionalTone.FIELD_DIM : RegionalTone.FIELD_LIFT) : 1f;
+            // Light text: the panel's own dim answers (needDim); the glass is never darkened by itself.
+            float g = eligible && fieldReady && Boolean.FALSE.equals(light) && inkCorrectionAllowed() && shadeHdrRatio <= 1f
+                    ? RegionalTone.FIELD_LIFT : 1f;
             if (refloor && swapped && pendingSwap == null) setForeground(true);
             applyRegionalGain(g);
         }
@@ -5059,6 +5144,7 @@ public final class HeadsUpHooks {
             float chromaGain = unlockedShade ? io.github.igorcv88.oneuiliquidglass.glass.ShadeChroma.gain(bodyBackdrop,
                     tn.shadeBodyNeutralGain, tn.shadeBodyChromaGain) : 1f;
             lift *= chromaGain;
+            if (unlockedShade && noBodyLight(tn) && !mediaRow(row.get())) lift = 0f;
             glass.setEdgeChromaGains(unlockedShade ? tn.shadeEdgeNeutralGain : 1f, unlockedShade ? tn.shadeEdgeChromaGain : 1f);
             long now = android.os.SystemClock.uptimeMillis();
             boolean opening = shade && shadeOpenAt != 0 && now - shadeOpenAt < BODY_OPENING_MS;
@@ -5070,8 +5156,7 @@ public final class HeadsUpHooks {
             // The premultiplied routes compensate the light against this card's measured backdrop
             // (MaterialResolver.exactLight); unmeasured, they assume DEFAULT_UNDER.
             glass.setMeasuredUnder(shade && bodyMeasured ? bodyBackdrop : null);
-            glass.setShadeBrightEdge(shade && appliedShadeDecision != null && !lockedShadeOpening()
-                    ? ShadePerceptualPolicy.brightEdge(bodyMeanLuma, bodyBright, tn.shadeCap) : 0f);
+            glass.setShadeBrightEdge(shade && bodyMeasured && !lockedShadeOpening() ? tn.shadeCap : 0f);
             boolean textOnly = ramp == io.github.igorcv88.oneuiliquidglass.glass.GlassDrawable.TEXT_ONLY;
             if ((ramp >= 0f || textOnly) && (shade || max > 0f)) {
                 View b = background.get();
@@ -6101,6 +6186,11 @@ public final class HeadsUpHooks {
                     : glass.hybrid() || kind == Backdrop.Kind.SAMSUNG || compBridge != null ? (dark ? spec.samsungDarkColor : spec.samsungLightColor)
                     : kind == Backdrop.Kind.SAMPLED ? (dark ? spec.captureDarkTint : spec.captureLightTint)
                     : dark ? spec.darkBlurColor : spec.lightBlurColor;
+            // Unlocked shade with the refractive material: no black fill of the card's own. 4 % black
+            // darkened every backdrop, needed or not (28/12/2026 captures).
+            boolean shadeGlass = kind != Backdrop.Kind.SHARED && !popup && !lock && !pill && tn.shadeRefract && tn.sfShadeRefract
+                    && !mediaRow(row.get());
+            if (shadeGlass && dark) fill = 0;
             glass.setEdgeEnabled(feature("edge"));
             glass.setPressed(pressed);
             refreshLens();
@@ -6109,6 +6199,9 @@ public final class HeadsUpHooks {
             // read after refreshLens() so the admission it just decided is the one used.
             boolean cardRefracting = compBridge != null ? compBridge.shadeRefracting()
                     : semBridge != null && semBridge.shadeRefracting();
+            // Its region replaces the panel's colour: the panel's need dim goes on over it, unchanged.
+            // A card that does not refract already shows the dimmed panel.
+            if (shadeGlass && cardRefracting && needDimCards > 0) fill = needDimCards << 24;
             glass.setEdgeDiffusion(NotificationEdgeLineGain.selectDiffusion(!pill, popup, lock,
                     NotificationEdgeLineGain.compositorShadeLight(tn.sfRefract, tn.shadeTone, tn.sfShadeRim, cardRefracting),
                     tn.shadeDiffuse), tn.shadeDiffReach);

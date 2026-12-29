@@ -13,9 +13,8 @@ program families (FillRRect + vertex rewrite, and the CircularRRect clip):
  2. any other radius (44.0, 44.5, 45.25, 56.25), fractional sides, or the program compiled with
     srstruct 0 draws exactly what the original program draws;
  3. a refracting profile-2 card with a zero field (sramp 0, srbody 0, srlong 1, no rim, no dim level)
-    draws, pixel for pixel, what the panel draws at the same place: the card continues the panel;
-    R5d: the same card drawn from a sharper image (one box pass, the R5c collection's card radius 20
-    against the panel's 50) does not: the discontinuity is the radius, not the operator;
+    draws, pixel for pixel, the image its region received: that image is the panel's, with the operator
+    already applied, so the card continues the panel without a second pass (optics 33);
  4. the diagnostic build marks the panel (blue) and the operator's weight (red).
 """
 import ctypes as ct
@@ -241,7 +240,7 @@ def main():
     xs = rng.integers(60, W - 60, 1500); ys = rng.integers(60, H - 60, 1500)
     for family in ("fill", "clip"):
         f_on = (on / frag[family]).read_text()
-        assert "oulg_sp = " in f_on and "oulg_struct(s, uv, c)" in f_on, family
+        assert "oulg_sp = " in f_on and "oulg_struct(s, uv, c)" not in f_on, family
         taps, centre, k, lo = constants(f_on)
         p_on = program(vertex[family], f_on)
         p_off = program(vertex[family], (off / frag[family]).read_text())
@@ -282,21 +281,13 @@ def main():
         for r, size in ((44.0, (hw, hh)), (44.5, (hw, hh)), (45.25, (hw, hh)), (56.25, (hw, hh)), (44.25, (hw - .25, hh))):
             assert np.array_equal(render(p_on, family, cx, cy, size[0], size[1], r), render(p_orig, family, cx, cy, size[0], size[1], r)), (family, r, size)
         assert np.array_equal(render(p_off, family, cx, cy, hw, hh, 44.25), plain), (family, "srstruct 0 changed the panel")
-        # 3. Continuity: a profile-2 card (fraction 0.06: no dim level) with a zero field over the panel.
+        # 3. A profile-2 card (fraction 0.06: no dim level) with a zero field: its input, untouched.
         p_zero = program(vertex[family] if family == "clip" else (zero / "mod_001.vert").read_text(), (zero / frag[family]).read_text())
-        panel = render(p_zero, family, cx, cy, hw, hh, 44.25)
         card = render(p_zero, family, 760, 640, 400, 150, 64.06)
         inner = np.zeros((H, W), bool); inner[640 - 147:640 + 147, 760 - 330:760 + 330] = True
         inner &= card[..., 3] == 255
-        cont = np.abs(card[..., :3].astype(int) - panel[..., :3].astype(int))[inner].max()
-        assert inner.sum() > 100000 and cont <= 1, (family, "card does not continue the panel", cont, inner.sum())
-        assert np.abs(card[..., :3].astype(int) - plain[..., :3].astype(int))[inner].max() >= 20, (family, "card operator inactive")
-        # 3b. R5d: the card's region blurred less than the panel's (R5c's 50/20) does not continue it.
-        gl("BindTexture", None, u32, u32)(0x0DE1, SHARP)
-        sharp = render(p_zero, family, 760, 640, 400, 150, 64.06)
-        gl("BindTexture", None, u32, u32)(0x0DE1, MAIN)
-        jump = np.abs(sharp[..., :3].astype(int) - panel[..., :3].astype(int))[inner].max()
-        assert jump >= 20, (family, "a less blurred card region must show as a discontinuity", jump)
+        cont = np.abs(card[..., :3].astype(int) - plain[..., :3].astype(int))[inner].max()
+        assert inner.sum() > 100000 and cont <= 1, (family, "the card changes its input", cont, inner.sum())
         # 4. Diagnostic: the panel is marked blue, the weight red.
         p_diag = program(vertex[family], (diag / frag[family]).read_text())
         d = render(p_diag, family, cx, cy, hw, hh, 44.25)[ys, xs].astype(float)
@@ -305,7 +296,7 @@ def main():
         assert (np.abs(d[:, 0] - (0.4 * want[:, 0] + 0.6 * 255 * w / k)) <= 12).all() and (w > 0.5 * k).any(), (family, "diagnostic: weight not shown")
         print(f"struct {family}: panel = model (max {err:.0f}/255, {len(taps)} taps, k {k}), moved up to {moved.max():.0f}/255 on the "
               f"structure, {umoved} inside the uniform patch ({ux.size} points), chroma kept (max {chroma:.0f}); other radii / fractional sides / srstruct 0 "
-              f"identical to the original; display-size panels (1440x3120, 1080x2340, odd height) = model; zero-field card = panel (max {cont}/255), from a less blurred region {jump}/255; diagnostic marks panel and weight")
+              f"identical to the original; display-size panels (1440x3120, 1080x2340, odd height) = model; zero-field card = its input (max {cont}/255); diagnostic marks panel and weight")
 
 
 main()

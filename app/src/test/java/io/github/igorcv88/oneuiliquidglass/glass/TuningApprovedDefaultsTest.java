@@ -44,7 +44,7 @@ public class TuningApprovedDefaultsTest {
             assertEquals(12, t.kgBlurRadius); assertEquals(5, t.kgDarkFill);
             assertTrue(t.kgSharedOptics);
             assertEquals(.18f, t.shadeLightGlass, 0f); assertEquals(0, t.liveDarkFill);
-            assertFalse(t.headerTone); assertEquals(.08f, t.panelDim, 0f);
+            assertTrue(t.headerTone); assertEquals(0f, t.panelDim, 0f);
             assertEquals(70, t.panelBlurCap); assertEquals(7f, t.headerGap, 0f);
             assertEquals(.50f, t.mediaArt, 0f); assertEquals(.25f, t.qsMediaArt, 0f);
             assertEquals(.25f, t.shadeBodyLift, 0f); assertEquals(.10f, t.shadeDiffuse, 0f);

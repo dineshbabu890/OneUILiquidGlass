@@ -714,13 +714,14 @@ public final class ShadePerceptualPolicy {
         return low == 0 ? m : new Material(VeilMath.over((low << 24) | (lightInk ? 0 : 0x00ffffff), m.veil), m.swap, m.light);
     }
 
-    public static float brightEdge(float mean, float bright, float cap) {
-        // The two reported light openings already approach the configured light-ink ceiling.
-        // Begin when the mean reaches that ceiling, then ramp over the observed highlight spread.
-        float width = BodyLift.HOLD;
-        float t = clamp((mean - cap + .01f) / width);
-        float highlights = clamp((bright - cap) / width);
-        return t * t * (3f - 2f * t) * highlights;
+    static final float BRIGHT_EDGE_RAMP = .10f;
+    /** How much of the edge's bright-backdrop treatment a card takes (0-1). */
+    public static float brightEdge(float mean, float cap) {
+        // Complete where the mean reaches the light-ink ceiling, whatever its spread: a uniform orange
+        // (mean = p90 = .55) has no highlights and clipped the added line all the same.
+        if (!Float.isFinite(mean)) return 0f;
+        float t = clamp((mean - cap + BRIGHT_EDGE_RAMP) / BRIGHT_EDGE_RAMP);
+        return t * t * (3f - 2f * t);
     }
 
     static float predictedLuma(Sample sample, Material material, Model model, float weight) {

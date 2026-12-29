@@ -340,7 +340,7 @@ public final class Controls {
                 .show(FAITH, Channel.REGION));
         put(c("shadebodylift", "Brilho do corpo").fmt(Format.PLAIN).in(GLASS, STD).on(SH).step(.05)
                 .hint("Clareia o que aparece através do vidro")
-                .help("Clareia o corpo dos cartões da central, bloqueada e desbloqueada, com a mesma curva do sf.kclift das notificações do bloqueio: os tons médios sobem, preto e branco ficam. A opacidade do vidro não muda e o fundo mantém suas variações. Adaptativo: é o máximo sobre fundos escuros e médios (inclusive coloridos), diminui progressivamente em fundos claros e preserva regiões claras do fundo; mudanças do fundo entram suavemente. Sob texto claro, o corpo não passa do teto de luminância. Usa o fundo medido pela proteção Adaptativa. Padrão aprovado: 0,25; 0 desliga e volta ao material anterior.")
+                .help("Clareia o corpo dos cartões da central, bloqueada e desbloqueada, com a mesma curva do sf.kclift das notificações do bloqueio: os tons médios sobem, preto e branco ficam. A opacidade do vidro não muda e o fundo mantém suas variações. Adaptativo: é o máximo sobre fundos escuros e médios (inclusive coloridos), diminui progressivamente em fundos claros e preserva regiões claras do fundo; mudanças do fundo entram suavemente. Sob texto claro, o corpo não passa do teto de luminância. Usa o fundo medido pela proteção Adaptativa. Padrão aprovado: 0,25; 0 desliga e volta ao material anterior. Não atua nos cartões refrativos da central desbloqueada.")
                 .show(DEVICE, Channel.NONE));
         put(c("mediaart", "Opacidade da capa de mídia").fmt(Format.PERCENT_1).in(GLASS, STD).on(SH)
                 .off("Capa nativa")
@@ -529,8 +529,9 @@ public final class Controls {
                 .help("Como a central protege o texto sobre apps claros ou escuros.")
                 .show(DIDACTIC, Channel.VEIL));
         put(c("paneldim", "Escurecer o painel").fmt(Format.PERCENT_1).in(COLOR, Tier.STANDARD).on(SH)
-                .hint("Sobre apps claros, no tema escuro")
-                .help("Escurece o fundo da central aberta sobre um app claro no tema escuro.")
+                .hint("Mínimo fixo; 0 = só em último caso")
+                .help("Escurecimento fixo do fundo da central com texto claro. Em 0, o fundo só escurece quando trocar"
+                        + " a cor do texto não basta para ler todas as notificações.")
                 .show(FAITH, Channel.PANEL_DIM));
         put(c("paneldimramp", "Entrada do escurecimento").fmt(Format.MS).in(COLOR, ADV).on(SH)
                 .help("Tempo em que o escurecimento do painel entra depois da decisão de contraste."
@@ -571,7 +572,7 @@ public final class Controls {
                 .help("Luminância mínima do fundo sob texto escuro antes de o véu clarear.")
                 .show(DIDACTIC, Channel.VEIL));
         put(c("headertone", "Ajustar relógio e data").fmt(Format.TOGGLE).in(COLOR, ADV).on(SH)
-                .help("O relógio, a data e a operadora da central seguem o tom do fundo.")
+                .help("O relógio, a data, a operadora e os ícones de status da central seguem o tom do fundo.")
                 .show(BEHAV, Channel.NONE));
         put(c("icontone", "Ajustar ícone pequeno").fmt(Format.TOGGLE).in(COLOR, ADV).all()
                 .help("O ícone monocromático da notificação acompanha a cor do texto.")
@@ -1129,7 +1130,7 @@ public final class Controls {
                         + " vigor com o Material refrativo do compositor compilado (sf.clear sr:1)."));
         put(c("shaderefractradius", "Blur da região refrativa").fmt(Format.PX).in(GLASS, ADV).on(SH).step(1)
                 .help("Blur que a região de cada cartão refrativo pede ao compositor. 0: automático (no filtro"
-                        + " nativo, o mesmo raio do painel; no de disco, 12 px). Abaixo de 10 px o compositor"
+                        + " nativo, 10 px sobre o blur do painel; no de disco, 12 px). Abaixo de 10 px o compositor"
                         + " mistura a imagem nítida e a refração não é aplicada."));
         put(c("shaderefractdiag", "Diagnóstico da refração").fmt(Format.TOGGLE).in(TECH, TEC).on(SH)
                 .help("Diagnóstico reversível: os cartões refrativos mostram a banda (vermelho), a grade da"
@@ -1165,7 +1166,7 @@ public final class Controls {
                 .choice("0", "Ausente", "Nenhum programa contém o diagnóstico")
                 .choice("1", "Compilado", "O diagnóstico da refração pode ser ligado")
                 .help("Se o compositor compila a visualização diagnóstica da refração. Ausente, nenhuma tag a desenha." + restart));
-        // PR 235 R5 (sfhook/struct.h): structure suppression on the shade blur, panel and cards alike.
+        // PR 235 R5 (sfhook/struct.h): structure suppression on the shade panel's blur, which the cards read.
         put(c("sf.srstruct", "Supressão de estruturas no blur").fmt(Format.PERCENT_1).in(GLASS, STD).on(SH).step(.05)
                 .help("Onde o blur ainda deixa reconhecível uma estrutura grande de alto contraste (um relógio,"
                         + " faixas), o brilho vai para a média de um contexto amplo, na mesma proporção no núcleo e nas"
@@ -1193,8 +1194,8 @@ public final class Controls {
                         + " cerca de 1,4× o desfoque do painel; 10 px fica mais perto do painel. Ao vivo."));
         put(c("shadestructpanel", "Supressão também no painel").fmt(Format.TOGGLE).in(GLASS, ADV).on(SH)
                 .help("Com a supressão compilada (sf.clear st:1), o blur do painel da central de notificações também"
-                        + " a recebe, com o Quick Settings recolhido, mantendo a continuidade com os cartões. Ao vivo;"
-                        + " desligado, só os cartões."));
+                        + " a recebe, com o Quick Settings recolhido; os cartões mostram o painel já tratado. Ao vivo;"
+                        + " desligado, a supressão não atua."));
         put(c("sf.hcblurexp", "Transição do desfoque").fmt(Format.PLAIN).in(GLASS, ADV).on(HU).step(.05)
                 .help("Com que rapidez o desfoque do pop-up sobe do contorno ao centro." + restart));
         put(c("sf.hcadapt", "Desfoque adaptativo").fmt(Format.PERCENT_1).in(GLASS, STD).on(HU).step(.05)

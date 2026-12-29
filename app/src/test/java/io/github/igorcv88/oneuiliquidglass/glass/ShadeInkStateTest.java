@@ -262,7 +262,9 @@ public class ShadeInkStateTest {
         // admitted (one card fewer is 2 of 8), but holdable: a remembered black is kept...
         List<ShadeInkPolicy.Card> edge = new ArrayList<>();
         for (int k = 1; k <= 3; k++) edge.add(ShadeInkPolicyTest.card(k, .9f, true));
-        for (int k = 4; k <= 9; k++) edge.add(ShadeInkPolicyTest.card(k, .3f, true));
+        for (int k = 4; k <= 8; k++) edge.add(ShadeInkPolicyTest.card(k, .3f, true));
+        // (one black cannot read on, so the text's colour alone does not answer: no rescue)
+        edge.add(ShadeInkPolicyTest.card(9, .004f, true));
         ShadeInkState s = new ShadeInkState();
         s.acquire(1, edge, L, D, true, view(.8f), Boolean.FALSE, 0, lattice(.8f, 0));
         assertFalse(s.lightInk());
@@ -286,8 +288,12 @@ public class ShadeInkStateTest {
         for (int k = 1; k <= 6; k++) white.add(ShadeInkPolicyTest.card(k, .85f, true));
         for (long t = 125; t <= 500; t += 125) assertFalse(offer(s, white, t, .14f));
         assertTrue(s.lightInk());
-        // With the offers' viewport still dark (L*~44) black is not even holdable: white endorsed.
-        assertEquals(Boolean.TRUE, s.endorsed());
+        // White does not read there and black does on every notification: endorsed whatever surrounds
+        // them, and the text changes once confirmed over REVISION_SPAN_MS, before any dim.
+        assertEquals(Boolean.FALSE, s.endorsed());
+        assertTrue(s.switchPending());
+        assertTrue(offer(s, white, 625, .14f));
+        assertFalse(s.lightInk());
         // The same cards over a light viewport: black admitted robustly and endorsed, still no revision.
         ShadeInkState b = opened(ShadeInkPolicyTest.home(false), .14f, 0);
         for (long t = 125; t <= 500; t += 125) b.offer(7, white, L, D, t, lattice(.14f, t), view(.8f), true);
@@ -300,13 +306,49 @@ public class ShadeInkStateTest {
     }
 
     @Test public void successiveOpeningsOfAMidVideoAreWhiteAndNeverFlip() {
-        for (float base : new float[]{.54f, .58f, .62f, .66f, .70f}) {
+        for (float base : new float[]{.54f, .58f, .62f}) {
             for (int seed = 1; seed <= 3; seed++) {
                 Random r = new Random(seed);
                 List<List<ShadeInkPolicy.Card>> o = new ArrayList<>();
                 float[] v = new float[30];
                 for (int i = 0; i < 30; i++) { o.add(ShadeInkPolicyTest.midScene(base, r)); v[i] = .2f + r.nextFloat() * .02f; }
                 for (boolean light : chain(o, v)) assertTrue(base + "/" + seed, light);
+            }
+        }
+    }
+
+    /**
+     * A lighter video, some cards at white ~2:1 and all readable in black: the text may turn black, and
+     * an equivalent next opening keeps it (the hold's slack), so it does not alternate.
+     */
+    /** Rows scrolled over bright, then dark parts of one still backdrop: the text follows both ways. */
+    @Test public void aRescueIsUndoneWithoutABackdropChange() {
+        List<ShadeInkPolicy.Card> bright = new ArrayList<>(), dark = new ArrayList<>();
+        for (int k = 1; k <= 5; k++) {
+            bright.add(ShadeInkPolicyTest.card(k, .85f, true));
+            dark.add(ShadeInkPolicyTest.card(k, .01f, true));
+        }
+        ShadeInkState s = opened(dark, .14f, 0);
+        long t = 0;
+        for (int i = 0; i < 5; i++) offer(s, bright, t += 250, .14f);
+        assertFalse(s.lightInk());
+        assertFalse("one sample is not enough", offer(s, dark, t += 250, .14f));
+        for (int i = 0; i < 3; i++) offer(s, dark, t += 250, .14f);
+        assertTrue(s.lightInk());
+        assertEquals(2, s.revisions());
+    }
+
+    @Test public void successiveOpeningsOfALighterVideoDoNotAlternate() {
+        for (float base : new float[]{.66f, .70f, .74f}) {
+            for (int seed = 1; seed <= 3; seed++) {
+                Random r = new Random(seed);
+                List<List<ShadeInkPolicy.Card>> o = new ArrayList<>();
+                float[] v = new float[30];
+                for (int i = 0; i < 30; i++) { o.add(ShadeInkPolicyTest.midScene(base, r)); v[i] = .2f + r.nextFloat() * .02f; }
+                int changes = 0;
+                boolean last = true;
+                for (boolean light : chain(o, v)) { if (light != last) changes++; last = light; }
+                assertTrue(base + "/" + seed + " changes=" + changes, changes <= 1);
             }
         }
     }

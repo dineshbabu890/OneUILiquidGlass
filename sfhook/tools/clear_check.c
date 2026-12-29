@@ -838,9 +838,9 @@ static void structure(void) {
         CHECK(n * 4 <= cap * 3, "struct size: hu %d kg %d debug %d ext %d uses %zu of %zu", hu, kg, dbg, ext, n, cap);
         if (n > most) most = n;
         CHECK(strstr(buf, OULG_STRUCT_GLOBAL) != NULL, "struct: global missing (ext %d)", ext);
-        int fn = strstr(buf, "mediump vec4 oulg_struct(") != NULL, card = strstr(buf, OULG_STRUCT_READ_TO) != NULL;
+        int fn = strstr(buf, "mediump vec4 oulg_struct(") != NULL, card = strstr(buf, "c = oulg_struct(") != NULL;
         int panel = strstr(buf, OULG_STRUCT_SAMPLE_TO) != NULL && strstr(buf, OULG_STRUCT_SAMPLE_BIAS_TO) != NULL;
-        CHECK(fn == !ext && card == !ext && panel == !ext, "struct: presence wrong hu %d kg %d debug %d ext %d", hu, kg, dbg, ext);
+        CHECK(fn == !ext && !card && panel == !ext, "struct: presence wrong hu %d kg %d debug %d ext %d", hu, kg, dbg, ext);
         CHECK(oulg_count(buf, "textureLod(s, uv + oulg_jx * ") >= (ext ? 0 : 12), "struct: taps");
         // Without the operator: the optics-29 text exactly.
         struct oulg_clear off = on; off.sstruct = 0; off.stdiag = 0;
@@ -849,7 +849,7 @@ static void structure(void) {
         oulg_lib(buf, 1 << 17, ext, dbg, p, &plain);
         CHECK(strcmp(ref, buf) == 0, "struct: srstruct 0 changed the text hu %d kg %d debug %d ext %d", hu, kg, dbg, ext);
     }
-    printf("struct: domains, native-path only, global/operator/card/panel routes present exactly where expected; "
+    printf("struct: domains, native-path only, global/operator/panel routes present exactly where expected; "
            "largest library with 12 taps + diagnostic %zu of 32768 bytes; srstruct 0 keeps the optics-29 text\n", most);
     free(buf); free(ref);
 }

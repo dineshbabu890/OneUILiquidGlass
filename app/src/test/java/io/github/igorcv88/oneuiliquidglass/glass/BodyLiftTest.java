@@ -135,7 +135,7 @@ public final class BodyLiftTest {
         assertTrue(s.substring(body, cover).contains("if (edgePremulSafe > 0.5)"));
         String hdr = LiquidGlassShader.HDR_EDGE_SOURCE;
         assertTrue(hdr.contains("float3 light = (sdr + bodyLight) * cover;"));
-        assertTrue(hdr.contains("float coverA = max(a, max(max(fixedA.r, fixedA.g), fixedA.b));"));
+        assertTrue(hdr.contains("float coverA = min(max(a, max(max(fixedA.r, fixedA.g), fixedA.b)), 1.0);"));
         assertTrue(!LiquidGlassShader.REFRACT_SOURCE.contains("bodyLight"));
     }
 

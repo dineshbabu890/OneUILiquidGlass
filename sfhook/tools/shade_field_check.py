@@ -135,7 +135,7 @@ def check_text():
     off = generate("shaderefract=0")
     assert not any("oulg_clear2" in t or "oulg_shade" in t for t in off), "mode 0 must emit nothing"
     field, text = clear2(generate("shaderefract=1"))
-    assert params(field, text) == (0.60, 0.30, 0.03, 24.0, 44.0, 0.92), params(field, text)
+    assert params(field, text) == (1.0, 0.4499, 0.03, 24.0, 44.0, 0.92), params(field, text)
     assert "oulg_pf > 1.5 ? oulg_shade(s, uv)" in text and "oulg_tone(texture(" not in text.split("oulg_sample")[1]
     assert "oulg_pf > 1.5 && oulg_pf < 2.5) return oulg_over" not in text, "srlight 0: no compositor light on profile 2"
     # Optics 27: the branch records the decoded level and the displacement; the body applies the dim
@@ -150,7 +150,7 @@ def check_text():
     assert amp == 0.3999, amp  # (0.75 - 0.15) / 1.5 = 0.4, rounded down
     field, text = clear2(generate("shaderefract=1,srband=2,sramp=-1,srbody=0.2,sredge=50,srcore=40,srdim=0.5"))
     band, amp, l0, edge, core, gain = params(field, text)
-    assert (band, amp, l0, core, gain) == (0.60, 0.30, 0.03, 40.0, 0.92), "invalid values use the defaults"
+    assert (band, amp, l0, core, gain) == (1.0, 0.4499, 0.03, 40.0, 0.92), "invalid values use the defaults"
     assert edge == 40.0, "an outline blur above the core is lowered to the core"
     _, text = clear2(generate("shaderefract=1,srlight=0.3"))
     assert "oulg_pf > 1.5 && oulg_pf < 2.5) return oulg_over(c, oulg_glow(s, uv, 0.300" in text
@@ -326,12 +326,12 @@ F28 = """highp vec2 oulg_clear2(highp vec2 q, highp vec2 hs, highp float r, high
 
 def check_b1_text():
     # srlong 1 + srrim 0: optics 28's field and body, byte for byte (field from cf00939's generated GLSL).
-    f28, t28 = clear2(generate("shaderefract=1,srlong=1,srrim=0"))
+    f28, t28 = clear2(generate("shaderefract=1,srlong=1,srrim=0,srband=0.6,sramp=0.3"))
     assert f28 == F28, f28
     assert "oulg_rw" not in t28 and shade_fn(t28).count("textureLod(") == 1
     field, text = clear2(generate("shaderefract=1"))
     assert "highp float bl = min(band * 2.0000, r);" in field
-    assert "highp float aw = mix(0.3000, min(0.3000 * 2.0000 * band / bl, 0.4800), m);" in field
+    assert "highp float aw = mix(0.4499, min(0.4499 * 2.0000 * band / bl, 0.4800), m);" in field
     assert "* smoothstep(1.25, 2.0, max(hs.x, hs.y) / max(min(hs.x, hs.y), 1.0));" in field
     assert "oulg_rw = depth > 0.0 ? rq * rq : 0.0;" in field and text.count("highp float oulg_rw;\n") == 1
     fn = shade_fn(text)
@@ -353,7 +353,7 @@ def check_b1_text():
     f, t = clear2(generate("shaderefract=1,srlong=3,srrim=2"))
     assert "min(band * 2.0000, r)" in f and "1.0 + 0.5000 * oulg_rw" in t
     f, _ = clear2(generate("shaderefract=1,srbody=0.15,srlong=2.5"))
-    assert "min(0.3000 * 2.5000 * band / bl, 0.3999)" in f, f  # (0.75 - 0.15) / 1.5, rounded down
+    assert "min(0.3999 * 2.5000 * band / bl, 0.3999)" in f, f  # (0.75 - 0.15) / 1.5, rounded down
     print("shade refraction B1 text: srlong=1 srrim=0 == optics 28; defaults G 2.0, rim 0.5, one read; disc has no rim")
 
 
@@ -457,6 +457,13 @@ def main():
            ((670, 193.5), 107, 0.42, 0.40, 0.15, 2.5), ((670, 108), 107, 0.60, 0.50, 0.0, 2.0),
            ((670, 193.5), 107, 1.0, 0.30, 0.03, 2.5)]
     res = [check_jacobian(*c[:5], g=c[5], smax_bound=1.21, smin_bound=0.18) for c in ext]
+    # Optics 32 defaults: band r, amplitude .45 (long edges at the cap .48). The tangential singular
+    # value at an arc is 1 - A t (3 - 2t) - l0 >= 1 - 1.125 A - l0, so the ends stay fold-free too.
+    d32 = [((670, 108), 107, 1.0, 0.45, 0.03, 2.0), ((670, 193.5), 107, 1.0, 0.45, 0.03, 2.0),
+           ((400, 60), 58.2, 1.0, 0.45, 0.03, 2.0), ((670, 300), 108, 1.0, 0.45, 0.03, 2.0)]
+    r32 = [check_jacobian(*c[:5], g=c[5], smax_bound=1.02, smin_bound=0.24) for c in d32]
+    print("shade refraction field (optics 32 defaults): det > 0, sigma_min >= 0.24; max magnification / stretch "
+          + ", ".join(f"{m:.2f}x/{s:.2f}" for m, s in r32))
     print("shade refraction B1 field (range extremes): det > 0, sigma_min >= 0.18, sigma_max <= 1.21;"
           " max magnification / stretch " + ", ".join(f"{m:.2f}x/{s:.2f}" for m, s in res))
     check_rim()

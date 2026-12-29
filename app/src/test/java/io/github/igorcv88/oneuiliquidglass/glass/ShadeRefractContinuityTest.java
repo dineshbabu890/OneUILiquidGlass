@@ -169,11 +169,11 @@ public class ShadeRefractContinuityTest {
     }
 
     /**
-     * Optics 28, native filter (rf:0) with the automatic region radius: the card takes the panel's own
-     * settled radius, follows it while it moves inside the settled share, and still never passes
+     * Optics 28, native filter (rf:0) with the automatic region radius: the card takes 10 px over
+     * the panel's blur, keeps it while the panel moves inside the settled share, and never passes
      * through the 1-9 px crossfade.
      */
-    @Test public void theNativePathTakesThePanelsRadius() throws Exception {
+    @Test public void theNativePathKeepsTheLeastRadiusOverThePanel() throws Exception {
         // The A2 collapse (shaderegionfade 0); R4's departure hold is ShadeRegionFadeTest.
         config("sfrefract", "1", "shaderefract", "1", "semradius", "0", "kgblurpath", "1", "shadeblurpath", "1",
                 "shaderegionfade", "0", "sf.clear", "hu:0,kg:0,hl:0.300,kl:0.000,o:28,t:3,sr:1,rf:0");
@@ -192,16 +192,16 @@ public class ShadeRefractContinuityTest {
         }
         panel(37, 0f, t += 13, b);
         assertEquals("on", b.shadeRefractReason());
-        assertEquals("the panel's settled radius", 37, d.radius());
+        assertEquals("10 px, not the panel's radius again", 10, d.radius());
         panel(40, 0f, t += 13, b);
-        assertEquals("follows the panel to its cap", 40, d.radius());
+        assertEquals("the panel moving to its cap changes nothing", 10, d.radius());
         assertEquals(0, level(d.corner()));
         int sent = d.radii.size();
         panel(40, 0f, t += 13, b);
         assertEquals("no change, no rebuild", sent, d.radii.size());
-        // Collapse: follows the panel down inside the settled share, then hands back at once.
+        // Collapse: held inside the settled share, then handed back at once.
         panel(37, 0f, t += 13, b);
-        assertEquals(37, d.radius());
+        assertEquals(10, d.radius());
         panel(30, 0f, t += 13, b);
         assertEquals("panel", b.shadeRefractReason());
         assertEquals(0, d.radius());
@@ -223,7 +223,7 @@ public class ShadeRefractContinuityTest {
         config("sfrefract", "1", "shaderefract", "1", "semradius", "0", "kgblurpath", "1", "shadeblurpath", "1",
                 "sf.clear", "hu:0,kg:0,hl:0.300,kl:0.000,o:28,t:3,sr:1,rf:0");
         assertTrue(b.refreshShadePanel());
-        assertEquals(40, d.radius());
+        assertEquals(10, d.radius());
         config("sfrefract", "1", "shaderefract", "1", "semradius", "0", "kgblurpath", "1", "shadeblurpath", "1",
                 "sf.clear", "hu:0,kg:0,hl:0.300,kl:0.000,o:28,t:3,sr:1,rf:1");
         assertTrue(b.refreshShadePanel());

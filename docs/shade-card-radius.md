@@ -1,5 +1,7 @@
 # Shade card radius under the structure operator (follow-up of PR #236)
 
+> 28/12/2026: the default is now 10 px (-1 keeps the matched rule).
+
 No native change. Compositor v0.53.0 / Optics 29, approved R5g/R5i configuration.
 
 ## Device evidence

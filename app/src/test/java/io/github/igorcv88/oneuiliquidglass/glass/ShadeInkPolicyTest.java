@@ -257,8 +257,14 @@ public class ShadeInkPolicyTest {
         for (int k = 5; k <= 6; k++) cards.add(card(k, .25f, true));
         ShadeInkPolicy.Admission ok = ShadeInkPolicy.admission(cards, LIGHT, DARK, scene(.93f));
         assertTrue(ok.describe(), ok.admitted());
-        assertEquals("scene", ShadeInkPolicy.admission(cards, LIGHT, DARK, scene(.45f)).why());
-        assertEquals("noScene", ShadeInkPolicy.admission(cards, LIGHT, DARK, null).why());
+        // Black reads on every notification: the area around them is no veto (owner, 28/12/2026).
+        assertEquals("rescue", ShadeInkPolicy.admission(cards, LIGHT, DARK, scene(.45f)).why());
+        assertEquals("rescue", ShadeInkPolicy.admission(cards, LIGHT, DARK, null).why());
+        // One notification black cannot read on: the scene and the depth decide, as before.
+        List<ShadeInkPolicy.Card> one = new ArrayList<>(cards);
+        one.add(card(7, .004f, true));
+        assertEquals("scene", ShadeInkPolicy.admission(one, LIGHT, DARK, scene(.45f)).why());
+        assertEquals("noScene", ShadeInkPolicy.admission(one, LIGHT, DARK, null).why());
         // Mid cards only: nothing practically invisible.
         List<ShadeInkPolicy.Card> mid = new ArrayList<>();
         for (int k = 1; k <= 6; k++) mid.add(card(k, .32f, true));
@@ -374,9 +380,9 @@ public class ShadeInkPolicyTest {
     }
 
     @Test public void aMidSceneNeverAdmitsBlackUnderSmallPerturbations() {
-        // White from ~3.3:1 down to ~2.0:1 card to card, luminance, geometry and composition perturbed:
-        // never practically invisible, never admitted, whatever the count below 3:1.
-        for (float base : new float[]{.50f, .55f, .60f, .65f, .70f}) {
+        // White around 3:1, luminance, geometry and composition perturbed: never admitted, whatever the
+        // count below 3:1. From ~2:1 (ShadeInkPolicy.RESCUE) black, which reads on every card, is.
+        for (float base : new float[]{.50f, .55f, .60f}) {
             Random r = new Random(11);
             for (int t = 0; t < 100; t++) {
                 List<ShadeInkPolicy.Card> cards = midScene(base, r);
@@ -407,6 +413,8 @@ public class ShadeInkPolicyTest {
         List<ShadeInkPolicy.Card> cards = new ArrayList<>();
         for (int k = 1; k <= 3; k++) cards.add(card(k, .9f, true));
         for (int k = 4; k <= 9; k++) cards.add(card(k, .3f, true));
+        assertEquals("black reads on all nine", "rescue", ShadeInkPolicy.decide(cards, LIGHT, DARK, true, scene(.9f)).reason());
+        cards.set(8, card(9, .004f, true));
         ShadeInkPolicy.Decision d = ShadeInkPolicy.decide(cards, LIGHT, DARK, true, scene(.9f));
         assertTrue(d.lightInk());
         assertTrue(d.reason(), d.reason().startsWith("native:notRobust(without:"));
