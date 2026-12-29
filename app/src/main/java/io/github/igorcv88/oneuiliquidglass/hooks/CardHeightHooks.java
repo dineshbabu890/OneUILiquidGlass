@@ -14,6 +14,7 @@ import java.util.WeakHashMap;
 import java.util.function.BooleanSupplier;
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
+import io.github.igorcv88.oneuiliquidglass.diagnostics.Perf;
 import io.github.igorcv88.oneuiliquidglass.diagnostics.Probe;
 import io.github.igorcv88.oneuiliquidglass.glass.Tuning;
 
@@ -66,12 +67,16 @@ public final class CardHeightHooks {
             Class<?> content = Class.forName(CONTENT, false, loader);
             Set<XC_MethodHook.Unhook> hooks = XposedBridge.hookAllMethods(content, "onMeasure", new XC_MethodHook(XC_MethodHook.PRIORITY_HIGHEST) {
                 @Override protected void beforeHookedMethod(MethodHookParam p) {
+                    long started = Perf.start(Perf.CARD_HEIGHT);
                     try { before((View) p.thisObject); } catch (RuntimeException | LinkageError e) { Probe.error("CARD_HEIGHT_FAILED", e); }
+                    finally { Perf.end(Perf.CARD_HEIGHT, started); }
                 }
                 @Override protected void afterHookedMethod(MethodHookParam p) {
                     if (p.hasThrowable()) return;
+                    long started = Perf.start(Perf.CARD_HEIGHT);
                     try { after((View) p.thisObject, (Integer) p.args[1]); }
                     catch (RuntimeException | ReflectiveOperationException | LinkageError e) { Probe.error("CARD_HEIGHT_FAILED", e); }
+                    finally { Perf.end(Perf.CARD_HEIGHT, started); }
                 }
             });
             Probe.log("CARD_HEIGHT", "installed=" + !hooks.isEmpty());

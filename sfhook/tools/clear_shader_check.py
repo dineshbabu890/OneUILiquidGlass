@@ -148,7 +148,7 @@ print(f"I3: the original heads-up (acff51b, {i3} runs) is byte-identical under e
 # Current Clear-only defaults are identical to specifying the approved look explicitly.
 # The modes remain 0 unless selected, so Frosted stays isolated from these defaults.
 approved_current = ("hcband=0.42,hcfold=2,hcedge=24,hccore=24,hcbody=0,hcbody2=0,"
-                    "hcadapt=1,hcsat=1.05,hcscrim=0,hcscrimmax=0,hclift=0.30,"
+                    "hcadapt=1,hcsat=1.05,hcscrim=0,hcscrimmax=0,hclift=0,hcneutral=0,"
                     "kcband=0.42,kcfold=2,kcedge=24,kccore=24,kcbody=0,kcbody2=0,kclift=0")
 for hu, kg in ((0, 0), (1, 0), (0, 1), (1, 1), (2, 2)):
     for debug in (0, 3):

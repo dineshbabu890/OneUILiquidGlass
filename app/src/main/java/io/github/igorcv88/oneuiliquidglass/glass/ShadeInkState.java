@@ -31,6 +31,11 @@ public final class ShadeInkState {
     private String fresh = "none", holdNote = "none";
     private long endorsedAt = -1;
 
+    private boolean dimmable, planDimmable;
+
+    /** Whether the panel's dim can make a light text read (ShadeNeedDim); set before each acquire/offer. */
+    public void dimmable(boolean v) { dimmable = v; }
+
     public int generation() { return generation; }
     public Boolean lightInk() { return ink; }
     public float secondaryAlpha() { return secondaryAlpha; }
@@ -78,12 +83,13 @@ public final class ShadeInkState {
         reset();
         generation = gen;
         this.nativeLight = nativeLight;
-        ShadeInkPolicy.Decision d = ShadeInkPolicy.decide(evidence, light, dark, nativeLight, scene);
+        ShadeInkPolicy.Decision d = ShadeInkPolicy.decide(evidence, light, dark, nativeLight, scene, dimmable);
+        planDimmable = dimmable;
         fresh = d.reason();
         holdNote = "none";
         if (held != null && held != nativeLight && d.lightInk() == nativeLight) {
             ShadeInkPolicy.Admission h = ShadeInkPolicy.holdable(evidence, nativeLight ? light : dark,
-                    nativeLight ? dark : light, scene);
+                    nativeLight ? dark : light, scene, dimmable);
             holdNote = (h.admitted() ? "held " : "released ") + h.describe();
             if (h.admitted()) {
                 ShadeInkPolicy.Candidate c = ShadeInkPolicy.evaluate(evidence == null ? List.of() : evidence, held ? light : dark);
@@ -119,14 +125,14 @@ public final class ShadeInkState {
         }
         ShadeBackdropBaseline.Delta delta = baseline == null ? null : baseline.delta(sample);
         lastDelta = delta;
-        ShadeInkPolicy.Decision d = ShadeInkPolicy.decide(evidence, light, dark, nativeLight, scene);
+        ShadeInkPolicy.Decision d = ShadeInkPolicy.decide(evidence, light, dark, nativeLight, scene, dimmable);
         last = d;
         // Late acquisition stays available until the evidence clears the coverage floor: a capture
         // still short of it must not spend the one late decision of the opening.
         if (lateAvailable && !"noEvidence".equals(d.reason()) && !"insufficient".equals(d.reason())) {
             lateAvailable = false;
             if (d.lightInk() != ink) {
-                ink = d.lightInk(); secondaryAlpha = d.secondaryAlpha(); baseline = sample; planReason = "late:" + d.reason();
+                planDimmable = dimmable; ink = d.lightInk(); secondaryAlpha = d.secondaryAlpha(); baseline = sample; planReason = "late:" + d.reason();
                 revisions++; clearPending();
                 note = "late:" + d.reason();
                 return true;
@@ -141,7 +147,7 @@ public final class ShadeInkState {
             // still holdable) nothing is endorsed and a remembered ink only ages: keeping the applied
             // ink, or failing to prove a change, is not evidence that it is right.
             if (d.lightInk() != nativeLight) { endorsed = d.lightInk(); endorsedAt = captured; }
-            else if (!ShadeInkPolicy.holdable(evidence, nativeLight ? light : dark, nativeLight ? dark : light, scene).admitted()) {
+            else if (!ShadeInkPolicy.holdable(evidence, nativeLight ? light : dark, nativeLight ? dark : light, scene, dimmable).admitted()) {
                 endorsed = nativeLight; endorsedAt = captured;
             }
         }
@@ -149,15 +155,17 @@ public final class ShadeInkState {
         // other does; it is confirmed like any revision, and before the panel is darkened.
         // The way back is the same: rows scrolled over a dark part of a still backdrop leave a black
         // text that no longer reads and is no longer holdable.
-        boolean unread = wantsOther && ("rescue".equals(d.reason()) || ink != nativeLight
-                && ShadeInkPolicy.unreadable(evidence, ink ? light : dark)
-                && !ShadeInkPolicy.holdable(evidence, nativeLight ? light : dark, nativeLight ? dark : light, scene).admitted());
+        // A light text that counted on the dim loses it when HDR content appears: decided again.
+        boolean unread = wantsOther && ink == nativeLight && planDimmable && !dimmable || wantsOther && ("rescue".equals(d.reason()) || ink != nativeLight
+                && (dimmable && nativeLight ? !ShadeInkPolicy.readsOnAll(evidence, dark, ShadeInkPolicy.HOLD_READ_SLACK)
+                        : ShadeInkPolicy.unreadable(evidence, ink ? light : dark))
+                && !ShadeInkPolicy.holdable(evidence, nativeLight ? light : dark, nativeLight ? dark : light, scene, dimmable).admitted());
         if (unread || wantsOther && delta != null && delta.extreme()) {
             if (pendingSince < 0 || pendingLight != d.lightInk()) {
                 pendingSince = captured; pendingCount = 1; pendingLight = d.lightInk();
                 note = "revision:pending";
             } else if (++pendingCount >= REVISION_CONFIRM && captured - pendingSince >= REVISION_SPAN_MS) {
-                ink = d.lightInk(); secondaryAlpha = d.secondaryAlpha(); baseline = sample;
+                planDimmable = dimmable; ink = d.lightInk(); secondaryAlpha = d.secondaryAlpha(); baseline = sample;
                 planReason = "revision:" + d.reason();
                 revisions++; clearPending();
                 note = planReason;

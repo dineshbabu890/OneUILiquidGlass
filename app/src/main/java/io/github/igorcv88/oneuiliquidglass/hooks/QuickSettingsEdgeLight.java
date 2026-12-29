@@ -28,6 +28,7 @@ import java.util.function.UnaryOperator;
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
 import io.github.igorcv88.oneuiliquidglass.diagnostics.P3DisplayProbe;
+import io.github.igorcv88.oneuiliquidglass.diagnostics.Perf;
 import io.github.igorcv88.oneuiliquidglass.diagnostics.Probe;
 import io.github.igorcv88.oneuiliquidglass.glass.BackgroundBlurBridge;
 import io.github.igorcv88.oneuiliquidglass.glass.QsCentralChroma;
@@ -239,6 +240,7 @@ final class QuickSettingsEdgeLight {
         /** PR #252 central grid identity and P3/HDR container eligibility (for optics routing & trace). */
         boolean centralGrid, centralGridRegionSuppressed, chromaEligible;
         QsCentralChroma lastCentralDrawnChroma;
+        final ChromaRedraw chromaRedraw = new ChromaRedraw();
         boolean lastCentralDrawnLight;
         long lastCentralDrawnSession = -1L;
         /** Report malformed Compose corner geometry at most once for this bound node. */
@@ -1010,7 +1012,9 @@ final class QuickSettingsEdgeLight {
         if (observed != null && observed.isAlive() && preDraw != null)
             observed.removeOnPreDrawListener(preDraw);
         if (preDraw == null) preDraw = () -> {
+            long started = Perf.start(Perf.QS_EDGE_REFRESH);
             try { refresh(); } catch (RuntimeException | LinkageError e) { fail(e); }
+            finally { Perf.end(Perf.QS_EDGE_REFRESH, started); }
             return true;
         };
         observed = o;
@@ -1058,6 +1062,7 @@ final class QuickSettingsEdgeLight {
                 e.spec.token.attempted = false; e.spec.token.drawn = false;
                 e.gridReports = 0; e.gridViewportReports = 0; e.lastGridViewportKey = null;
                 e.lastCentralDrawnChroma = null; e.lastCentralDrawnSession = -1L;
+                e.chromaRedraw.reset();
                 coverage.adopt(e.spec.token);
             }
             for (Spec spec : elements.valuesSnapshot()) coverage.adopt(spec.token);
@@ -1090,7 +1095,12 @@ final class QuickSettingsEdgeLight {
             // Never publish a previous recording's bounds with the new alpha. Request
             // exactly one recording when visible, even on a first draw without a bridge.
             if (e.bridge == null || e.needsContainerDraw) {
-                if (e.awaitingVisibleDraw
+                // A tile recorded without its optics under a popup detail, and without a region
+                // to follow below: record it again on the frame the detail stops covering it.
+                boolean uncovered = container(e) && e.popupDetailOwner != null
+                        && !surroundedByActivePopupDetail(e, true);
+                if (uncovered) e.popupDetailOwner = null; // a collected owner stays set: ask once
+                if ((uncovered || e.awaitingVisibleDraw)
                         && edgeAlpha(f * traversal.alpha(entry.getKey())) > 0) {
                     e.awaitingVisibleDraw = false;
                     try {
@@ -1319,6 +1329,8 @@ final class QuickSettingsEdgeLight {
     private ExecutorService colorWorker;
     private boolean colorWatching, colorInFlight, colorUnknown;
     private int colorWatchGeneration;
+    /** Samples taken and containers invalidated in this opening, for QS_COLOR_WATCH. */
+    private int colorSamples, colorRedraws;
     private final Runnable colorWatchTick = this::sampleColorAsync;
     private Display hdrDisplay;
     private Consumer<Display> hdrListener;
@@ -1424,6 +1436,7 @@ final class QuickSettingsEdgeLight {
         colorWatching = true;
         colorInFlight = false;
         colorUnknown = false;
+        colorSamples = colorRedraws = 0;
         main().removeCallbacks(colorWatchTick);
         // Sample immediately on QS open so P3 displays switch before settling, then at 33 ms cadence.
         main().post(colorWatchTick);
@@ -1435,6 +1448,9 @@ final class QuickSettingsEdgeLight {
         colorInFlight = false;
         colorWatchGeneration++;
         if (mainHandler != null) mainHandler.removeCallbacks(colorWatchTick);
+        // One line per opening: redraws near samples x containers would be the #257 loop again.
+        Probe.log("QS_COLOR_WATCH", "state=stop why=" + why + " samples=" + colorSamples
+                + " redraws=" + colorRedraws + " nodes=" + nodes.size());
     }
 
     /** Foreground task change while QS is open: sample compositor color mode immediately. */
@@ -1473,6 +1489,7 @@ final class QuickSettingsEdgeLight {
                     colorWatching, sampleGeneration, colorWatchGeneration, mode, activeColorMode);
             if (outcome == ShadeColorReconcile.Outcome.STALE) return;
             colorInFlight = false;
+            colorSamples++;
             if (outcome == ShadeColorReconcile.Outcome.UNKNOWN) {
                 if (!colorUnknown && Probe.trace) {
                     Probe.log("QS_CENTRAL_COLOR_UNKNOWN", "kept=" + activeColorMode
@@ -1512,43 +1529,45 @@ final class QuickSettingsEdgeLight {
     private void reconcileCentralChroma(String phase, boolean forceLog) {
         QsCentralChroma next = resolveCentralChroma();
         boolean routeChanged = lastCentralRoute == null || !next.sameRouteAs(lastCentralRoute);
-        boolean staleNode = false;
-        boolean suppressedCenter = false;
-        for (Edge e : nodes.values()) {
-            if (e.centralGrid && e.centralGridRegionSuppressed) suppressedCenter = true;
-            if (!e.chromaEligible) continue;
-            if (e.lastCentralDrawnChroma == null || !next.sameRenderingAs(e.lastCentralDrawnChroma)) {
-                staleNode = true;
-            }
-        }
-        if (!routeChanged && !staleNode && !forceLog) return;
+        int invalidated = invalidateStaleChroma(next);
+        colorRedraws += invalidated;
+        if (!routeChanged && !forceLog && !(Probe.trace && invalidated > 0)) return;
         lastCentralRoute = next;
-        int invalidated = staleNode || routeChanged ? invalidateChromaNodes() : 0;
-        if (routeChanged || forceLog || invalidated > 0) {
-            Probe.log("QS_CENTRAL_CHROMA_ROUTE", "session=" + coverage.session()
-                    + " phase=" + phase
-                    + " mode=" + next.colorMode
-                    + " chroma=" + next.chroma
-                    + " edge=" + next.edge
-                    + " program=" + next.programName()
-                    + " blend=" + next.edge.blendName()
-                    + " composition=" + next.edge.composition
-                    + " hdrRatio=" + String.format(Locale.ROOT, "%.2f", next.displayHdrRatio)
-                    + " exposure=" + next.programGain
-                    + " p3Compat=" + next.p3Compat
-                    + " under=" + String.format(Locale.ROOT, "%.3f/%.3f/%.3f", next.underR, next.underG, next.underB)
-                    + " measuredUnder=" + next.measuredUnder
-                    + " centerRegionSuppressed=" + suppressedCenter
-                    + " invalidated=" + invalidated);
-        }
+        boolean suppressedCenter = false;
+        for (Edge e : nodes.values()) if (e.centralGrid && e.centralGridRegionSuppressed) { suppressedCenter = true; break; }
+        Probe.log("QS_CENTRAL_CHROMA_ROUTE", "session=" + coverage.session()
+                + " phase=" + phase
+                + " mode=" + next.colorMode
+                + " chroma=" + next.chroma
+                + " edge=" + next.edge
+                + " program=" + next.programName()
+                + " blend=" + next.edge.blendName()
+                + " composition=" + next.edge.composition
+                + " hdrRatio=" + String.format(Locale.ROOT, "%.2f", next.displayHdrRatio)
+                + " exposure=" + next.programGain
+                + " p3Compat=" + next.p3Compat
+                + " under=" + String.format(Locale.ROOT, "%.3f/%.3f/%.3f", next.underR, next.underG, next.underB)
+                + " measuredUnder=" + next.measuredUnder
+                + " centerRegionSuppressed=" + suppressedCenter
+                + " invalidated=" + invalidated);
     }
 
-    private int invalidateChromaNodes() {
-        int n = 0;
+    /** Asks the containers not showing {@code next} to draw again; the ones that match are left alone. */
+    private int invalidateStaleChroma(QsCentralChroma next) {
         if (invalidateDraw == null) return 0;
-        for (Map.Entry<Object, Edge> entry : new ArrayList<>(nodes.entrySet())) {
-            if (entry.getKey() == null || entry.getValue() == null || !entry.getValue().chromaEligible) continue;
-            try { invalidateDraw.invoke(null, entry.getKey()); n++; }
+        long now = android.os.SystemClock.uptimeMillis();
+        List<Object> stale = null;
+        for (Map.Entry<Object, Edge> entry : nodes.entrySet()) {
+            Edge e = entry.getValue();
+            if (entry.getKey() == null || e == null || !e.chromaEligible
+                    || !e.chromaRedraw.due(next, e.lastCentralDrawnChroma, now)) continue;
+            if (stale == null) stale = new ArrayList<>();
+            stale.add(entry.getKey());
+        }
+        if (stale == null) return 0;
+        int n = 0;
+        for (Object node : stale) {
+            try { invalidateDraw.invoke(null, node); n++; }
             catch (ReflectiveOperationException | RuntimeException e) {
                 invalidateDraw = null;
                 Probe.error("QS_EDGE_REDRAW_FAILED", e);
@@ -1727,8 +1746,12 @@ final class QuickSettingsEdgeLight {
             }
             boolean lightNow = lightScene.getAsBoolean();
             float gainNow = sceneGain();
-            boolean success = o.draw(node, (android.graphics.Canvas) raw, x, y, w, h, radius,
+            long perf = Perf.start(Perf.QS_OPTICS);
+            boolean success;
+            try {
+                success = o.draw(node, (android.graphics.Canvas) raw, x, y, w, h, radius,
                     density, lightNow, rimOnlyOverlay, media, gainNow, 1f, agslMode, containerChroma);
+            } finally { Perf.end(Perf.QS_OPTICS, perf); }
             if (frame != null && frame.diagnosticMask != 0)
                 frame.opticsParameters = o.diagnosticUniforms(w, h, radius, density, lightNow, gainNow)
                         + " order=" + (rimOnlyOverlay ? "after-node-rim" : "drawContent");

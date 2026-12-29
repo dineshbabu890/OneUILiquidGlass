@@ -58,8 +58,8 @@ Heads-up (the HU has no material in optics 11; this block is emitted only when a
 | `hcsat` | 1.05 | 0.9–2 | 1 | saturation; fades to 1 over highlights |
 | `hcscrim` | 0 | 0–0.6 | 0 | darkening where the backdrop is black |
 | `hcscrimmax` | 0 | 0–0.8 | 0 | darkening where it is white. Raised to `hcscrim`, capped at `hcscrim + (1 − hcscrim) / 2` |
-| `hclift` | 0.30 | 0–2 | 0 | brightening: `c → 1 − (1 − c)^(1 + lift)` per channel, after the scrim |
-| `hcneutral` | 0.75 | 0–1 | 0 | strength of the pull of near-white, low-chroma pixels toward their own grey |
+| `hclift` | 0 (0.30 until 29/12/2026) | 0–2 | 0 | brightening: `c → 1 − (1 − c)^(1 + lift)` per channel, after the scrim |
+| `hcneutral` | 0 (0.75 until 29/12/2026) | 0–1 | 0 | strength of the pull of near-white, low-chroma pixels toward their own grey |
 
 `hcneutral` acts only while the block is emitted. To use it alone, the UI must also keep one of the three conditions true (for example `hcsat 1.01`). The configuration approved on the device is `hcsat 1.05`, `hcscrim 0`, `hcscrimmax 0`, `hcadapt 1`, `hclift` 0.30, `hcneutral` unset. The approved Clear-only defaults are now built into the native shader: these values are fallbacks, not forced overrides.
 

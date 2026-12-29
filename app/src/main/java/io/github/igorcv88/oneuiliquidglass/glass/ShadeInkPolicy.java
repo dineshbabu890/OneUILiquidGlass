@@ -403,12 +403,23 @@ public final class ShadeInkPolicy {
      * (ShadeNeedDim). Where the native main text of some notification is at or below this contrast,
      * i.e. where the dim would start, the other ink is taken if it reads (&ge; {@link #SEVERE}) on
      * every notification. Judged on the cards alone, never on the rest of the shade.
+     * 29/12/2026 captures: 2.0 turned every text black over a blue sky where one card gave white 1.94:1;
+     * the owner keeps white there (and at 2.04:1). The white pages that need black give 1.1-1.4:1.
      */
-    public static final float RESCUE = 2.0f;
+    public static final float RESCUE = 1.7f;
+    /** The other ink, once applied, is no longer readable at or below this contrast. */
+    private static final float UNREAD = 2.0f;
     /** Slack of a rescue already applied: kept until the native ink reads or the other fails by this much. */
     private static final float RESCUE_SLACK = 0.25f;
+    /** Contrast the native ink must gain over RESCUE to come back; 0.25 let a scene at the border alternate. */
+    private static final float RESCUE_KEEP = 0.35f;
+    /** How far under SEVERE an applied other ink may fall on a notification before the dim takes over. */
+    static final float HOLD_READ_SLACK = 0.6f;
 
     static boolean rescues(List<Card> cards, Ink nat, Ink other, float slack) {
+        return rescues(cards, nat, other, slack, slack);
+    }
+    static boolean rescues(List<Card> cards, Ink nat, Ink other, float slack, float keep) {
         Candidate n = evaluate(cards, nat), o = evaluate(cards, other);
         if (!(n.coverage >= MIN_COVERAGE)) return false;
         boolean needed = false;
@@ -417,14 +428,48 @@ public final class ShadeInkPolicy {
             if (!a.known) continue;
             // The whole-capture stand-in (key 0) is not a notification.
             if (a.key == 0 || !(b.main() >= SEVERE - slack)) return false;
-            needed |= a.main() <= RESCUE + slack;
+            needed |= a.main() <= RESCUE + keep;
         }
         return needed;
     }
 
-    /** Whether {@code ink}'s main text does not read ({@link #RESCUE}) on some notification. */
+    /** Whether {@code ink}'s main text reads (&ge; {@link #SEVERE} less {@code slack}) on every known notification. */
+    static boolean readsOnAll(List<Card> cards, Ink ink, float slack) {
+        for (CardResult r : evaluate(cards, ink).cards)
+            if (r.known() && r.key() != 0 && !(r.main() >= SEVERE - slack)) return false;
+        return true;
+    }
+
+    /**
+     * Whether the other ink is ruled out because it fails on some notification while the panel's dim
+     * (ShadeNeedDim) can make the native light text read on all of them. {@code dimmable}: that dim is
+     * available (native light text, no HDR on screen). Without it the other ink's losses may still be
+     * the smaller ones, so the admission alone decides.
+     */
+    private static boolean dimAnswers(List<Card> cards, Ink nat, Ink other, boolean dimmable, float slack) {
+        return dimmable && nat.light() && cards != null && !readsOnAll(cards, other, slack);
+    }
+
+    /** {@link #admission(List, Ink, Ink, Scene)}, the other ink only where it reads on every notification if {@code dimmable}. */
+    public static Admission admission(List<Card> cards, Ink nat, Ink other, Scene scene, boolean dimmable) {
+        Admission a = admission(cards, nat, other, scene);
+        return a.admitted && (dimAnswers(cards, nat, other, dimmable, 0f)
+                || dimAnswers(perturbed(cards, -ROBUST_LSTAR), nat, other, dimmable, RESCUE_SLACK)) ? mixed(a) : a;
+    }
+
+    /** {@link #holdable(List, Ink, Ink, Scene)} under the same rule, with the slack of an ink already applied. */
+    public static Admission holdable(List<Card> cards, Ink nat, Ink other, Scene scene, boolean dimmable) {
+        Admission a = holdable(cards, nat, other, scene);
+        return a.admitted && dimAnswers(cards, nat, other, dimmable, HOLD_READ_SLACK) ? mixed(a) : a;
+    }
+
+    private static Admission mixed(Admission a) {
+        return new Admission(false, "mixed", a.sceneShare, a.catastrophicShare, a.nativeDeficit, a.otherDeficit);
+    }
+
+    /** Whether {@code ink}'s main text does not read ({@link #UNREAD}) on some notification. */
     static boolean unreadable(List<Card> cards, Ink ink) {
-        for (CardResult r : evaluate(cards, ink).cards) if (r.known() && r.key() != 0 && r.main() <= RESCUE) return true;
+        for (CardResult r : evaluate(cards, ink).cards) if (r.known() && r.key() != 0 && r.main() <= UNREAD) return true;
         return false;
     }
 
@@ -465,7 +510,7 @@ public final class ShadeInkPolicy {
     /** Whether a held {@code other} ink is still admissible in the weaker sense of {@link #HOLD_SCENE_SHARE}. */
     public static Admission holdable(List<Card> cards, Ink nat, Ink other, Scene scene) {
         Admission a = admit(cards, nat, other, scene, HOLD_SCENE_SHARE, 1e-6f);
-        if (a.admitted || cards == null || !rescues(cards, nat, other, RESCUE_SLACK)) return a;
+        if (a.admitted || cards == null || !rescues(cards, nat, other, RESCUE_SLACK, RESCUE_KEEP)) return a;
         return new Admission(true, "rescue", a.sceneShare, a.catastrophicShare, a.nativeDeficit, a.otherDeficit);
     }
 
@@ -497,6 +542,11 @@ public final class ShadeInkPolicy {
      * the other is {@link #admission admitted} on this evidence and this scene.
      */
     public static Decision decide(List<Card> cards, Ink light, Ink dark, boolean nativeLight, Scene scene) {
+        return decide(cards, light, dark, nativeLight, scene, false);
+    }
+
+    /** {@code dimmable}: see {@link #admission(List, Ink, Ink, Scene, boolean)}. */
+    public static Decision decide(List<Card> cards, Ink light, Ink dark, boolean nativeLight, Scene scene, boolean dimmable) {
         if (cards == null) cards = List.of();
         Candidate l = evaluate(cards, light), d = evaluate(cards, dark);
         Candidate nat = nativeLight ? l : d;
@@ -505,7 +555,7 @@ public final class ShadeInkPolicy {
         if (cards.isEmpty()) { a = Admission.no("noEvidence"); reason = "noEvidence"; }
         else if (nat.coverage < MIN_COVERAGE) { a = Admission.no("insufficient"); reason = "insufficient"; }
         else {
-            a = admission(cards, nativeLight ? light : dark, nativeLight ? dark : light, scene);
+            a = admission(cards, nativeLight ? light : dark, nativeLight ? dark : light, scene, dimmable);
             reason = !a.admitted ? "native:" + a.why : "rescue".equals(a.why) ? "rescue" : "admit";
         }
         boolean pick = a.admitted != nativeLight;

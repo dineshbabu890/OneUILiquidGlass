@@ -182,7 +182,7 @@ public class HeaderToneControllerTest {
         assertSame(hidden,root.findViewById(id));
         HeaderToneController real=new HeaderToneController((host,name)->{
             List<android.view.View> l=new ArrayList<>();
-            if(name.equals("header_clock"))HeaderToneController.collect(host,id,rows,l);
+            if(name.equals("header_clock"))l.addAll(HeaderToneController.collect(host,new int[]{id},rows).get(0));
             return l;
         });
         root.layout(0,0,500,400);hidden.layout(0,200,100,250);drawn.layout(0,0,100,50);
@@ -190,5 +190,17 @@ public class HeaderToneControllerTest {
         real.update(root,grid(1,0,1));
         assertEquals(0xff1d1d1d,drawn.getCurrentTextColor());assertEquals(0,inRow.getCurrentTextColor()&0xffffff);
         real.clear();assertEquals(0xffffffff,drawn.getCurrentTextColor());
+    }
+    /** One walk for every id gives what a walk per id gave, in tree order; a missing name (0) matches nothing. */
+    @Test public void oneWalkFindsEveryNameInTreeOrder() {
+        final int a=0x7f990011,b=0x7f990012,rows=0x7f990013;
+        TextView a1=add("a1",0xffffffff),b1=add("b1",0xffffffff),a2=add("a2",0xffffffff),none=add("n",0xffffffff);
+        a1.setId(a);b1.setId(b);a2.setId(a);none.setId(0);
+        FrameLayout stack=new FrameLayout(activity);stack.setId(rows);root.addView(stack);
+        TextView inRow=new TextView(activity);inRow.setId(b);stack.addView(inRow);
+        List<List<android.view.View>> found=HeaderToneController.collect(root,new int[]{a,b,0},rows);
+        assertEquals(Arrays.<android.view.View>asList(a1,a2),found.get(0));
+        assertEquals(Collections.<android.view.View>singletonList(b1),found.get(1));
+        assertTrue(found.get(2).isEmpty());
     }
 }

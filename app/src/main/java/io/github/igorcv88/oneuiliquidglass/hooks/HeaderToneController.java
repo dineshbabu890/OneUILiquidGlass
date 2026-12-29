@@ -31,28 +31,50 @@ import io.github.igorcv88.oneuiliquidglass.glass.ToneGrid;
  */
 final class HeaderToneController {
     /** Every view with one of these ids: the panel keeps a hidden header beside the drawn one. */
-    private final java.util.function.BiFunction<View,String,List<View>> lookup;
-    HeaderToneController() { this(HeaderToneController::named); }
-    HeaderToneController(java.util.function.BiFunction<View,String,List<View>> lookup) { this.lookup=lookup; }
-    private static List<View> named(View host,String name){
-        int id=id(host,name);
-        List<View> found=new ArrayList<>();
-        if(id!=0)collect(host,id,id(host,"notification_stack_scroller"),found);
-        return found;
+    private final java.util.function.Function<View,List<List<View>>> lookup;
+    HeaderToneController() { this.lookup=this::named; }
+    HeaderToneController(java.util.function.BiFunction<View,String,List<View>> each) {
+        lookup=host->{
+            List<List<View>> all=new ArrayList<>();
+            for(String name:NAMES)all.add(each.apply(host,name));
+            return all;
+        };
+    }
+    /** The ids of {@link #NAMES} plus the skipped stack; a resource id is fixed while SystemUI runs. */
+    private int[] ids;
+    /** The views of every name, in one walk of the panel: one per name cost ms on the opening frame. */
+    private List<List<View>> named(View host){
+        if(ids==null){
+            int[] read=new int[NAMES.length+1];
+            for(int i=0;i<NAMES.length;i++)read[i]=id(host,NAMES[i]);
+            read[NAMES.length]=id(host,"notification_stack_scroller");
+            ids=read;
+        }
+        return collect(host,Arrays.copyOf(ids,NAMES.length),ids[NAMES.length]);
     }
     private static int id(View host,String name){
         return host.getResources().getIdentifier(name,"id",host.getContext().getPackageName());
     }
     /** findViewById stops at the first match, which may be the hidden copy. The rows are not walked. */
-    static void collect(View v,int id,int skip,List<View> found){
-        if(v.getId()==id)found.add(v);
-        if(!(v instanceof android.view.ViewGroup)||skip!=0&&v.getId()==skip)return;
+    static List<List<View>> collect(View host,int[] wanted,int skip){
+        List<List<View>> found=new ArrayList<>();
+        for(int ignored:wanted)found.add(new ArrayList<>());
+        walk(host,wanted,skip,found);
+        return found;
+    }
+    private static void walk(View v,int[] wanted,int skip,List<List<View>> found){
+        int id=v.getId();
+        // 0: a name this build does not have.
+        if(id!=0)for(int i=0;i<wanted.length;i++)if(id==wanted[i])found.get(i).add(v);
+        if(!(v instanceof android.view.ViewGroup)||skip!=0&&id==skip)return;
         android.view.ViewGroup g=(android.view.ViewGroup)v;
-        for(int i=0;i<g.getChildCount();i++)collect(g.getChildAt(i),id,skip,found);
+        for(int i=0;i<g.getChildCount();i++)walk(g.getChildAt(i),wanted,skip,found);
     }
     private static final String[] IDS={"header_clock","header_date","shade_carrier_text"};
     /** Network, battery and the other status icons: ImageViews and a Compose battery under one parent. */
     private static final String ICONS="shade_header_system_icons";
+    /** What {@link #lookup} answers for, in this order. */
+    private static final String[] NAMES={IDS[0],IDS[1],IDS[2],ICONS};
     /** A different tone needs a second sample this much later, and no sooner than DWELL after the last change. */
     static final long CONFIRM_MS=150, DWELL_MS=400;
     /** The decision unit: the header's labels and icons share one. */
@@ -272,7 +294,9 @@ final class HeaderToneController {
     }
     private void acquire(){
         View host=root.get();if(host==null)return;
-        for(String name:IDS)for(View v:lookup.apply(host,name)){
+        List<List<View>> views=lookup.apply(host);
+        for(int n=0;n<IDS.length;n++)for(View v:views.get(n)){
+            String name=IDS[n];
             if(!(v instanceof TextView))continue;
             boolean known=false;for(Ink i:inks)if(i.view.get()==v){known=true;break;}
             if(!known)inks.add(new Ink((TextView)v,name));
@@ -281,7 +305,7 @@ final class HeaderToneController {
             Ink i=it.next();TextView v=i.view.get();
             if(v==null||!v.isAttachedToWindow()){restore(i);it.remove();}
         }
-        List<View> bars=lookup.apply(host,ICONS);
+        List<View> bars=views.get(IDS.length);
         for(Iterator<Icons> it=icons.iterator();it.hasNext();){
             Icons i=it.next();if(!bars.contains(i.view.get())){restore(i);it.remove();}
         }

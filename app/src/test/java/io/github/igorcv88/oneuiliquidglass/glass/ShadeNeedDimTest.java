@@ -14,7 +14,7 @@ public final class ShadeNeedDimTest {
         assertEquals("orange 237/120/58", 0f, ShadeNeedDim.need(.55f), 0f);
         assertEquals("dark 17/21/28", 0f, ShadeNeedDim.need(.08f), 0f);
         assertEquals(0f, ShadeNeedDim.need(Float.NaN), 0f);
-        for (float c : new float[] {.82f, .93f, 1f}) {
+        for (float c : new float[] {.87f, .93f, 1f}) {
             float a = ShadeNeedDim.need(c);
             assertTrue(c + " " + a, a > .2f && a <= ShadeNeedDim.MAX);
             assertEquals("white text at 3:1", 3.0, white(c * (1 - a)), .1);
@@ -23,7 +23,7 @@ public final class ShadeNeedDimTest {
         for (float c = 0f; c <= 1f; c += .005f) {
             float a = ShadeNeedDim.need(c);
             assertTrue("monotonic, no step", a >= last && a - last < .03f);
-            assertTrue("never worse than 1.9:1", white(c * (1 - a)) > 1.9);
+            assertTrue("never worse than where the ink changes", white(c * (1 - a)) > 1.65);
             last = a;
         }
     }
@@ -42,7 +42,7 @@ public final class ShadeNeedDimTest {
     /** The text's colour answers first; the panel is darkened only where no single ink reads everywhere. */
     @Test public void theInkChangesBeforeThePanelIsDarkened() {
         // Notifications over white, the rest of the shade dark: the scene does not veto the change.
-        for (float code : new float[] {.76f, .82f, .93f}) {
+        for (float code : new float[] {.80f, .87f, .93f}) {
             ShadeInkPolicy.Decision d = ShadeInkPolicy.decide(cards(code, code, .60f), WHITE, BLACK, true,
                     ShadeInkPolicy.Scene.uniform(.1f, 24));
             assertFalse("dark text over " + code, d.lightInk());
@@ -102,7 +102,29 @@ public final class ShadeNeedDimTest {
         String src = new String(Files.readAllBytes(Paths.get(
                 "src/main/java/io/github/igorcv88/oneuiliquidglass/hooks/HeadsUpHooks.java")), "UTF-8");
         assertFalse(src.contains("RegionalTone.FIELD_DIM"));
-        assertTrue(src.contains("if (shadeGlass && cardRefracting && needDimCards > 0) fill = needDimCards << 24;"));
+        assertFalse("nor lifted under dark text", src.contains("RegionalTone.FIELD_LIFT"));
+        assertTrue(src.contains("cardFill(fill, compBridge != null || cardRefracting, needDimCards)"));
         assertTrue("the compositor's srdim is not added on top", src.contains("!dimByNeed && panelDim && dim > 0f && opening != null"));
+    }
+
+    /** The 29/12 capture: panel 130 beside a card at 184. The panel's own 29 % black brings the card to it. */
+    @Test public void aCardWithItsOwnRegionTakesThePanelsDimWhetherOrNotItRefracts() {
+        int alpha = Math.round(.29f * 255), fill = ShadeNeedDim.cardFill(0, true, alpha);
+        assertEquals(alpha, fill >>> 24);
+        assertEquals(0, fill & 0xffffff);
+        assertEquals(130f, 184f * (1f - (fill >>> 24) / 255f), 2f);
+    }
+    /** No dim (dark text, legible text, HDR content on screen): the card is drawn as before. */
+    @Test public void withoutPanelDimOrRegionTheFillIsUnchanged() {
+        assertEquals(0, ShadeNeedDim.cardFill(0, true, 0));
+        assertEquals(0x0a000000, ShadeNeedDim.cardFill(0x0a000000, true, 0));
+        assertEquals(0, ShadeNeedDim.cardFill(0, false, 74));
+    }
+
+    /** The 29/12 blue sky (p90 of the four cards' text: .67 .73 .66 .61): white stays and nothing is dimmed. */
+    @Test public void aBlueSkyKeepsTheWhiteText() {
+        java.util.List<ShadeInkPolicy.Card> sky = cards(.67f, .73f, .66f, .61f);
+        assertTrue(ShadeInkPolicy.decide(sky, WHITE, BLACK, true, ShadeInkPolicy.Scene.uniform(.55f, 24)).lightInk());
+        assertEquals(0f, ShadeNeedDim.need(sky), 0f);
     }
 }

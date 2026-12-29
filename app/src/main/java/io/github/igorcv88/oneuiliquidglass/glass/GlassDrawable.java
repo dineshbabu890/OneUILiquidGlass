@@ -77,7 +77,7 @@ public final class GlassDrawable extends Drawable {
     public GlassDrawable(Backdrop backdrop, float density, GlassSpec spec) {
         this.backdrop = backdrop; this.density = density; this.spec = spec;
         if (backdrop instanceof SampledBackdrop) ensureRefract();
-        try { shader = new RuntimeShader(LiquidGlassShader.SOURCE); paint.setShader(shader); }
+        try { shader = EdgePrograms.source(); paint.setShader(shader); }
         catch (RuntimeException e) { Probe.error("SHADER_UNAVAILABLE", e); }
     }
     private void ensureRefract() {
@@ -602,7 +602,7 @@ public final class GlassDrawable extends Drawable {
     private boolean drawHdrEdge(Canvas canvas, Rect bounds) {
         if (!hdrDrawable()) return false;
         try {
-            if (hdrShader == null) hdrShader = new RuntimeShader(LiquidGlassShader.HDR_EDGE_SOURCE);
+            if (hdrShader == null) hdrShader = EdgePrograms.hdr();
             float gain = programGain();
             edgeUniforms(hdrShader, bounds);
             hdrShader.setFloatUniform("hdrLightGain", gain);
@@ -695,6 +695,7 @@ public final class GlassDrawable extends Drawable {
         return live || directionalCornerWrap ? 1f : 0f;
     }
 
+    /** Sets every uniform of the program: the instance is shared by all the cards ({@link EdgePrograms}). */
     private void edgeUniforms(RuntimeShader s, Rect bounds, boolean directionalCornerWrap) {
         s.setFloatUniform("size", (float) bounds.width(), (float) bounds.height());
         s.setFloatUniform("origin", (float) bounds.left, (float) bounds.top);

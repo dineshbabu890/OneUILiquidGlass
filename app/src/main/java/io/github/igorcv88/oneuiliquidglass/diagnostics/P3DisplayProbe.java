@@ -33,6 +33,18 @@ public final class P3DisplayProbe {
 
     private P3DisplayProbe() {}
 
+    // Read 30 times a second while a panel is open, and the opt-out also by every container draw:
+    // the lookups are kept once found. The values themselves are always read again.
+    private static volatile Method getUniqueId, getDynamicInfo, getProperty;
+    private static volatile Field activeColorModeField;
+
+    private static String property(String name, String fallback) throws ReflectiveOperationException {
+        Method get = getProperty;
+        if (get == null) getProperty = get = Class.forName("android.os.SystemProperties")
+                .getMethod("get", String.class, String.class);
+        return (String) get.invoke(null, name, fallback);
+    }
+
     public static void onShadeChange(Context context, boolean expanded) {
         if (context == null || !enabled()) return;
         Context app = context.getApplicationContext();
@@ -61,9 +73,7 @@ public final class P3DisplayProbe {
     /** Emergency opt-out: setprop debug.oulg.p3edgecompat 0. Enabled by default. */
     public static boolean edgeCompatEnabled() {
         try {
-            Class<?> props = Class.forName("android.os.SystemProperties");
-            String value = (String) props.getMethod("get", String.class, String.class)
-                    .invoke(null, EDGE_COMPAT_PROP, "1");
+            String value = property(EDGE_COMPAT_PROP, "1");
             return "1".equals(value) || "true".equalsIgnoreCase(value);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
             return false;
@@ -109,18 +119,21 @@ public final class P3DisplayProbe {
             if (display == null) throw new IllegalStateException("no physical display");
 
             result.step = "uniqueId";
-            Method getUniqueId = Display.class.getMethod("getUniqueId");
-            String unique = (String) getUniqueId.invoke(display);
+            Method uniqueId = getUniqueId;
+            if (uniqueId == null) getUniqueId = uniqueId = Display.class.getMethod("getUniqueId");
+            String unique = (String) uniqueId.invoke(display);
             long physicalId = physicalDisplayId(unique);
             result.physicalId = physicalId;
 
             result.step = "dynamicInfo";
-            Method getInfo = SurfaceControl.class.getMethod("getDynamicDisplayInfo", long.class);
+            Method getInfo = getDynamicInfo;
+            if (getInfo == null) getDynamicInfo = getInfo = SurfaceControl.class.getMethod("getDynamicDisplayInfo", long.class);
             Object info = getInfo.invoke(null, physicalId);
             if (info == null) throw new IllegalStateException("null DynamicDisplayInfo");
 
             result.step = "activeColorMode";
-            Field activeMode = info.getClass().getField("activeColorMode");
+            Field activeMode = activeColorModeField;
+            if (activeMode == null) activeColorModeField = activeMode = info.getClass().getField("activeColorMode");
             result.mode = activeMode.getInt(info);
         } catch (InvocationTargetException e) {
             Throwable target = e.getCause() == null ? e : e.getCause();

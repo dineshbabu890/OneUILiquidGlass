@@ -22,10 +22,11 @@ public final class Perf {
     private Perf() {}
     public static final int PREDRAW = 0, DRAW_BEFORE = 1, DRAW_AFTER = 2, GLASS_DRAW = 3, BLUR_GUARD = 4, BLUR_MUTATOR = 5, SHADE = 6,
             EVENT = 7, ATTACH = 8, DETACH = 9, EXIT = 10, TOUCH = 11, TEXT_GUARD = 12, TUNING = 13,
-            COMPACT_ICON = 14, CAPTURE_IO = 15, LIVE_DRAW = 16, QS_PREDRAW = 17;
+            COMPACT_ICON = 14, CAPTURE_IO = 15, LIVE_DRAW = 16, QS_PREDRAW = 17,
+            QS_EDGE_REFRESH = 18, QS_OPTICS = 19, CARD_HEIGHT = 20;
     private static final String[] NAMES = {"predraw", "drawBefore", "drawAfter", "glassDraw", "blurGuard", "blurMutator", "shade",
             "event", "attach", "detach", "exit", "touch", "textGuard", "tuning", "compactIcon", "captureIo",
-            "liveDraw", "qsPredraw"};
+            "liveDraw", "qsPredraw", "qsEdgeRefresh", "qsOptics", "cardHeight"};
     private static final String[] SECTIONS = new String[NAMES.length];
     static { for (int i = 0; i < NAMES.length; i++) SECTIONS[i] = "OULG:" + NAMES[i]; }
     private static final long WINDOW_NS = 2_000_000_000L;

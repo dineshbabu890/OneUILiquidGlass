@@ -1,5 +1,82 @@
 # Pendências OneUILiquidGlass, a partir do main pós-PR #83
 
+## Atualização — 29/12/2026: conversão de cor da captura compartilhada
+
+- **Causa:** no perfil do Galaxy, `Bitmap.getPixels` é ~90 % de `ShadeTone.grid`: converte para sRGB os ~70 mil pixels de cada captura, 8 vezes por segundo, só para descobrir que nada mudou.
+- 🔧 **`GridReducer`:** compara os bytes brutos do bitmap e converte apenas as linhas entre a primeira e a última que mudaram. Mesmo resultado bit a bit em teste, com bitmaps sRGB e P3 reais. No computador, 0,02 ms para ler bruto contra 1,4 ms para converter.
+- **Cadência mantida em 8 Hz.** A redução para 2 Hz com a tela parada (R5f) foi retirada no R5g porque a amostra passava dos 250 ms de validade; não repetir.
+- ☐ **Falta:** medir no Galaxy a CPU com tudo fechado (12,8 % antes) e abrir a central com o módulo desativado no LSPosed, para separar os ganchos do código da Samsung.
+
+## Atualização — 29/12/2026: mesma coleta com `EdgePrograms` (`2de215d`)
+
+Sem música, sem limitação térmica, 8 ciclos. SystemUI reiniciada antes; 8 cartões por abertura, contra 12 na coleta anterior.
+
+| | ligado | desligado | ligado |
+|---|---|---|---|
+| Notificações, ciclos: P95 / P99 (ms) | 25 / 34 | 21 / 24 | 25 / 32 |
+| Central, ciclos: P95 / P99 (ms) | 61 / 85 | 61 / 73 | 57 / 73 |
+| Tela inicial, tudo fechado: CPU da SystemUI | 12,7 % | 1,4 % | 12,8 % |
+
+- ✅ **Notificações:** o vidro acrescentava 23 a 28 ms ao P95; agora 4 ms. Parte vem de haver menos cartões, então o custo por cartão é a comparação justa: criação mais primeiro desenho de 2,8 para 1,0 ms (`glassDraw` de 1,18 para 0,11 ms), numa abertura de cada trace.
+- ✅ **`shade`:** picos de 5,5 a 13,6 ms para 3,4 a 7,4 ms por abertura (busca única do cabeçalho; a SystemUI recém-iniciada pode contribuir).
+- **Imagem:** capturas paradas das notificações e da central sem diferença visível no material. Não cobre a animação.
+- ☐ **Central:** sem melhora, e igual com o vidro desligado. Falta separar os ganchos do módulo do código da Samsung.
+- ☐ **Tela inicial:** a captura de 8 Hz continua (`oulg-shadetone` 7,3 a 7,7 %).
+
+## Atualização — 29/12/2026: vidro ligado, desligado e ligado na mesma execução (`e5a7b7a`)
+
+Sem música, sem limitação térmica, 8 ciclos por cenário. Os ganchos continuam instalados com a chave desligada: mede o vidro, não a ausência do módulo.
+
+| | ligado | desligado | ligado |
+|---|---|---|---|
+| Central, ciclos: P95 / P99 (ms) | 61 / 81 | 57 / 77 | 53 / 85 |
+| Notificações, ciclos: P95 / P99 (ms) | 53 / 61 | **25 / 30** | 48 / 57 |
+| Tela inicial, tudo fechado: CPU da SystemUI | 11,2 % | **1,0 %** | 11,8 % |
+
+- **Central:** o travamento é o mesmo sem o vidro. O trace mostra recomposição do Compose (até 30 ms), primeiro desenho e a barra de navegação, da Samsung. O papel dos ganchos do módulo com a chave desligada não foi medido.
+- **Notificações:** o vidro dobra P95 e P99. A cada abertura os 12 cartões recriam o material no mesmo quadro (96 `GLASS_APPLIED` em 8 aberturas): um desenho de 40 ms, ~2,8 ms por cartão, contra ~0,05 ms de `glassDraw` com o material pronto. `applyShade` soma 10 a 14 ms na abertura.
+- 🔧 **`EdgePrograms`:** `new RuntimeShader` recompilava os mesmos programas para cada cartão (0,9 ms cada no computador). Agora são compilados uma vez. Pixels idênticos em teste por `HardwareRenderer`, com cartões intercalados e com uniforms sujos de propósito.
+- 🔧 **`HeaderToneController`:** quatro buscas na árvore do painel e oito buscas de id por nome, em cada uma de até seis passagens por abertura, viraram uma busca e ids guardados. Mesmo resultado, na mesma ordem.
+- ☐ **Aberto, tela inicial:** a captura de 8 Hz do tom roda com tudo fechado e usa 5,6 a 8,1 % de um núcleo, a maior parte dos ~11 %. Reduzi-la mexe na garantia de tom correto no primeiro quadro; precisa de validação visual.
+- ☐ **Falta:** repetir esta coleta com o APK novo.
+
+## Atualização — 29/12/2026: terceira coleta no Galaxy, mesma versão (`e5a7b7a`)
+
+- **Repetição da segunda coleta, sem outra versão instalada:** notificações paradas com 1,7 % e depois 24,8 % de jank; ciclos das notificações 14,1 e 29,2 %; ciclos da central 16,8 e 20,3 %. A variação entre execuções é maior que a diferença atribuída antes às versões. **As melhoras de jank do bloco abaixo ficam sem valor de prova.**
+- ✅ **O que se repete:** `oulg-shadetone` em 3,3 % na tela inicial e 2,8 % com a central parada (11,1 e 10,3 % antes de `GridReducer`); tela inicial em 42 e 49 % de CPU, contra 60 % com trace.
+- **Aberto:** P99 dos ciclos em 77 a 89 ms nas três coletas. Nos piores quadros, metade do tempo é a thread principal já ocupada antes do quadro. O código medido do módulo passou de 8,3 ms em 4 quadros desta coleta (máximo 31 ms); não explica sozinho o jank, mas só cobre os trechos instrumentados.
+- **Inválido:** o teste sem música (a reprodução continuou).
+- ☐ **Próxima medida:** chave geral ligada, desligada e ligada na mesma execução, com perfil da thread principal e trace do Perfetto. Os ganchos continuam instalados com a chave desligada: mede o vidro, não a ausência do módulo.
+
+## Atualização — 29/12/2026: segunda coleta no Galaxy (`e5a7b7a`, trace desligado)
+
+- **Parte válida (01 a 06 e 13), música tocando, contra `c0979cd` com trace:** tela inicial 59,8 → 48,6 % de CPU; notificações paradas 122 → 93 %, jank 7,7 → 1,7 %; ciclos da central 126 → 102 %, jank 20,0 → 16,8 %, P95 48 → 42 ms; ciclos das notificações 115 → 92 %, jank 26,9 → 14,1 %, P95 48 → 36 ms. O P99 não melhorou (81 e 89 ms). Correção e trace desligado mudaram juntos: a parcela de cada um não está separada, e o aparelho estava mais quente (SKIN 42 °C contra 37 °C).
+- ✅ **`GridReducer`:** `oulg-shadetone` de 11,1 para 3,7 % de um núcleo na tela inicial e de 10,3 para 2,5 % com a central parada; o trace não passa por essa redução.
+- **Parte inválida:** 07 a 12, 17 e 18 (limitação térmica: CPU máxima até 1,7 de 4,5 GHz, tela a 60 Hz) e 14 a 16 (tela apagada pelo botão de energia). A comparação com e sem música não existe ainda.
+- **Aberto: abrir e fechar.** Nos 20 % piores quadros da central (44 ms em média), 19 ms são espera da thread principal já ocupada antes do quadro e 10 ms são animação. O módulo soma ~0,6 ms por quadro com a central parada, mas em abertura há quadros com 32 a 47 ms de código do módulo e um `applyShade` de 27,5 ms, medidos com o aparelho limitado por calor; na coleta anterior, menos quente mas com trace, o maior `shade` foi 13 ms e o maior quadro, 35 ms. Falta o trace do Perfetto para atribuir o resto.
+- **Mídia, código da Samsung:** `WallpaperColors.fromBitmap` leva 21 a 28 % dos ciclos da SystemUI.
+
+## Atualização — 29/12/2026: primeira coleta por função no Galaxy (`c0979cd`)
+
+- **Coleta "depois", sem "antes":** 13 cenários, simpleperf e `Perf`; módulo confirmado como `0.1.135-pr268+gc0979cd533`. Música tocando (SoundCloud) o tempo todo e **`debug.oulg.trace=1` ligado**. Não há comparação direta com a versão anterior, e o laudo original não registra o estado do trace.
+- ✅ **O laço de cor não aparece mais:** 0 linhas `QS_CENTRAL_CHROMA_ROUTE` em 15 s com a central parada sobre a tela inicial (sobre o Instagram, 1,8/s); 0 a 30 redesenhos por abertura nos ciclos. Não prova que ele ocorria no travamento relatado.
+- **Ainda não aprovado:** abrir e fechar a central com 20 % de jank, P95 48 ms, P99 81 ms; notificações com 27 %; SystemUI com 58–60 % de CPU na tela inicial.
+- **Trace, custo próprio do módulo:** `FrameTrace.describe` leva 8,2 dos 12,0 pontos de `State.onPreDraw` com a central parada; `ROW_FRAME` é a linha mais frequente nos ciclos (13 787 em 43 s). Só roda com o trace ligado.
+- **Mídia, código da Samsung:** quatro atualizações de mídia por segundo, e cada uma extrai de novo a paleta da mesma capa (`WallpaperColors.fromBitmap`: 16–19 % dos ciclos da SystemUI). Nenhum gancho do módulo está nesse caminho. A onda da barra de progresso é desenhada a cada quadro; é a candidata ao redesenho a ~120 fps com a central parada, sem prova.
+- 🔧 **`oulg-shadetone` (7–8 % dos ciclos; 11 % de um núcleo na tela inicial):** a captura compartilhada de 8 Hz era lida duas vezes, tinha todas as amostras ordenadas e era refeita mesmo sem mudança na tela. `GridReducer` lê uma vez, seleciona o percentil sem ordenar tudo e reaproveita o resultado quando os pixels, a geometria e o blur são os mesmos. Igualdade bit a bit com a redução completa verificada em teste; cadência, escala e decisões não mudam.
+- ☐ **Falta medir:** a mesma coleta com o trace desligado, com e sem música, e a versão anterior como base.
+
+## Atualização — 29/12/2026: laço de redesenho com a central aberta
+
+- **Relato e evidência:** laudo do dono com `lag-diagnostic.txt`: SystemUI a 180 % de CPU, 1,26 milhão de minor faults em 26 s, 46 % de quadros com jank (P50 29 ms, P95 77 ms). O custo da SystemUI não caiu quando o Instagram caiu para 8–32 %. A coleta não tem CPU por thread nem framestats: não atribui custo a funções.
+- **Defeito encontrado no código, reproduzido em teste no host:** o vigia de cor do QS compara a rota com cada contêiner a cada 33 ms. Um contêiner vinculado que não é desenhado (outra página do paginador, por exemplo) nunca fica igual, e cada amostra redesenhava **todos** os contêineres e gravava uma linha `QS_CENTRAL_CHROMA_ROUTE` enquanto a central ficasse aberta. Introduzido em #257 (`5936336`), ampliado em #258 (`61e2dbf`). No teste: 300 amostras, 300 redesenhos de um contêiner que já estava certo.
+- 🔧 **Correção (`ChromaRedraw`, APK-only):** só o contêiner desatualizado é invalidado, na hora, com até 4 repetições espaçadas. Troca de cor (sRGB/P3/HDR) continua chegando a todos na mesma amostra. Shader, uniforms, cadência de 33 ms e tolerância não mudaram.
+- 🔧 O laço podia mascarar um bloco sem região própria cujo detalhe em pop-up some por alfa: agora ele é regravado uma vez, no quadro em que deixa de ser coberto.
+- 🔧 `P3DisplayProbe` guarda os `Method`/`Field`; os valores seguem lidos a cada amostra.
+- **Instrumentação:** `QS_COLOR_WATCH` (uma linha por abertura: amostras e redesenhos); `debug.oulg.perf=1` ganhou `qsEdgeRefresh`, `qsOptics` e `cardHeight`.
+- ☐ **Sem prova física:** falta confirmar que o laço ocorria no Galaxy durante o travamento, quanto do custo era dele, e o antes/depois de desempenho e de imagem.
+- ☐ **Suspeitos não alterados, à espera de medida:** remedição dos cartões em `CardHeightHooks` (#261, #264); dois vigias de cor simultâneos com a central aberta (~60 consultas/s ao SurfaceFlinger); alocações por quadro em `State.onPreDraw`; captura a 8 Hz do `CaptureHub`.
+
 ## Atualização — 28/12/2026: cartão sem desfoque ao puxar a central sobre o bloqueio
 
 - **Evidência:** quatro capturas do dono (18:35): cartão com vidro desfocado em repouso; durante o arrasto lento, sem desfoque algum sobre o papel de parede ainda nítido; no fim, correto sobre o painel desfocado.
@@ -27,6 +104,12 @@
 - 🔧 ☐ **Central desbloqueada: refração visível e escurecimento só no painel (28/12):** optics 32 (`srband` 1,0, `sramp` 0,45), cartão a 10 px, troca da tinta antes de escurecer (`ShadeInkPolicy.RESCUE`), escurecimento automático do painel como último recurso (`ShadeNeedDim`), medido sob o texto das notificações. Segunda captura ❌ (borrão acinzentado): optics 33 tira a segunda passada da supressão de estruturas nos cartões e o "Brilho do corpo" dos refrativos desbloqueados. ✅ Contraste adaptativo aprovado. ✅ Corpo aprovado. ❌ Primeira correção da linha grossa sem efeito ; 🔧 causa achada (cobertura do alfa passava de 1 em `exactLight`) e corrigida. Conferir no aparelho: fundo laranja, branco, preto e misto; abertura, fechamento e gesto lateral para o QS sem degrau de brilho entre cartão e painel.
 
 - 🔧 ☐ **Hora, data e ícones de status brancos no branco:** só a operadora acompanhava o fundo no Galaxy. O controlador passa a pintar todas as Views com o mesmo id e inverte os ícones; `headertone` 1 por padrão. A cópia invisível é inferida da árvore. Se a hora seguir branca, conferir `HEADER_INK id=header_clock shown=`.
+
+- ✅ **Cartão claro demais em cena mista (29/12):** cartão sem refração admitida não repetia o escurecimento do painel (1,41× mais claro na captura). Corrigido para todo cartão com região própria. ☐ Com HDR na tela não há escurecimento, por decisão anterior; brilho excessivo nesse caso segue sem medição.
+
+- 🔧 ☐ **Pop-up embranquecido (29/12):** `sf.hclift` e `sf.hcneutral` passam a 0 por padrão (lente v0.71.0); valores salvos continuam valendo.
+- 🔧 ☐ **Letra preta em pilha mista (29/12):** com o escurecimento do painel disponível, a letra preta só vale se ler em todas as notificações; senão, abre com letra branca e painel escurecido. O clareamento cinza do cartão sob letra preta foi removido.
+- 🔧 ☐ **Letra preta sem necessidade (29/12):** a troca de tinta passa de 2,0:1 para 1,7:1, e o escurecimento do painel começa no mesmo ponto.
 
 ## Atualização — 28/12/2026: cor saturada presa nos cartões da central de notificações
 

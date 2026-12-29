@@ -100,20 +100,7 @@ public final class HeadsUpHooks {
     /** Last evidence population (SHADE_INK_EVIDENCE): measured, projected, merged, unknown. */
     private String inkPopulation = "none";
     private String inkPlaceQuality = "none";
-    private boolean usableFieldEvidence() {
-        var decision = inkState.last();
-        return decision != null && !"noEvidence".equals(decision.reason())
-                && !"insufficient".equals(decision.reason()) && !decision.cards().isEmpty();
-    }
-
-    private boolean fieldReady;
-
     private static boolean inkRoute() { return Tuning.get().shadeInkOnly; }
-    /** Only enable the field when the compositor advertises its exact protocol. */
-    private static boolean inkCorrectionAllowed() {
-        Tuning t = Tuning.get();
-        return t.shadeExceptional && t.sfShadeField;
-    }
     /** The inputs a plan depends on beyond the backdrop: changing one is an explicit re-plan. */
     private static String inkConfigKey() {
         Tuning t = Tuning.get();
@@ -722,7 +709,7 @@ public final class HeadsUpHooks {
         }
         Probe.log(what, "generation=" + shadeOpens + " captured=" + grid.takenAt + " age=" + (now - grid.takenAt)
                 + " note=" + inkState.note() + " applied=" + (inkState.lightInk() == null ? "none" : inkState.lightInk() ? "light" : "dark")
-                + " floor=" + Foreground.textAlphaFloor + " field=" + fieldReady
+                + " floor=" + Foreground.textAlphaFloor
                 + " plan=" + inkState.planReason() + " revisions=" + inkState.revisions()
                 + " baseline=" + (inkState.baseline() == null ? "none" : inkState.baseline().id())
                 + " delta=[" + (inkState.lastDelta() == null ? "none" : inkState.lastDelta().describe()) + "]"
@@ -2260,11 +2247,11 @@ public final class HeadsUpHooks {
                     inkScene = baseline.scene();
                     // PR240 R3: the fresh decision from the native ink on this opening's scene; the
                     // memory can only keep an other ink that is still holdable here.
+                    inkState.dimmable(needDimAvailable());
                     inkState.acquire(shadeOpens, cards, inks[0], inks[1], ShadeTone.lightText(), inkScene,
                             memory.use() ? inkMemory.light : null, grid.takenAt, baseline);
                     inkPlanKey = key;
                     inkPlaceQuality = inkPlaceQuality(grid);
-                    fieldReady = usableFieldEvidence();
                     logInk("SHADE_INK_DECISION", grid, true, cause);
                 } else if (Probe.trace) Probe.log("SHADE_INK_PLAN_KEPT", "generation=" + shadeOpens + " state=" + state
                         + " plan=" + inkState.planReason() + " revisions=" + inkState.revisions());
@@ -3150,9 +3137,9 @@ public final class HeadsUpHooks {
         io.github.igorcv88.oneuiliquidglass.glass.ShadeBackdropBaseline whole =
                 io.github.igorcv88.oneuiliquidglass.glass.ShadeBackdropBaseline.sample(grid, inkMemoryRect(grid));
         inkScene = io.github.igorcv88.oneuiliquidglass.glass.ShadeBackdropBaseline.sample(grid, inkBaselineRect(grid)).scene();
+        inkState.dimmable(needDimAvailable());
         boolean changed = inkState.offer(shadeOpens, cards, inks[0], inks[1], grid.takenAt, lattice, inkScene,
                 reliable);
-        if (reliable && !fieldReady) fieldReady = usableFieldEvidence();
         if (inkState.endorsedAt() == grid.takenAt) {
             endorsedLattice = whole;
             endorsedUnits = inkUnits(cards);
@@ -3192,7 +3179,7 @@ public final class HeadsUpHooks {
     private void needDim(List<io.github.igorcv88.oneuiliquidglass.glass.ShadeInkPolicy.Card> cards, boolean decided) {
         Tuning t = Tuning.get();
         boolean light = shadeConfigEnabled() && Boolean.TRUE.equals(inkState.lightInk());
-        float need = light && t.shadeExceptional && shadeHdrRatio <= 1f
+        float need = light && needDimAvailable()
                 ? io.github.igorcv88.oneuiliquidglass.glass.ShadeNeedDim.need(cards) : 0f;
         float target = light ? Math.max(t.panelDim, need) : 0f;
         long now = android.os.SystemClock.uptimeMillis();
@@ -3218,6 +3205,8 @@ public final class HeadsUpHooks {
                 + " need=" + round2(need) + " min=" + t.panelDim + " from=" + round2(was) + " to=" + round2(needDim.target())
                 + " lightInk=" + light + " fresh=" + fresh);
     }
+    /** Whether the panel can be darkened for a light text: never while HDR content is on screen. */
+    private boolean needDimAvailable() { return Tuning.get().shadeExceptional && shadeHdrRatio <= 1f; }
     private boolean needDimRunning;
     private final android.view.Choreographer.FrameCallback needDimFrame = nanos -> {
         needDimRunning = false;
@@ -3851,7 +3840,6 @@ public final class HeadsUpHooks {
             Probe.log("P3_EDGE_ROUTE", "phase=" + (next ? "shadeOpen" : "shadeClose")
                     + " mode=" + shadeActiveColorMode + " compat=" + edgeCompat);
             if (next) {
-                fieldReady = false;
                 shadeOpens++;
                 Tuning active = Tuning.get();
         Probe.log("SHADE_FIELD", "generation=" + shadeOpens
@@ -4525,16 +4513,10 @@ public final class HeadsUpHooks {
         }
 
         void inkPass() {
-            View r = row.get(), b = background.get();
-            boolean eligible = inkRoute() && !pill && r != null && b != null && SURFACE_SHADE.equals(toneSurface)
-                    && toneOpen == shadeOpens && inkState.generation() == shadeOpens && !lockedShadeOpening()
-                    && !mediaRow(r);
-            Boolean light = inkState.lightInk();
-            // Light text: the panel's own dim answers (needDim); the glass is never darkened by itself.
-            float g = eligible && fieldReady && Boolean.FALSE.equals(light) && inkCorrectionAllowed() && shadeHdrRatio <= 1f
-                    ? RegionalTone.FIELD_LIFT : 1f;
             if (refloor && swapped && pendingSwap == null) setForeground(true);
-            applyRegionalGain(g);
+            // Owner, 28-29/12/2026: only the text's colour and the panel's dim (needDim) answer for
+            // contrast. A card's own body is neither darkened nor lifted.
+            applyRegionalGain(1f);
         }
 
         private void applyRegionalGain(float g) {
@@ -6293,9 +6275,9 @@ public final class HeadsUpHooks {
             // read after refreshLens() so the admission it just decided is the one used.
             boolean cardRefracting = compBridge != null ? compBridge.shadeRefracting()
                     : semBridge != null && semBridge.shadeRefracting();
-            // Its region replaces the panel's colour: the panel's need dim goes on over it, unchanged.
-            // A card that does not refract already shows the dimmed panel.
-            if (shadeGlass && cardRefracting && needDimCards > 0) fill = needDimCards << 24;
+            // Its region replaces the panel's colour, refracting or not: the panel's need dim goes on over
+            // it, unchanged. A card left out stood 1.4 times brighter than the panel (29/12/2026 capture).
+            if (shadeGlass) fill = io.github.igorcv88.oneuiliquidglass.glass.ShadeNeedDim.cardFill(fill, compBridge != null || cardRefracting, needDimCards);
             glass.setEdgeDiffusion(NotificationEdgeLineGain.selectDiffusion(!pill, popup, lock,
                     NotificationEdgeLineGain.compositorShadeLight(tn.sfRefract, tn.shadeTone, tn.sfShadeRim, cardRefracting),
                     tn.shadeDiffuse), tn.shadeDiffReach);

@@ -977,7 +977,7 @@ static void oulg_fix_params(struct oulg_profile p[OULG_PROFILES]) {
 // every value between rises, no channel can clip and the map is increasing, so it adds no tone
 // reversal; the gain is largest where a channel is low, which moves colours toward white, never
 // toward a hue. It brightens what the blur left; it restores no detail.
-// neutral (default 0.75): the strength of the near-white pull of the heads-up material.
+// neutral (default 0): the strength of the near-white pull of the heads-up material.
 #define OULG_CLEAR_M 0.25
 struct oulg_clear {
     int mode[2];                                   // per profile: 0 off, 1 whole profile, 2 per card
@@ -1020,14 +1020,16 @@ struct oulg_clear {
 };
 // The approved visual defaults apply ONLY when each Clear selector opts in. Mode selectors
 // remain off by default (Frosted unchanged). Valid debug.oulg.sf.* overrides take precedence.
-// HU: meniscus, uniform 24px diffusion, adaptive body, sat 1.05 and lift 0.30.
+// HU: meniscus, uniform 24px diffusion, adaptive body, sat 1.05. No lift and no near-white pull
+// since 29/12/2026 (0.30 and 0.75 before): over a map the two drew a pale green (218, 247, 227) as
+// grey-white. A pop-up answers for contrast with its text's colour, not by whitening its body.
 // KG: meniscus, 24px diffusion; keeps the existing Clear material and neutral lift.
 static const struct oulg_clear OULG_CLEAR_DEFAULT = {
     {0, 0}, {0.42f, 0.42f}, {0.40f, 0.40f}, {0.0f, 0.0f}, {0.0f, 0.0f},
     {24.0f, 24.0f}, {24.0f, 24.0f}, {2.0f, 2.0f},
     0.04f, 0.85f, 0.0f, 0.0f, 1.0f, 0.5f,
     {2.0f, 2.0f}, 1.05f, 0.0f, 0.0f,
-    1.0f, {0.30f, 0.0f}, 0.75f, 0, 0.0f,
+    1.0f, {0.0f, 0.0f}, 0.0f, 0, 0.0f,
     0, 1.0f, 0.45f, 0.03f, 24.0f, 44.0f, 0.08f, 0.0f, 0, 2.0f, 0.5f, 0, 0,
     0.0f, 96.0f, 0.08f, 12, 0,
     0, 0, 0.0f,

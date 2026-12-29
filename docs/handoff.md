@@ -10,7 +10,7 @@
 - **Decisões do dono (28/12):** nenhum escurecimento próprio nas notificações; primeiro troca a cor do texto; o fundo só escurece quando a troca não resolve; o contraste é medido na área das notificações, não na central inteira; `paneldim` em 0 significa só esse último caso.
 - **Implementado (🔧):**
   - Optics 32 (lente v0.69.0): `sf.srband` 1,0 e `sf.sramp` 0,45 por padrão; `shadecardradius` e o raio automático em 10 px. Curvas do shader inalteradas.
-  - `ShadeInkPolicy.RESCUE`: com o texto nativo a 2,0:1 ou menos em alguma notificação e a outra tinta a 3:1 ou mais em todas, troca a tinta. A cena da regra anterior passa a ser a área da pilha; a memória entre aberturas segue comparando a tela inteira.
+  - `ShadeInkPolicy.RESCUE`: com o texto nativo a 2,0:1 (1,7:1 desde 29/12) ou menos em alguma notificação e a outra tinta a 3:1 ou mais em todas, troca a tinta. A cena da regra anterior passa a ser a área da pilha; a memória entre aberturas segue comparando a tela inteira.
   - `ShadeNeedDim`: se nenhuma tinta única resolve, preto no painel até o texto branco chegar a ~3:1 na notificação que mais precisa. O cartão refrativo repete o mesmo nível, porque sua região substitui a cor do painel; sem isso ficaria mais claro que o fundo e ilegível. Some conforme o QS ocupa o painel. Uma amostra isolada não o liga; mudanças levam 450 ms.
   - `RegionalTone.FIELD_DIM` não é mais enviado; o preto de 4 % saiu dos cartões refrativos (mídia mantida).
 - **Limites:** cena mista (notificações sobre branco e sobre preto ao mesmo tempo) ainda escurece o painel inteiro, porque a tinta é uma só. Valores salvos vencem os novos padrões.
@@ -30,7 +30,22 @@
   - Árvore do Galaxy: hora e data visíveis são `TextView` (`header_clock`, `header_date`) dentro de `qs_frame`; os ícones ficam em `shade_header_system_icons`, com a bateria em Compose.
   - Causa (inferência): `findViewById` devolve só a primeira View com o id, e há um irmão invisível antes do cabeçalho. A operadora tem outro pai. O log enviado foi gravado sem `HEADER_INK`, portanto não prova a cópia.
   - 🔧 O controlador pinta todas as Views com o id e mede só as visíveis; os ícones são invertidos por matriz de cor no pai, preservando o croma. Limites do cabeçalho do QS (0,75/0,65) sobre o painel já escurecido. `headertone` 1 por padrão; valor salvo vence. O rodapé fica só com `Foreground`.
-- **☐ Sem prova física:** a segunda correção da linha; hora, data e ícones.
+- **Cartão claro demais em cena mista (captura de 29/12):** "3 more notifications" ficou 1,41× mais claro que o painel ao lado, igual nos três canais; o cartão acima, no nível do painel. É o escurecimento do painel (~29 %) faltando no cartão.
+  - Causa: `needDimCards` só ia para cartões com a refração admitida. Os demais também têm região própria, que substitui a cor do painel. Por que esse cartão não foi admitido (forma, raio) é inferência; ver `SHADE_REFRACT_ROUTE reason=`.
+  - 🔧 Todo cartão da central com região própria repete o escurecimento. Com HDR na tela o escurecimento segue 0 e nada muda: lente, ganho e borda intactos.
+- **Letra preta sem necessidade (captura de 29/12):** sobre céu azul, um único cartão com o branco a 1,94:1 trocou a letra de todos. Outra captura, a 2,04:1, ficou branca e foi aceita pelo dono.
+  - 🔧 `ShadeInkPolicy.RESCUE` 2,0 → 1,7; `ShadeNeedDim` começa no mesmo ponto (0,78) e chega a tudo em 0,87. Páginas brancas (1,1 a 1,4:1) seguem com letra preta. A folga para manter a letra trocada passa de 0,25 para 0,35: com 0,25, a versão anterior já alternava entre aberturas em tons na fronteira (0,64–0,65), que o teste não cobria.
+  - "Brilho de dois cartões somado" no grupo: não confirmado. O grupo recolhido mede 1,01–1,09× o painel; o minimizado, 1,07–1,11× em cima e embaixo, compatível com o escurecimento que faltava.
+- ✅ **Brilho dos cartões** (escurecimento igual ao do painel) aprovado pelo dono no Galaxy (29/12).
+- **Letra preta em pilha mista (vídeo e captura de 29/12):** três notificações sobre branco e duas sobre escuro abriram com letra preta em todas; ela sumia nas escuras, e o comando `FIELD_LIFT` do campo clareava esses cartões de cinza. Só voltou ao branco ao expandir o grupo.
+  - Causa (código, com as lumas do vídeo; sem log do aparelho): decidida do zero, essa pilha abre branca; a memória da abertura anterior (`ShadeInkMemory`, `holdable`) mantém o preto mesmo que ele falhe em alguns cartões. Os cartões a mais do grupo inverteram a conta.
+  - 🔧 `FIELD_LIFT` não é mais enviado: por decisão do dono, só a letra e o fundo do painel mudam, nunca o fundo do cartão.
+  - 🔧 Com o escurecimento do painel disponível, a letra preta só vale se ler em todas as notificações; senão, letra branca e painel escurecido desde a abertura. Com HDR na tela não há escurecimento e a regra anterior decide.
+- **Pop-up embranquecido (captura de 29/12, Google Maps):** entre a barra de busca branca e os botões há ~80 px de mapa verde (218/247/227); dentro do cartão essa faixa sai cinza neutro (croma mediana 0).
+  - Causa (código mais conta com a fórmula do shader): `sf.hcneutral` tira a cor de todo tom claro e `sf.hclift` clareia o corpo. Com 1,0 e 0,35, o verde vira 249/249/249; com ambos em 0, fica igual. O vidro claro do APK (`lightglass`) não é desenhado na rota da lente: a 75 % de branco nada ficaria abaixo de 191, e o avatar atrás do vidro chega a 107.
+  - Decisão do dono: no pop-up muda a letra; o corpo não embranquece. 🔧 Padrões `sf.hclift` 0,30 → 0 e `sf.hcneutral` 0,75 → 0 (lente v0.71.0). Valores salvos vencem: quem os tem precisa restaurar os dois ajustes e reiniciar o userspace.
+  - Escurecimento do pop-up não implementado: sem captura que mostre a necessidade.
+- **☐ Sem prova física:** a segunda correção da linha; hora, data e ícones; o novo limite da letra.
 
 ## Continuidade prioritária — 28/12/2026: InstallerX, folha Miuix e blur do cartão
 
