@@ -93,6 +93,49 @@ public final class BackgroundBlurBridge implements Backdrop {
     public String shadeRefractReason() { return shadeRefract; }
     /** Whether the last build tagged this region for the unlocked-shade refraction. */
     public boolean shadeRefracting() { return "on".equals(shadeRefract); }
+    /** The shade is pulled or open over the lock screen: the region makes up for the panel's blur (LockedPullBlur). */
+    private boolean lockedPull;
+    private int panelFullPx;
+    /** The region radius the pull asks for under the panel's blur of now; 0 outside a pull. */
+    private int lockedPullPx() {
+        Tuning t = Tuning.get();
+        if (!lockedPull || !lensMode || lens || keyguard || pill || nowBar || t.live) return 0;
+        double lock = LockedPullBlur.lockSigma(lensPx(t.kgBlurRadius, t.semRadiusLens, false), t.kgDisc);
+        return LockedPullBlur.regionPx(lock, ShadePanelState.SHADE.appliedRadius(), panelFullPx);
+    }
+    /**
+     * Taken by the next setOptics, in the one rebuild that also swaps the lock screen's lens: a
+     * rebuild of its own passed through radius 0 on the way back. fullPx: the radius the panel opens to.
+     */
+    public void setLockedPull(boolean on, int fullPx) {
+        pullChanged |= lockedPull != on;
+        lockedPull = on; panelFullPx = fullPx;
+    }
+    private boolean pullChanged;
+    /** The card keeps the lock screen's lens through the pull and the open shade (LockedShadeTone.holdsLock). */
+    private boolean lockHeld;
+    public void setLockHeld(boolean on) { lockHeld = on; }
+    public boolean lockHeld() { return lockHeld; }
+    /** The panel's blur moved during a pull: the region follows in the same frame. Returns whether it changed. */
+    public boolean followLockedPull(int fullPx) throws ReflectiveOperationException {
+        panelFullPx = fullPx;
+        if (!built || wakeParked || !lockedPull) return false;
+        int before = shownPx;
+        if (lockedPullPx() == pullPx) return false;
+        update(lastPx, lastTint, lastRadii);
+        return shownPx != before;
+    }
+    /** Whether this card is a shade card over the lock screen, lit like the lock screen's (LockedPullBody). */
+    public boolean lockedBody() {
+        return lockedPull && lensMode && !lens && !keyguard && !pill && !nowBar && !Tuning.get().live;
+    }
+    /** The region colour a lock-screen card carries: the native tint at semalpha, never the shade's measured veil. */
+    int lockTint() {
+        int alpha = Tuning.get().semAlpha;
+        return alpha >= 0 ? (lastTint & 0x00ffffff) | (alpha << 24) : lastTint;
+    }
+    /** What the last build took from {@link #lockedPullPx()}. */
+    private int pullPx;
     private int lastPx, lastTint;
     private final float[] lastRadii = new float[8];
     private float regionalGain = 1f;
@@ -189,7 +232,8 @@ public final class BackgroundBlurBridge implements Backdrop {
     }
     /** Surface and lens together; a change rebuilds the drawable's state once. */
     public void setOptics(boolean keyguard, boolean lens) throws ReflectiveOperationException {
-        if (this.keyguard == keyguard && this.lens == lens) return;
+        if (this.keyguard == keyguard && this.lens == lens && !pullChanged) return;
+        pullChanged = false;
         if (this.lens != lens) Probe.log("BLUR_DRAWABLE_LENS", "on=" + lens);
         this.keyguard = keyguard; this.lens = lens;
         if (built) update(lastPx, lastTint, lastRadii);
@@ -275,7 +319,7 @@ public final class BackgroundBlurBridge implements Backdrop {
         lastPx = px; lastTint = tint; System.arraycopy(radii, 0, lastRadii, 0, 8); built = true;
         if (wakeParked) return; // setters may run while the display is off; never reactivate the region
         float tl = radii[0], tr = radii[2], bl = radii[6], br = radii[4];
-        boolean refractSwitch = false;
+        boolean refractSwitch = false, pullStep = false;
         if (lensMode) {
             Tuning t = Tuning.get();
             int lensPx = lensPx(t.kgBlurRadius, t.semRadiusLens, headsUpLensRoute);
@@ -317,6 +361,11 @@ public final class BackgroundBlurBridge implements Backdrop {
             // The same veil as the Samsung path (semalpha over the Samsung tone).
             if (t.semAlpha >= 0) tint = (tint & 0x00ffffff) | (t.semAlpha << 24);
             if (pill) px = t.pillBlur;
+            int pull = lockedPullPx();
+            if (pull > 0) px = Math.max(px, pull);
+            // Stepped, never eased: the panel's own blur is the ramp, and an ease would cross 1-9 px.
+            pullStep = pull > 0 || pullPx > 0;
+            pullPx = pull;
             int profile = refract ? 2 : pill || (scaled && !lens) ? -1 : SemBlurBridge.tagProfile(lens, keyguard);
             tagSent = profile;
             shadeLevelSent = !refract ? -1 : departHeld && shadeLevelSent >= 0 ? shadeLevelSent
@@ -408,7 +457,7 @@ public final class BackgroundBlurBridge implements Backdrop {
         lastRequestedPx = px;
         // A refracting card also steps (never eases) between region radii: on the native path it follows
         // the panel's own radius, and a 200 ms ease would hold it off the panel's blurred image.
-        applyRadius(px, lensMode && (refractSwitch || refractShown));
+        applyRadius(px, lensMode && (refractSwitch || refractShown || pullStep));
         // R5g: a setter whose value did not change is not called again. A shade card is rebuilt on every
         // half-pixel step of its scale (R5f) and every settled step of the panel's radius, 11 cards at a
         // time; each call crossed reflection into the drawable and its RenderNode for the same value.

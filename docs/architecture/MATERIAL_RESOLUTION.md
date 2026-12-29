@@ -206,6 +206,8 @@ Fatos de código que explicam a tabela:
 
 Decisão do usuário: (a) não será solução definitiva. Nenhuma rota óptica exclusiva da central bloqueada. O kclift serve como referência óptica.
 
+Substituída em 28/12/2026 a pedido do usuário: a central sobre o bloqueio usa o clareamento das notificações do bloqueio (`LockedPullBody`), do puxão até aberta. O restante da superfície continua o da central. Limite: a luz é uma só para o corpo inteiro, calculada na cor média medida; o compositor a calcula por pixel, então regiões muito claras do papel de parede recebem um pouco mais que no bloqueio.
+
 **Três bases espaciais numa mesma decisão de card** (código):
 
 | Decisão | Base atual | Onde |
@@ -397,6 +399,8 @@ O bloqueio em repouso e o despertar não mudam: com o painel sem blur, a barra 1
 
 - O fundo é o papel de parede borrado, e não um app. Mesmo material, conteúdo diferente atrás.
 - Um puxão que não chega a abrir troca a superfície enquanto o painel estiver engatado e a devolve ao soltar.
+- A superfície troca com o painel ainda quase nítido. Desde 28/12/2026 a região do cartão completa o desfoque até o painel alcançar o do bloqueio (`LockedPullBlur`).
+- **Superado em parte em 28/12/2026 (pedido do dono):** com a lente do bloqueio ativa no compositor, o cartão mantém essa lente (perfil 1) do puxão até a central aberta sobre o bloqueio (`LockedShadeTone.holdsLock`): todas as decisões do cartão leem o bloqueio (`State.cardBar`, `State.rowKeyguard`), inclusive a borda Java de `kgsharedoptics`. A região do painel é mantida em primeiro na lista (`BlurRegionOrder`): desenhada depois, desfocaria a lente pronta. Tinta do texto, cabeçalho e painel seguem as regras acima. `LockedPullBlur` e `LockedPullBody` ficam para os cartões que não a mantêm (player de mídia, lente do bloqueio desligada).
 - O bouncer também engata o blur do painel. Os cartões sob ele tomam a superfície da central, cobertos pelo bouncer.
 
 ## 13. Rodada 12: o blur de relógio do Samsung sob o vidro do módulo (capturas R10 e R11)
