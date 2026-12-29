@@ -288,7 +288,18 @@ public final class RippleHooks {
         return lastEnabled;
     }
 
+    static boolean isReducedMotion(Context ctx) {
+        try {
+            return android.provider.Settings.Global.getFloat(
+                    ctx.getContentResolver(),
+                    android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) <= 0f;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     private static void showRipple(Context ctx, boolean charging) {
+        if (isReducedMotion(ctx)) return;
         try {
             WindowManager wm = (WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE);
             if (wm == null) return;

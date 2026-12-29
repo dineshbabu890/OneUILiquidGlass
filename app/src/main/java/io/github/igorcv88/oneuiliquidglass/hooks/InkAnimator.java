@@ -140,7 +140,11 @@ final class InkAnimator {
     }
 
     /** Stops {@code key}'s transition without showing its end colour. */
-    static void cancel(Object key) { Run r=runs.remove(key);if(r!=null)trace("cancel",key,r); }
+    static void cancel(Object key) {
+        Run r = runs.remove(key);
+        if (r != null) trace("cancel", key, r);
+        if (runs.isEmpty() && clock != null) { clock.cancel(); clock = null; }
+    }
 
     private static void start() {
         if (clock != null && clock.isRunning()) return;

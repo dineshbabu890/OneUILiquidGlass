@@ -191,4 +191,18 @@ public class HeaderToneControllerTest {
         assertEquals(0xff1d1d1d,drawn.getCurrentTextColor());assertEquals(0,inRow.getCurrentTextColor()&0xffffff);
         real.clear();assertEquals(0xffffffff,drawn.getCurrentTextColor());
     }
+    @Test public void subtleShadowFollowsToneAndRestoresOnClear() throws Exception {
+        TextView clock=add("header_clock",0xffffffff);
+        root.layout(0,0,500,400);clock.layout(0,0,100,50);
+        clock.setShadowLayer(0f,0f,0f,0);
+        ink.update(root,grid(0,0,1));
+        assertEquals(HeaderToneController.SHADOW_ON_DARK,clock.getShadowColor());
+        assertTrue(clock.getShadowRadius()>0f);
+        assertTrue(clock.getShadowDy()>0f);
+        idle(200);ink.update(root,grid(1,1,1));
+        assertEquals(HeaderToneController.SHADOW_ON_LIGHT,clock.getShadowColor());
+        ink.clear();
+        assertEquals(0f,clock.getShadowRadius(),1e-5f);
+        assertEquals(0,clock.getShadowColor());
+    }
 }

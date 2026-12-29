@@ -64,12 +64,25 @@ final class HeaderToneController {
         /** The sample last decided from, so a pre-draw never decides twice on the same one. */
         ToneGrid decidedOn;
     }
+    /** Duoasa/Liquid-Glass-Design-Spec §2.5: subtle text shadow for bare labels on clear glass. */
+    static final int SHADOW_ON_DARK = 0x52000000;  // black 32% behind light ink
+    static final int SHADOW_ON_LIGHT = 0x73ffffff; // white 45% behind dark ink
+    static final float SHADOW_RADIUS_DP = 2f;
+    static final float SHADOW_DY_DP = 0.5f;
     private static final class Ink {
         final WeakReference<TextView> view;
         final String id, group;
         ColorStateList original;
         int applied;
-        Ink(TextView v,String id){view=new WeakReference<>(v);this.id=id;group=HEADER;original=v.getTextColors();applied=v.getCurrentTextColor();}
+        final float origShadowRadius, origShadowDx, origShadowDy;
+        final int origShadowColor;
+        boolean shadowApplied;
+        Ink(TextView v,String id){
+            view=new WeakReference<>(v);this.id=id;group=HEADER;
+            original=v.getTextColors();applied=v.getCurrentTextColor();
+            origShadowRadius=v.getShadowRadius();origShadowDx=v.getShadowDx();
+            origShadowDy=v.getShadowDy();origShadowColor=v.getShadowColor();
+        }
     }
     private WeakReference<View> root=new WeakReference<>(null);
     private final List<Ink> inks=new ArrayList<>();
@@ -196,10 +209,21 @@ final class HeaderToneController {
             i.applied=desired;
             boolean shown=animate&&v.isShown();
             InkAnimator.run(v,new Text(v),desired,shown,null);
+            applyShadow(i,v,g.light);
             log("apply",i,v,before,"tone="+(g.light?"dark":"light")+" target="+Integer.toHexString(desired)
                     +" animated="+shown+" shown="+v.isShown()+" alpha="+v.getAlpha()+" "+reason);
         }
         showIcons(g,animate);
+    }
+    private static void applyShadow(Ink i,TextView v,boolean lightBackdrop){
+        float d=v.getResources().getDisplayMetrics().density;
+        float radius=SHADOW_RADIUS_DP*(d>0f?d:1f);
+        float dy=SHADOW_DY_DP*(d>0f?d:1f);
+        int color=lightBackdrop?SHADOW_ON_LIGHT:SHADOW_ON_DARK;
+        if(!i.shadowApplied||v.getShadowColor()!=color||Math.abs(v.getShadowRadius()-radius)>0.1f||Math.abs(v.getShadowDy()-dy)>0.1f){
+            v.setShadowLayer(radius,0f,dy,color);
+            i.shadowApplied=true;
+        }
     }
     /** The status icons follow the labels' decision: native ink of the other tone is inverted. */
     private void showIcons(Group g,boolean animate){
@@ -314,6 +338,7 @@ final class HeaderToneController {
                 v.setTextColor(desired);
                 log("repair",i,v,current,"tone="+(g.light?"dark":"light"));
             }
+            applyShadow(i,v,g.light);
         }
     }
     private void log(String phase,Ink ink,TextView v,int before,String extra){
@@ -329,6 +354,10 @@ final class HeaderToneController {
         boolean ours=InkAnimator.running(v)||v.getCurrentTextColor()==i.applied;
         InkAnimator.cancel(v);
         if(ours)v.setTextColor(i.original);
+        if(i.shadowApplied){
+            v.setShadowLayer(i.origShadowRadius,i.origShadowDx,i.origShadowDy,i.origShadowColor);
+            i.shadowApplied=false;
+        }
     }
     void clear(){
         generation++;View host=root.get();

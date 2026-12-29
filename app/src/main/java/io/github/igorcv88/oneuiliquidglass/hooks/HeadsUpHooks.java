@@ -2513,6 +2513,8 @@ public final class HeadsUpHooks {
             shadePanel(panelAppliedRadius, tuning.panelBlurCap,
                     !dimByNeed && panelDim && dim > 0f && opening != null && opening.cardsDimmed(dimLevel) ? dim : 0f,
                     barState == Eligibility.BAR_SHADE && Boolean.TRUE.equals(shadeExpanded));
+            updateTopFeather(v, barState == Eligibility.BAR_SHADE && Boolean.TRUE.equals(shadeExpanded),
+                    tuning.panelBlurCap, DimRamp.reveal(panelOwnRadius, nativeFullRadius()));
             if (shadeOverLock()) {
                 lockedPullFrame();
                 main.removeCallbacks(lockedPanelSettle);
@@ -2527,6 +2529,75 @@ public final class HeadsUpHooks {
                 if (!diag.equals(lastPanelPolicy)) { lastPanelPolicy=diag; Probe.log("PANEL_BLUR_POLICY",diag); }
             }
         } catch (IllegalAccessException | RuntimeException e) { Probe.error("PANEL_DIM_FAILED", e); }
+    }
+
+    private WeakReference<View> topFeatherRef;
+    private static final String TOP_FEATHER_TAG = "oulg_top_feather";
+    /**
+     * Duoasa/Liquid-Glass-Design-Spec §2.4: soft top-edge dark feather gradient behind bare
+     * floating chrome when panel blur is zero/light. Leaves cards and lower backdrop sharp.
+     */
+    private void updateTopFeather(View host, boolean unlockedShade, int panelBlurCap, float reveal) {
+        if (!(host instanceof android.view.ViewGroup)) return;
+        boolean show = io.github.igorcv88.oneuiliquidglass.glass.TopFeatherGradient.shouldShow(
+                unlockedShade, panelBlurCap, reveal);
+        float alpha = show ? Math.max(0f, Math.min(1f, reveal)) : 0f;
+        Runnable apply = () -> {
+            try {
+                android.view.ViewGroup group = (android.view.ViewGroup) host;
+                View overlay = topFeatherRef == null ? null : topFeatherRef.get();
+                if (overlay != null && overlay.getParent() != group) overlay = null;
+                if (overlay == null) {
+                    if (!show) return;
+                    overlay = group.findViewWithTag(TOP_FEATHER_TAG);
+                    if (overlay == null) {
+                        overlay = new View(group.getContext()) {
+                            private final android.graphics.Paint p = new android.graphics.Paint();
+                            private int cachedH;
+                            @Override protected void onDraw(android.graphics.Canvas c) {
+                                int h = getHeight(), w = getWidth();
+                                if (h <= 0 || w <= 0) return;
+                                if (cachedH != h) {
+                                    cachedH = h;
+                                    float[] pos = io.github.igorcv88.oneuiliquidglass.glass.TopFeatherGradient.positions(
+                                            io.github.igorcv88.oneuiliquidglass.glass.TopFeatherGradient.DEFAULT_STOPS,
+                                            io.github.igorcv88.oneuiliquidglass.glass.TopFeatherGradient.DEFAULT_ANCHOR_FRAC,
+                                            io.github.igorcv88.oneuiliquidglass.glass.TopFeatherGradient.DEFAULT_FEATHER_FRAC);
+                                    int[] cols = io.github.igorcv88.oneuiliquidglass.glass.TopFeatherGradient.argbStops(
+                                            pos,
+                                            io.github.igorcv88.oneuiliquidglass.glass.TopFeatherGradient.DEFAULT_START_OPACITY,
+                                            io.github.igorcv88.oneuiliquidglass.glass.TopFeatherGradient.DEFAULT_FLOOR_OPACITY,
+                                            io.github.igorcv88.oneuiliquidglass.glass.TopFeatherGradient.DEFAULT_ANCHOR_FRAC,
+                                            io.github.igorcv88.oneuiliquidglass.glass.TopFeatherGradient.DEFAULT_FEATHER_FRAC,
+                                            io.github.igorcv88.oneuiliquidglass.glass.TopFeatherGradient.DEFAULT_EXPONENT);
+                                    p.setShader(new android.graphics.LinearGradient(
+                                            0f, 0f, 0f, h, cols, pos, android.graphics.Shader.TileMode.CLAMP));
+                                }
+                                c.drawRect(0f, 0f, w, h, p);
+                            }
+                        };
+                        overlay.setTag(TOP_FEATHER_TAG);
+                        overlay.setClickable(false);
+                        overlay.setFocusable(false);
+                        overlay.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                        android.view.ViewGroup.LayoutParams lp = new android.view.ViewGroup.LayoutParams(
+                                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                                android.view.ViewGroup.LayoutParams.MATCH_PARENT);
+                        group.addView(overlay, 0, lp);
+                    }
+                    topFeatherRef = new WeakReference<>(overlay);
+                }
+                if (show) {
+                    if (overlay.getVisibility() != View.VISIBLE) overlay.setVisibility(View.VISIBLE);
+                    if (Math.abs(overlay.getAlpha() - alpha) > 0.01f) overlay.setAlpha(alpha);
+                } else if (overlay.getVisibility() != View.GONE) {
+                    overlay.setAlpha(0f);
+                    overlay.setVisibility(View.GONE);
+                }
+            } catch (RuntimeException e) { Probe.error("TOP_FEATHER_FAILED", e); }
+        };
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) apply.run();
+        else main.post(apply);
     }
 
     /**
