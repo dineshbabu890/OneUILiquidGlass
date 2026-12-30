@@ -1,11 +1,72 @@
 # Pendências OneUILiquidGlass, a partir do main pós-PR #83
 
+## Atualização — 29/12/2026: módulo ativo, desativado e ativo com as correções (`c3f0387`)
+
+Mesmo coletor do bloco de `1438bf8`: sem música, sem limitação térmica, 10 ciclos, SystemUI reiniciada antes de cada etapa.
+
+| | ativo | desativado | ativo |
+|---|---|---|---|
+| Central, ciclos: P95 / P99 (ms) | 38 / 61 | **28 / 48** | 36 / 65 |
+| Central, média dos 20 % piores quadros (ms) | 32,1 | **21,6** | 34,0 |
+| Notificações, ciclos: P95 / P99 (ms) | 18 / 24 | **14 / 18** | 14 / 17 |
+| Tela inicial, tudo fechado: CPU da SystemUI | 4,8 % | 0,1 % | 4,5 % |
+
+- ✅ **Diferença do módulo no P95:** central de 23 a 31 para 8 a 10 ms; notificações de 7 a 10 para 0 a 4 ms. Entre as duas coletas também entraram o #267 e a lente v0.71.0, e as condições do aparelho variam: a redução não é toda atribuível às correções.
+- ☐ **Não é 1:1.** A central ainda tem 8 a 10 ms a mais no P95 e a tela inicial, 4,5 pontos de CPU (captura de 8 Hz).
+- **Onde está o resto (perfil de `c3f0387`):** `onPreDraw` do módulo, 3,4 % da thread principal, em quatro rotinas (`HeadsUpHooks$State` 1,2 %, `QuickSettingsEdgeLight` 0,9 %, `NotificationCompactIconHooks` 0,6 %, relógio 0,6 %); gancho global de `ComposableLambdaImpl.invoke`, 1,0 %, o maior individual; o resto, abaixo de 0,6 % cada.
+- **Próximos candidatos, em PR separado:** não executar as rotinas das notificações quando só a central está visível; restringir o gancho de `ComposableLambdaImpl.invoke` aos blocos dos botões. Ambos mexem em quando o visual é aplicado e precisam de validação visual.
+
+## Atualização — 29/12/2026: `DebugCallers` no Galaxy (`c3f0387`, lente v0.71.0)
+
+Quatro etapas na mesma execução, sem música, sem limitação térmica, 10 ciclos da central.
+
+| | antigo | novo | antigo | novo |
+|---|---|---|---|---|
+| P95 / P99 (ms) | 40 / 65 | 40 / 61 | 40 / 57 | 34 / 57 |
+| Média dos 20 % piores quadros (ms) | 38,8 | 34,4 | 37,0 | 30,8 |
+| CPU da SystemUI | 34,5 % | 30,3 % | 33,5 % | 31,9 % |
+
+- ✅ **`getCallers`:** de 5,9 % da thread principal para zero.
+- **Ganho pequeno:** a média dos piores quadros cai nas duas comparações; o P95 só em uma. Jank sem melhora (26 / 27 / 32 / 33 %).
+- **Imagem:** fotos paradas da central sem diferença visível entre as etapas. Não cobre a animação.
+- **Resto do módulo no perfil novo:** rotinas próprias e o que elas chamam, 14 %; ponte do LSPosed, 5 %, espalhada por mais de vinte ganchos, nenhum acima de 1 %.
+- **Leitura errada do perfil:** `reconcileCentralChroma` aparece com 8 % na primeira etapa, com a animação do painel abaixo de `QsBackdrop.ink`, que só lê um campo. É pilha trocada, não custo.
+- ✅ Repetição com o módulo desativado: bloco acima.
+
+## Atualização — 29/12/2026: custo por gancho na central (`1438bf8`)
+
+Quatro etapas, `debug.oulg.qsdeopt` 0 / normal / 0 / normal, com a pilha completa de cada amostra. Waze e Android Auto estavam rodando e houve mídia tocando em parte da coleta: os números absolutos não se comparam com os blocos abaixo.
+
+- **Desotimização: descartada como causa.** Etapas a 120 Hz com P95 de 31 ms (normal), 32 (reduzida) e 31 (normal); fotos iguais e mesmos contadores de ganchos. A primeira etapa (reduzida) saiu a 60 Hz e não é comparável. O padrão não muda.
+- **`Debug.getCallers`: 9,6 % da thread principal.** O `View.setRequestedFrameRate` da Samsung grava um log com a pilha a cada desenho do Compose. O LSPosed intercepta esse rastreio e o encarece; sem o módulo eram 2,8 %, noutra coleta.
+- **Rotinas do módulo e tudo o que chamam: 18 %.** `HeadsUpHooks$State.onPreDraw` 4,9 %, `QuickSettingsEdgeLight.refresh` 2,5 %, relógio 1,9 %, `NotificationCompactIconHooks` 1,4 % (parte é a própria medição, ligada no perfil).
+- 🔧 **`DebugCallers`:** a SystemUI recebe texto vazio em `getCallers`; só a parte `caller=` dos logs muda. É um gancho num método do framework, restrito à SystemUI. `debug.oulg.callers=1` mantém o original.
+- 🔧 **`NotificationIconTreatment`:** a busca da entrada criava exceções para métodos que este firmware não tem (~0,9 %).
+- 🔧 **`ClockSettings.value`:** o texto da preferência era validado com `BigDecimal` a cada quadro da janela; agora só quando muda (~0,6 %).
+- ✅ `DebugCallers` medido: bloco acima. O resto do custo está espalhado: ponte do LSPosed nos ganchos de desenho do Canvas e do Compose, e os `onPreDraw`.
+
+## Atualização — 29/12/2026: módulo ativo, desativado no LSPosed e ativo (`1438bf8`)
+
+Sem música, sem limitação térmica, 10 ciclos, SystemUI reiniciada antes de cada etapa.
+
+| | ativo | desativado | ativo |
+|---|---|---|---|
+| Central, ciclos: P95 / P99 (ms) | 57 / 85 | **34 / 53** | 65 / 81 |
+| Notificações, ciclos: P95 / P99 (ms) | 25 / 34 | **15 / 20** | 22 / 31 |
+| Tela inicial, tudo fechado: CPU da SystemUI | 7,5 % | 3,7 % | 4,6 % |
+
+- **Correção:** a central não é lenta só pela Samsung. Sem o módulo, o P95 cai de 57 a 65 para 34 ms. A comparação com a chave desligada escondia isso, porque os ganchos continuam instalados.
+- **Onde:** nos mesmos ciclos, a thread principal gasta 3,9 bilhões de ciclos de CPU com o módulo e 2,5 sem. Recomposição de 142 para 216 ms e desenho de 134 para 208 ms no trace. Os trechos medidos do módulo explicam só parte; os ganchos do Compose não têm medição própria.
+- **Suspeito, não provado:** `ComposableLambdaImpl.invoke` tem gancho global e `deoptimizeMethod`; `BasicText` e construtores secundários também são desotimizados. `QsDeopt` previa um A/B que não foi feito.
+- ✅ **Captura (`GridReducer`, segunda etapa):** CPU da SystemUI com tudo fechado de 12,7 para 7,5 e 4,6 %; `oulg-shadetone` de 7,3 a 7,7 para 1,7 e 1,1 %. Execuções diferentes.
+- ☐ **Próxima medida:** `debug.oulg.qsdeopt=0` contra o normal, conferindo se os ganchos ainda disparam, com amostras completas da pilha.
+
 ## Atualização — 29/12/2026: conversão de cor da captura compartilhada
 
 - **Causa:** no perfil do Galaxy, `Bitmap.getPixels` é ~90 % de `ShadeTone.grid`: converte para sRGB os ~70 mil pixels de cada captura, 8 vezes por segundo, só para descobrir que nada mudou.
 - 🔧 **`GridReducer`:** compara os bytes brutos do bitmap e converte apenas as linhas entre a primeira e a última que mudaram. Mesmo resultado bit a bit em teste, com bitmaps sRGB e P3 reais. No computador, 0,02 ms para ler bruto contra 1,4 ms para converter.
 - **Cadência mantida em 8 Hz.** A redução para 2 Hz com a tela parada (R5f) foi retirada no R5g porque a amostra passava dos 250 ms de validade; não repetir.
-- ☐ **Falta:** medir no Galaxy a CPU com tudo fechado (12,8 % antes) e abrir a central com o módulo desativado no LSPosed, para separar os ganchos do código da Samsung.
+- ✅ **Medido:** bloco acima.
 
 ## Atualização — 29/12/2026: mesma coleta com `EdgePrograms` (`2de215d`)
 

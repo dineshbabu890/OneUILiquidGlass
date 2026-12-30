@@ -422,7 +422,10 @@ final class NotificationIconTreatment {
 
     private static Object callOrNull(Object value, String name) {
         if (value == null) return null;
-        try { return Reflect.call(value, name); }
+        // Asked per card several times a second for names this firmware does not have: no exception for a miss.
+        java.lang.reflect.Method method = Reflect.method(value.getClass(), name);
+        if (method == null) return null;
+        try { return method.invoke(value); }
         catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) { return null; }
     }
 

@@ -1792,6 +1792,7 @@ public final class HeadsUpHooks {
         catch (RuntimeException | LinkageError e) { Probe.error("MEDIA_ART_INSTALL_FAILED", e); }
         installBlurGuard();
         BlurRegionOrder.install();
+        DebugCallers.install();
         installTouchSignal();
         installTextColorGuard();
         // A child row with its own glass keeps its own tone; one drawn inside its group's card
