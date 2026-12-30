@@ -58,8 +58,10 @@ class DistributionTests(unittest.TestCase):
         java_root=ROOT/'app/src/main/java/io/github/igorcv88/oneuiliquidglass'
         consumers={p.relative_to(java_root).as_posix():p.read_text()
             for p in java_root.rglob('*.java')
-            if 'new RuntimeShader(LiquidGlassShader.SOURCE)' in p.read_text()}
-        # Require review when a new direct SOURCE consumer is added: shader uniforms default to 0.
+            if p.name!='EdgePrograms.java' and re.search(
+                r'new RuntimeShader\(LiquidGlassShader\.SOURCE\)|EdgePrograms\.source\(',p.read_text())}
+        # Require review when a new SOURCE consumer is added, direct or through the shared program
+        # (EdgePrograms): shader uniforms default to 0, or to what another card left in them.
         self.assertEqual(set(consumers),{'glass/GlassDrawable.java','hooks/QsCapsuleOptics.java'})
         # Round R3: the unlocked shade's edge gain multiplies it (exactly 1 at defaults).
         self.assertIn('setFloatUniform("notificationLineGain", notificationLineGain * edgeGain)',

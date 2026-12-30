@@ -159,7 +159,7 @@ expect_divergent() {
 # Clear-only parameters with the Frosted material: oulg_clear_on is false, no Clear field is emitted.
 FROSTED="huclear=0,kgclear=0"
 for kv in hcband=0.42:1 hcfold=2:0 hcamp=0.40:0.5 hcbody=0:0.15 hcbody2=0:0.05 hcedge=24:0 hccore=24:0 \
-    hcblurexp=2:4 hcadapt=1:0 hcsat=1.05:2 hcscrim=0:0.6 hcscrimmax=0:0.8 hclift=0.30:2 hcneutral=0.75:0 \
+    hcblurexp=2:4 hcadapt=1:0 hcsat=1.05:2 hcscrim=0:0.6 hcscrimmax=0:0.8 hclift=0:2 hcneutral=0:0.75 \
     hckernel=0:3 hchlneutral=0:1 kcband=0.42:1 kcfold=2:0 kcamp=0.40:0.5 kcbody=0:0.15 kcbody2=0:0.05 \
     kcedge=24:0 kccore=24:0 kcblurexp=2:4 kcsat=1:1.3 kcveil=0.04:0.2 kclevel=0.85:0.1 kcdim=0:0.3 \
     kcknee=0:0.6 kccool=0.50:2 kclift=0:2; do
@@ -222,7 +222,7 @@ check "sf.kclevel with kcveil=0" "kgclear=1,kcveil=0" kclevel 0.85 0.1
 # oulg_hu_hl_on needs the adaptive blur.
 check "sf.hchlneutral with hcadapt=0" "huclear=1,hcadapt=0" hchlneutral 0 1
 # Legacy neutralizer only runs with a material block.
-check "sf.hcneutral without a material block" "huclear=1,hcsat=1,hcscrim=0,hcscrimmax=0,hclift=0" hcneutral 0.75 0
+check "sf.hcneutral without a material block" "huclear=1,hcsat=1,hcscrim=0,hcscrimmax=0,hclift=0" hcneutral 0 0.75
 # The bright-sample weight lives in oulg_disc0 only; kernels 1-3 build disc A inline.
 for kernel in 1 2 3; do
     check "sf.hubloom with adaptive blur on kernel $kernel" "huclear=1,hcadapt=1,hckernel=$kernel" hubloom 0 2

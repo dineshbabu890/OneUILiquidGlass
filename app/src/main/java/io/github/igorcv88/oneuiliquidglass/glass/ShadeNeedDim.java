@@ -4,19 +4,19 @@ package io.github.igorcv88.oneuiliquidglass.glass;
  * The unlocked shade's contrast dim under light text (28/12/2026): black over the whole panel, only as
  * much as the text needs, and only when the other ink would not read either (ShadeInkPolicy.RESCUE is
  * tried first). Judged under the notifications' own text, never on the rest of the shade. It replaces the per-card contrast field, which darkened the glass itself and
- * left it greyer than the panel around it. The panel owns the dim; a refracting card, whose own region
- * replaces the panel's colour (ShadeExitDim), draws the same black over that region, so card and panel
+ * left it greyer than the panel around it. The panel owns the dim; a card with its own blur
+ * region, which replaces the panel's colour (ShadeExitDim), draws the same black over that region, so card and panel
  * keep one brightness and the glass adds none of its own.
  *
  * <p>Luma is Rec. 709 on sRGB codes, as in the rest of the shade's model, and black at alpha a scales a
  * code by 1 - a. {@link #TARGET} is the code white text reads on at 3:1. Below {@link #FROM} (about
- * 2.0:1, ShadeInkPolicy.RESCUE) nothing is dimmed; the share then grows to the whole need at
- * {@link #FULL} (about 1.6:1).
+ * 1.7:1, ShadeInkPolicy.RESCUE) nothing is dimmed; the share then grows to the whole need at
+ * {@link #FULL} (about 1.35:1).
  *
  * <p>Pure state with an injected clock, main thread.
  */
 public final class ShadeNeedDim {
-    public static final float TARGET = .585f, FROM = .725f, FULL = .82f, MAX = .42f;
+    public static final float TARGET = .585f, FROM = .78f, FULL = .87f, MAX = .42f;
     /** Two consecutive samples this close confirm a new level; a target this close to the held one is it. */
     public static final float STEP = .05f;
     /** A confirmed change of an open shade eases over this long. */
@@ -38,6 +38,15 @@ public final class ShadeNeedDim {
             most = Math.max(most, need(text.quantile(ShadeInkPolicy.COVERAGE)));
         }
         return most;
+    }
+
+    /**
+     * The fill of a shade card while the panel is dimmed by {@code alpha} (0-255): the same black when the
+     * card has its own blur region, whether or not the compositor refracts it. At 0, as whenever HDR content
+     * is shown, the card's own fill is unchanged.
+     */
+    public static int cardFill(int own, boolean ownRegion, int alpha) {
+        return ownRegion && alpha > 0 ? Math.min(255, alpha) << 24 : own;
     }
 
     private float from, to, pending = Float.NaN;

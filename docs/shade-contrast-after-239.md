@@ -1,7 +1,8 @@
 # Unlocked Shade — CAMPO (tm:6)
 
 > 28/12/2026: with light text the dim command is no longer sent. The ink changes first
-> (`ShadeInkPolicy.RESCUE`), then the panel darkens (`ShadeNeedDim`). Only the lift for dark text remains.
+> (`ShadeInkPolicy.RESCUE`), then the panel darkens (`ShadeNeedDim`). Since 29/12/2026 the lift for dark text
+> is no longer sent either: a card's own body is never changed for contrast.
 
 The physical R6 comparison approved the field on the unlocked notification Shade.
 Early acquisition, foreground opacity and the global polarity decision still use

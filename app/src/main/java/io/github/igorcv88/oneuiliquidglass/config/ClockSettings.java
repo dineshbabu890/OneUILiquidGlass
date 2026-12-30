@@ -187,15 +187,21 @@ public final class ClockSettings {
     }
 
     /** Value of a parameter from stored strings; default (scaled by its legacy level) when unset. */
+    /** The last text read per key and its value: the lock clock asks on every frame of the shade window. */
+    private record Parsed(String raw, boolean valid, double value) { }
+    private static final Map<String, Parsed> PARSED = new java.util.concurrent.ConcurrentHashMap<>();
+    private static Parsed parse(String key, String raw) {
+        try { return new Parsed(raw, true, Double.parseDouble(validate(key, raw))); }
+        catch (IllegalArgumentException e) { return new Parsed(raw, false, 0); }
+    }
     public static double value(String key, Function<String, String> stored) {
         Param p = PARAMS.get(key);
         String raw = stored.apply(key);
         if (raw != null) {
-            try {
-                return Double.parseDouble(validate(key, raw));
-            } catch (IllegalArgumentException ignored) {
-                // Corrupt value: default below.
-            }
+            Parsed known = PARSED.get(key);
+            if (known == null || !known.raw().equals(raw)) PARSED.put(key, known = parse(key, raw));
+            if (known.valid()) return known.value();
+            // Corrupt value: default below.
         }
         String legacy = legacyOf(key);
         return legacy == null ? p.def() : p.def() * factor(stored.apply(legacy));

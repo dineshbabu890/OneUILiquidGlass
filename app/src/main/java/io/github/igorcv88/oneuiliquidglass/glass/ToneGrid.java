@@ -116,8 +116,7 @@ public final class ToneGrid {
             rgb[3 * b] = count == 0 ? 0f : (float) (sr / (255.0 * count));
             rgb[3 * b + 1] = count == 0 ? 0f : (float) (sg / (255.0 * count));
             rgb[3 * b + 2] = count == 0 ? 0f : (float) (sb / (255.0 * count));
-            java.util.Arrays.sort(samples, 0, count);
-            p90[b] = count == 0 ? 0f : samples[Math.min(count - 1, (int) (count * 0.9f))];
+            p90[b] = count == 0 ? 0f : nth(samples, count, Math.min(count - 1, (int) (count * 0.9f)));
         }
         Cells cells = Cells.of(left, Math.max(1, Math.round(cellPx / scale)), cols, n, cellCount, cellLuma, cellRgb, hist, lo, hi);
         // Bands in screen px: the frame is the capture crop scaled by scale.
@@ -159,6 +158,32 @@ public final class ToneGrid {
         }
     }
 
+    /**
+     * The value that sorting the first {@code count} values of {@code v} would leave at {@code k},
+     * without ordering the rest (v is reordered). Equal values, most of a flat backdrop, are set
+     * aside together, so they cost one pass.
+     */
+    static float nth(float[] v, int count, int k) {
+        int lo = 0, hi = count - 1;
+        while (lo < hi) {
+            float a = v[lo], m = v[(lo + hi) >>> 1], c = v[hi];
+            float pivot = Math.max(Math.min(a, m), Math.min(Math.max(a, m), c));
+            int less = lo, i = lo, more = hi;
+            while (i <= more) {
+                float x = v[i];
+                if (x < pivot) { v[i++] = v[less]; v[less++] = x; }
+                else if (x > pivot) { v[i] = v[more]; v[more--] = x; }
+                else i++;
+            }
+            if (k < less) hi = less - 1;
+            else if (k > more) lo = more + 1;
+            else return pivot;
+        }
+        return v[k];
+    }
+
+    /** The same evidence from a later capture with the same pixels. */
+    ToneGrid retaken(int g, long at) { return new ToneGrid(top, band, mean, p90, rgb, cells, g, at); }
     /** The same luminance with no colour ({@link #wholeColor} false), as evidence dated {@code at}. */
     public ToneGrid withoutColor(long at) { return new ToneGrid(top, band, mean, p90, null, cells, generation, at); }
     /** The same capture adopted by shade opening {@code g} (a pre-open capture). */

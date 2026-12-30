@@ -204,4 +204,16 @@ public class ClockSettingsTest {
         assertFalse(ConfigClient.landscapeOnly(before, Map.of("enabled", "1", "generation", "6", key, "1",
                 ClockSettings.DEPTH_EXPANSION, "50")));
     }
+
+    @org.junit.Test public void aRepeatedReadFollowsEveryChangeOfTheText() {
+        String key = ClockSettings.CLOCK_TOP;
+        double unset = ClockSettings.value(key, k -> null);
+        String a = ClockSettings.validate(key, "10"), b = ClockSettings.validate(key, "20");
+        for (int round = 0; round < 2; round++) {
+            for (String raw : new String[] {a, a, b, a}) org.junit.Assert.assertEquals(
+                    Double.parseDouble(raw), ClockSettings.value(key, k -> k.equals(key) ? raw : null), 0);
+            for (int i = 0; i < 2; i++) org.junit.Assert.assertEquals(unset, ClockSettings.value(key, k -> k.equals(key) ? "broken" : null), 0);
+            org.junit.Assert.assertEquals(unset, ClockSettings.value(key, k -> null), 0);
+        }
+    }
 }

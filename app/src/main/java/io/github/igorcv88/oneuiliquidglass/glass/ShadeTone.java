@@ -269,8 +269,11 @@ public final class ShadeTone implements CaptureHub.Client {
             if (!software(frame)) return null;
             int w = soft.getWidth(), h = soft.getHeight();
             // Every pixel of a low-resolution prefetch, every third of a full one.
-            int step = frame.scale < 0.3f ? 1 : 3;
-            return ToneGrid.reduce((y, row) -> soft.getPixels(row, 0, w, 0, y, w, 1), w, h, step, BANDS,
+            if (frame.scale < 0.3f) {
+                return REDUCER.reduce(GridReducer.of(soft), w, h, BANDS,
+                        frame.crop.left, frame.crop.top, frame.scale, blurPx, generation, frame.capturedAt);
+            }
+            return ToneGrid.reduce((y, row) -> soft.getPixels(row, 0, w, 0, y, w, 1), w, h, 3, BANDS,
                     frame.crop.left, frame.crop.top, frame.scale, blurPx, generation, frame.capturedAt);
         } catch (RuntimeException e) { Probe.error("SHADE_PREFETCH_FAILED", e); return null; }
     }
@@ -297,7 +300,7 @@ public final class ShadeTone implements CaptureHub.Client {
     private static final android.os.Handler MAIN = new android.os.Handler(android.os.Looper.getMainLooper());
     private static android.os.Handler worker;
     private static final Runnable DROP = () -> { if (worker != null) worker.post(ShadeTone::drop); };
-    private static void drop() { if (soft != null) { soft.recycle(); soft = null; softOf = null; } }
+    private static void drop() { REDUCER.clear(); if (soft != null) { soft.recycle(); soft = null; softOf = null; } }
     /**
      * The GPU readback and the sampling run on a worker thread: on the main thread they stalled the
      * shade's opening animation for a few frames (a bump as the cards slid in).
@@ -331,6 +334,7 @@ public final class ShadeTone implements CaptureHub.Client {
     }
 
     /** Worker thread only. */
+    private static final GridReducer REDUCER = new GridReducer();
     private static Bitmap soft;
     private static CaptureHub.Frame softOf;
     /** Mean luminance (0-1) of the frame under the screen rect r, or -1 if r lies outside it. Worker thread. */

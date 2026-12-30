@@ -128,7 +128,7 @@ public class SettingsRegistryTest {
         assertEquals("0.90", qs.defaultValue);
         assertEquals(SettingSpec.Type.FLOAT, qs.type);
         assertEquals(SettingSpec.ApplyMode.SF_RECOMPILE, qs.applyMode);
-        assertEquals("0.30", SettingsRegistry.get("sf.hclift").defaultValue);
+        assertEquals("0", SettingsRegistry.get("sf.hclift").defaultValue);
         assertEquals("2", SettingsRegistry.get("sf.hcfold").defaultValue);
         assertEquals("2", SettingsRegistry.get("sf.kcfold").defaultValue);
         assertEquals("1", SettingsRegistry.get("sf.hcadapt").defaultValue);

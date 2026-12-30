@@ -50,9 +50,9 @@ public class ClearGlassRegistryTest {
         spec("sf.hcscrimmax", "FLOAT", "0", "0", "0.8");
         spec("sf.hcadapt", "FLOAT", "1", "0", "1");
         spec("sf.kcfold", "FLOAT", "2", "0", "3");
-        spec("sf.hclift", "FLOAT", "0.30", "0", "2");
+        spec("sf.hclift", "FLOAT", "0", "0", "2");
         spec("sf.kclift", "FLOAT", "0", "0", "2");
-        spec("sf.hcneutral", "FLOAT", "0.75", "0", "1");
+        spec("sf.hcneutral", "FLOAT", "0", "0", "1");
         spec("sf.hckernel", "INT", "0", "0", "3");
         spec("sf.hchlneutral", "FLOAT", "0", "0", "1");
         spec("sf.kcveil", "FLOAT", "0.04", "0", "0.2");

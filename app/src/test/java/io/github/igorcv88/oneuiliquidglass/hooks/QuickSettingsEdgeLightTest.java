@@ -235,6 +235,100 @@ public final class QuickSettingsEdgeLightTest {
         assertEquals("closed panel has no optical redraw",2,DrawInvalidation.count);
     }
 
+    public static final class NodeInvalidation {
+        static final Map<Object, Integer> counts = new java.util.IdentityHashMap<>();
+        public static void invalidate(Object node) { counts.merge(node, 1, Integer::sum); }
+        static int of(Object node) { return counts.getOrDefault(node, 0); }
+    }
+
+    /** One second of the colour watch, as sampled every 33 ms, with an unchanged route. */
+    private void colorSamples(QuickSettingsEdgeLight edge, int samples) throws Exception {
+        for (int i = 0; i < samples; i++) {
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(33));
+            call(edge, "reconcileCentralChroma", new Class<?>[]{String.class, boolean.class}, "colorSync", false);
+        }
+    }
+
+    private QuickSettingsEdgeLight chromaEdge(Object drawn, Object undrawn) throws Exception {
+        QuickSettingsEdgeLight edge = edge(true, true, true);
+        edge.panel(new Controller(host, new Adapter()));
+        for (Object node : new Object[]{drawn, undrawn}) {
+            Object element = new Object();
+            edge.element(element, new Shape(), 1f, 1f, edge.selected("container"));
+            call(edge, "bind", new Class<?>[]{Object.class, Object.class}, element, node);
+            set(nodes(edge).get(node), "chromaEligible", true);
+        }
+        NodeInvalidation.counts.clear();
+        set(edge, "invalidateDraw", NodeInvalidation.class.getMethod("invalidate", Object.class));
+        set(edge, "visible", true);
+        drawn(edge, drawn);
+        return edge;
+    }
+
+    /** What optics() records once a node drew with the current route. */
+    private void drawn(QuickSettingsEdgeLight edge, Object node) throws Exception {
+        Method resolve = QuickSettingsEdgeLight.class.getDeclaredMethod("resolveCentralChroma");
+        resolve.setAccessible(true);
+        Object route = resolve.invoke(edge);
+        set(nodes(edge).get(node), "lastCentralDrawnChroma", route);
+        set(edge, "lastCentralRoute", route);
+    }
+
+    /** A bound node that is not on screen (another pager page) must not redraw the visible ones 30 times a second. */
+    @Test public void nodeThatNeverDrawsDoesNotKeepTheVisibleContainersRedrawing() throws Exception {
+        Object visible = new Object(), offscreen = new Object();
+        QuickSettingsEdgeLight edge = chromaEdge(visible, offscreen);
+        ShadowLog.clear();
+        colorSamples(edge, 300);
+        assertEquals("a node already drawn with this route is left alone", 0, NodeInvalidation.of(visible));
+        assertTrue("the undrawn node is asked at least once", NodeInvalidation.of(offscreen) >= 1);
+        assertTrue("and only a bounded number of times, was " + NodeInvalidation.of(offscreen),
+                NodeInvalidation.of(offscreen) <= 6);
+        assertEquals("an unchanged route writes no log line per sample", 0,
+                ShadowLog.getLogsForTag("OULG").stream()
+                        .filter(l -> l.msg.contains("QS_CENTRAL_CHROMA_ROUTE")).count());
+    }
+
+    /** A colour-mode switch still reaches every container on that same sample, drawn or not. */
+    @Test public void colorModeSwitchRedrawsEveryContainerAtOnce() throws Exception {
+        Object visible = new Object(), offscreen = new Object();
+        QuickSettingsEdgeLight edge = chromaEdge(visible, offscreen);
+        colorSamples(edge, 300);
+        NodeInvalidation.counts.clear();
+        ShadowLog.clear();
+        set(edge, "displayHdrRatio", 2f);
+        call(edge, "reconcileCentralChroma", new Class<?>[]{String.class, boolean.class}, "hdrChange", false);
+        assertEquals(1, NodeInvalidation.of(visible));
+        assertEquals(1, NodeInvalidation.of(offscreen));
+        assertEquals(1, ShadowLog.getLogsForTag("OULG").stream()
+                .filter(l -> l.msg.contains("QS_CENTRAL_CHROMA_ROUTE") && l.msg.contains("invalidated=2")).count());
+        drawn(edge, visible); drawn(edge, offscreen);
+        NodeInvalidation.counts.clear();
+        colorSamples(edge, 60);
+        assertTrue("settled", NodeInvalidation.counts.isEmpty());
+    }
+
+    /** The chroma loop used to repair this by accident; it is now asked for once, on that frame. */
+    @Test public void tileWithoutARegionIsRecordedAgainOnceWhenThePopupDetailFadesOut() throws Exception {
+        QuickSettingsEdgeLight edge = edge(true, true, true);
+        edge.panel(new Controller(host, new Adapter()));
+        PopupNode detail = new PopupNode(1320, 1380, 0f, 0f), tile = new PopupNode(300, 100, 40f, 40f);
+        for (Object[] b : new Object[][]{{detail, io.github.igorcv88.oneuiliquidglass.hooks.QsDetailOwner.POPUP_ROLE}, {tile, "container"}}) {
+            Object element = new Object();
+            edge.element(element, new Shape(), 1f, 1f, edge.selected((String) b[1]));
+            call(edge, "bind", new Class<?>[]{Object.class, Object.class}, element, b[0]);
+        }
+        call(edge, "refresh", new Class<?>[0]);
+        set(nodes(edge).get(tile), "popupDetailOwner", new WeakReference<Object>(detail));
+        NodeInvalidation.counts.clear();
+        set(edge, "invalidateDraw", NodeInvalidation.class.getMethod("invalidate", Object.class));
+        call(edge, "refresh", new Class<?>[0]);
+        assertEquals("still covered", 0, NodeInvalidation.of(tile));
+        detail.coordinator.layer.graphicsLayer.impl.alpha = 0f;
+        for (int i = 0; i < 5; i++) call(edge, "refresh", new Class<?>[0]);
+        assertEquals(1, NodeInvalidation.of(tile));
+    }
+
     @Test public void everyInactiveGateReleasesAnExistingDrawable() throws Exception {
         for (String gate : new String[]{"option-off", "master-off", "sfrefract-off", "optics-version", "missing-host", "not-ready"}) {
             set(tuning, "sfRefract", true); set(tuning, "sfOptics", 11);

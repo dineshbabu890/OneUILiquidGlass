@@ -518,14 +518,14 @@ static void m2_m3_m4(void) {
 // The heads-up clear material: ranges, the monotone bound and the luma it outputs.
 static void hu_material(void) {
     struct oulg_clear c = OULG_CLEAR_DEFAULT, d = OULG_CLEAR_DEFAULT;
-    CHECK(d.fold[0] == 2 && d.fold[1] == 2 && fabsf(d.lift[0] - 0.30f) < 1e-6f && d.lift[1] == 0 && d.neutral == 0.75f && fabsf(d.hsat - 1.05f) < 1e-6f && d.scrim == 0 && d.scrimmax == 0, "hu material: approved clear defaults changed");
+    CHECK(d.fold[0] == 2 && d.fold[1] == 2 && d.lift[0] == 0 && d.lift[1] == 0 && d.neutral == 0 && fabsf(d.hsat - 1.05f) < 1e-6f && d.scrim == 0 && d.scrimmax == 0, "hu material: approved clear defaults changed");
     c.mode[0] = 1;
     CHECK(oulg_hu_material_on(&c), "hu material: approved material missing");
     c.fold[0] = 3.1f; c.fold[1] = 3.1f; c.lift[0] = 2.1f; c.lift[1] = -0.1f; c.neutral = 1.1f; c.hsat = 2.1f; c.scrim = 0.61f; c.scrimmax = 0.81f; oulg_fix_clear(&c);
-    CHECK(c.fold[1] == d.fold[1] && c.lift[0] == d.lift[0] && c.lift[1] == 0 && c.neutral == 0.75f, "kg fold, lift, neutral: invalid did not fall back to approved values");
+    CHECK(c.fold[1] == d.fold[1] && c.lift[0] == d.lift[0] && c.lift[1] == 0 && c.neutral == 0, "kg fold, lift, neutral: invalid did not fall back to approved values");
     CHECK(c.fold[0] == d.fold[0] && c.hsat == d.hsat && c.scrim == 0 && c.scrimmax == 0, "hu material: invalid did not fall back to approved values");
     c.fold[0] = NAN; c.fold[1] = NAN; c.lift[0] = NAN; c.lift[1] = NAN; c.neutral = NAN; c.hsat = NAN; c.scrim = NAN; c.scrimmax = NAN; oulg_fix_clear(&c);
-    CHECK(c.fold[1] == d.fold[1] && c.lift[0] == d.lift[0] && c.lift[1] == 0 && c.neutral == 0.75f, "kg fold, lift, neutral: NaN did not fall back to approved values");
+    CHECK(c.fold[1] == d.fold[1] && c.lift[0] == d.lift[0] && c.lift[1] == 0 && c.neutral == 0, "kg fold, lift, neutral: NaN did not fall back to approved values");
     CHECK(c.fold[0] == d.fold[0] && c.hsat == d.hsat && c.scrim == 0 && c.scrimmax == 0, "hu material: NaN did not fall back to approved values");
     c.scrim = 0.3f; c.scrimmax = 0.1f; oulg_fix_clear(&c);
     CHECK(c.scrimmax == c.scrim, "hu material: scrimmax below scrim not raised");

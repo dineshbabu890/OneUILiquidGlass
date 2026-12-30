@@ -318,7 +318,7 @@ public class ShadeInkStateTest {
     }
 
     /**
-     * A lighter video, some cards at white ~2:1 and all readable in black: the text may turn black, and
+     * A lighter video, some cards at white ~1.7:1 and all readable in black: the text may turn black, and
      * an equivalent next opening keeps it (the hold's slack), so it does not alternate.
      */
     /** Rows scrolled over bright, then dark parts of one still backdrop: the text follows both ways. */
@@ -339,8 +339,10 @@ public class ShadeInkStateTest {
     }
 
     @Test public void successiveOpeningsOfALighterVideoDoNotAlternate() {
-        for (float base : new float[]{.66f, .70f, .74f}) {
-            for (int seed = 1; seed <= 3; seed++) {
+        // Every tone around the border: a few fixed ones skipped it.
+        for (int k = 60; k <= 82; k++) {
+            float base = k / 100f;
+            for (int seed = 1; seed <= 8; seed++) {
                 Random r = new Random(seed);
                 List<List<ShadeInkPolicy.Card>> o = new ArrayList<>();
                 float[] v = new float[30];
@@ -378,6 +380,75 @@ public class ShadeInkStateTest {
         for (long t = 125; t < 3000; t += 125) {
             offer(s, t % 250 == 0 ? varied : ShadeInkPolicyTest.govSplitY(true, .95f), t, .8f);
             assertEquals(a, s.secondaryAlpha(), 0f);
+        }
+    }
+
+    // ---- 29/12/2026: three notifications over white, two over dark ----
+
+    private static List<ShadeInkPolicy.Card> codes(float... c) {
+        List<ShadeInkPolicy.Card> out = new ArrayList<>();
+        for (int i = 0; i < c.length; i++) out.add(ShadeInkPolicyTest.codeCard(i + 1, c[i], true));
+        return out;
+    }
+    private static ShadeInkState open(List<ShadeInkPolicy.Card> cards, float scene, boolean dimmable, Boolean held) {
+        ShadeInkState s = new ShadeInkState();
+        s.dimmable(dimmable);
+        s.acquire(1, cards, L, D, true, view(scene), held, 0, lattice(scene, 0));
+        return s;
+    }
+
+    /** Median luma under the text in the owner's recording. */
+    @Test public void aMixedStackOpensWithWhiteTextAndTheDim() {
+        List<ShadeInkPolicy.Card> mixed = codes(.97f, .934f, .863f, .073f, .103f);
+        assertFalse("the reported opening: black kept from the previous one", open(mixed, .8f, false, Boolean.FALSE).lightInk());
+        ShadeInkState s = open(mixed, .8f, true, null);
+        assertTrue(s.lightInk());
+        assertTrue(ShadeNeedDim.need(mixed) > .35f);
+        ShadeInkState held = open(mixed, .8f, true, Boolean.FALSE);
+        assertTrue("nor from the previous opening's black", held.lightInk());
+        assertTrue(held.holdNote(), held.holdNote().startsWith("released mixed"));
+        // Few enough cards for the fresh decision itself to have taken black.
+        List<ShadeInkPolicy.Card> four = codes(.97f, .934f, .863f, .073f);
+        assertFalse(open(four, .8f, false, null).lightInk());
+        assertEquals("native:mixed", open(four, .8f, true, null).freshReason());
+        // Black reads on every one: still black, no dim.
+        assertFalse(open(codes(.97f, .934f, .863f, .6f, .6f), .8f, true, null).lightInk());
+    }
+
+    @Test public void aStackThatTurnsMixedGoesBackToWhite() {
+        ShadeInkState s = open(codes(.95f, .95f, .95f), .8f, true, null);
+        assertFalse(s.lightInk());
+        for (long t = 250; t <= 1250; t += 250) offer2(s, codes(.95f, .95f, .95f, .08f), t);
+        assertTrue(s.lightInk());
+    }
+
+    /** HDR content takes the dim away: the previous rule decides again, confirmed as any revision. */
+    @Test public void withoutTheDimTheAdmissionDecides() {
+        List<ShadeInkPolicy.Card> mixed = codes(.97f, .934f, .863f, .073f);
+        ShadeInkState s = open(mixed, .8f, true, null);
+        s.dimmable(false);
+        offer2(s, mixed, 250);
+        assertTrue(s.lightInk());
+        for (long t = 500; t <= 1250; t += 250) offer2(s, mixed, t);
+        assertFalse(s.lightInk());
+    }
+
+    private static void offer2(ShadeInkState s, List<ShadeInkPolicy.Card> c, long t) {
+        s.offer(1, c, L, D, t, lattice(.8f, t), view(.8f), true);
+    }
+
+    /** One darker notification at every tone, +-2 L* of noise: successive openings do not alternate. */
+    @Test public void aDarkerNotificationAtTheBorderDoesNotAlternate() {
+        for (int k = 10; k <= 60; k++) for (int seed = 1; seed <= 8; seed++) {
+            Random r = new Random(seed);
+            boolean last = true; int changes = 0;
+            for (int i = 0; i < 30; i++) {
+                List<ShadeInkPolicy.Card> c = ShadeInkPolicy.perturbed(codes(.95f, .93f, .9f, k / 100f), r.nextFloat() * 4f - 2f);
+                boolean light = open(c, .8f, true, last ? null : Boolean.FALSE).lightInk();
+                if (light != last) changes++;
+                last = light;
+            }
+            assertTrue(k + "/" + seed + " changes=" + changes, changes <= 1);
         }
     }
 }

@@ -55,6 +55,8 @@ public class ActivationFixtureTest {
         expected.put("sf.hublur", "1.2");
         expected.put("sf.hurefract", "1.09");
         expected.put("sf.hcneutral", "1");
+        // The default until 29/12/2026; 0 since, so the saved value is now an override.
+        expected.put("sf.hclift", "0.3");
         expected.put("sf.hcsat", "1");
         expected.put("sf.kgdepth", "4.4");
         assertEquals(expected, plan.writeValues());
@@ -62,8 +64,6 @@ public class ActivationFixtureTest {
             assertEquals("every value is a restoration of what the system lost",
                     PublicationPlan.WriteReason.RESTORE, w.reason);
 
-        // Lift is saved at 0.30, which is also the default: nothing to write, and it is not 0.40.
-        assertFalse(plan.writes.containsKey("sf.hclift"));
         // Bloom is dormant under the Gaussian adaptive kernel; the two Frosted-only uniformity
         // knobs are ignored by a Clear card (proved by identical GLSL, T04), so they stay saved too.
         assertEquals(new TreeSet<>(Arrays.asList("sf.hubloom", "sf.kgflat", "sf.kglevel")), plan.dormant);
@@ -82,7 +82,7 @@ public class ActivationFixtureTest {
         Map<String, String> inputs = CompositorValues.restartInputs(ActivationFixture.observedEmpty(), plan.writeValues());
         assertEquals("1.2", inputs.get("sf.hublur"));
         assertEquals("0", inputs.get("sf.hubloom") == null ? "0" : "0");
-        assertEquals("the saved Lift equals the default", SettingsRegistry.get("sf.hclift").defaultValue, inputs.get("sf.hclift"));
+        assertEquals("the saved Lift", "0.3", inputs.get("sf.hclift"));
         assertNotEquals("not the 0.40 of the old session", "0.4", inputs.get("sf.hclift"));
     }
 

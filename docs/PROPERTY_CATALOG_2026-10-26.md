@@ -214,9 +214,9 @@ Observar que as propriedades `lightglass` e `shadelightglass` se aplicam a super
 | `sf.hcscrim` | 0 | Clear Glass heads-up: escurecimento sobre fundo preto (0–0.6) |
 | `sf.hcadapt` | 1 | Clear Glass heads-up: blur adaptativo, parcela do blur largo onde sobra estrutura grande (0–1; 0 desliga) |
 | `sf.kcfold` | 2 | Clear Glass lockscreen: menisco, amplitude sobre a banda (0–3; 0 mantém a laje do optics 12) |
-| `sf.hclift` | 0.30 | Clear Glass heads-up: clareamento do corpo, 1 − (1 − c)^(1 + lift) (0–2; 0 desliga) |
+| `sf.hclift` | 0 | Clear Glass heads-up: clareamento do corpo, 1 − (1 − c)^(1 + lift) (0–2; 0 desliga) |
 | `sf.kclift` | 0 | Clear Glass lockscreen: clareamento do corpo, 1 − (1 − c)^(1 + lift) (0–2; 0 desliga) |
-| `sf.hcneutral` | 0.75 | Clear Glass heads-up: neutralização dos quase-brancos do material (0–1; só age com o material ativo) |
+| `sf.hcneutral` | 0 | Clear Glass heads-up: neutralização dos quase-brancos do material (0–1; só age com o material ativo) |
 | `sf.hchlneutral` | 0 | Clear Glass heads-up: neutralidade dos realces (0–1, linear; 0 = nada emitido); exige o blur adaptativo |
 | `sf.hckernel` | 0 | Clear Glass heads-up: kernel do blur adaptativo (0 = discos atuais; 1–3 = Gaussiano aninhado, limiares 0,035–0,14 / 0,04–0,16 / 0,03–0,12; só age com o blur adaptativo ligado) |
 | `sf.hcdisp` | 0 | Clear Glass heads-up: dispersão RGB cromática apenas na borda curva (0–0.3; 0 = nada emitido; exige reiniciar o userspace) |
