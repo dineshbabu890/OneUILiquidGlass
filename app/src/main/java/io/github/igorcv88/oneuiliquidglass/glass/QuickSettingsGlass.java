@@ -377,6 +377,35 @@ public final class QuickSettingsGlass {
     }
 
     /**
+     * Returns true when the live compositor hook is active ({@code sf.optics >= 11}) and routing
+     * profile 3 through {@code oulg_clear1} ({@code sf.qsclear = 1}). Safe to call from any
+     * hooked process without depending on SystemUI's {@code Tuning} provider.
+     */
+    public static boolean unifiedClearActive() {
+        try {
+            Class<?> sp = Class.forName("android.os.SystemProperties");
+            String qsc = (String) sp.getMethod("get", String.class, String.class)
+                    .invoke(null, "debug.oulg.sf.qsclear", "0");
+            if (!"1".equals(qsc)) return false;
+            String opt = (String) sp.getMethod("get", String.class, String.class)
+                    .invoke(null, "debug.oulg.sf.optics", "0");
+            return Integer.parseInt(opt.trim()) >= 11;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /**
+     * Encodes {@code radius} with profile 3 ({@link #edgeTag}) when {@link #unifiedClearActive()}
+     * is true and the radius fits the compositor tag band; otherwise returns {@code radius} untouched.
+     */
+    public static float unifiedBlurRadius(float radius) {
+        if (!unifiedClearActive()) return radius;
+        float tag = edgeTag(radius);
+        return tag > 0f ? tag : radius;
+    }
+
+    /**
      * Px from the background's inner box out to the container's outer edge: Samsung pads the inner
      * box by the outline width, and Compose rounds a dp padding to whole px (roundToPx). 0 when the
      * outline is off. The edge-light region is the inner box grown by this on every side.

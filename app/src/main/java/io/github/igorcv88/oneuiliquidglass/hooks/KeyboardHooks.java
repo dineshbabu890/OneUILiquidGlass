@@ -1135,12 +1135,13 @@ public final class KeyboardHooks {
             }
         }
         if (blur != null) {
+            float r = io.github.igorcv88.oneuiliquidglass.glass.QuickSettingsGlass.unifiedBlurRadius(topRadiusPx);
             try { blur.getClass().getMethod("setBlurRadius", int.class).invoke(blur, blurPx); } catch (Throwable ignored) {}
             try {
                 blur.getClass().getMethod("setCornerRadius", float.class, float.class, float.class, float.class)
-                        .invoke(blur, topRadiusPx, topRadiusPx, 0f, 0f);
+                        .invoke(blur, r, r, 0f, 0f);
             } catch (Throwable e) {
-                try { blur.getClass().getMethod("setCornerRadius", float.class).invoke(blur, topRadiusPx); } catch (Throwable ignored) {}
+                try { blur.getClass().getMethod("setCornerRadius", float.class).invoke(blur, r); } catch (Throwable ignored) {}
             }
         }
         return blur;

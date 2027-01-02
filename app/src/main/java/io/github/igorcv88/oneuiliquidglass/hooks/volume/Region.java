@@ -855,10 +855,17 @@ final class Region {
                 setCorner1 = c.getMethod("setCornerRadius", float.class);
             }
         }
-        if (setCorner4 != null) setCorner4.invoke(bbd, rTL, rTR, rBL, rBR);
+        if (setCorner4 != null) {
+            boolean uniform = rTL == rTR && rTR == rBR && rBR == rBL;
+            float rt = uniform ? io.github.igorcv88.oneuiliquidglass.glass.QuickSettingsGlass.unifiedBlurRadius(rTL) : rTL;
+            setCorner4.invoke(bbd, rt, uniform ? rt : rTR, uniform ? rt : rBL, uniform ? rt : rBR);
+        }
         // One radius for all four cannot carry a tint, and an encoded one would
         // read as a grey tint: snapped, it carries none.
-        else setCorner1.invoke(bbd, snap(Math.min(Math.min(rTL, rTR), Math.min(rBR, rBL))));
+        else {
+            float m = Math.min(Math.min(rTL, rTR), Math.min(rBR, rBL));
+            setCorner1.invoke(bbd, io.github.igorcv88.oneuiliquidglass.glass.QuickSettingsGlass.unifiedBlurRadius(snap(m)));
+        }
     }
 
     /**

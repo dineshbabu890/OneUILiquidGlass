@@ -246,8 +246,9 @@ public final class DialogHooks {
             }
         }
         if (blur != null) {
+            float r = io.github.igorcv88.oneuiliquidglass.glass.QuickSettingsGlass.unifiedBlurRadius(radiusPx);
             try { blur.getClass().getMethod("setBlurRadius", int.class).invoke(blur, blurPx); } catch (Throwable ignored) {}
-            try { blur.getClass().getMethod("setCornerRadius", float.class).invoke(blur, radiusPx); } catch (Throwable ignored) {}
+            try { blur.getClass().getMethod("setCornerRadius", float.class).invoke(blur, r); } catch (Throwable ignored) {}
         }
         return blur;
     }
