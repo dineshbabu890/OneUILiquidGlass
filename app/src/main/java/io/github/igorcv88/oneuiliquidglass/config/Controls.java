@@ -1177,6 +1177,16 @@ public final class Controls {
                 .choice("0", "Desligado", "Mantém o brilho de borda padrão das cápsulas")
                 .choice("1", "Igual ao bloqueio", "Reutiliza exatamente o menisco, blur e material do bloqueio")
                 .help("Roteia as cápsulas e controles rápidos (perfil 3) pelo mesmo shader oulg_clear1 das notificações da tela de bloqueio." + restart));
+        put(c("sf.kcpool", "Acúmulo de luz na borda oposta (Clear Glass)").fmt(Format.GAIN).in(EDGES, ADV).on(KG, SH).step(.05)
+                .help("Acúmulo de luz na borda oposta à fonte + reflexo suave (fórmula Vaso) nos cartões Clear Glass; 0 desliga." + restart));
+        put(c("sf.srpool", "Acúmulo de luz na borda oposta").fmt(Format.GAIN).in(EDGES, ADV).on(SH).step(.05)
+                .help("Acúmulo de luz na borda oposta à fonte + reflexo suave (fórmula Vaso) nos cartões refratados da central (só filtro nativo); 0 desliga." + restart));
+        put(c("sf.kctint", "Borda tingida pela própria cor").fmt(Format.GAIN).in(EDGES, ADV).on(KG, SH).step(.05)
+                .help("Luz de borda tingida pela própria cor do vidro (fórmula Glass.control) nos cartões Clear Glass; 0 desliga." + restart));
+        put(c("sf.kchair", "Contorno escuro lateral fino").fmt(Format.GAIN).in(EDGES, ADV).on(KG, SH).step(.05)
+                .help("Contorno externo escuro fino apenas nas laterais verticais (fórmula Glass.control) nos cartões Clear Glass; 0 desliga." + restart));
+        put(c("sf.kcwrap", "Envolvimento de luz externa na borda").fmt(Format.PERCENT_1).in(EDGES, ADV).on(KG, SH).step(.05)
+                .help("Envolvimento suave de luz externa logo dentro da borda (fórmula Glass.control); limitado pela borda do buffer do SurfaceFlinger; 0 desliga." + restart));
         put(c("sf.srdiag", "Diagnóstico compilado").fmt(Format.CHOICE).in(TECH, TEC).on(SH)
                 .choice("0", "Ausente", "Nenhum programa contém o diagnóstico")
                 .choice("1", "Compilado", "O diagnóstico da refração pode ser ligado")

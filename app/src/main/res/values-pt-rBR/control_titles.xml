@@ -2,6 +2,8 @@
 <resources>
     <string name="control_title_bc1a08456f6f">Abaulamento do centro</string>
     <string name="control_title_e9247a1140ac">Absorção da borda</string>
+    <string name="control_title_305f92608a3a">Acúmulo de luz na borda oposta</string>
+    <string name="control_title_f9598e69bfb3">Acúmulo de luz na borda oposta (Clear Glass)</string>
     <string name="control_title_4d394670dffa">Ajustar relógio e data</string>
     <string name="control_title_5e2c27528f46">Ajustar ícone pequeno</string>
     <string name="control_title_8ad6fe1bee91">Alcance da difusão</string>
@@ -28,6 +30,7 @@
     <string name="control_title_fe0c016c9945">Borda aditiva (compatibilidade P3)</string>
     <string name="control_title_6e66817a4666">Borda sobre fundo colorido</string>
     <string name="control_title_afaf92def85d">Borda sobre fundo neutro</string>
+    <string name="control_title_c5989c773bbe">Borda tingida pela própria cor</string>
     <string name="control_title_4adf693cc680">Brilho angular de borda</string>
     <string name="control_title_591efde78abf">Brilho basal da linha</string>
     <string name="control_title_65415d4c502d">Brilho do corpo</string>
@@ -46,6 +49,7 @@
     <string name="control_title_9c77baea15a5">Contenção de brilho</string>
     <string name="control_title_e84d573deaa6">Continuidade do corpo com o painel</string>
     <string name="control_title_4e1de10ed349">Contorno</string>
+    <string name="control_title_287e9837ffa2">Contorno escuro lateral fino</string>
     <string name="control_title_98fd68764ddd">Contorno externo adaptativo</string>
     <string name="control_title_34c73e681838">Contorno fixo (comparação)</string>
     <string name="control_title_dbb84076451b">Contorno luminoso</string>
@@ -108,6 +112,7 @@
     <string name="control_title_f0ce0cf22110">Dispersão cromática da borda</string>
     <string name="control_title_92ce433b8f48">Dispersão de cor</string>
     <string name="control_title_961bf6780412">Entrada do escurecimento</string>
+    <string name="control_title_a7a78dfe77b3">Envolvimento de luz externa na borda</string>
     <string name="control_title_c738b653c021">Escurecer o miolo</string>
     <string name="control_title_ca965e93745e">Escurecer o painel</string>
     <string name="control_title_d16920526011">Escurecimento</string>

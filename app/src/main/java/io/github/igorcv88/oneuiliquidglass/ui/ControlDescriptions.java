@@ -185,11 +185,15 @@ final class ControlDescriptions {
             case "sf.kcdisp": return R.string.control_description_sf_kcdisp;
             case "sf.kcedge": return R.string.control_description_sf_kcedge;
             case "sf.kcfold": return R.string.control_description_sf_kcfold;
+            case "sf.kchair": return R.string.control_description_sf_kchair;
             case "sf.kcknee": return R.string.control_description_sf_kcknee;
             case "sf.kclevel": return R.string.control_description_sf_kclevel;
             case "sf.kclift": return R.string.control_description_sf_kclift;
+            case "sf.kcpool": return R.string.control_description_sf_kcpool;
             case "sf.kcsat": return R.string.control_description_sf_kcsat;
+            case "sf.kctint": return R.string.control_description_sf_kctint;
             case "sf.kcveil": return R.string.control_description_sf_kcveil;
+            case "sf.kcwrap": return R.string.control_description_sf_kcwrap;
             case "sf.kgband": return R.string.control_description_sf_kgband;
             case "sf.kgblur": return R.string.control_description_sf_kgblur;
             case "sf.kgblurexp": return R.string.control_description_sf_kgblurexp;
@@ -247,6 +251,7 @@ final class ControlDescriptions {
             case "sf.srlight": return R.string.control_description_sf_srlight;
             case "sf.srlip": return R.string.control_description_sf_srlip;
             case "sf.srlong": return R.string.control_description_sf_srlong;
+            case "sf.srpool": return R.string.control_description_sf_srpool;
             case "sf.srrim": return R.string.control_description_sf_srrim;
             case "sf.srstruct": return R.string.control_description_sf_srstruct;
             case "sf.srstructdiag": return R.string.control_description_sf_srstructdiag;

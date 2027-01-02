@@ -136,21 +136,21 @@ public final class ProductLayout {
         main(Controls.Surface.SHADE, Route.LENS_FROSTED, "semradius", "shadelightglass", "shadedarkglass", "shadebodylift", "panelblurcap", "sf.shadelight");
         details(Controls.Surface.SHADE, Route.LENS_FROSTED,
                 new Group("blur", R.string.group_blur, "sf.srstruct", "shadestructpanel", "shadecardradius", "sf.srstructreach", "sf.srstructlo", "sf.srstructtaps"),
-                new Group("refraction", R.string.group_refraction, "shaderefract", "sf.shaderefract", "sf.sramp", "sf.srband", "sf.srbody", "sf.srlong", "shaderefractradius", "sf.srfilter", "sf.sredge", "sf.srcore", "sf.srrim", "sf.srdisp", "sf.srglint", "sf.srlip", "sf.srgleam", "sf.srclear", "sf.srlight", "sf.srdim"),
+                new Group("refraction", R.string.group_refraction, "shaderefract", "sf.shaderefract", "sf.sramp", "sf.srband", "sf.srbody", "sf.srlong", "shaderefractradius", "sf.srfilter", "sf.sredge", "sf.srcore", "sf.srrim", "sf.srdisp", "sf.srglint", "sf.srlip", "sf.srgleam", "sf.srpool", "sf.srclear", "sf.kcpool", "sf.kctint", "sf.kchair", "sf.kcwrap", "sf.srlight", "sf.srdim"),
                 new Group("light", R.string.group_light, "shadebodyneutralgain", "shadebodychromagain", "shadelinegain", "shadelinebase", "shadeedgeneutralgain", "shadeedgechromagain", "shadediffuse", "shadediffreach", "sf.shadediffuse", "sf.shadediffreach", "lightoutline"),
                 new Group("color", R.string.group_color, "lighttone", "panelcolor", "panelnativegray"),
                 new Group("tone", R.string.group_tone, "mediaart", "paneldim", "paneldimramp", "shadehdr", "shadetone", "lockedshadetone", "textswap", "veilmax", "shadeveilshare", "stylelo", "stylehi", "shadecap", "shadelift", "sf.shadecap", "sf.shadelift"));
         main(Controls.Surface.SHADE, Route.LENS_CLEAR, "semradius", "shadelightglass", "shadedarkglass", "shadebodylift", "panelblurcap", "sf.shadelight");
         details(Controls.Surface.SHADE, Route.LENS_CLEAR,
                 new Group("blur", R.string.group_blur, "sf.srstruct", "shadestructpanel", "shadecardradius", "sf.srstructreach", "sf.srstructlo", "sf.srstructtaps"),
-                new Group("refraction", R.string.group_refraction, "shaderefract", "sf.shaderefract", "sf.sramp", "sf.srband", "sf.srbody", "sf.srlong", "shaderefractradius", "sf.srfilter", "sf.sredge", "sf.srcore", "sf.srrim", "sf.srdisp", "sf.srglint", "sf.srlip", "sf.srgleam", "sf.srclear", "sf.srlight", "sf.srdim"),
+                new Group("refraction", R.string.group_refraction, "shaderefract", "sf.shaderefract", "sf.sramp", "sf.srband", "sf.srbody", "sf.srlong", "shaderefractradius", "sf.srfilter", "sf.sredge", "sf.srcore", "sf.srrim", "sf.srdisp", "sf.srglint", "sf.srlip", "sf.srgleam", "sf.srpool", "sf.srclear", "sf.kcpool", "sf.kctint", "sf.kchair", "sf.kcwrap", "sf.srlight", "sf.srdim"),
                 new Group("light", R.string.group_light, "shadebodyneutralgain", "shadebodychromagain", "shadelinegain", "shadelinebase", "shadeedgeneutralgain", "shadeedgechromagain", "shadediffuse", "shadediffreach", "sf.shadediffuse", "sf.shadediffreach", "lightoutline"),
                 new Group("color", R.string.group_color, "lighttone", "panelcolor", "panelnativegray"),
                 new Group("tone", R.string.group_tone, "mediaart", "paneldim", "paneldimramp", "shadehdr", "shadetone", "lockedshadetone", "textswap", "veilmax", "shadeveilshare", "stylelo", "stylehi", "shadecap", "shadelift", "sf.shadecap", "sf.shadelift"));
         main(Controls.Surface.SHADE, Route.LENS_MIXED, "semradius", "shadelightglass", "shadedarkglass", "shadebodylift", "panelblurcap", "sf.shadelight");
         details(Controls.Surface.SHADE, Route.LENS_MIXED,
                 new Group("blur", R.string.group_blur, "sf.srstruct", "shadestructpanel", "shadecardradius", "sf.srstructreach", "sf.srstructlo", "sf.srstructtaps"),
-                new Group("refraction", R.string.group_refraction, "shaderefract", "sf.shaderefract", "sf.sramp", "sf.srband", "sf.srbody", "sf.srlong", "shaderefractradius", "sf.srfilter", "sf.sredge", "sf.srcore", "sf.srrim", "sf.srdisp", "sf.srglint", "sf.srlip", "sf.srgleam", "sf.srclear", "sf.srlight", "sf.srdim"),
+                new Group("refraction", R.string.group_refraction, "shaderefract", "sf.shaderefract", "sf.sramp", "sf.srband", "sf.srbody", "sf.srlong", "shaderefractradius", "sf.srfilter", "sf.sredge", "sf.srcore", "sf.srrim", "sf.srdisp", "sf.srglint", "sf.srlip", "sf.srgleam", "sf.srpool", "sf.srclear", "sf.kcpool", "sf.kctint", "sf.kchair", "sf.kcwrap", "sf.srlight", "sf.srdim"),
                 new Group("light", R.string.group_light, "shadebodyneutralgain", "shadebodychromagain", "shadelinegain", "shadelinebase", "shadeedgeneutralgain", "shadeedgechromagain", "shadediffuse", "shadediffreach", "sf.shadediffuse", "sf.shadediffreach", "lightoutline"),
                 new Group("color", R.string.group_color, "lighttone", "panelcolor", "panelnativegray"),
                 new Group("tone", R.string.group_tone, "mediaart", "paneldim", "paneldimramp", "shadehdr", "shadetone", "lockedshadetone", "textswap", "veilmax", "shadeveilshare", "stylelo", "stylehi", "shadecap", "shadelift", "sf.shadecap", "sf.shadelift"));
@@ -178,17 +178,18 @@ public final class ProductLayout {
                 "sf.hcdisp", "sf.hcedge", "sf.hchlneutral", "sf.hcneutral", "sf.hcscrim", "sf.hcscrimmax",
                 "sf.hubloom", "sf.hubodylens", "sf.hudiffreach", "sf.hudiffuse", "sf.kcamp", "sf.kcband",
                 "sf.kcblurexp", "sf.kcbody", "sf.kcbody2", "sf.kccool", "sf.kccore", "sf.kcdim",
-                "sf.kcdisp", "sf.kcedge", "sf.kcknee", "sf.kclevel", "sf.kcveil", "sf.kgband",
-                "sf.kgbodylens", "sf.kgcool", "sf.kgcore", "sf.kgcoredim", "sf.kgdepth", "sf.kgdiffuse",
-                "sf.kgedgeblur", "sf.kgflat", "sf.kgglow", "sf.kglevel", "sf.kgline", "sf.kgrim",
-                "sf.kgsat", "sf.kgspec", "sf.kgtilt", "sf.kgtone", "sf.shadecap", "sf.shadediffreach",
-                "sf.shadediffuse", "sf.shadelift", "sf.shaderefract", "sf.sramp", "sf.srband", "sf.srbody",
-                "sf.srclear", "sf.srcore", "sf.srdim", "sf.srdisp", "sf.sredge", "sf.srfilter",
-                "sf.srgleam", "sf.srglint", "sf.srlight", "sf.srlip", "sf.srlong", "sf.srrim",
-                "sf.srstruct", "sf.srstructlo", "sf.srstructreach", "sf.srstructtaps", "shadebodychromagain", "shadebodyneutralgain",
-                "shadecap", "shadecardradius", "shadediffreach", "shadediffuse", "shadeedgechromagain", "shadeedgeneutralgain",
-                "shadehdr", "shadelift", "shadelinebase", "shadelinegain", "shaderefract", "shaderefractradius",
-                "shadestructpanel", "shadetone", "shadeveilshare", "stylehi", "stylelo");
+                "sf.kcdisp", "sf.kcedge", "sf.kchair", "sf.kcknee", "sf.kclevel", "sf.kcpool",
+                "sf.kctint", "sf.kcveil", "sf.kcwrap", "sf.kgband", "sf.kgbodylens", "sf.kgcool",
+                "sf.kgcore", "sf.kgcoredim", "sf.kgdepth", "sf.kgdiffuse", "sf.kgedgeblur", "sf.kgflat",
+                "sf.kgglow", "sf.kglevel", "sf.kgline", "sf.kgrim", "sf.kgsat", "sf.kgspec",
+                "sf.kgtilt", "sf.kgtone", "sf.shadecap", "sf.shadediffreach", "sf.shadediffuse", "sf.shadelift",
+                "sf.shaderefract", "sf.sramp", "sf.srband", "sf.srbody", "sf.srclear", "sf.srcore",
+                "sf.srdim", "sf.srdisp", "sf.sredge", "sf.srfilter", "sf.srgleam", "sf.srglint",
+                "sf.srlight", "sf.srlip", "sf.srlong", "sf.srpool", "sf.srrim", "sf.srstruct",
+                "sf.srstructlo", "sf.srstructreach", "sf.srstructtaps", "shadebodychromagain", "shadebodyneutralgain", "shadecap",
+                "shadecardradius", "shadediffreach", "shadediffuse", "shadeedgechromagain", "shadeedgeneutralgain", "shadehdr",
+                "shadelift", "shadelinebase", "shadelinegain", "shaderefract", "shaderefractradius", "shadestructpanel",
+                "shadetone", "shadeveilshare", "stylehi", "stylelo");
         dest(Destination.DIAGNOSTIC,
                 "edgepremul", "perf", "sf.clear", "sf.debug", "sf.norewrite", "sf.optics",
                 "sf.srdiag", "sf.srstructdiag", "sfrefract", "shaderefractdiag", "trace");

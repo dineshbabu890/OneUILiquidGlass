@@ -1047,10 +1047,12 @@ struct oulg_clear {
     // srgleam: two-band angular rim gleam (React Bits) on unlocked Shade (native path).
     // srclear / qsclear: route Shade (profile 2) / QS (profile 3) through Lockscreen's exact oulg_clear1 stack.
     // kcpool / srpool: opt-in far-side bezel light pooling + soft facing sheen (Vaso MIT, 0 = byte-identical).
+    // kctint / kchair / kcwrap: opt-in self-tinted rim, directional vertical dark hairline, and outside edge wrap (MrFruitDude/liquid-glass MIT, 0 = byte-identical).
     float disp[2];
     float srdisp, srglint, srlip, srgleam;
     int srclear, qsclear;
     float kcpool, srpool;
+    float kctint, kchair, kcwrap;
 };
 // The approved visual defaults apply ONLY when each Clear selector opts in. Mode selectors
 // remain off by default (Frosted unchanged). Valid debug.oulg.sf.* overrides take precedence.
@@ -1072,7 +1074,8 @@ static const struct oulg_clear OULG_CLEAR_DEFAULT = {
     0.40f, 0.18f,
     {0.0f, 0.0f}, 0.0f, 0.0f, 0.0f, 0.0f,
     0, 0,
-    0.0f, 0.0f};
+    0.0f, 0.0f,
+    0.0f, 0.0f, 0.0f};
 
 static float oulg_in(float v, float lo, float hi, float fallback) { return v >= lo && v <= hi ? v : fallback; }
 #include "struct.h"
@@ -1165,6 +1168,9 @@ static void oulg_fix_clear(struct oulg_clear *c) {
     if (c->qsclear != 1) c->qsclear = 0;
     c->kcpool = oulg_in(c->kcpool, 0.0f, 1.5f, d->kcpool);
     c->srpool = oulg_in(c->srpool, 0.0f, 1.5f, d->srpool);
+    c->kctint = oulg_in(c->kctint, 0.0f, 2.0f, d->kctint);
+    c->kchair = oulg_in(c->kchair, 0.0f, 1.5f, d->kchair);
+    c->kcwrap = oulg_in(c->kcwrap, 0.0f, 1.0f, d->kcwrap);
     if (c->sdiag != 1 || c->smode != 1) c->sdiag = 0;
     oulg_fix_optics30(c);
     oulg_fix_struct(c);
@@ -2156,8 +2162,11 @@ static int oulg_lib_into(char *out, size_t cap, int external, int debug, const s
             float hc_d = oulg_clear_on(cl, 0) ? cl->disp[0] : 0.0f;
             float kc_d = oulg_kc_lib_on(cl) ? cl->disp[1] : 0.0f;
             float kc_p = oulg_kc_lib_on(cl) ? cl->kcpool : 0.0f;
-            if (hc_d > 0.0f || kc_d > 0.0f || kc_p > 0.0f) {
-                char ld[2048];
+            float kc_t = oulg_kc_lib_on(cl) ? cl->kctint : 0.0f;
+            float kc_h = oulg_kc_lib_on(cl) ? cl->kchair : 0.0f;
+            float kc_w = oulg_kc_lib_on(cl) ? cl->kcwrap : 0.0f;
+            if (hc_d > 0.0f || kc_d > 0.0f || kc_p > 0.0f || kc_t > 0.0f || kc_h > 0.0f || kc_w > 0.0f) {
+                char ld[4096];
                 int n = snprintf(ld, sizeof ld,
                     "mediump vec4 oulg_lens(sampler2D s, highp vec2 uv) {\n"
                     "  mediump vec4 c = oulg_br >= 6.0 ? oulg_body(s, uv) : oulg_bspline(s, uv);\n"
@@ -2183,9 +2192,31 @@ static int oulg_lib_into(char *out, size_t cap, int external, int debug, const s
                     "      mediump float oulg_sh = clamp((oulg_pl + 0.35 * oulg_sl * max(oulg_fc, 0.0) * max(oulg_fc, 0.0)) * oulg_kp, 0.0, 1.0);\n"
                     "      c.rgb = clamp(c.rgb + (vec3(c.a) - c.rgb) * (0.28 * oulg_sh), vec3(0.0), vec3(c.a));\n"
                     "    }\n"
+                    "    highp float oulg_kw = oulg_pf > 0.5 ? %.4f : 0.0;\n"
+                    "    if (oulg_kw > 0.0 && oulg_dp >= 0.0 && oulg_bv > 0.0) {\n"
+                    "      highp vec2 oulg_wv = (oulg_jx * oulg_n.x + oulg_jy * oulg_n.y) * min(oulg_bv * 0.45 * oulg_t, 14.0);\n"
+                    "      mediump vec4 oulg_bs = textureLod(s, uv + oulg_wv, 0.0);\n"
+                    "      mediump float oulg_wf = clamp(oulg_kw * 0.225 * exp(-oulg_dp / max(oulg_bv * 0.18, 2.0)) * oulg_bs.a, 0.0, 0.45);\n"
+                    "      c.rgb = clamp(mix(c.rgb, clamp(oulg_bs.rgb, vec3(0.0), vec3(c.a)), oulg_wf), vec3(0.0), vec3(c.a));\n"
+                    "    }\n"
+                    "    highp float oulg_kt = oulg_pf > 0.5 ? %.4f : 0.0;\n"
+                    "    if (oulg_kt > 0.0 && oulg_dp >= 0.0) {\n"
+                    "      highp float oulg_rl = exp(-0.18 * (oulg_dp - 1.2) * (oulg_dp - 1.2));\n"
+                    "      mediump float oulg_fc_t = 0.55 + 0.45 * abs(dot(oulg_n, vec2(0.0, 1.0)));\n"
+                    "      mediump vec3 oulg_cn = clamp(c.rgb / max(c.a, 1e-4), vec3(0.0), vec3(1.0));\n"
+                    "      mediump vec3 oulg_tr = (0.38 * oulg_rl * oulg_fc_t) * (vec3(1.0) + oulg_kt * oulg_cn) * c.a;\n"
+                    "      c.rgb = clamp(c.rgb + oulg_tr * (1.0 - c.rgb * 0.5), vec3(0.0), vec3(c.a));\n"
+                    "    }\n"
+                    "    highp float oulg_kh = oulg_pf > 0.5 ? %.4f : 0.0;\n"
+                    "    if (oulg_kh > 0.0 && oulg_dp >= 0.0) {\n"
+                    "      highp float oulg_up = min(abs(dot(oulg_n, vec2(0.0, 1.0))), 1.0);\n"
+                    "      highp float oulg_sm = 1.0 - pow(max(oulg_up, 1e-4), 1.18);\n"
+                    "      highp float oulg_hl = exp(-0.75 * oulg_dp * oulg_dp) * oulg_sm;\n"
+                    "      c.rgb *= 1.0 - clamp(oulg_kh * 0.55 * oulg_hl, 0.0, 0.85);\n"
+                    "    }\n"
                     "  }\n"
                     "  return oulg_material(c);\n"
-                    "}\n", (double) kc_d, (double) hc_d, (double) kc_p);
+                    "}\n", (double) kc_d, (double) hc_d, (double) kc_p, (double) kc_w, (double) kc_t, (double) kc_h);
                 if (n <= 0 || (size_t) n >= sizeof ld
                     || !oulg_replace_once(tmp, OULG_TEXT_CAP,
                         "mediump vec4 oulg_lens(sampler2D s, highp vec2 uv) {\n"

@@ -10,6 +10,8 @@ final class ControlTitles {
         switch (control.title) {
             case "Abaulamento do centro": return R.string.control_title_bc1a08456f6f;
             case "Absorção da borda": return R.string.control_title_e9247a1140ac;
+            case "Acúmulo de luz na borda oposta": return R.string.control_title_305f92608a3a;
+            case "Acúmulo de luz na borda oposta (Clear Glass)": return R.string.control_title_f9598e69bfb3;
             case "Ajustar relógio e data": return R.string.control_title_4d394670dffa;
             case "Ajustar ícone pequeno": return R.string.control_title_5e2c27528f46;
             case "Alcance da difusão": return R.string.control_title_8ad6fe1bee91;
@@ -36,6 +38,7 @@ final class ControlTitles {
             case "Borda aditiva (compatibilidade P3)": return R.string.control_title_fe0c016c9945;
             case "Borda sobre fundo colorido": return R.string.control_title_6e66817a4666;
             case "Borda sobre fundo neutro": return R.string.control_title_afaf92def85d;
+            case "Borda tingida pela própria cor": return R.string.control_title_c5989c773bbe;
             case "Brilho angular de borda": return R.string.control_title_4adf693cc680;
             case "Brilho basal da linha": return R.string.control_title_591efde78abf;
             case "Brilho do corpo": return R.string.control_title_65415d4c502d;
@@ -54,6 +57,7 @@ final class ControlTitles {
             case "Contenção de brilho": return R.string.control_title_9c77baea15a5;
             case "Continuidade do corpo com o painel": return R.string.control_title_e84d573deaa6;
             case "Contorno": return R.string.control_title_4e1de10ed349;
+            case "Contorno escuro lateral fino": return R.string.control_title_287e9837ffa2;
             case "Contorno externo adaptativo": return R.string.control_title_98fd68764ddd;
             case "Contorno fixo (comparação)": return R.string.control_title_34c73e681838;
             case "Contorno luminoso": return R.string.control_title_dbb84076451b;
@@ -116,6 +120,7 @@ final class ControlTitles {
             case "Dispersão cromática da borda": return R.string.control_title_f0ce0cf22110;
             case "Dispersão de cor": return R.string.control_title_92ce433b8f48;
             case "Entrada do escurecimento": return R.string.control_title_961bf6780412;
+            case "Envolvimento de luz externa na borda": return R.string.control_title_a7a78dfe77b3;
             case "Escurecer o miolo": return R.string.control_title_c738b653c021;
             case "Escurecer o painel": return R.string.control_title_ca965e93745e;
             case "Escurecimento": return R.string.control_title_d16920526011;

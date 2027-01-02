@@ -2,6 +2,8 @@
 <resources>
     <string name="control_title_bc1a08456f6f">Center bulge</string>
     <string name="control_title_e9247a1140ac">Edge absorption</string>
+    <string name="control_title_305f92608a3a">Far-side bezel light pooling</string>
+    <string name="control_title_f9598e69bfb3">Far-side bezel light pooling (Clear Glass)</string>
     <string name="control_title_4d394670dffa">Adjust clock and date</string>
     <string name="control_title_5e2c27528f46">Adjust small icon</string>
     <string name="control_title_8ad6fe1bee91">Diffusion reach</string>
@@ -28,6 +30,7 @@
     <string name="control_title_fe0c016c9945">Additive edge (P3 compatibility)</string>
     <string name="control_title_6e66817a4666">Edge over colourful backgrounds</string>
     <string name="control_title_afaf92def85d">Edge over neutral backgrounds</string>
+    <string name="control_title_c5989c773bbe">Self-tinted rim</string>
     <string name="control_title_4adf693cc680">Angular edge gleam</string>
     <string name="control_title_591efde78abf">Basal line brightness</string>
     <string name="control_title_65415d4c502d">Body brightness</string>
@@ -46,6 +49,7 @@
     <string name="control_title_9c77baea15a5">Highlight suppression</string>
     <string name="control_title_e84d573deaa6">Body continuity with the panel</string>
     <string name="control_title_4e1de10ed349">Outline</string>
+    <string name="control_title_287e9837ffa2">Vertical-side dark hairline</string>
     <string name="control_title_98fd68764ddd">Adaptive outer lip</string>
     <string name="control_title_34c73e681838">Fixed rim (comparison)</string>
     <string name="control_title_dbb84076451b">Luminous contour</string>
@@ -108,6 +112,7 @@
     <string name="control_title_f0ce0cf22110">Edge chromatic dispersion</string>
     <string name="control_title_92ce433b8f48">Color dispersion</string>
     <string name="control_title_961bf6780412">Dim onset</string>
+    <string name="control_title_a7a78dfe77b3">Outside edge light wrap</string>
     <string name="control_title_c738b653c021">Center darkening</string>
     <string name="control_title_ca965e93745e">Panel darkening</string>
     <string name="control_title_d16920526011">Darkening</string>
